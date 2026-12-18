@@ -87,22 +87,16 @@ tasks:
     cmds:
       - task: install
       - task: dsp:build
-      # Fetch the DOOM shareware WAD if it isn't already there. Best-effort —
-      # if the mirror is down or the user is already offline, skip with a hint
-      # rather than fail the whole setup. The DOOM module overlay handles the
-      # missing-WAD case at runtime.
+      # The DOOM shareware WAD is committed via Git LFS (ADR-007). A clone made
+      # without LFS holds a pointer stub, so pull the real bytes. Best-effort —
+      # if LFS is unreachable or the user is already offline, skip with a hint
+      # rather than fail the whole setup.
       - |
         WAD=packages/web/static/doom/DOOM1.WAD
-        if [ -f "$WAD" ]; then
-          echo "[setup:standalone] DOOM1.WAD already present, skipping fetch"
+        if git lfs pull --include="$WAD"; then
+          echo "[setup:standalone] DOOM1.WAD ok"
         else
-          echo "[setup:standalone] fetching DOOM1.WAD shareware (4.2 MB) ..."
-          if curl -fL --max-time 30 -o "$WAD" https://distro.ibiblio.org/slitaz/sources/packages/d/doom1.wad; then
-            echo "[setup:standalone] DOOM1.WAD ok"
-          else
-            echo "[setup:standalone] DOOM1.WAD fetch failed — DOOM module will show 'asset missing' offline. See packages/web/static/doom/DOWNLOAD_INSTRUCTIONS.md to fetch manually."
-            rm -f "$WAD"
-          fi
+          echo "[setup:standalone] DOOM1.WAD could not be pulled from Git LFS — the DOOM module will not start offline. See packages/web/static/doom/DOWNLOAD_INSTRUCTIONS.md."
         fi
   setup:blood:
     desc: 'Install FULL-GAME Blood DATA (BLOOD.RFF + TILES*.ART + RFF/DAT/MAP) from a copy you own into packages/web/static/blood/, to play all episodes. NOT required to run the BLOOD module: the 1997 shareware subset (episode 1) is BUNDLED + committed, so the card boots out-of-box — this task is the OVERRIDE. It copies OVER the bundled shareware, and the shareware filenames are TRACKED (see the warning it prints). Full-game data is never shipped. Provenance + legal status: docs/adr/007-game-asset-distribution.md. Usage: `task setup:blood BLOOD_ASSETS=/path/to/your/blood/install` — defaults to ~/blood.'

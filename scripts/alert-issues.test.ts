@@ -771,7 +771,7 @@ describe('live-smoke-alert.yml wiring', () => {
     .join('\n');
 
   it('the comment stripper leaves the executable body intact (instrument check)', () => {
-    expect(CODE).toContain('runs-on: ubuntu-latest');
+    expect(CODE).toContain('runs-on: ubuntu-24.04');
     expect(CODE).not.toContain('# Every 10 minutes');
   });
 

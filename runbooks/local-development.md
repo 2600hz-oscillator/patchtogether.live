@@ -118,10 +118,10 @@ The DOOM module is Emscripten-compiled C → static assets. It requires
 flox activate -- bash packages/web/native/build-doom-wasm.sh    # → static/doom/doom.{js,wasm}
 ```
 
-DOOM loads `DOOM1.WAD` (shareware) from `/doom/DOOM1.WAD` at runtime. It's fetched
-by `task setup:standalone` and is **gitignored**. If missing, the DOOM module shows
-an "asset missing" overlay at runtime (safe, not fatal). See
-`packages/web/static/doom/DOWNLOAD_INSTRUCTIONS.md` to fetch manually. ROMs follow
+DOOM loads `DOOM1.WAD` (shareware) from `/doom/DOOM1.WAD` at runtime. It is
+**committed via Git LFS** (ADR-007); `task setup:standalone` pulls it if your clone
+skipped LFS. If the path holds only an LFS pointer stub, DOOM cannot start. See
+`packages/web/static/doom/DOWNLOAD_INSTRUCTIONS.md`. ROMs follow
 the user-supplied + gitignored pattern (never committed).
 
 ## Local Postgres (optional)

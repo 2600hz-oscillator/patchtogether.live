@@ -56,7 +56,7 @@ flox activate -- task setup:standalone
 
 `setup:standalone` runs `npm install` (lockfile-pinned, so subsequent runs
 are offline-safe), builds the Faust + TS DSP worklets to
-`packages/dsp/dist/`, and best-effort downloads `DOOM1.WAD` to
+`packages/dsp/dist/`, and best-effort pulls `DOOM1.WAD` from Git LFS into
 `packages/web/static/doom/`. Optional: while still online, run
 `bash packages/web/native/build-doom-wasm.sh` to compile the DOOM WASM
 runtime (requires `emcc` on PATH — see the script header for the
@@ -84,7 +84,7 @@ Works offline (single-machine, single-user):
 - Loading any of the bundled example patches
 - Switching to most skins (the default skin uses local fonts)
 - SM64 + DOOM modules — once their assets are present (see prep above);
-  DOOM also needs a ROM-less but local `DOOM1.WAD`.
+  DOOM also needs `DOOM1.WAD`, which is committed via Git LFS.
 
 Doesn't work offline (visible but harmlessly inert):
 

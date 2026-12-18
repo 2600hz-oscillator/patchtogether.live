@@ -103,7 +103,7 @@ jobs:
   verify-ci:
     name: Verify CI passed for this commit
     if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Check CI run for ${{ github.sha }}
@@ -128,7 +128,7 @@ jobs:
   detect-version-bump:
     name: Detect version bump on main
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       bumped: ${{ steps.diff.outputs.bumped }}
       version: ${{ steps.diff.outputs.version }}
@@ -177,7 +177,7 @@ jobs:
           && needs.verify-ci.result == 'success'
           && contains(github.event.inputs.target, 'prod'))
       )
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -204,26 +204,10 @@ jobs:
       - name: Build DOOM WASM (emcc)
         if: steps.cache-doom-wasm.outputs.cache-hit != 'true'
         run: flox activate -- bash packages/web/native/build-doom-wasm.sh
-      # DOOM1.WAD — shareware game data, fetched from a stable mirror and
-      # cached forever (~4 MB, never changes; key is bumped if we ever
-      # swap source). Without this the deployed bundle 404s on
-      # /doom/DOOM1.WAD and the card shows "WAD missing — see
-      # DOWNLOAD_INSTRUCTIONS.md".
-      - name: Cache DOOM1.WAD (shareware)
-        id: cache-doom-wad
-        uses: actions/cache@v4
-        with:
-          path: packages/web/static/doom/DOOM1.WAD
-          key: doom-wad-shareware-v1
-      - name: Download DOOM1.WAD (shareware)
-        if: steps.cache-doom-wad.outputs.cache-hit != 'true'
-        run: |
-          curl -L --fail --silent --show-error --retry 3 --retry-delay 2 --retry-all-errors --connect-timeout 10 \
-            -o /tmp/shareware_doom_iwad.zip \
-            https://www.doomworld.com/3ddownloads/ports/shareware_doom_iwad.zip
-          unzip -o -j /tmp/shareware_doom_iwad.zip DOOM1.WAD -d packages/web/static/doom/
-          echo "5b2e249b9c5133ec987b3ea77596381dc0d6bc1d  packages/web/static/doom/DOOM1.WAD" \
-            | shasum -a 1 -c -
+      # DOOM1.WAD is committed via Git LFS (ADR-007). The script pulls it when
+      # the checkout skipped LFS and verifies the SHA-1 either way.
+      - name: Materialize DOOM1.WAD from LFS (SHA-1 verified)
+        run: bash .github/scripts/materialize-doom-wad.sh
       - run: flox activate -- task install
       - name: Compute app version
         id: appver
@@ -293,7 +277,7 @@ jobs:
     # Build + deploy on open/synchronize/reopen only. `closed` is handled by
     # the cleanup-preview job below (it deletes the preview), so skip the build.
     if: github.event_name == 'pull_request' && github.event.action != 'closed'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       pull-requests: write
@@ -319,26 +303,10 @@ jobs:
       - name: Build DOOM WASM (emcc)
         if: steps.cache-doom-wasm.outputs.cache-hit != 'true'
         run: flox activate -- bash packages/web/native/build-doom-wasm.sh
-      # DOOM1.WAD — shareware game data, fetched from a stable mirror and
-      # cached forever (~4 MB, never changes; key is bumped if we ever
-      # swap source). Without this the deployed bundle 404s on
-      # /doom/DOOM1.WAD and the card shows "WAD missing — see
-      # DOWNLOAD_INSTRUCTIONS.md".
-      - name: Cache DOOM1.WAD (shareware)
-        id: cache-doom-wad
-        uses: actions/cache@v4
-        with:
-          path: packages/web/static/doom/DOOM1.WAD
-          key: doom-wad-shareware-v1
-      - name: Download DOOM1.WAD (shareware)
-        if: steps.cache-doom-wad.outputs.cache-hit != 'true'
-        run: |
-          curl -L --fail --silent --show-error --retry 3 --retry-delay 2 --retry-all-errors --connect-timeout 10 \
-            -o /tmp/shareware_doom_iwad.zip \
-            https://www.doomworld.com/3ddownloads/ports/shareware_doom_iwad.zip
-          unzip -o -j /tmp/shareware_doom_iwad.zip DOOM1.WAD -d packages/web/static/doom/
-          echo "5b2e249b9c5133ec987b3ea77596381dc0d6bc1d  packages/web/static/doom/DOOM1.WAD" \
-            | shasum -a 1 -c -
+      # DOOM1.WAD is committed via Git LFS (ADR-007). The script pulls it when
+      # the checkout skipped LFS and verifies the SHA-1 either way.
+      - name: Materialize DOOM1.WAD from LFS (SHA-1 verified)
+        run: bash .github/scripts/materialize-doom-wad.sh
       - run: flox activate -- task install
       - name: Compute app version
         id: appver
@@ -410,7 +378,7 @@ jobs:
   cleanup-preview:
     name: Cleanup → delete PR-${{ github.event.pull_request.number }} preview
     if: github.event_name == 'pull_request' && github.event.action == 'closed'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -443,7 +411,7 @@ jobs:
           && needs.verify-ci.result == 'success'
           && contains(github.event.inputs.target, 'autotest'))
       )
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -466,26 +434,10 @@ jobs:
       - name: Build DOOM WASM (emcc)
         if: steps.cache-doom-wasm.outputs.cache-hit != 'true'
         run: flox activate -- bash packages/web/native/build-doom-wasm.sh
-      # DOOM1.WAD — shareware game data, fetched from a stable mirror and
-      # cached forever (~4 MB, never changes; key is bumped if we ever
-      # swap source). Without this the deployed bundle 404s on
-      # /doom/DOOM1.WAD and the card shows "WAD missing — see
-      # DOWNLOAD_INSTRUCTIONS.md".
-      - name: Cache DOOM1.WAD (shareware)
-        id: cache-doom-wad
-        uses: actions/cache@v4
-        with:
-          path: packages/web/static/doom/DOOM1.WAD
-          key: doom-wad-shareware-v1
-      - name: Download DOOM1.WAD (shareware)
-        if: steps.cache-doom-wad.outputs.cache-hit != 'true'
-        run: |
-          curl -L --fail --silent --show-error --retry 3 --retry-delay 2 --retry-all-errors --connect-timeout 10 \
-            -o /tmp/shareware_doom_iwad.zip \
-            https://www.doomworld.com/3ddownloads/ports/shareware_doom_iwad.zip
-          unzip -o -j /tmp/shareware_doom_iwad.zip DOOM1.WAD -d packages/web/static/doom/
-          echo "5b2e249b9c5133ec987b3ea77596381dc0d6bc1d  packages/web/static/doom/DOOM1.WAD" \
-            | shasum -a 1 -c -
+      # DOOM1.WAD is committed via Git LFS (ADR-007). The script pulls it when
+      # the checkout skipped LFS and verifies the SHA-1 either way.
+      - name: Materialize DOOM1.WAD from LFS (SHA-1 verified)
+        run: bash .github/scripts/materialize-doom-wad.sh
       - run: flox activate -- task install
       - name: Compute app version
         id: appver
@@ -539,7 +491,7 @@ jobs:
           && needs.verify-ci.result == 'success'
           && contains(github.event.inputs.target, 'dev'))
       )
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -562,26 +514,10 @@ jobs:
       - name: Build DOOM WASM (emcc)
         if: steps.cache-doom-wasm.outputs.cache-hit != 'true'
         run: flox activate -- bash packages/web/native/build-doom-wasm.sh
-      # DOOM1.WAD — shareware game data, fetched from a stable mirror and
-      # cached forever (~4 MB, never changes; key is bumped if we ever
-      # swap source). Without this the deployed bundle 404s on
-      # /doom/DOOM1.WAD and the card shows "WAD missing — see
-      # DOWNLOAD_INSTRUCTIONS.md".
-      - name: Cache DOOM1.WAD (shareware)
-        id: cache-doom-wad
-        uses: actions/cache@v4
-        with:
-          path: packages/web/static/doom/DOOM1.WAD
-          key: doom-wad-shareware-v1
-      - name: Download DOOM1.WAD (shareware)
-        if: steps.cache-doom-wad.outputs.cache-hit != 'true'
-        run: |
-          curl -L --fail --silent --show-error --retry 3 --retry-delay 2 --retry-all-errors --connect-timeout 10 \
-            -o /tmp/shareware_doom_iwad.zip \
-            https://www.doomworld.com/3ddownloads/ports/shareware_doom_iwad.zip
-          unzip -o -j /tmp/shareware_doom_iwad.zip DOOM1.WAD -d packages/web/static/doom/
-          echo "5b2e249b9c5133ec987b3ea77596381dc0d6bc1d  packages/web/static/doom/DOOM1.WAD" \
-            | shasum -a 1 -c -
+      # DOOM1.WAD is committed via Git LFS (ADR-007). The script pulls it when
+      # the checkout skipped LFS and verifies the SHA-1 either way.
+      - name: Materialize DOOM1.WAD from LFS (SHA-1 verified)
+        run: bash .github/scripts/materialize-doom-wad.sh
       - run: flox activate -- task install
       - name: Compute app version
         id: appver
@@ -636,7 +572,7 @@ jobs:
     # evaluate to false. Adding `always()` here restores the intended
     # gate: run only when the autotest deploy actually succeeded.
     if: ${{ always() && needs.deploy-autotest.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     env:
       E2E_BASE_URL: https://autotest.patchtogether.live
@@ -701,7 +637,7 @@ jobs:
   relay-changed:
     name: Detect relay (packages/server) changes
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       changed: ${{ steps.f.outputs.relay }}
     steps:
@@ -737,7 +673,7 @@ jobs:
           && needs.verify-ci.result == 'success'
           && contains(github.event.inputs.target, 'dev'))
       )
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -765,7 +701,7 @@ jobs:
           && needs.verify-ci.result == 'success'
           && contains(github.event.inputs.target, 'autotest'))
       )
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -795,7 +731,7 @@ jobs:
           && needs.verify-ci.result == 'success'
           && contains(github.event.inputs.target, 'prod'))
       )
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
