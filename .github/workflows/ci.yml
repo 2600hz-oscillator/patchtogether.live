@@ -495,7 +495,7 @@ jobs:
             ${{ runner.os }}-lfs-art-
 
       - name: Fetch ART LFS objects (no-op on cache hit)
-        run: flox activate -- git lfs pull --include "art/baselines/**"
+        run: flox activate -- bash .github/scripts/lfs-pull-retry.sh "art/baselines/**"
 
       # Restore the worklet dist built once by dsp-build, BEFORE `task art`
       # (whose dsp:build dep then no-ops via the .dsp-srchash status guard).
@@ -2433,9 +2433,55 @@ jobs:
   # `scripts/vrt-shard-plan.mjs` packs (LPT over measured per-test cost, spread
   # 1.02x) and selects via an anchored `--grep`.
   # -----------------------------------------------------------------------
+  # -----------------------------------------------------------------------
+  # vrt-lfs-warm — fetch the VRT baseline LFS objects ONCE, before the shards
+  # fan out, and save them under the exact cache key every shard restores.
+  #
+  # Without this, a cold cache (the key changes whenever a baseline moves, and
+  # GitHub evicts a cache unused for 7 days) sends every vrt-strict shard to
+  # LFS for the full baseline set at the same moment. On 2026-12-18 that burst
+  # got connections to github.com refused for about a minute: three shards
+  # failed their pull and a dozen unrelated jobs failed checkout in the same
+  # window. With this job the shards always get a cache HIT and pull nothing.
+  #
+  # The cache step below must stay IDENTICAL (path + key) to the one in
+  # vrt-strict-shard, or the shards miss and the stampede is back.
+  # scripts/vrt-lfs-warm.test.ts asserts that.
+  #
+  # Runs in parallel with dsp-build, which the shards already wait for, so it
+  # adds no wall time. If it fails the shards are skipped and the vrt-strict
+  # aggregate goes red, which is the right way to fail.
+  vrt-lfs-warm:
+    name: vrt-lfs-warm (one LFS fetch for all vrt-strict shards)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout (LFS objects fetched below)
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Cache git-LFS objects (VRT baselines)
+        id: lfs-cache
+        uses: actions/cache@v4
+        with:
+          path: .git/lfs
+          key: ${{ runner.os }}-lfs-vrt-${{ hashFiles('e2e/vrt/__screenshots__/**/*.png') }}
+          restore-keys: |
+            ${{ runner.os }}-lfs-vrt-
+
+      # A partial restore (restore-keys) leaves only the changed objects to
+      # fetch. An exact hit needs nothing.
+      - name: Fetch VRT LFS objects (skipped on an exact cache hit)
+        if: steps.lfs-cache.outputs.cache-hit != 'true'
+        run: |
+          git lfs install --local
+          bash .github/scripts/lfs-pull-retry.sh "e2e/vrt/__screenshots__/**"
+
   vrt-strict-shard:
     name: vrt-strict shard ${{ matrix.shard }}/${{ strategy.job-total }}
-    needs: dsp-build
+    needs: [dsp-build, vrt-lfs-warm]
     runs-on: ubuntu-24.04
     # 15, against a prediction this file does not restate — re-derive it with
     # `node scripts/vrt-shard-plan.mjs --report <N>`, which reads the committed
@@ -2600,7 +2646,7 @@ jobs:
             ${{ runner.os }}-lfs-vrt-
 
       - name: Fetch VRT LFS objects (no-op on cache hit)
-        run: flox activate -- git lfs pull --include "e2e/vrt/__screenshots__/**"
+        run: flox activate -- bash .github/scripts/lfs-pull-retry.sh "e2e/vrt/__screenshots__/**"
 
       # The cached .git/lfs store trusts whatever a previous job saved — a
       # timeout-killed save serves truncated objects forever, and `git lfs
