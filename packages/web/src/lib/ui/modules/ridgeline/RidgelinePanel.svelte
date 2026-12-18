@@ -35,10 +35,19 @@
     let lastSpread = NaN;
     const meter = onMeterFrame(canvas, () => {
       if (!table) return;
-      // The engine tap already carries the scaled AudioParam delta.
+      // Three writers can move the scan, and only one of them is the patch:
+      //   the knob          → node.params (what `morph` / `spread` hold)
+      //   clip automation   → engine.scheduleParam, which never touches the
+      //                       patch, so the stored value sits still while the
+      //                       sound and the knob move
+      //   a CV cable        → summed in the audio thread, read off the tap
+      // readParam returns the engine's live base value (knob or automation);
+      // the tap already carries the scaled AudioParam delta.
       const eng = engine.get();
-      const m = morph + (eng?.readModulatorTap(nodeId, 'morph_cv') ?? 0);
-      const s = spread + (eng?.readModulatorTap(nodeId, 'spread_cv') ?? 0);
+      const node = live.node;
+      const base = (id: string, stored: number) => (node ? eng?.readParam(node, id) : undefined) ?? stored;
+      const m = base(scan.id, morph) + (eng?.readModulatorTap(nodeId, 'morph_cv') ?? 0);
+      const s = base(width.id, spread) + (eng?.readModulatorTap(nodeId, 'spread_cv') ?? 0);
       if (previous === table && m === lastMorph && s === lastSpread) return;
       drawRidgeline(ctx, table, canvas.width, canvas.height, m, s);
       previous = table;

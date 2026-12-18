@@ -120,3 +120,32 @@ test('ridgeline terrain view follows Morph CV, not just the knob', async ({ page
   }, undefined, { polling: 'raf' });
   await expect(canvas).toHaveAttribute('aria-valuenow', knob!);
 });
+
+test('ridgeline terrain view follows clip automation, which never writes the patch', async ({ page, rack, errorWatch }) => {
+  // Clip automation plays back through engine.scheduleParam: the sound and the
+  // knob move, the stored param does not. A view that reads only the patch
+  // sits still under automation — the owner's 2026-12-18 recording.
+  await spawnPatch(page, [synth, scope], [audio]);
+  await page.evaluate(() => (window as unknown as { __openDockFullView(id: string): void }).__openDockFullView('ridge'));
+  const canvas = page.locator('[data-pane-node="ridge"]').getByTestId('ridgeline-terrain');
+  await expect(canvas).toBeVisible();
+  await loadedSample(page, 'Killington · VT', null);
+  const stored = await canvas.getAttribute('aria-valuenow');
+  const before = await canvas.evaluate((c: HTMLCanvasElement) => c.toDataURL());
+
+  // The same seam ClipPlayer's automation controller drives. No Y.Doc write.
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __engine: () => { getDomain(d: string): {
+        scheduleParam(id: string, param: string, value: number, at: number, ramp: boolean): void;
+      } };
+    };
+    w.__engine().getDomain('audio').scheduleParam('ridge', 'morph', 0.95, 0, false);
+  });
+  await page.waitForFunction((picture) => {
+    const c = document.querySelector<HTMLCanvasElement>('[data-pane-node="ridge"] [data-testid="ridgeline-terrain"]');
+    return c && c.toDataURL() !== picture;
+  }, before, { polling: 'raf' });
+  // The patch value did not move, so the picture changed for the right reason.
+  await expect(canvas).toHaveAttribute('aria-valuenow', stored!);
+});
