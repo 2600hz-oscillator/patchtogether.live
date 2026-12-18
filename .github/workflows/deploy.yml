@@ -103,7 +103,7 @@ jobs:
   verify-ci:
     name: Verify CI passed for this commit
     if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Check CI run for ${{ github.sha }}
@@ -128,7 +128,7 @@ jobs:
   detect-version-bump:
     name: Detect version bump on main
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       bumped: ${{ steps.diff.outputs.bumped }}
       version: ${{ steps.diff.outputs.version }}
@@ -177,7 +177,7 @@ jobs:
           && needs.verify-ci.result == 'success'
           && contains(github.event.inputs.target, 'prod'))
       )
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -277,7 +277,7 @@ jobs:
     # Build + deploy on open/synchronize/reopen only. `closed` is handled by
     # the cleanup-preview job below (it deletes the preview), so skip the build.
     if: github.event_name == 'pull_request' && github.event.action != 'closed'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       pull-requests: write
@@ -378,7 +378,7 @@ jobs:
   cleanup-preview:
     name: Cleanup → delete PR-${{ github.event.pull_request.number }} preview
     if: github.event_name == 'pull_request' && github.event.action == 'closed'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -411,7 +411,7 @@ jobs:
           && needs.verify-ci.result == 'success'
           && contains(github.event.inputs.target, 'autotest'))
       )
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -491,7 +491,7 @@ jobs:
           && needs.verify-ci.result == 'success'
           && contains(github.event.inputs.target, 'dev'))
       )
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -572,7 +572,7 @@ jobs:
     # evaluate to false. Adding `always()` here restores the intended
     # gate: run only when the autotest deploy actually succeeded.
     if: ${{ always() && needs.deploy-autotest.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     env:
       E2E_BASE_URL: https://autotest.patchtogether.live
@@ -637,7 +637,7 @@ jobs:
   relay-changed:
     name: Detect relay (packages/server) changes
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       changed: ${{ steps.f.outputs.relay }}
     steps:
@@ -673,7 +673,7 @@ jobs:
           && needs.verify-ci.result == 'success'
           && contains(github.event.inputs.target, 'dev'))
       )
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -701,7 +701,7 @@ jobs:
           && needs.verify-ci.result == 'success'
           && contains(github.event.inputs.target, 'autotest'))
       )
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -731,7 +731,7 @@ jobs:
           && needs.verify-ci.result == 'success'
           && contains(github.event.inputs.target, 'prod'))
       )
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

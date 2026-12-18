@@ -67,7 +67,7 @@ permissions:
 jobs:
   collab-shard:
     name: collab-nightly (shard ${{ matrix.shard }}/4)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # FAIL-FAST ceiling per shard: ~1/4 of the serial lane (~15 min) + inline
     # builds (~3 min, cached) + setup. A shard that hits 30 min has a genuinely
     # hung spec — fix it (the alert surfaces which), don't raise this.
@@ -222,7 +222,7 @@ jobs:
   #     `if:` is evaluated, so it cannot false-page this.
   alert:
     name: collab-nightly alert (any shard not green)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: collab-shard
     if: ${{ !success() }}
     steps:

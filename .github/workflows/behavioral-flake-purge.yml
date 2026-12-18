@@ -28,7 +28,7 @@ jobs:
   # --- DSP worklets, once (verbatim from ci.yml dsp-build) ---
   dsp-build:
     name: dsp-build (Faust worklets, once)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -66,7 +66,7 @@ jobs:
   build-web:
     name: build-web (preview bundle, once)
     needs: dsp-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -127,7 +127,7 @@ jobs:
   behavioral-purge:
     name: behavioral-purge (shard ${{ matrix.shard }}/6 pass ${{ matrix.pass }})
     needs: [dsp-build, build-web]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false

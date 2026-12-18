@@ -70,7 +70,7 @@ permissions:
 jobs:
   smoke:
     name: Probe + alert
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
       WEB_URL: ${{ vars.LIVE_SMOKE_WEB_URL || 'https://dev.patchtogether.live' }}

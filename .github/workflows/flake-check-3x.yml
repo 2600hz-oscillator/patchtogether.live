@@ -67,7 +67,7 @@ jobs:
   dsp-build:
     name: dsp-build (Faust worklets, once)
     if: inputs.suite != 'unit'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -107,7 +107,7 @@ jobs:
     name: build-web (preview bundle, once)
     if: inputs.suite != 'unit'
     needs: dsp-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -187,7 +187,7 @@ jobs:
       always()
       && (needs.dsp-build.result == 'success' || needs.dsp-build.result == 'skipped')
       && (needs.build-web.result == 'success' || needs.build-web.result == 'skipped')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
 
     env:
