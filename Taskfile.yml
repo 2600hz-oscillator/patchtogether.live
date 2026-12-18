@@ -177,8 +177,13 @@ tasks:
         trap "kill $WATCHER_PID 2>/dev/null" EXIT
         npm run dev -w {{.WEB}}
 
+  signal:dev:
+    desc: Start the WebRTC rendezvous service (packages/signal) on ws://localhost:1236 — needed to share a rack locally. The real Worker, in wrangler's local runtime.
+    cmds:
+      - npm run dev -w packages/signal
+
   server:dev:
-    desc: Start the Hocuspocus collaboration server (Stage B). Defaults to ws://localhost:1235 (1234 conflicts with BitwigStudio + DAWs that reserve it for OSC).
+    desc: (VESTIGIAL — relay retired 2026-12-18, see ADR-021; use signal:dev) Start the Hocuspocus collaboration server. Defaults to ws://localhost:1235 (1234 conflicts with BitwigStudio + DAWs that reserve it for OSC).
     cmds:
       - npm run dev -w {{.SERVER}}
 

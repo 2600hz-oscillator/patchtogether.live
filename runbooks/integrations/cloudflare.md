@@ -44,7 +44,7 @@ Two classes:
 
 - **Build-time `VITE_*`** — baked into the client bundle at build (see
   [../build.md](../build.md)). Changing them in the CF dashboard does **nothing**;
-  you must rebuild. These include `VITE_SERVER_WS_URL`, `VITE_E2E_HOOKS`,
+  you must rebuild. These include `VITE_SIGNAL_URL`, `VITE_E2E_HOOKS`,
   `VITE_VIDEO_WORKER`.
 - **Runtime (CF Pages Variables + Secrets)** — read on the server at request time
   via SvelteKit `$env/dynamic/private` (which maps to `platform.env`). These

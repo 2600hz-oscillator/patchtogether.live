@@ -18,10 +18,10 @@ flox activate -- task ci        # full PR-gate suite (typecheck + unit + ART + E
 flox activate -- task           # list every available target
 ```
 
-Multi-user dev needs a Hocuspocus server alongside:
+Sharing a rack locally needs the rendezvous service alongside:
 
 ```bash
-flox activate -- task server:dev   # ws://localhost:1235  (1234 = BitwigStudio OSC)
+flox activate -- task signal:dev   # ws://localhost:1236  (1234 = BitwigStudio OSC)
 ```
 
 If you stay inside one `flox activate` shell, drop the `flox activate --` prefix.
@@ -92,7 +92,7 @@ Doesn't work offline (visible but harmlessly inert):
   clear "Auth not configured" message. Same for `/sign-in`, `/sign-up`
   and `/r/[id]` (multiplayer rooms). Clicking these does nothing
   destructive — you stay on the public canvas.
-- Multiplayer (Yjs sync over Hocuspocus) — the public canvas at `/`
+- Multiplayer (Yjs sync over WebRTC) — the public canvas at `/`
   never attaches a network provider, so this is silently absent rather
   than retry-spamming the console.
 - A handful of optional skins (LCARS, MATRIXCOWBOY, DINER, VINTAGE)
@@ -123,8 +123,8 @@ Doesn't work offline (visible but harmlessly inert):
 - **Web** — SvelteKit 2 / Svelte 5 on Cloudflare Pages (Workers runtime). Canvas built on `@xyflow/svelte`.
 - **Audio** — Web Audio + AudioWorklet. Most DSP is Faust 2 → WASM (`packages/dsp/src/*.dsp`); a handful of modules ship as hand-written `AudioWorkletProcessor`s in TS (`packages/dsp/src/*.ts`) for clock arithmetic, lookahead schedulers, or in-JS state (LFO, Wavetable VCO, TIMELORDE, CHARLOTTE'S ECHOS, DX7).
 - **Video** — WebGL2 fragment shaders. Each video module ships its own GLSL + a `VideoModuleDef` factory.
-- **Multiplayer** — Yjs doc accessed through SyncedStore. A Hocuspocus server on Fly.io brokers updates and persists snapshots to Postgres. Per-rackspace cap: 4 (1 owner + 3 others). Anonymous join via HMAC invite link (`/r/[id]?invite=<code>`); bare `/r/[id]` requires Clerk sign-in.
-- **Persistence** — Neon Postgres, three branches (`production` / `autotest` / `dev`). The web tier on Cloudflare Workers can only reach Postgres through Neon's HTTP `neon` template tag — `pg` sockets and the WebSocket `Pool` both fail under Workers. The Hocuspocus server (Fly Node) uses standard `pg.Pool` over TCP.
+- **Multiplayer** — Yjs doc accessed through SyncedStore, shared peer-to-peer over WebRTC data channels (ADR-021). No login. File → Share rack… mints a link `/r/<room>#<key>`; the first four people edit, everyone after that watches in a queue, and a freed seat goes to the next in line. A small Cloudflare Worker (`packages/signal`) introduces peers and assigns seats; it never sees the rack. No TURN relay: people who cannot connect directly cannot join.
+- **Persistence** — a shared rack lives in the browsers of whoever is present, plus each browser's IndexedDB replica. There is no server-side copy. (Neon Postgres, the Hocuspocus relay and Clerk login are retired; their code is vestigial.)
 
 ## Modules
 
@@ -172,7 +172,8 @@ packages/web/src/routes/docs/   in-app docs site (statically prerendered)
 packages/web/src/lib/audio/     audio engine + module registry + AudioModuleDefs
 packages/web/src/lib/video/     video engine + module registry + VideoModuleDefs
 packages/dsp        Faust .dsp + TS AudioWorklets → built to packages/dsp/dist
-packages/server     Hocuspocus + Clerk JWT verify + 4-conn capacity (Stage B+)
+packages/signal     WebRTC rendezvous Worker: seats + sealed handshakes (ADR-021)
+packages/server     VESTIGIAL — the retired Hocuspocus relay (not deployed)
 db/                 Neon Postgres schema (apply in order)
 art/                Audio Regression Tests (offline render → FFT/PCM assertions)
 e2e/                Playwright end-to-end tests (full app, real Web Audio + WebGL2)
@@ -236,7 +237,7 @@ bridges, CV ranges, persistence formats, and rackspace join semantics.
 - Comments explain **why**, not what. If the code is self-evident, no comment.
 - New commits — never `git commit --amend`. If a hook fails, fix and create a new commit.
 - Force-push only with `--force-with-lease`. Never `--force` on `main`.
-- Hocuspocus binds 1235, not 1234 (BitwigStudio reserves 1234 for OSC on the dev machine).
+- The rendezvous service binds 1236, not 1234 (BitwigStudio reserves 1234 for OSC on the dev machine; 1235 was the retired relay).
 - For DB code in CF Workers: only Neon's HTTP `neon` template tag works. Anything that needs atomicity has to be a single SQL statement, typically a CTE — see `packages/web/src/lib/server/rackspaces.ts`.
 
 ## License

@@ -169,11 +169,22 @@ describe('deploy-signal.sh refuses a partial deploy', () => {
     expect(r.output).toBe('url=wss://patchtogether-signal-dev.example.workers.dev\n');
   });
 
-  it('fails, with no URL, when wrangler fails — and names the token when that is why', () => {
-    const r = run('dev', 'echo "Authentication error [code: 10000]"; exit 1', HEALTHY);
+  // The second message is verbatim what Cloudflare returned for a Pages-only
+  // token on PR #2450's first preview deploy (2026-12-18).
+  for (const message of ['Authentication error [code: 10000]', 'No access to the specified resource.']) {
+    it(`fails, with no URL, and names the token when wrangler says: ${message}`, () => {
+      const r = run('dev', `echo "${message}"; exit 1`, HEALTHY);
+      expect(r.status).toBe(1);
+      expect(r.output).toBe('');
+      expect(r.stderr).toMatch(/Workers Scripts: Edit/);
+    });
+  }
+
+  it('fails, with no URL, on any other wrangler failure without blaming the token', () => {
+    const r = run('dev', 'echo "Your Worker failed validation"; exit 1', HEALTHY);
     expect(r.status).toBe(1);
     expect(r.output).toBe('');
-    expect(r.stderr).toMatch(/Workers Scripts: Edit/);
+    expect(r.stderr).not.toMatch(/Workers Scripts: Edit/);
   });
 
   it('fails, with no URL, when the deployed Worker does not answer as the service', () => {

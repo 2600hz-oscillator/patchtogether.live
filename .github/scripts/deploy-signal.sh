@@ -20,7 +20,7 @@ cd "$(dirname "$0")/../../packages/signal"
 
 LOG="$(mktemp)"
 if ! WRANGLER_SEND_METRICS=false npx wrangler deploy --env "$TIER" 2>&1 | tee "$LOG" >&2; then
-  if grep -qiE 'authentication error|not authorized|code: 10000|permission' "$LOG"; then
+  if grep -qiE 'authentication error|not authorized|no access to the specified resource|code: 10000|permission' "$LOG"; then
     echo "::error::The rendezvous Worker could not be deployed: CLOUDFLARE_API_TOKEN lacks permission. It needs 'Workers Scripts: Edit' on the account (the original token was scoped to Pages only)." >&2
   else
     echo "::error::The rendezvous Worker deploy failed; see the wrangler output above." >&2
