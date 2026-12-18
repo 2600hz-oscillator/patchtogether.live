@@ -18,7 +18,7 @@ import { readHomeAuth } from '$lib/server/home-auth';
 // AUTH_PREFIXES). On these the provider resolves auth client-side, so the
 // extra server-side read here is unnecessary; everywhere else (notably `/`)
 // we derive it server-side.
-const AUTH_PREFIXES = ['/dashboard', '/r/', '/sign-in', '/sign-up'];
+const AUTH_PREFIXES = ['/dashboard', '/sign-in', '/sign-up'];
 
 export const load: LayoutServerLoad = async ({ locals, cookies, url }) => {
   const isAuthRoute = AUTH_PREFIXES.some(

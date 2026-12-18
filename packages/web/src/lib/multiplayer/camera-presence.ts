@@ -17,7 +17,7 @@
 // "one source per face / per angle" — supporting >1 keeps the design
 // honest.
 
-import type { HocuspocusProvider } from '@hocuspocus/provider';
+import type { CollabProvider } from '$lib/multiplayer/provider';
 import type { PresenceUser } from './presence';
 
 /** Wire field name in awareness state. */
@@ -39,7 +39,7 @@ export interface RemoteCameraPresence {
  * resumes, and on stream-stop / unmount.
  */
 export function setLocalCameraNodeIds(
-  provider: HocuspocusProvider | null | undefined,
+  provider: CollabProvider | null | undefined,
   nodeIds: string[],
 ): void {
   if (!provider) return;
@@ -58,7 +58,7 @@ export function setLocalCameraNodeIds(
  * Add one node id to the local user's active-camera set. Idempotent.
  */
 export function addLocalCameraNodeId(
-  provider: HocuspocusProvider | null | undefined,
+  provider: CollabProvider | null | undefined,
   nodeId: string,
 ): void {
   if (!provider) return;
@@ -75,7 +75,7 @@ export function addLocalCameraNodeId(
  * removing an id that isn't present is a no-op.
  */
 export function removeLocalCameraNodeId(
-  provider: HocuspocusProvider | null | undefined,
+  provider: CollabProvider | null | undefined,
   nodeId: string,
 ): void {
   if (!provider) return;

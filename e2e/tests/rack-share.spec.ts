@@ -1,0 +1,264 @@
+// Sharing a rack over WebRTC — the whole owner use case, on the real route.
+//
+//   "i made a rack and then i get a URL and i can share it, up to 3 people can
+//    join as collaborators and then subsequent people join in view only mode,
+//    queued, if a collaborator quits then the next-up observer becomes a
+//    collaborator"                                   — owner, 2026-12-18
+//
+// Every context here is a separate browser context (own storage, own
+// IndexedDB, own Y.Doc) on the real /r/<room>#<key> page. The transport is the
+// real one: the rendezvous Worker (packages/signal, run by wrangler) and real
+// RTCPeerConnections between the contexts. Nothing is mocked.
+//
+// What these tests cannot see: a peer on another network. Everything runs on
+// one machine over host candidates, so NAT traversal (STUN, and the absence of
+// TURN) is not exercised here.
+
+import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { SYNC_BUDGET_MS, SYNC_POLL_INTERVALS } from './_collab-helpers';
+
+const POLL = { timeout: SYNC_BUDGET_MS, intervals: SYNC_POLL_INTERVALS };
+
+interface Peer {
+  ctx: BrowserContext;
+  page: Page;
+}
+
+async function open(browser: Browser, url: string): Promise<Peer> {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await page.goto(url);
+  return { ctx, page };
+}
+
+const badge = (p: Peer) => p.page.getByTestId('role-badge');
+
+/** Open the link and wait until the rendezvous service has given a seat. */
+async function join(browser: Browser, url: string, role: 'collaborator' | 'observer'): Promise<Peer> {
+  const peer = await open(browser, url);
+  await expect(badge(peer)).toHaveAttribute('data-role', role, { timeout: SYNC_BUDGET_MS });
+  return peer;
+}
+
+async function addNode(p: Peer, id: string): Promise<void> {
+  await p.page.evaluate((nodeId) => {
+    const w = window as unknown as {
+      __patch: { nodes: Record<string, unknown> };
+      __ydoc: { transact: (fn: () => void) => void };
+    };
+    w.__ydoc.transact(() => {
+      w.__patch.nodes[nodeId] = {
+        id: nodeId, type: 'analogVco', domain: 'audio', position: { x: 120, y: 120 }, params: {},
+      };
+    });
+  }, id);
+}
+
+const hasNode = (p: Peer, id: string): Promise<boolean> =>
+  p.page.evaluate((nodeId) => {
+    const w = window as unknown as { __patch?: { nodes: Record<string, unknown> } };
+    return !!w.__patch && nodeId in w.__patch.nodes;
+  }, id);
+
+const expectNode = (p: Peer, id: string) => expect.poll(() => hasNode(p, id), POLL).toBe(true);
+
+/** Peer links with an open data channel, as this tab sees them. */
+const openLinks = (p: Peer): Promise<number> =>
+  p.page.evaluate(() => (window as unknown as { __provider: { connectedPeers: string[] } }).__provider.connectedPeers.length);
+
+/** A fresh shared rack, created the way a person does it: File → Share rack… */
+async function shareFromScratch(browser: Browser): Promise<{ owner: Peer; url: string }> {
+  const owner = await open(browser, '/rack?seed=none');
+  await owner.page.getByTestId('workflow-file-trigger').click();
+  await owner.page.getByTestId('workflow-file-share').click();
+  await owner.page.waitForURL(/\/r\/[A-Za-z0-9_-]{8,}#[A-Za-z0-9_-]{16,}$/);
+  await expect(badge(owner)).toHaveAttribute('data-role', 'collaborator', { timeout: SYNC_BUDGET_MS });
+  return { owner, url: owner.page.url() };
+}
+
+async function closeAll(peers: Array<Peer | undefined>): Promise<void> {
+  await Promise.all(peers.filter(Boolean).map((p) => p!.ctx.close().catch(() => {})));
+}
+
+test.describe('@collab shared rack over WebRTC', () => {
+  test.setTimeout(180_000);
+
+  test('a rack made privately is shared by link, and both people edit it', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      // The rack exists BEFORE it is shared: this node must come along.
+      const owner = await open(browser, '/rack?seed=none');
+      peers.push(owner);
+      await owner.page.waitForFunction(() => !!(window as unknown as { __patch?: unknown }).__patch);
+      await addNode(owner, 'made-before-sharing');
+
+      await owner.page.getByTestId('workflow-file-trigger').click();
+      await owner.page.getByTestId('workflow-file-share').click();
+      await owner.page.waitForURL(/\/r\/[A-Za-z0-9_-]{8,}#[A-Za-z0-9_-]{16,}$/);
+      await expect(badge(owner)).toHaveAttribute('data-role', 'collaborator', { timeout: SYNC_BUDGET_MS });
+      await expectNode(owner, 'made-before-sharing');
+
+      const guest = await join(browser, owner.page.url(), 'collaborator');
+      peers.push(guest);
+      await expectNode(guest, 'made-before-sharing');
+      await expect(guest.page.getByTestId('member-count')).toContainText('2/4 collaborators');
+
+      await addNode(guest, 'from-guest');
+      await expectNode(owner, 'from-guest');
+      await addNode(owner, 'from-owner');
+      await expectNode(guest, 'from-owner');
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  test('the fifth and sixth people watch, in a queue, and cannot change the rack', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { owner, url } = await shareFromScratch(browser);
+      peers.push(owner);
+      for (let i = 0; i < 3; i++) peers.push(await join(browser, url, 'collaborator'));
+      const first = await join(browser, url, 'observer');
+      const second = await join(browser, url, 'observer');
+      peers.push(first, second);
+
+      await expect(badge(first)).toContainText('#1 in line');
+      await expect(badge(second)).toContainText('#2 in line');
+      await expect(owner.page.getByTestId('member-count')).toContainText('4/4 collaborators · 2 watching');
+      await expect(first.page.getByTestId('canvas-host')).toHaveAttribute('data-view-only', 'true');
+
+      // Observers see the rack live.
+      await addNode(peers[2], 'while-watched');
+      await expectNode(first, 'while-watched');
+      await expectNode(second, 'while-watched');
+
+      // Topology: an observer links to the four collaborators and not to the
+      // other observer; a collaborator links to everyone else.
+      await expect.poll(() => openLinks(first), POLL).toBe(4);
+      await expect.poll(() => openLinks(owner), POLL).toBe(5);
+
+      // View-only is enforced by the RECEIVERS. Make the observer's own tab
+      // believe it is a collaborator, so it really does transmit — the worst
+      // case, an observer running modified code — then write.
+      await first.page.evaluate(() => {
+        const prov = (window as unknown as { __provider: { me: { role: string } } }).__provider;
+        prov.me = { ...prov.me, role: 'collaborator' };
+      });
+      await addNode(first, 'rogue-write');
+      expect(await hasNode(first, 'rogue-write')).toBe(true);
+      // …and push its whole document, not just that edit. An edit alone can
+      // depend on earlier observer-only writes, and Yjs parks such an update
+      // instead of applying it — which hid a disabled check from this test
+      // (negative control, 2026-12-18). The full state has no such gap.
+      await first.page.evaluate(() =>
+        (window as unknown as { __provider: { pushFullState(): void } }).__provider.pushFullState());
+
+      // Barrier: a later honest edit reaches everyone, so the links are alive
+      // and anything the rogue write was going to do has had its chance.
+      await addNode(owner, 'after-rogue');
+      for (const p of peers) await expectNode(p, 'after-rogue');
+      for (const p of peers.slice(0, 4)) expect(await hasNode(p, 'rogue-write')).toBe(false);
+      expect(await hasNode(second, 'rogue-write')).toBe(false);
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  test('when a collaborator leaves, the next observer in line is promoted and can edit', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { owner, url } = await shareFromScratch(browser);
+      peers.push(owner);
+      for (let i = 0; i < 3; i++) peers.push(await join(browser, url, 'collaborator'));
+      const first = await join(browser, url, 'observer');
+      const second = await join(browser, url, 'observer');
+      peers.push(first, second);
+      await expect(badge(second)).toContainText('#2 in line');
+
+      // The CREATOR leaves — their seat is an ordinary seat.
+      await owner.ctx.close();
+
+      await expect(badge(first)).toHaveAttribute('data-role', 'collaborator', { timeout: SYNC_BUDGET_MS });
+      await expect(badge(second)).toHaveAttribute('data-role', 'observer');
+      await expect(badge(second)).toContainText('#1 in line');
+      await expect(first.page.getByTestId('canvas-host')).toHaveAttribute('data-view-only', 'false');
+      await expect(first.page.getByTestId('member-count')).toContainText('4/4 collaborators · 1 watching');
+
+      // The promoted person's edits now land everywhere, including on the
+      // remaining observer (a link that did not exist while both watched).
+      await addNode(first, 'from-promoted');
+      for (const p of [peers[1], peers[2], peers[3], second]) await expectNode(p, 'from-promoted');
+
+      // And the room still takes newcomers at the back of the queue.
+      const late = await join(browser, url, 'observer');
+      peers.push(late);
+      await expect(badge(late)).toContainText('#2 in line');
+      await expectNode(late, 'from-promoted');
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  test('the rack outlives its creator while anyone is still in it', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { owner, url } = await shareFromScratch(browser);
+      peers.push(owner);
+      await addNode(owner, 'creators-node');
+      const guest = await join(browser, url, 'collaborator');
+      peers.push(guest);
+      await expectNode(guest, 'creators-node');
+
+      await owner.ctx.close();
+      await expect(guest.page.getByTestId('member-count')).toContainText('1/4 collaborators', { timeout: SYNC_BUDGET_MS });
+
+      const newcomer = await join(browser, url, 'collaborator');
+      peers.push(newcomer);
+      await expectNode(newcomer, 'creators-node');
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  test('a link with the wrong key, or no key, opens nothing', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { owner, url } = await shareFromScratch(browser);
+      peers.push(owner);
+      await addNode(owner, 'private-node');
+      const base = url.split('#')[0];
+
+      const wrong = await open(browser, `${base}#${'w'.repeat(43)}`);
+      peers.push(wrong);
+      await expect(wrong.page.getByTestId('share-link-problem')).toContainText('does not open this rack', { timeout: SYNC_BUDGET_MS });
+      expect(await hasNode(wrong, 'private-node')).toBe(false);
+
+      const bare = await open(browser, base);
+      peers.push(bare);
+      await expect(bare.page.getByTestId('share-link-problem')).toContainText('incomplete');
+
+      // Neither took a seat.
+      await expect(owner.page.getByTestId('member-count')).toContainText('1/4 collaborators');
+      await expect(owner.page.getByTestId('member-count')).not.toContainText('watching');
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  test('alone, a reload brings the rack back from this browser', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { owner } = await shareFromScratch(browser);
+      peers.push(owner);
+      await addNode(owner, 'survives-reload');
+      // The local replica writes asynchronously; a second edit round-trips
+      // through the same store, so by the time it is readable the first is too.
+      await expect.poll(() => hasNode(owner, 'survives-reload')).toBe(true);
+      await owner.page.reload();
+      await expect(badge(owner)).toHaveAttribute('data-role', 'collaborator', { timeout: SYNC_BUDGET_MS });
+      await expectNode(owner, 'survives-reload');
+    } finally {
+      await closeAll(peers);
+    }
+  });
+});

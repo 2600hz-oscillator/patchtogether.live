@@ -377,6 +377,7 @@ tasks:
     cmds:
       - npm test -w {{.DSP}}
       - npm test -w {{.SERVER}}
+      - npm test -w packages/signal
       - npm test -w {{.WEB}}
       - task: test:present-shell
       - task: test:desktop

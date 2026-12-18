@@ -138,7 +138,7 @@ export function onBindRackspace(listener: BindListener): () => void {
  * the same id — repeated calls are a no-op. Calling with a different id
  * destroys the previous doc + UndoManager and swaps in a new trio.
  *
- * MUST be called BEFORE attaching the HocuspocusProvider for a rackspace.
+ * MUST be called BEFORE attaching the CollabProvider for a rackspace.
  * Otherwise the existing doc's contents (left over from a prior rackspace
  * mount in the same JS context) get uploaded into the new rackspace's
  * Hocuspocus room, corrupting it for every participant.

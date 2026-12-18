@@ -9,7 +9,7 @@
 //
 //   - LOAD: bindRackspace() hands us the fresh per-rack Y.Doc; we seed it
 //     from IndexedDB immediately (milliseconds, no network), then the
-//     HocuspocusProvider attaches and the standard y-sync state-vector
+//     CollabProvider attaches and the standard y-sync state-vector
 //     handshake reconciles BOTH directions — local-ahead (offline edits
 //     from a previous session replay to the relay; see the R2 PR's
 //     reconnect-replay proof) and server-ahead (stale replica catches up).
@@ -241,6 +241,32 @@ export async function clearLocalReplica(rackspaceId: string): Promise<void> {
     await deleteDb(replicaDbName(rackspaceId));
   } catch {
     /* best-effort — a failed delete surfaces as 'corrupt' next mount */
+  }
+}
+
+/**
+ * Write a document state into the local replica of a rack that is not open.
+ * Sharing a rack uses this: the new room's first (and at that moment only)
+ * copy of the rack is the sharer's own browser, so the state is put where the
+ * shared route will look for it before anyone navigates.
+ * Resolves false when IndexedDB is unavailable or the write did not land.
+ */
+export async function seedLocalReplica(rackspaceId: string, state: Uint8Array): Promise<boolean> {
+  if (!isReplicaSupported()) return false;
+  const doc = new Y.Doc();
+  try {
+    const persistence = new IndexeddbPersistence(replicaDbName(rackspaceId), doc);
+    await withTimeout(persistence.whenSynced, SEED_TIMEOUT_MS);
+    // y-indexeddb opens its write transaction synchronously inside the update
+    // handler, and closing a database waits for open transactions, so the
+    // state is durable once destroy() resolves.
+    Y.applyUpdate(doc, state);
+    await persistence.destroy();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    doc.destroy();
   }
 }
 

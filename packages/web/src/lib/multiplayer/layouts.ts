@@ -17,7 +17,7 @@
 //   2. node.position                    ← creator's intent / default
 //   3. caller-provided fallback         ← absolute backstop
 //
-// Stage B PR B-a (already shipped) attached the HocuspocusProvider; this
+// Stage B PR B-a (already shipped) attached the CollabProvider; this
 // module adds the schema split. Without it, two clients still see each
 // other's drags as the shared `node.position` field mutates. Stage A
 // single-user behavior is preserved when `currentUserId` is undefined

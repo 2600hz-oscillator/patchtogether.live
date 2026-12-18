@@ -18,7 +18,7 @@
   // re-points the bus at the new doc without losing our subscriber.
   import { onMount } from 'svelte';
   import { useSvelteFlow } from '@xyflow/svelte';
-  import type { HocuspocusProvider } from '@hocuspocus/provider';
+  import type { CollabProvider } from '$lib/multiplayer/provider';
   import { getDefaultSnapshotBus, type PatchSnapshot } from '$lib/graph/snapshot';
   import { patch, ydoc, LOCAL_ORIGIN } from '$lib/graph/store';
   import { getMetaModuleDef } from '$lib/meta/module-registry';
@@ -33,7 +33,7 @@
   } from '$lib/cadillac/collision';
 
   interface Props {
-    provider?: HocuspocusProvider | null;
+    provider?: CollabProvider | null;
   }
 
   let { provider = null }: Props = $props();

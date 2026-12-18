@@ -41,7 +41,7 @@
 // Awareness is the right channel for this.
 
 import type * as Y from 'yjs';
-import type { HocuspocusProvider } from '@hocuspocus/provider';
+import type { CollabProvider } from '$lib/multiplayer/provider';
 import { LOCAL_ORIGIN } from '$lib/graph/store';
 import { attemptBotSpawn, clearBotSession, readBotSession } from '$lib/bot/session-lock';
 
@@ -222,7 +222,7 @@ export function computeLeader(
  * batches change events naturally, and the handler is cheap.
  */
 export function observeLeader(
-  provider: HocuspocusProvider | null | undefined,
+  provider: CollabProvider | null | undefined,
   onChange: (info: CarlLeaderInfo) => void,
 ): () => void {
   const awareness = provider?.awareness as unknown as AwarenessLike | null | undefined;
@@ -245,7 +245,7 @@ export function observeLeader(
  * tests + initial-render decisions.
  */
 export function readLeader(
-  provider: HocuspocusProvider | null | undefined,
+  provider: CollabProvider | null | undefined,
 ): CarlLeaderInfo {
   const awareness = provider?.awareness as unknown as AwarenessLike | null | undefined;
   if (!awareness) {

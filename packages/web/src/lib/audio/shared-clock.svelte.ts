@@ -1,6 +1,6 @@
 // Shared rack time comes from correlated request/response exchanges. Awareness
 // remains presence state and never contributes a clock observation.
-import type { HocuspocusProvider } from '@hocuspocus/provider';
+import type { CollabProvider } from '$lib/multiplayer/provider';
 import type * as Y from 'yjs';
 import { ClockSyncEstimator, type ClockSyncSnapshot } from '$lib/multiplayer/clock-sync';
 
@@ -35,7 +35,7 @@ const browserDeps: InternalDeps = {
   randomU32: () => Math.floor(Math.random() * 0x100000000) | 0,
 };
 export interface CreateSharedClockOptions {
-  provider: HocuspocusProvider | null;
+  provider: CollabProvider | null;
   ydoc: Y.Doc | null;
   deps?: Partial<InternalDeps>;
 }

@@ -33,9 +33,24 @@
 // no server HTML for it to change. The flag makes the stub safe; the stub does
 // the shrinking.
 //
-// The server `load` in `+page.server.ts` is UNAFFECTED — `ssr = false` disables
-// server RENDERING, not server load functions, so the rackspace lookup, its
-// 404s and its auth checks all still run on the server exactly as before.
+// THERE IS NO SERVER LOAD (since 2026-12-18). A shared rack has no account,
+// no membership and no database row: the room id is in the path, the link key
+// is in the URL fragment (which never reaches a server), and seats are handed
+// out by the rendezvous service once the page connects. `load` below only
+// shapes that into the `data` the page reads.
 export const ssr = false;
 export const csr = true;
 export const prerender = false;
+
+import type { PageLoad } from './$types';
+import { error } from '@sveltejs/kit';
+
+/** Mirrors the rendezvous service's room-id rule (packages/signal/src/room.ts). */
+const ROOM_ID = /^[A-Za-z0-9_-]{8,64}$/;
+
+export const load: PageLoad = ({ params }) => {
+  if (!ROOM_ID.test(params.id)) throw error(404, 'Not a shared rack link');
+  return {
+    rackspace: { id: params.id, maxCollaborators: 4 },
+  };
+};
