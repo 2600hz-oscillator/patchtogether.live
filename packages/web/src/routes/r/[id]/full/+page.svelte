@@ -1,12 +1,14 @@
 <script lang="ts">
-  // /r/[id]/full — friendly "rackspace is at capacity" page. Reached
-  // either via direct nav (when the loader knows the doc is full) or
-  // via client-side redirect from +page.svelte when the WS handshake
-  // returns capacity-rejected.
+  // /r/[id]/full — the room has no seat AND no place left in the watching
+  // queue. Reached by client-side redirect from +page.svelte when the
+  // rendezvous service answers `room-full`.
 
   import { page } from '$app/state';
 
   let rackspaceId = $derived(page.params.id);
+  // The link key rides along in the fragment so "Try again" is still a whole
+  // share link — without it the retry would land on "this link is incomplete".
+  let keyHash = $derived(page.url.hash);
 </script>
 
 <svelte:head>
@@ -15,14 +17,14 @@
 
 <div class="full-page">
   <div class="full-card">
-    <h1>This rackspace is full</h1>
+    <h1>This rack is full</h1>
     <p>
-      Up to 4 people can be in <code>{rackspaceId}</code> at once. Try again in a
-      minute — when someone leaves, a spot opens up.
+      Four people are editing and the line of people watching is full too. Try
+      again in a minute — when someone leaves, a place opens up.
     </p>
     <div class="actions">
-      <a class="btn primary" href="/r/{rackspaceId}">Try again</a>
-      <a class="btn" href="/dashboard">Dashboard</a>
+      <a class="btn primary" href="/r/{rackspaceId}{keyHash}" data-testid="full-try-again">Try again</a>
+      <a class="btn" href="/rack">Open your own rack</a>
     </div>
   </div>
 </div>
@@ -51,12 +53,6 @@
   .full-card p {
     color: var(--text-dim);
     font-size: 0.9rem;
-  }
-  .full-card code {
-    font-family: ui-monospace, monospace;
-    background: #14171c;
-    padding: 1px 5px;
-    border-radius: 2px;
   }
   .actions {
     display: flex;

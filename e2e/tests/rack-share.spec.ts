@@ -249,6 +249,53 @@ test.describe('@collab shared rack over WebRTC', () => {
     }
   });
 
+  test('a room with no seat and no place in line says so, and its retry link is still a whole link', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      // Fill the room without sixteen tabs: raw sockets presenting the room's
+      // real key hash, exactly as a tab's hello would.
+      const room = `full-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const key = 'k'.repeat(43);
+      const filler = await open(browser, '/favicon.ico');
+      peers.push(filler);
+      const seated = await filler.page.evaluate(async ([roomId, linkKey]) => {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`patchtogether/auth/v1\n${roomId}\n${linkKey}`));
+        const auth = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+        const sockets: WebSocket[] = [];
+        (window as unknown as { __fillers: WebSocket[] }).__fillers = sockets;
+        let welcomed = 0;
+        for (let i = 0; i < 16; i++) {
+          await new Promise<void>((resolve, reject) => {
+            const ws = new WebSocket(`ws://localhost:1236/room/${roomId}`);
+            sockets.push(ws);
+            ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: 1, id: `filler-peer-${i}-000`, secret: `filler-secret-${i}-0`, auth }));
+            ws.onmessage = (ev) => {
+              const m = JSON.parse(ev.data as string);
+              if (m.t === 'welcome') { welcomed++; resolve(); }
+              if (m.t === 'reject') reject(new Error(m.reason));
+            };
+            ws.onerror = () => reject(new Error('socket error'));
+          });
+        }
+        return welcomed;
+      }, [room, key] as const);
+      expect(seated).toBe(16);
+
+      const late = await open(browser, `/r/${room}#${key}`);
+      peers.push(late);
+      await late.page.waitForURL(new RegExp(`/r/${room}/full#${key}$`), { timeout: SYNC_BUDGET_MS });
+      await expect(late.page.getByRole('heading')).toContainText('full');
+      await expect(late.page.getByTestId('full-try-again')).toHaveAttribute('href', `/r/${room}#${key}`);
+
+      // A place opens; the retry link works as a link.
+      await filler.page.evaluate(() => (window as unknown as { __fillers: WebSocket[] }).__fillers[15].close());
+      await late.page.getByTestId('full-try-again').click();
+      await expect(badge(late)).toHaveAttribute('data-role', 'observer', { timeout: SYNC_BUDGET_MS });
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
   test('alone, a reload brings the rack back from this browser', async ({ browser }) => {
     const peers: Peer[] = [];
     try {

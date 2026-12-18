@@ -145,7 +145,7 @@
       onCapacityRejected: () => {
         // Every seat and every queue slot is taken. replaceState so Back
         // does not bounce straight into the same rejection.
-        goto(`/r/${data.rackspace.id}/full`, { replaceState: true });
+        goto(`/r/${data.rackspace.id}/full#${linkKey}`, { replaceState: true });
       },
       onAuthRejected: () => {
         // The key does not open this room. Nothing was received, so there is
