@@ -292,6 +292,10 @@ export const DUAL_MONO_LEDGER: ReadonlyMap<string, DualMonoEntry> = new Map<stri
       + 'Nobody wants two oscillators because a stereo LFO got patched into FM. '
       + '(foxy already emits its own out_l/out_r pair.)',
   }],
+  ['ridgeline', {
+    cls: 'sum',
+    why: 'FM modulates one stereo Wavecel voice bank, which already renders both channels.',
+  }],
   ['wavecel', {
     cls: 'sum',
     why: 'The audio-typed input is `fm` — modulation, not a signal path. Already '

@@ -23,8 +23,8 @@
 //   poly (polyPitchGate): 5-voice chord bus from MIDI LANE (mode='poly') /
 //     POLYSEQZ. When ANY lane is gated WAVECEL renders one wavetable voice per
 //     gated lane at that lane's pitch and SUMS them — polyphonic. The morph /
-//     spread / fold timbre is shared across all voices. Unpatched (or no gate) →
-//     the mono `pitch` path runs unchanged (back-compat).
+//     spread / fold timbre is shared across all voices. A connected bus owns
+//     the voices even when idle. Disconnect it to use mono `pitch`.
 //
 // Outputs:
 //   out_l (audio): left channel of the stereo wavetable.
@@ -39,7 +39,8 @@
 //   spread (linear 1..5, default 1): stereo voice spread (wavetable-frame width).
 //   fold (linear 0..1, default 0): wavefolder amount.
 
-import type { AudioDomainNodeHandle } from '$lib/audio/engine';
+import type { AudioModuleFactory } from '$lib/audio/engine';
+import type { ModuleNode, ParamDef } from '$lib/graph/types';
 import type { AudioModuleDef } from '$lib/audio/module-registry';
 import { patch as livePatch } from '$lib/graph/store';
 import workletUrl from '@patchtogether.live/dsp/dist/wavecel.js?url';
@@ -105,11 +106,16 @@ export interface WavecelData {
   wavetablePresetId?: string;
 }
 
-interface ResolvedFrames {
+export interface ResolvedFrames {
   frames: Float32Array[];
   label: string;
   /** Stable signature for cheap change detection in the poll loop. */
   signature: string;
+  /** A terrain source can show the original elevations before cycle conditioning. */
+  drawSurface?: (
+    ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+    width: number, height: number, morph: number, spread: number,
+  ) => void;
 }
 
 function resolveFrames(data: WavecelData | undefined): ResolvedFrames {
@@ -170,10 +176,8 @@ export const wavecelDef: AudioModuleDef = {
     // `pitch` is the fallback when nothing is patched here. Engine routes this
     // 10-channel cable to ONE worklet input (index 5) — same shape as DX7.poly.
     { id: 'poly',      type: 'polyPitchGate' },
-    // Mono TRIGGER gate for the per-voice amplitude ADSR (input 6). A level gate
-    // so note-off→release is expressible. The FIRST rising edge turns WAVECEL
-    // into a gated voice (lane-0 envelope); before any note (and when unpatched)
-    // it free-runs as a drone.
+    // A connected TRIGGER gates the mono voice from the start. The held
+    // level sustains the note and note-off releases the lane-0 envelope.
     { id: 'trigger',   type: 'gate', edge: 'gate' },
   ],
   outputs: [
@@ -339,7 +343,7 @@ export const wavecelDef: AudioModuleDef = {
       fold_cv:
         "CV that offsets the Fold control, driving the wavefolder harder or softer over time for evolving brightness (added to the knob, then clamped to 0..1).",
       poly:
-        "The polyphonic chord bus from a poly source (MIDI LANE in poly mode / POLYSEQZ): each lane carries a pitch plus a note-on/off gate, and while a lane's gate is high WAVECEL renders one wavetable voice at that lane's pitch and sums all the gated voices into the stereo output — so a held chord plays a chord. The per-voice ADSR opens on each lane's note-on and releases on its note-off. When nothing is patched here (or no lane is gated) WAVECEL falls back to the single mono PITCH path unchanged.",
+        "Patch MIDI LANE in poly mode or POLYSEQZ here. Each lane carries a pitch and gate for one voice. Its ADSR opens on note-on and releases on note-off. WAVECEL mixes the voices in stereo. With POLY connected it waits for notes and stays silent once all voices have released. Disconnect POLY to use mono PITCH and TRIG.",
       trigger:
         "A mono note GATE for the per-voice amplitude envelope: while the level is high the note is held — a rising edge starts the ADSR attack (note-on) and the falling edge starts its release (note-off) — so it is level-sensitive, not just a one-shot. PATCHING it turns WAVECEL into a gated voice: it is silent until the first gate and then follows every one. When this input (and POLY) is unpatched the amplitude env has nothing to shape and WAVECEL free-runs as a continuous drone.",
     },
@@ -385,7 +389,16 @@ export const wavecelDef: AudioModuleDef = {
     },
   },
 
-  async factory(ctx, node): Promise<AudioDomainNodeHandle> {
+  factory: wavecelFactory(resolveFrames),
+};
+
+/** Both voices share the processor registration, cable state, ADSR, stereo
+ * routing and live table changes. Only the table source and defaults vary. */
+export function wavecelFactory(
+  resolve: (data: ModuleNode['data']) => ResolvedFrames,
+  paramDefs?: readonly ParamDef[],
+): AudioModuleFactory {
+  return async (ctx, node) => {
     if (!loadedContexts.has(ctx)) {
       await ctx.audioWorklet.addModule(workletUrl);
       loadedContexts.add(ctx);
@@ -412,15 +425,14 @@ export const wavecelDef: AudioModuleDef = {
     trigSilence.start();
     trigSilence.connect(workletNode, 0, 6);
 
-    const initialData = (node.data ?? {}) as WavecelData;
-    let resolved = resolveFrames(initialData);
+    let resolved = resolve(node.data);
     workletNode.port.postMessage({
       type: 'loadWavetable',
       frames: framesToPlain(resolved.frames),
     });
 
     const params = workletNode.parameters as unknown as Map<string, AudioParam>;
-    for (const def of wavecelDef.params) {
+    for (const def of paramDefs ?? wavecelDef.params) {
       const v = (node.params ?? {})[def.id] ?? def.defaultValue;
       params.get(def.id)?.setValueAtTime(v, ctx.currentTime);
     }
@@ -487,6 +499,10 @@ export const wavecelDef: AudioModuleDef = {
         | OffscreenCanvasRenderingContext2D
         | null;
       if (!ctx2d) return;
+      if (resolved.drawSurface) {
+        resolved.drawSurface(ctx2d, canvas.width, canvas.height, pMorph.value, pSpread.value);
+        return;
+      }
       drawWave3D(ctx2d, resolved.frames, canvas.width, canvas.height, {
         activeFrame: readActiveFrame(),
       });
@@ -498,7 +514,7 @@ export const wavecelDef: AudioModuleDef = {
       if (!alive) return;
       const live = livePatch.nodes[node.id];
       if (live) {
-        const next = resolveFrames(live.data as WavecelData | undefined);
+        const next = resolve(live.data);
         if (next.signature !== resolved.signature) {
           resolved = next;
           workletNode.port.postMessage({
@@ -554,7 +570,7 @@ export const wavecelDef: AudioModuleDef = {
         workletNode.disconnect();
       },
     };
-  },
-};
+  };
+}
 
 export type { FactoryTable };

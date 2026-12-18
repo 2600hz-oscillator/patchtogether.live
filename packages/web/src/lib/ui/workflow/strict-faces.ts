@@ -2273,6 +2273,7 @@ export const STRICT_FACES: ReadonlySet<string> = new Set<string>([
   // and five of ten params are bit-inert at spawn. The rank says so; no audio
   // behaviour changed here.
   'wavecel',
+  'ridgeline',
   // THE FACEPLATE QUEUE · Q46 — the audio→video raster mapper (2026-08-20).
   //
   // ⚠ THE STOP-2 FINDING IS A PICTURE, AND NO GENERIC SEAM REACHES IT. Every

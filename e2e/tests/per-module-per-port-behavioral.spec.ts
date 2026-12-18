@@ -822,6 +822,9 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
 //   * cite which inputs each knob unlocks (so the reason is auditable)
 //   * NOT push knobs into clipping / NaN territory (test stability)
 const BEHAVIORAL_PARAMS: Record<string, Record<string, number>> = {
+  // Keep Ridgeline at steady gain across the context sequencer's rests.
+  // Otherwise the gate's RMS swing masks the change between nearby slices.
+  ridgeline: { base_vol: 1, release: 1 },
   // adsr (re-enabled, behavioral-recon #3): the `decay` + `release` CV scalers
   // are the two drivable shape inputs (gate is the dominant silent→~0.8 pass;
   // attack/sustain/retrig are per-port-exempt). At the DEFAULT decay=0.1 /
@@ -1761,7 +1764,24 @@ function pickInputSource(inputType: string, idPrefix: string): InputSource | nul
 //     against a SILENT control (trig1 unpatched → out1 = 0). A clean, dense,
 //     deterministic silent-vs-pulsing delta. (trig2 → out2 only, which the
 //     first-output sink can't see → per-port exempt; see BEHAVIORAL_SWEEP_EXEMPT.)
+// Hold +1 V throughout a capture. The default random walk can average
+// back to C4 on pitch and barely leave the same transect on spread.
+const ridgeStep: InputSource = {
+  node: { id: 'up-ridge', type: 'lfo', position: { x: 60, y: 60 }, domain: 'audio',
+    params: { rate: 0.01, shape: 2, depth: 0.5 } },
+  outPort: 'phase0', sourceType: 'cv',
+};
+
 const BEHAVIORAL_PORT_TEST_SOURCE: Record<string, InputSource> = {
+  'ridgeline.pitch': ridgeStep,
+  'ridgeline.morph_cv': ridgeStep,
+  'ridgeline.spread_cv': ridgeStep,
+  'ridgeline.fold_cv': ridgeStep,
+  'ridgeline.fm': {
+    node: { id: 'up-ridge-fm', type: 'analogVco', position: { x: 60, y: 60 }, domain: 'audio',
+      params: { tune: -12 } },
+    outPort: 'sine', sourceType: 'audio',
+  },
   // ADSR release — a TIME CV on a GATE consumer, and the generic BUGGLES walk
   // cannot expose it. Two facts about ADSR make this port structurally
   // different from a plain CV scaler:
@@ -2338,6 +2358,13 @@ function contextCvSourceFor(modType: string, portId: string): ContextCvOverride 
 // the module's ports. Keyed `<moduleType>.<testPortId>`.
 //
 const BEHAVIORAL_PORT_PARAMS: Record<string, Record<string, number>> = {
+  // Raise the carrier so the FM shift clears the mean zero-crossing
+  // threshold even when the capture starts at a different modulator phase.
+  'ridgeline.fm': { tune: 24 },
+  // At Killington row 29 the neighbours are materially different. Read
+  // one tap vs three. Give the gate test its own audible envelope.
+  'ridgeline.spread_cv': { morph: 29 / 63, spread: 1 },
+  'ridgeline.trigger': { base_vol: 0, attack: 0.02, decay: 0.01, sustain: 0.2, release: 0.05 },
   // adsr.release — the module-wide BEHAVIORAL_PARAMS keeps sustain LOW (0.2) to
   // give the DECAY scaler a big 1→0.2 excursion, but that leaves the RELEASE tail
   // (which starts FROM the sustain level) only 0.2 tall. RAISE sustain to 0.6 for

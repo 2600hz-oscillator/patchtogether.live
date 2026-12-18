@@ -63,6 +63,7 @@ export const STRICT_DOCS: ReadonlySet<string> = new Set<string>([
   'macrooscillator',
   'cube',
   'wavecel',
+  'ridgeline',
   'dx7',
   'rings',
   'wavetableVco',

@@ -83,6 +83,7 @@ moog961          sum
 rasterize        deferred
 resofilter       deferred
 reverb           dual-mono
+ridgeline        sum
 rings            deferred
 scaler           native-stereo
 spectrograph     sum

@@ -1,0 +1,10 @@
+[
+  { "id": "killington", "label": "Killington · VT", "lat": 43.6045, "lon": -72.8201, "km": 9 },
+  { "id": "stowe", "label": "Stowe · VT", "lat": 44.535, "lon": -72.808, "km": 8 },
+  { "id": "jay", "label": "Jay Peak · VT", "lat": 44.9242, "lon": -72.5256, "km": 7 },
+  { "id": "cannon", "label": "Cannon · NH", "lat": 44.1565, "lon": -71.6984, "km": 9 },
+  { "id": "sugarloaf", "label": "Sugarloaf · ME", "lat": 45.0317, "lon": -70.3133, "km": 9 },
+  { "id": "jiminy", "label": "Jiminy Peak · MA", "lat": 42.5443, "lon": -73.2862, "km": 5 },
+  { "id": "mohawk", "label": "Mohawk · CT", "lat": 41.8368, "lon": -73.3134, "km": 4 },
+  { "id": "yawgoo", "label": "Yawgoo Valley · RI", "lat": 41.5357, "lon": -71.554, "km": 2 }
+]

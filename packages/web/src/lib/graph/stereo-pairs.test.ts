@@ -123,6 +123,7 @@ pentemelodica output:out_l+out_r
 qbrt input:L+R:token output:L+R:token
 recorderbox input:audio_l+audio_r:token
 resofilter output:out_l+out_r
+ridgeline output:out_l+out_r
 ringback input:in_l+in_r:token output:out_l+out_r:token
 samsloop input:audio_l_in+audio_r_in:token
 shimmershine input:in_l+in_r output:out_l+out_r

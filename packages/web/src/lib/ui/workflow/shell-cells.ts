@@ -33,6 +33,9 @@ import { entryAccept, entryReject, type EntryParse } from '$lib/ui/controls/text
 import CartesianPadGrid from '$lib/ui/modules/cartesian/CartesianPadGrid.svelte';
 import { testHooksEnabled } from '$lib/dev/test-hooks';
 import WavecelWavetablePanel from '$lib/ui/modules/wavecel/WavecelWavetablePanel.svelte';
+import RidgelinePanel from '$lib/ui/modules/ridgeline/RidgelinePanel.svelte';
+import { selectSkiArea } from '$lib/ui/modules/ridgeline/terrain-actions';
+import { skiArea, skiAreas } from '$lib/audio/ridgeline-terrain';
 import {
   WAVECEL_WAV_ACCEPT,
   loadWavecelPreset,
@@ -1322,6 +1325,26 @@ const SHELL_CELLS: Record<string, Record<string, ShellCell>> = {
       options: () => samsloopRateOptions(),
       value: (node) => samsloopRateValue(node),
       onchange: (nodeId, value) => selectSamsloopRate(nodeId, value),
+    },
+  },
+  ridgeline: {
+    'ridgeline-profile-{n}': {
+      kind: 'panel',
+      label: 'terrain',
+      component: RidgelinePanel,
+      minWidth: 320,
+      probe: {
+        testid: 'ridgeline-profile-1',
+        action: 'click',
+        effect: { kind: 'data', key: 'profile', expect: 'changed' },
+      },
+    },
+    'ridgeline-area-{n}': {
+      kind: 'selector',
+      tag: 'ski area',
+      options: () => skiAreas,
+      value: (node) => skiArea(node?.data).id,
+      onchange: selectSkiArea,
     },
   },
   wavecel: {

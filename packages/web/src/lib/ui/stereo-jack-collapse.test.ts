@@ -266,6 +266,7 @@ pentemelodica output:out_l+out_r=OUT
 qbrt input:L+R=IN output:L+R=OUT
 recorderbox input:audio_l+audio_r=AUDIO
 resofilter output:out_l+out_r=OUT
+ridgeline output:out_l+out_r=OUT
 ringback input:in_l+in_r=IN output:out_l+out_r=OUT
 samsloop input:audio_l_in+audio_r_in=AUDIO
 shimmershine input:in_l+in_r=IN output:out_l+out_r=OUT

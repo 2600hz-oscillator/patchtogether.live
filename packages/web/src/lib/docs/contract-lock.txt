@@ -2812,6 +2812,31 @@ reverb out audio audio
 reverb param damp 0..1 linear default=0.3
 reverb param mix 0..1 linear default=0.3
 reverb param size 0..1 linear default=0.5
+ridgeline meta domain=audio
+ridgeline in fm audio
+ridgeline in fold_cv cv param=fold cvScale=linear
+ridgeline in morph_cv cv param=morph cvScale=linear
+ridgeline in pitch pitch
+ridgeline in poly polyPitchGate
+ridgeline in spread_cv cv param=spread cvScale=linear
+ridgeline in trigger gate edge=gate
+ridgeline out out_l audio
+ridgeline out out_r audio
+ridgeline out scope_out mono-video
+ridgeline out wave3d_out video
+ridgeline param attack 0.001..5 log default=0.001 unit=s
+ridgeline param base_vol 0..1 linear default=0
+ridgeline param decay 0.001..5 log default=0.1 unit=s
+ridgeline param fine -100..100 linear default=0 unit=¢
+ridgeline param fold 0..1 linear default=0
+ridgeline param morph 0..1 linear default=0.5
+ridgeline param release 0.001..5 log default=0.005 unit=s
+ridgeline param spread 1..5 linear default=3
+ridgeline param sustain 0..1 linear default=1
+ridgeline param tune -36..36 linear default=0 unit=st
+ridgeline stereo out_l+out_r
+ridgeline family ridgeline-area kind=other prefix=ridgeline-area
+ridgeline family ridgeline-profile kind=other prefix=ridgeline-profile
 ringback meta domain=audio
 ringback in feedback cv param=feedback cvScale=linear
 ringback in in_l audio
