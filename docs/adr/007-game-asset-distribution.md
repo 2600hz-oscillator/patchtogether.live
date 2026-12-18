@@ -8,7 +8,8 @@
   shareware data has **no affirmative redistribution grant**. This ADR records
   what the repository actually does and why; it does **not** assert that the
   Blood data is freely redistributable.
-- Date: 2026-08-13
+- Date: 2026-08-13. **Amended 2026-12-18** (DOOM1.WAD is now committed via
+  Git LFS — see "Amendment 2026-12-18").
 - Deciders: project owner (the decision to bundle the Blood shareware);
   this ADR documents it
 - Tags: licensing, game-modules, assets, ci
@@ -72,15 +73,16 @@ play nothing without a CD.
 Blood, non-data (carry no game IP): `blood.js`, `blood.wasm` (built from NBlood
 at a pinned commit by `build-blood-wasm.sh`), `blood-pcm-worklet.js`, `README.md`.
 
-DOOM: `DOWNLOAD_INSTRUCTIONS.md` + `doom-pcm-worklet.js`. **No `DOOM1.WAD`, no
-`doom.js`/`doom.wasm`** — the WAD is fetched by CI from a mirror and built
-locally by contributors.
+DOOM: `DOOM1.WAD` (Git LFS, 4 196 020 B, since the 2026-12-18 amendment),
+`DOWNLOAD_INSTRUCTIONS.md` + `doom-pcm-worklet.js`. **No `doom.js`/`doom.wasm`**
+— those are built by CI and by contributors locally.
 
 ### The licence position, stated without softening
 
 - **DOOM shareware (`DOOM1.WAD`)** — id Software's shareware licence
-  **explicitly permits free redistribution**. We could commit it and choose not
-  to, for a size/history reason only (~4.2 MB of binary in git history).
+  **explicitly permits free redistribution**. Until 2026-12-18 we chose not to
+  commit it, for a size/history reason only (~4.2 MB of binary in git history).
+  It is now committed via Git LFS, which keeps the bytes out of pack history.
 - **Blood shareware ("The Way of All Flesh")** — **no affirmative
   redistribution grant exists.** The IP is Warner Bros.' (via Monolith); no
   source or data was ever officially released; the 1997 shareware circulates in
@@ -99,10 +101,12 @@ had been quietly conflating the two.
 1. **One canonical answer lives here.** Every other place that used to explain
    game-asset provenance points at this ADR and stops arguing.
 
-2. **DOOM ships no game data in-repo.** `DOOM1.WAD` is fetched (CI: from the
-   Slitaz mirror pinned in `ci.yml`; contributors: per
-   `static/doom/DOWNLOAD_INSTRUCTIONS.md`). Reason: **size, not licence** — it
-   is redistributable, we just do not want 4.2 MB of binary in history.
+2. **DOOM ships the shareware `DOOM1.WAD` in-repo, via Git LFS** (amended
+   2026-12-18; it was previously fetched from a third-party mirror). CI and the
+   deploy workflows materialise it with `.github/scripts/materialize-doom-wad.sh`,
+   which verifies SHA-1 `5b2e249b9c5133ec987b3ea77596381dc0d6bc1d`. The original
+   reason for not committing it was **size, not licence**, and LFS answers the
+   size objection. See "Amendment 2026-12-18" for why this changed.
 
 3. **Blood ships the 1997 shareware subset in-repo**, exactly the files in the
    allowlist below, via Git LFS, un-ignored file-by-file in `.gitignore`. The
@@ -158,8 +162,9 @@ Classes: `shareware-data` (third-party game data we ship), `authored-data`
 | `packages/web/static/blood/blood.wasm` | engine | the NBlood WASM build (GPL-2.0 game code + BUILDLIC Build engine, aggregated at runtime — PHASE0-STATUS.md §1); carries no game IP |
 | `packages/web/static/blood/blood-pcm-worklet.js` | runtime | our AudioWorklet that de-interleaves the engine PCM ring into audio_l/audio_r; a 404 here silently kills BLOOD audio |
 | `packages/web/static/blood/README.md` | doc | what is bundled, where it came from, and the legal status; points here |
+| `packages/web/static/doom/DOOM1.WAD` | shareware-data | id Software DOOM shareware IWAD (episode 1), SHA-1 5b2e249b9c5133ec987b3ea77596381dc0d6bc1d, via Git LFS; REQUIRED — the DOOM card and GIBRIBBON's sprites load it from /doom/DOOM1.WAD |
 | `packages/web/static/doom/doom-pcm-worklet.js` | runtime | our AudioWorklet for the DOOM PCM ring; same role as the Blood one |
-| `packages/web/static/doom/DOWNLOAD_INSTRUCTIONS.md` | doc | how to obtain DOOM1.WAD + its SHA-1; the WAD itself is deliberately NOT committed |
+| `packages/web/static/doom/DOWNLOAD_INSTRUCTIONS.md` | doc | where the committed DOOM1.WAD lives, its SHA-1, how to pull it from LFS, and the dead mirrors |
 <!-- game-asset-allowlist:end -->
 
 ## Consequences
@@ -251,6 +256,36 @@ thing in question.
   the EDuke32 linking exception + attribution), which `PHASE1-STATUS.md` §5.6
   lists as still not done. This is an attribution/licence-compliance task, not a
   redistribution question, and the decision above does not dispose of it.
+
+## Amendment 2026-12-18 — DOOM1.WAD moves into Git LFS
+
+**What happened.** The WAD was downloaded at build time from a third-party
+mirror, behind an `actions/cache` key (`doom-wad-shareware-v1`). The mirrors
+died one after another — the doomgeneric raw URL, then slitaz/ibiblio (404,
+2026-09), then doomworld (403, observed 2026-12-18) — and each death was hidden
+by the cache. After the project had been idle for some months the cache was
+gone, and on 2026-12-18 the PR preview deploy for #2448 failed at the download
+step. Every workflow that bakes the WAD shared that step.
+
+**The owner ruling.** Asked on 2026-12-18 whether to commit the WAD via Git LFS
+and remove the download steps, in a separate PR, the owner replied: "yes". The
+question was put after the owner asked "so we can just put it in git-lfs?".
+
+**What changed.** `DOOM1.WAD` is committed via LFS; the bytes were verified
+against the SHA-1 every workflow had always pinned, so it is the same file CI
+used. The cache + download steps are replaced by
+`.github/scripts/materialize-doom-wad.sh`.
+
+**What this amendment does not decide.** The licence position above is the
+repository's existing reading of id Software's shareware licence and was not
+re-examined here.
+
+**Prose that disagrees with the tree.** "Consequence 2" and "Consequence 5"
+state that the repository is PUBLIC. On 2026-12-18
+`gh repo view --json visibility` returns `PRIVATE`. Those sections are left as
+written because they record what the owner was told when deciding about Blood.
+If the repository is made public again, both the Blood data and this WAD are
+cloneable by anyone.
 
 ## References
 
