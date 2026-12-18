@@ -4,7 +4,11 @@
 # sees rack data: peers exchange that directly, and the handshake payloads
 # it forwards are encrypted with a key that lives only in the share link's
 # URL fragment.
-name = "patchtogether-signal"
+#
+# One Worker per tier, deployed by .github/scripts/deploy-signal.sh alongside
+# that tier's web build. The top level is what `wrangler dev` runs locally and
+# in CI; it is never deployed.
+name = "patchtogether-signal-local"
 main = "src/worker.ts"
 compatibility_date = "2025-06-01"
 
@@ -16,14 +20,28 @@ class_name = "Room"
 tag = "v1"
 new_sqlite_classes = ["Room"]
 
+# ALLOWED_ORIGINS: which pages may open a socket. Browsers always send Origin
+# on a WebSocket handshake, so this keeps other sites from using the service;
+# it is not what protects a rack (the link key is).
+
+[env.prod]
+name = "patchtogether-signal"
+vars = { ALLOWED_ORIGINS = "https://patchtogether.live,https://www.patchtogether.live" }
+[[env.prod.durable_objects.bindings]]
+name = "ROOM"
+class_name = "Room"
+
 [env.dev]
 name = "patchtogether-signal-dev"
+vars = { ALLOWED_ORIGINS = "https://dev.patchtogether.live" }
 [[env.dev.durable_objects.bindings]]
 name = "ROOM"
 class_name = "Room"
 
+# autotest also serves every PR preview (pr-<N>.patchtogether-live-autotest.pages.dev).
 [env.autotest]
 name = "patchtogether-signal-autotest"
+vars = { ALLOWED_ORIGINS = "https://autotest.patchtogether.live,https://*.patchtogether-live-autotest.pages.dev" }
 [[env.autotest.durable_objects.bindings]]
 name = "ROOM"
 class_name = "Room"

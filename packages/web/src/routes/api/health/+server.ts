@@ -59,9 +59,15 @@ export const GET: RequestHandler = async ({ url }) => {
   // never reaches the bundle). VITE_SERVER_WS_URL points at this tier's relay;
   // VITE_APP_VERSION is the deployed web build version (see deploy.yml).
   const buildEnv = import.meta.env as Record<string, string | undefined>;
-  // Cross-tier signal: probe the relay /health so this single web endpoint
-  // reflects relay reachability too. Hard 1.5s cap; never throws.
-  const hocuspocus = await probeHocuspocus(buildEnv.VITE_SERVER_WS_URL);
+  // Cross-tier: probe the WebRTC rendezvous service's /health so this single
+  // web endpoint reflects whether people can FIND each other. Hard 1.5s cap;
+  // never throws. (The probe helper predates the service and keeps its name;
+  // it is a plain GET of <url>/health.)
+  const signal = await probeHocuspocus(buildEnv.VITE_SIGNAL_URL);
+  // The Hocuspocus relay was retired with login (owner direction 2026-12-18).
+  // The field stays so an old monitor reading it gets an explicit answer
+  // instead of a missing key; nothing is probed and it no longer drives status.
+  const hocuspocus = { ok: false, error: 'retired 2026-12-18; see deps.signal' };
 
   // REAL DB read probe (not presence-only): an information_schema lookup for the
   // `racks` table (the migration-001 marker). Replaces the old
@@ -94,7 +100,7 @@ export const GET: RequestHandler = async ({ url }) => {
     // deps.database too — see scripts/live-smoke-alert.sh).
     ok: true,
     // 'down' = a CONFIGURED DB is UNREACHABLE (a real outage); 'degraded' = the
-    // relay is down OR the DB has no `racks` table (unmigrated);
+    // rendezvous service is down OR the DB has no `racks` table (unmigrated);
     // 'healthy' = all green. A tier with NO DATABASE_URL (prod
     // before launch, a DB-less dev/e2e runner) is NOT 'down' — an absent DB
     // never drove status before, and reporting 'down' for it would false-alarm.
@@ -106,7 +112,7 @@ export const GET: RequestHandler = async ({ url }) => {
     status:
       deep && hasDb && !database.ok
         ? 'down'
-        : !hocuspocus.ok || (deep && database.ok === true && database.schema !== 'current')
+        : !signal.ok || (deep && database.ok === true && database.schema !== 'current')
           ? 'degraded'
           : 'healthy',
     version: buildEnv.VITE_APP_VERSION ?? 'unknown',
@@ -134,8 +140,8 @@ export const GET: RequestHandler = async ({ url }) => {
     },
     // Non-secret fingerprint of INVITE_SECRET for drift detection (see header).
     inviteSecretFingerprint,
-    // Downstream-dependency reachability. `hocuspocus.ok` + `database.ok`/schema
-    // drive `status` above; the live-smoke alerts on `database` too.
-    deps: { hocuspocus, database },
+    // Downstream-dependency reachability. `signal.ok` + `database.ok`/schema
+    // drive `status` above.
+    deps: { signal, hocuspocus, database },
   });
 };

@@ -254,15 +254,6 @@ export const SKIP_BUDGET = [
       + 'ships it, so an audited-lane row means GIF decode coverage went dark.',
   },
   {
-    specs: ['auth-routes.spec.ts'],
-    reason: /tier has no DATABASE_URL/,
-    lanes: [],
-    homeLane: 'e2e',
-    why:
-      'DB-reachability leg of the auth smoke. Audited lanes provision Postgres, so this firing means the '
-      + 'DB wiring broke while the job stayed green.',
-  },
-  {
     specs: ['patch-load-leak.spec.ts'],
     reason: /not measurable under vite dev/,
     lanes: [],

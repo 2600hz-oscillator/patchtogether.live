@@ -23,14 +23,13 @@ name: Daily Prod Deploy (latest fully-green main)
 #
 # Idempotent: the last-shipped SHA is recorded in the lightweight `prod-deployed`
 # git tag; if the newest fully-green SHA already equals it, the run no-ops (no
-# redundant nightly rebuild/redeploy). The relay (Fly) is redeployed ONLY when
-# packages/server/** or fly.prod.toml changed since the last ship — a relay
-# redeploy briefly drops live Yjs/WS connections, so we don't do it for a
-# web-only delta.
+# redundant nightly rebuild/redeploy). The rendezvous Worker (packages/signal)
+# ships with the web bundle in the same job; the Fly relay was retired
+# 2026-12-18.
 #
 # This is ADDITIVE to deploy.yml's existing prod path (an explicit
 # package.json version bump still ships prod immediately). Secrets reused from
-# deploy.yml: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, FLY_API_TOKEN (opt),
+# deploy.yml: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID,
 # SENTRY_AUTH_TOKEN (opt).
 
 on:
@@ -67,7 +66,6 @@ jobs:
       short: ${{ steps.scan.outputs.short }}
       found: ${{ steps.scan.outputs.found }}
       changed: ${{ steps.scan.outputs.changed }}
-      relay_changed: ${{ steps.scan.outputs.relay_changed }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -129,7 +127,6 @@ jobs:
             {
               echo "found=false"
               echo "changed=false"
-              echo "relay_changed=false"
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -148,24 +145,12 @@ jobs:
             echo "::notice::Will ship ${GREEN:0:9} (was ${LAST:0:9})."
           fi
 
-          # Relay redeploy only if its sources changed since the last ship.
-          RELAY=false
-          if [ -n "$LAST" ] && [ "$GREEN" != "$LAST" ]; then
-            if git diff --name-only "$LAST" "$GREEN" -- packages/server/ fly.prod.toml | grep -q .; then
-              RELAY=true
-            fi
-          elif [ -z "$LAST" ]; then
-            RELAY=true # first ship: bring the relay in lockstep too
-          fi
-          echo "relay_changed=$RELAY" >> "$GITHUB_OUTPUT"
-
-  # ---- Build + deploy the green SHA's web bundle after its relay ----
+  # ---- Build + deploy the green SHA's web bundle (and its rendezvous Worker) ----
   deploy-web:
     name: Deploy → patchtogether.live (web)
-    needs: [find-green, deploy-relay]
+    needs: [find-green]
     if: >-
       always()
-      && (needs.deploy-relay.result == 'success' || (needs.deploy-relay.result == 'skipped' && needs.find-green.outputs.relay_changed == 'false'))
       && needs.find-green.outputs.found == 'true'
       && needs.find-green.outputs.changed == 'true'
       && ! inputs.dry_run
@@ -198,6 +183,13 @@ jobs:
       - name: Materialize DOOM1.WAD from LFS (SHA-1 verified)
         run: bash .github/scripts/materialize-doom-wad.sh
       - run: flox activate -- task install
+      # The rendezvous Worker ships with the pages that depend on it.
+      - name: Deploy rendezvous Worker (prod)
+        id: signal
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: flox activate -- bash .github/scripts/deploy-signal.sh prod
       - name: Compute app version
         id: appver
         run: echo "v=$(jq -r .version package.json)-prod" >> "$GITHUB_OUTPUT"
@@ -212,7 +204,7 @@ jobs:
           echo "time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       - run: flox activate -- task build
         env:
-          VITE_SERVER_WS_URL: wss://patchtogether-server.fly.dev
+          VITE_SIGNAL_URL: ${{ steps.signal.outputs.url }}
           VITE_APP_VERSION: ${{ steps.appver.outputs.v }}
           VITE_BUILD_SHA: ${{ steps.buildstamp.outputs.sha }}
           VITE_BUILD_TIME: ${{ steps.buildstamp.outputs.time }}
@@ -233,32 +225,6 @@ jobs:
       # prod; this fails the ship loudly if `/` ever serves non-401.
       - name: Verify beta gate is up (prod)
         run: flox activate -- bash scripts/assert-beta-gate.sh https://www.patchtogether.live/
-
-  # ---- 3. Relay (Fly) — only when its sources changed since the last ship ----
-  deploy-relay:
-    name: Deploy relay → prod (only if changed)
-    needs: [find-green]
-    if: >-
-      needs.find-green.outputs.found == 'true'
-      && needs.find-green.outputs.changed == 'true'
-      && ! inputs.dry_run
-      && needs.find-green.outputs.relay_changed == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.find-green.outputs.sha }}
-      - uses: superfly/flyctl-actions/setup-flyctl@master
-      - name: Deploy relay (prod)
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-        run: |
-          if [ -z "$FLY_API_TOKEN" ]; then
-            echo "::error::Relay deployment requires FLY_API_TOKEN; refusing a partial release."
-            exit 1
-          fi
-          flyctl deploy --config fly.prod.toml --remote-only
 
   # ---- 4. Record the shipped SHA so tomorrow's run is idempotent ----
   record:

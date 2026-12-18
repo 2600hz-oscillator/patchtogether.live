@@ -83,7 +83,11 @@ async function closeAll(peers: Array<Peer | undefined>): Promise<void> {
 test.describe('@collab shared rack over WebRTC', () => {
   test.setTimeout(180_000);
 
-  test('a rack made privately is shared by link, and both people edit it', async ({ browser }) => {
+  // @smoke: this is the one test that also runs against a DEPLOYED tier after
+  // each deploy (`task ci:smoke:live`). There it proves the deployed pages and
+  // the deployed rendezvous Worker agree — the two tabs still sit on one
+  // runner, so it says nothing about crossing a real network.
+  test('@smoke a rack made privately is shared by link, and both people edit it', async ({ browser }) => {
     const peers: Peer[] = [];
     try {
       // The rack exists BEFORE it is shared: this node must come along.
