@@ -67,6 +67,40 @@ const openLinks = (p: Peer): Promise<number> =>
   p.page.evaluate(() => (window as unknown as { __provider: { connectedPeers: string[] } }).__provider.connectedPeers.length);
 
 /** A fresh shared rack, created the way a person does it: File → Share rack… */
+/** True once this browser's on-disk replica of the room holds a record naming
+ *  `needle`. Reads IndexedDB directly — a read transaction sees only committed
+ *  writes — and matches the id's bytes, which Yjs stores verbatim as a map key. */
+async function replicaHolds(p: Peer, needle: string): Promise<boolean> {
+  return p.page.evaluate(async (text) => {
+    const room = location.pathname.split('/')[2];
+    const db = await new Promise<IDBDatabase | null>((resolve) => {
+      const req = indexedDB.open(`pt-rack-v1-${room}`);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    });
+    if (!db) return false;
+    try {
+      if (!db.objectStoreNames.contains('updates')) return false;
+      const rows = await new Promise<unknown[]>((resolve, reject) => {
+        const req = db.transaction('updates', 'readonly').objectStore('updates').getAll();
+        req.onsuccess = () => resolve(req.result as unknown[]);
+        req.onerror = () => reject(req.error);
+      });
+      const want = new TextEncoder().encode(text);
+      return rows.some((row) => {
+        if (!(row instanceof Uint8Array)) return false;
+        outer: for (let i = 0; i + want.length <= row.length; i++) {
+          for (let j = 0; j < want.length; j++) if (row[i + j] !== want[j]) continue outer;
+          return true;
+        }
+        return false;
+      });
+    } finally {
+      db.close();
+    }
+  }, needle);
+}
+
 async function shareFromScratch(browser: Browser): Promise<{ owner: Peer; url: string }> {
   const owner = await open(browser, '/rack?seed=none');
   await owner.page.getByTestId('workflow-file-trigger').click();
@@ -301,10 +335,14 @@ test.describe('@collab shared rack over WebRTC', () => {
     try {
       const { owner } = await shareFromScratch(browser);
       peers.push(owner);
+      // Control on the instrument: it must say no before there is anything to find.
+      expect(await replicaHolds(owner, 'survives-reload')).toBe(false);
       await addNode(owner, 'survives-reload');
-      // The local replica writes asynchronously; a second edit round-trips
-      // through the same store, so by the time it is readable the first is too.
-      await expect.poll(() => hasNode(owner, 'survives-reload')).toBe(true);
+      // The local replica writes asynchronously, and a reload does not wait
+      // for it. Reloading on "the node is in memory" lost the write on a CI
+      // runner (PR #2450, first attempt of the collab job). Wait for the fact
+      // itself: a committed IndexedDB record that carries this node's id.
+      await expect.poll(() => replicaHolds(owner, 'survives-reload'), { timeout: SYNC_BUDGET_MS }).toBe(true);
       await owner.page.reload();
       await expect(badge(owner)).toHaveAttribute('data-role', 'collaborator', { timeout: SYNC_BUDGET_MS });
       await expectNode(owner, 'survives-reload');
