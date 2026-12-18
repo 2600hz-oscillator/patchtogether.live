@@ -103,16 +103,9 @@ export const OPTIONAL_RUNTIME_ASSETS: readonly OptionalRuntimeAsset[] = [
       'DOOM WASM binary, sibling of doom.js — same build script, same gitignore, fetched '
       + 'by the emscripten shim once doom.js loads.',
   },
-  {
-    staticPath: `${STATIC_ROOT}/doom/DOOM1.WAD`,
-    why:
-      'DOOM shareware game data — user-downloaded (static/doom/DOWNLOAD_INSTRUCTIONS.md), '
-      + 'gitignored. CI fetches it in build-web. Absent locally, so DOOM idles and '
-      + 'GIBRIBBON falls back to its line-art figures by design (loadWad() in '
-      + '$lib/doom/doom-runtime.ts). This is the ONLY resource that 404s across a '
-      + 'bare-spawn sweep of the whole registry — measured 2026-08-12, one module '
-      + '(gibribbon), on the dev server.',
-  },
+  // DOOM1.WAD was listed here until 2026-12-18. It is now COMMITTED via Git LFS
+  // (ADR-007), so the product is entitled to expect it and a 404 on it is a
+  // real failure, not an optional-asset miss.
 ];
 
 /** The url path the browser requests for an optional asset — DERIVED from
@@ -183,7 +176,7 @@ export function isBenign(entry: PageErrorEntry): boolean {
 
   // A message that NAMES an optional asset in its own text — e.g. DOOM's
   // "DOOM WASM not built. Run `bash …` to generate /doom/doom.js + doom.wasm."
-  // This is the `doom.js` / `DOOM1.WAD` clause the two private filters already
+  // This is the `doom.js` clause the two private filters already
   // carried; it is kept verbatim in EFFECT but re-homed onto the same named,
   // gitignore-anchored list, so it can no longer be a bare substring nobody
   // owns. It deliberately does NOT apply to `Failed to load resource`, whose

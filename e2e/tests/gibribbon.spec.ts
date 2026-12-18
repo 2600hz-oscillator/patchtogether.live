@@ -254,9 +254,8 @@ test('gibribbon: card mounts cleanly + the playfield renders the white ribbon', 
     )
     .toBeGreaterThan(50);
 
-  // Benign noise is decided in ONE place (`_page-errors.ts`): the gitignored
-  // /doom/DOOM1.WAD 404 is the named optional asset (line-art fallback by
-  // design); anything else is significant.
+  // Benign noise is decided in ONE place (`_page-errors.ts`). /doom/DOOM1.WAD
+  // is committed via Git LFS (ADR-007), so a 404 on it is significant too.
   expect(errors.significant()).toEqual([]);
 });
 
