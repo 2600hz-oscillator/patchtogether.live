@@ -109,6 +109,7 @@ export class RtcProvider {
   private _synced = false;
   private destroyed = false;
   private rejected = false;
+  private offline = false;
   private signalChain: Promise<void> = Promise.resolve();
 
   constructor(opts: RtcProviderOptions) {
@@ -189,9 +190,31 @@ export class RtcProvider {
     for (const link of this.links.values()) this.sendTo(link, message);
   }
 
+  /** Come back after disconnect(). Takes whatever seat is free now. */
   connect(): void {
-    if (this.destroyed || this.rejected || this.ws) return;
-    this.openSocket();
+    if (this.destroyed || this.rejected) return;
+    this.offline = false;
+    if (!this.ws) this.openSocket();
+  }
+
+  /** Leave the room without discarding the provider: drops the seat and every
+   *  peer link, and stays away until connect(). Local edits keep accumulating
+   *  in the document and merge on return. */
+  disconnect(): void {
+    if (this.destroyed) return;
+    this.offline = true;
+    for (const id of [...this.links.keys()]) this.dropLink(id);
+    for (const t of this.retryTimers.values()) clearTimeout(t);
+    this.retryTimers.clear();
+    if (this.wsTimer) { clearTimeout(this.wsTimer); this.wsTimer = null; }
+    if (this.keepalive) { clearInterval(this.keepalive); this.keepalive = null; }
+    const ws = this.ws;
+    this.ws = null;
+    try { ws?.close(1000, 'disconnect'); } catch { /* already closed */ }
+    this.me = null;
+    this.members = [];
+    this._synced = false;
+    this.setStatus('disconnected');
   }
 
   destroy(): void {
@@ -271,11 +294,11 @@ export class RtcProvider {
   }
 
   private scheduleReconnect(): void {
-    if (this.destroyed || this.rejected || this.wsTimer) return;
+    if (this.destroyed || this.rejected || this.offline || this.wsTimer) return;
     const delay = Math.min(8000, 250 * 2 ** this.wsBackoff++);
     this.wsTimer = setTimeout(() => {
       this.wsTimer = null;
-      if (!this.destroyed && !this.rejected && !this.ws) this.openSocket();
+      if (!this.destroyed && !this.rejected && !this.offline && !this.ws) this.openSocket();
     }, delay);
   }
 
