@@ -156,6 +156,7 @@ export const RACK_SIZE_DEFAULTS: Record<string, { size: RackSize; hp: number }> 
   // footprint for a Warren's Spectrum, it is the one it always had.
   warrensspectrum: { size: '3u', hp: 2 },
   wavecel: { size: '3u', hp: 2 }, // 398×320px
+  ridgeline: { size: '3u', hp: 2 },
   wavetableVco: { size: '1u', hp: 2 }, // 152×240px
 
   // ── meta domain ──

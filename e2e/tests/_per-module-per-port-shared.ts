@@ -1331,6 +1331,7 @@ export async function spawnSolo(
 // `ReferenceError: emitBudgetMs is not defined`.
 export const NOT_EFFECT_DESPITE_AUDIO_INPUT = new Set([
       'foxy',     // out_l/out_r ring at default tune=0
+      'ridgeline', // FM is optional. The terrain oscillator and both pictures run at spawn.
       'wavetableVco',
       'swolevco',
       // MOOG 921 VCO — a self-running oscillator: its four waveform jacks

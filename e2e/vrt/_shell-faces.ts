@@ -1486,6 +1486,7 @@ export const FACES = [
   // can consume, not a video surface on this module. It is an audio def and
   // boots into a channel column like any other audio face.
   { type: 'wavecel', pages: 3 },
+  { type: 'ridgeline', pages: 2 },
   // THE FACEPLATE QUEUE · Q46 — the audio→video raster mapper.
   //
   // `pages: 1` — the face declares no `pages` at all (four params, one honest

@@ -1144,6 +1144,43 @@ interface RawModule {
   outputs: ManifestPort[];
   params: ManifestParam[];
   stereoPairs?: [string, string][];
+  /** The def's own const name (`wavecelDef`), so another def can borrow from it. */
+  defName?: string;
+  /** Fields this def takes BY REFERENCE from another def, keyed to that def's
+   *  const name: `inputs: wavecelDef.inputs`. Resolved in a second pass, once
+   *  every file has been read. See resolveBorrows(). */
+  borrows?: Partial<Record<BorrowableField, string>>;
+}
+
+const BORROWABLE_FIELDS = ['inputs', 'outputs', 'stereoPairs'] as const;
+type BorrowableField = (typeof BORROWABLE_FIELDS)[number];
+
+/** Fill in fields a def declares as `field: otherDef.field`.
+ *
+ *  RIDGELINE is the Wavecel oscillator over a different table, and declares
+ *  that directly: `inputs: wavecelDef.inputs`, `outputs: wavecelDef.outputs`,
+ *  `stereoPairs: wavecelDef.stereoPairs`. The literal extractors see no array
+ *  there, so the doc page showed Ridgeline with no jacks at all. Copying
+ *  Wavecel's port list into the def (or into a synthesizer here) would be a
+ *  parallel list; following the reference keeps one.
+ *
+ *  ONE LEVEL ONLY, and only the same field name. A reference to a def this
+ *  pass cannot find, or a chain of them, leaves the field empty — and the
+ *  parity gates in module-manifest.test.ts compare against the live registry
+ *  def, so that fails loudly rather than dropping ports in silence. */
+function resolveBorrows(mods: readonly RawModule[]): void {
+  const byDefName = new Map<string, RawModule>();
+  for (const m of mods) if (m.defName && !m.borrows) byDefName.set(m.defName, m);
+  for (const m of mods) {
+    if (!m.borrows) continue;
+    for (const field of BORROWABLE_FIELDS) {
+      const from = m.borrows[field];
+      const source = from ? byDefName.get(from) : undefined;
+      if (!source) continue;
+      if (field === 'stereoPairs') m.stereoPairs = source.stereoPairs;
+      else m[field] = source[field];
+    }
+  }
 }
 
 /** Balance-match a MODULE-LEVEL `const NAME = [ … ]` array literal and return
@@ -1305,7 +1342,14 @@ function readModule(file: string, rawSrc: string): RawModule | null {
     // `fullSrc`, not `src`: a COMPUTED declaration spreads a module-level
     // `const CHANNELS = […]` that lives OUTSIDE the def's braces.
     stereoPairs: parseStereoPairs(src, fullSrc),
+    defName: declMatch[1],
   };
+
+  // `field: otherDef.field` — recorded here, filled in by resolveBorrows().
+  for (const field of BORROWABLE_FIELDS) {
+    const ref = new RegExp(`\\b${field}:\\s*(\\w+Def)\\.${field}\\b`).exec(src);
+    if (ref) (out.borrows ??= {})[field] = ref[1];
+  }
 
   // Inputs are computed (e.g. `inputs: INPUTS` or `inputs: buildInputs()`)
   // when the literal-array extractor returns nothing — fall back to the
@@ -1593,8 +1637,10 @@ export function buildModuleManifest(
   const modules: ManifestModule[] = [];
   const warnings: string[] = [];
 
-  for (const { file, src, domain } of entries) {
-    const m = readModule(file, src);
+  const read = entries.map((entry) => ({ ...entry, m: readModule(entry.file, entry.src) }));
+  resolveBorrows(read.flatMap(({ m }) => (m ? [m] : [])));
+
+  for (const { file, domain, m } of read) {
     if (!m) {
       warnings.push(`skipping ${file}: no module def found`);
       continue;
