@@ -68,7 +68,7 @@ concurrency:
 jobs:
   accept:
     name: promote actuals from run ${{ inputs.source_run_id }} onto ${{ inputs.ref }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       # lfs:true, persist-credentials:true, PAT-first token — identical to the

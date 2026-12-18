@@ -99,8 +99,7 @@ flox activate -- gh secret list                          # GitHub Actions secret
 | **GitHub Actions** | CI/CD pipeline + repo secrets | repo → Settings → Secrets and variables → Actions |
 | **BetterStack** (optional) | uptime/heartbeat monitoring + paging | <https://betterstack.com> (see [observability.md](observability.md)) |
 | **AWS ECR Public** | Docker image mirror for CI Postgres (avoids Docker Hub rate limits) | public read, no secret |
-| **ibiblio / distro mirror** | CI fetch of the shareware DOOM1.WAD (SHA-verified) | public, no secret |
-| **git-LFS** | tracks `.f32` ART baselines, `.png` VRT screenshots, `.wasm` assets | no separate account; uses GitHub |
+| **git-LFS** | tracks `.f32` ART baselines, `.png` VRT screenshots, `.wasm` assets, Blood shareware data, the shareware `DOOM1.WAD` | no separate account; uses GitHub |
 | **Apple Developer** | code-signing + notarization for the native shell (not yet wired) | <https://developer.apple.com/account> |
 
 **Apple signing topology** (no values, and nothing to copy into this repo): the

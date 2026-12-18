@@ -32,3 +32,7 @@ packages/dsp/wavetables/*.wav filter=lfs diff=lfs merge=lfs -text
 packages/web/static/blood/*.RFF filter=lfs diff=lfs merge=lfs -text
 packages/web/static/blood/*.ART filter=lfs diff=lfs merge=lfs -text
 packages/web/static/blood/*.DAT filter=lfs diff=lfs merge=lfs -text
+
+# Shareware DOOM1.WAD (~4.2 MB). Committed via LFS so no build depends on a
+# third-party mirror; see ADR-007 (amended 2026-12-18).
+packages/web/static/doom/DOOM1.WAD filter=lfs diff=lfs merge=lfs -text

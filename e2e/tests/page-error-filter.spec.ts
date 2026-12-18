@@ -103,7 +103,7 @@ test.describe('page-error filter: a failed resource load is DENIED unless named'
     // carries the url inline. DOOM's shim is loaded exactly that way
     // ($lib/doom/doom-runtime.ts), and it also throws a hand-written
     // "DOOM WASM not built. Run `bash …` to generate /doom/doom.js + doom.wasm."
-    // Both are the `doom.js` / `DOOM1.WAD` clause the private filters already
+    // Both are the `doom.js` clause the private filters already
     // carried — kept, but keyed on the same named list rather than on a bare
     // filename nobody owns.
     expect(isBenign({
@@ -146,7 +146,7 @@ test.describe('page-error filter: a failed resource load is DENIED unless named'
     // Commit one, rename it, or move its ignore rule, and the exemption that
     // names it fails here instead of quietly covering a resource the product is
     // now entitled to expect. (CI DOES have these files — build-web builds
-    // doom.js/doom.wasm and downloads DOOM1.WAD — so the anchor deliberately
+    // doom.js/doom.wasm — so the anchor deliberately
     // checks the ignore RULE, not the file's presence.)
     const gitignore = readFileSync(
       resolve(REPO_ROOT, 'packages', 'web', '.gitignore'),

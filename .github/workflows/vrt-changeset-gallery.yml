@@ -46,7 +46,7 @@ permissions:
 jobs:
   gallery:
     name: Build + publish VRT changeset gallery
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       # Full history so we can resolve the merge-base with the PR's base branch,

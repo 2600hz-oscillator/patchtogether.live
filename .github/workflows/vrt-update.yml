@@ -93,7 +93,7 @@ jobs:
   # ---------------------------------------------------------------------------
   capture:
     name: regenerate VRT baselines (shard ${{ matrix.shard }}/6)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       # ⚠ fail-fast MUST stay false. A shard that dies still leaves the other
       # five shards' baselines, and discarding an hour of correct rendering
@@ -444,7 +444,7 @@ jobs:
     name: commit VRT baselines
     needs: capture
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
       pushed: ${{ steps.commit.outputs.pushed }}
@@ -569,7 +569,7 @@ jobs:
   # ---------------------------------------------------------------------------
   revalidate:
     name: re-validate CI on ${{ inputs.ref }} (re-fire + VERIFY)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: collect
     if: ${{ needs.collect.outputs.pushed == 'true' }}
     # Bounds the failure; the gate is the verdict, never the clock. The loop's

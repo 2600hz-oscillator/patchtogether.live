@@ -51,7 +51,7 @@ concurrency:
 jobs:
   chaos:
     name: Chaos run against autotest
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       # No LFS: this hourly chaos run drives the bot against the LIVE deployed

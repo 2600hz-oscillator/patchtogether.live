@@ -148,9 +148,9 @@ patches applied to keep the WASM build small + portable:
 
 ## The WAD
 
-`DOOM1.WAD` (the shareware-episode game data) is **not** committed to
-this repo. The build system fetches it at runtime per-user from
-`/doom/DOOM1.WAD` (the user's browser caches it on first spawn). See
+`DOOM1.WAD` (the shareware-episode game data) is committed to this repo
+via Git LFS (ADR-007, amended 2026-12-18). The runtime fetches it per-user
+from `/doom/DOOM1.WAD` (the user's browser caches it on first spawn). See
 `packages/web/static/doom/DOWNLOAD_INSTRUCTIONS.md`. The shareware WAD
 is freely redistributable under the terms documented at
 <https://doomwiki.org/wiki/Shareware> and id Software's original

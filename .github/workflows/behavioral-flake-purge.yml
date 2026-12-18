@@ -28,7 +28,7 @@ jobs:
   # --- DSP worklets, once (verbatim from ci.yml dsp-build) ---
   dsp-build:
     name: dsp-build (Faust worklets, once)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -66,7 +66,7 @@ jobs:
   build-web:
     name: build-web (preview bundle, once)
     needs: dsp-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -107,21 +107,10 @@ jobs:
       - name: Build DOOM WASM (emcc)
         if: steps.cache-doom-wasm.outputs.cache-hit != 'true'
         run: flox activate -- bash packages/web/native/build-doom-wasm.sh
-      - name: Cache DOOM1.WAD (shareware)
-        id: cache-doom-wad
-        uses: actions/cache@v4
-        with:
-          path: packages/web/static/doom/DOOM1.WAD
-          key: doom-wad-shareware-v1
-      - name: Download DOOM1.WAD (shareware)
-        if: steps.cache-doom-wad.outputs.cache-hit != 'true'
-        run: |
-          curl -L --fail --silent --show-error --retry 3 --retry-delay 2 --retry-all-errors --connect-timeout 10 \
-            -o /tmp/shareware_doom_iwad.zip \
-            https://www.doomworld.com/3ddownloads/ports/shareware_doom_iwad.zip
-          unzip -o -j /tmp/shareware_doom_iwad.zip DOOM1.WAD -d packages/web/static/doom/
-          echo "5b2e249b9c5133ec987b3ea77596381dc0d6bc1d  packages/web/static/doom/DOOM1.WAD" \
-            | shasum -a 1 -c -
+      # DOOM1.WAD is committed via Git LFS (ADR-007). The script pulls it when
+      # the checkout skipped LFS and verifies the SHA-1 either way.
+      - name: Materialize DOOM1.WAD from LFS (SHA-1 verified)
+        run: bash .github/scripts/materialize-doom-wad.sh
       - name: Build web (preview bundle, test hooks enabled)
         env:
           VITE_E2E_HOOKS: '1'
@@ -138,7 +127,7 @@ jobs:
   behavioral-purge:
     name: behavioral-purge (shard ${{ matrix.shard }}/6 pass ${{ matrix.pass }})
     needs: [dsp-build, build-web]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false

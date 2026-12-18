@@ -51,5 +51,6 @@ shows a `"DOOM WASM not built"` overlay (see
 
 ### What about the shareware WAD?
 
-`DOOM1.WAD` is a separate ~4 MB binary not bundled here. See
-`packages/web/static/doom/DOWNLOAD_INSTRUCTIONS.md` for the one-liner.
+`DOOM1.WAD` is a separate ~4 MB binary committed via Git LFS at
+`packages/web/static/doom/DOOM1.WAD`. See
+`packages/web/static/doom/DOWNLOAD_INSTRUCTIONS.md`.

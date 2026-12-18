@@ -41,13 +41,9 @@ const WORKFLOWS = join(REPO_ROOT, '.github', 'workflows');
  * A file listed here must still CONTAIN the shape described, so a stale entry
  * cannot sit here unnoticed after the code moves on.
  */
-const EXEMPT: ReadonlyArray<{ file: string; match: string; why: string }> = [
-  {
-    file: 'Taskfile.yml',
-    match: 'if curl -fL --max-time 30',
-    why: 'local dev DOOM-WAD fetch inside an `if` with a fallback path — a failed fetch is handled, not fatal, and --max-time 30 bounds it deliberately',
-  },
-];
+// Empty since 2026-12-18: the one entry was the local dev DOOM-WAD `curl` in
+// Taskfile.yml, which went away when the WAD moved into Git LFS (ADR-007).
+const EXEMPT: ReadonlyArray<{ file: string; match: string; why: string }> = [];
 
 /**
  * Whole `curl` invocations, with their starting line number.

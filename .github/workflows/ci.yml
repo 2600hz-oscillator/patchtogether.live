@@ -137,6 +137,14 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+
+# RUNNER PIN: every job in every workflow runs on `ubuntu-24.04`, not
+# `ubuntu-latest`. On 2026-12-18 `ubuntu-latest` resolved to ubuntu-26.04 and
+# the pinned Playwright refused to install its browser ("Playwright does not
+# support chromium on ubuntu26.04-x64"), which failed every e2e, collab and
+# vrt-strict shard. The VRT baselines are also authored on this image, so
+# moving it is a deliberate baseline-affecting change, never a silent one.
+# Move the pin and Playwright together.
 jobs:
   # -----------------------------------------------------------------------
   # actionlint — lint the GitHub Actions workflow files themselves. Catches
@@ -159,7 +167,7 @@ jobs:
   # -----------------------------------------------------------------------
   actionlint:
     name: actionlint (workflow lint)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Checkout
@@ -203,7 +211,7 @@ jobs:
   # -----------------------------------------------------------------------
   lint:
     name: lint (eslint + shellcheck)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
 
     steps:
@@ -251,7 +259,7 @@ jobs:
   # -----------------------------------------------------------------------
   typecheck:
     name: typecheck
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
 
     steps:
@@ -316,7 +324,7 @@ jobs:
   # -----------------------------------------------------------------------
   unit:
     name: unit
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # ⚠ THIS IS A HUNG-JOB SAFETY CAP, NOT A PERFORMANCE GATE — and at 10 it
     # had stopped being either. Measured across eight consecutive CI runs
     # (2026-08-12): 9m32s, 9m34s, 9m49s, 9m50s, 9m31s, 6m46s … against a 10m
@@ -443,7 +451,7 @@ jobs:
   art:
     name: art
     needs: dsp-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
 
     steps:
@@ -576,7 +584,7 @@ jobs:
   build:
     name: build (production bundle)
     needs: dsp-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -716,7 +724,7 @@ jobs:
   # -----------------------------------------------------------------------
   dsp-build:
     name: dsp-build (Faust worklets, once)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -864,7 +872,7 @@ jobs:
   # -----------------------------------------------------------------------
   build-web:
     name: build-web (preview bundle, once)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     steps:
@@ -980,27 +988,10 @@ jobs:
         if: steps.cache-doom-wasm.outputs.cache-hit != 'true'
         run: flox activate -- bash packages/web/native/build-doom-wasm.sh
 
-      - name: Cache DOOM1.WAD (shareware)
-        id: cache-doom-wad
-        uses: actions/cache@v4
-        with:
-          path: packages/web/static/doom/DOOM1.WAD
-          key: doom-wad-shareware-v1
-
-      # ⚠ The old slitaz mirror (distro.ibiblio.org/slitaz/.../doom1.wad) now
-      # 404s — this step only survived on the cache key above. Doomworld ships
-      # the SAME bytes zipped (one member, DOOM1.WAD, 4196020 bytes); the SHA-1
-      # check below is what makes the mirror swap safe: same digest as before,
-      # verified 2026-09-03, and `shasum -c` fails the step loudly on mismatch.
-      - name: Download DOOM1.WAD (shareware)
-        if: steps.cache-doom-wad.outputs.cache-hit != 'true'
-        run: |
-          curl -L --fail --silent --show-error --retry 3 --retry-delay 2 --retry-all-errors --connect-timeout 10 \
-            -o /tmp/shareware_doom_iwad.zip \
-            https://www.doomworld.com/3ddownloads/ports/shareware_doom_iwad.zip
-          unzip -o -j /tmp/shareware_doom_iwad.zip DOOM1.WAD -d packages/web/static/doom/
-          echo "5b2e249b9c5133ec987b3ea77596381dc0d6bc1d  packages/web/static/doom/DOOM1.WAD" \
-            | shasum -a 1 -c -
+      # DOOM1.WAD is committed via Git LFS (ADR-007). The script pulls it when
+      # the checkout skipped LFS and verifies the SHA-1 either way.
+      - name: Materialize DOOM1.WAD from LFS (SHA-1 verified)
+        run: bash .github/scripts/materialize-doom-wad.sh
 
       # Build the web app with the e2e test hooks compiled IN (see job header).
       # dsp:build is NOT a dep of `task build:web` (only `task build`), and the
@@ -1041,7 +1032,7 @@ jobs:
   e2e:
     name: e2e (shard ${{ matrix.shard }}/12)
     needs: [dsp-build, build-web]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # ⚠ HUNG-JOB SAFETY CAP, NOT A PERFORMANCE GATE — and it has to clear the
     # --global-timeout below PLUS this job's non-Playwright overhead, or the
     # timeout can never fire and the shard dies mute (which is the whole reason
@@ -1479,7 +1470,7 @@ jobs:
     outputs:
       critical: ${{ steps.multiplayer_critical.outcome == 'success' && steps.multiplayer_audit.outcome == 'success' && 'success' || 'failure' }}
     needs: [dsp-build, build-web]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # 40 min ceiling, huge headroom: setup is ~3.2 min fixed (deps install
     # ~100s + the DOOM lockstep oracle ~56s), and the @collab playwright run is
     # ~7 min at 2 workers; serialized to 1 worker the run roughly doubles to
@@ -1593,27 +1584,10 @@ jobs:
         if: steps.cache-doom-wasm.outputs.cache-hit != 'true'
         run: flox activate -- bash packages/web/native/build-doom-wasm.sh
 
-      - name: Cache DOOM1.WAD (shareware)
-        id: cache-doom-wad
-        uses: actions/cache@v4
-        with:
-          path: packages/web/static/doom/DOOM1.WAD
-          key: doom-wad-shareware-v1
-
-      # ⚠ The old slitaz mirror (distro.ibiblio.org/slitaz/.../doom1.wad) now
-      # 404s — this step only survived on the cache key above. Doomworld ships
-      # the SAME bytes zipped (one member, DOOM1.WAD, 4196020 bytes); the SHA-1
-      # check below is what makes the mirror swap safe: same digest as before,
-      # verified 2026-09-03, and `shasum -c` fails the step loudly on mismatch.
-      - name: Download DOOM1.WAD (shareware)
-        if: steps.cache-doom-wad.outputs.cache-hit != 'true'
-        run: |
-          curl -L --fail --silent --show-error --retry 3 --retry-delay 2 --retry-all-errors --connect-timeout 10 \
-            -o /tmp/shareware_doom_iwad.zip \
-            https://www.doomworld.com/3ddownloads/ports/shareware_doom_iwad.zip
-          unzip -o -j /tmp/shareware_doom_iwad.zip DOOM1.WAD -d packages/web/static/doom/
-          echo "5b2e249b9c5133ec987b3ea77596381dc0d6bc1d  packages/web/static/doom/DOOM1.WAD" \
-            | shasum -a 1 -c -
+      # DOOM1.WAD is committed via Git LFS (ADR-007). The script pulls it when
+      # the checkout skipped LFS and verifies the SHA-1 either way.
+      - name: Materialize DOOM1.WAD from LFS (SHA-1 verified)
+        run: bash .github/scripts/materialize-doom-wad.sh
 
       - name: Emit registry manifest for E2E
         run: flox activate -- task test:emit-manifest
@@ -1762,7 +1736,7 @@ jobs:
   webgl-smoke:
     name: webgl-smoke (SwiftShader WebGL floor)
     needs: [dsp-build, build-web]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # 20, not 10 (#1854/#1917): the job's typical run is well under 10 min, but
     # the slow-runner lottery pushed it to 10m07s four times on 2026-08-19 —
     # and a job-level timeout reports as CANCELLED, which the aggregate treats
@@ -1956,7 +1930,7 @@ jobs:
   # -----------------------------------------------------------------------
   webgl-attest:
     name: webgl-attest (real-GPU attestation gate)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # 10 min, not 5 — see the ATTEST-JOB BUDGET note on the npm-cache step.
     timeout-minutes: 10
     # GATING (re-armed 2026-06-11, Phase 4): the heavy-WebGL triage campaign
@@ -2057,7 +2031,7 @@ jobs:
   behavioral-smoke:
     name: behavioral smoke (required subset)
     needs: [dsp-build, build-web]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/patchtogether_test
@@ -2209,7 +2183,7 @@ jobs:
     name: multiplayer correctness
     if: always()
     needs: collab
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Require multiplayer output acceptance
@@ -2256,7 +2230,7 @@ jobs:
     # is required through the multiplayer result job above.
     # informational-off-umbrella: collab
     needs: [actionlint, lint, typecheck, unit, dsp-build, build-web, art, build, e2e, multiplayer, webgl-smoke, webgl-attest, behavioral-smoke]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
 
     steps:
@@ -2462,7 +2436,7 @@ jobs:
   vrt-strict-shard:
     name: vrt-strict shard ${{ matrix.shard }}/${{ strategy.job-total }}
     needs: dsp-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # 15, against a prediction this file does not restate — re-derive it with
     # `node scripts/vrt-shard-plan.mjs --report <N>`, which reads the committed
     # cost artifact and prints the per-shard load and predicted job wall. The
@@ -2880,7 +2854,7 @@ jobs:
     name: vrt-strict (visual regression — strict subset)
     needs: vrt-strict-shard
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
 
     steps:
@@ -2918,7 +2892,7 @@ jobs:
     name: VRT accept gallery (review a red strict run)
     needs: vrt-strict-shard
     if: always() && github.event_name == 'pull_request' && needs.vrt-strict-shard.result == 'failure'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     permissions:
       contents: read
