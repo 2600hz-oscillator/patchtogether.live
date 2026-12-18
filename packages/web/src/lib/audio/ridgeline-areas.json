@@ -1,8 +1,12 @@
 [
   { "id": "killington", "label": "Killington · VT", "lat": 43.6045, "lon": -72.8201, "km": 9 },
-  { "id": "stowe", "label": "Stowe · VT", "lat": 44.535, "lon": -72.808, "km": 8 },
+  { "id": "stowe", "label": "Stowe · Mansfield · VT", "lat": 44.535, "lon": -72.808, "km": 8 },
+  { "id": "madriver", "label": "Mad River Glen · VT", "lat": 44.196, "lon": -72.924, "km": 5 },
+  { "id": "sugarbush-ellen", "label": "Sugarbush · Mt Ellen · VT", "lat": 44.168, "lon": -72.912, "km": 6 },
+  { "id": "sugarbush-lincoln", "label": "Sugarbush · Lincoln Peak · VT", "lat": 44.125, "lon": -72.912, "km": 6 },
   { "id": "jay", "label": "Jay Peak · VT", "lat": 44.9242, "lon": -72.5256, "km": 7 },
   { "id": "cannon", "label": "Cannon · NH", "lat": 44.1565, "lon": -71.6984, "km": 9 },
+  { "id": "tuckerman", "label": "Tuckerman Ravine · NH", "lat": 44.2625, "lon": -71.2985, "km": 4 },
   { "id": "sugarloaf", "label": "Sugarloaf · ME", "lat": 45.0317, "lon": -70.3133, "km": 9 },
   { "id": "jiminy", "label": "Jiminy Peak · MA", "lat": 42.5443, "lon": -73.2862, "km": 5 },
   { "id": "mohawk", "label": "Mohawk · CT", "lat": 41.8368, "lon": -73.3134, "km": 4 },

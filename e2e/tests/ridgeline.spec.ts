@@ -91,3 +91,32 @@ test('ridgeline dock changes the playing table, and dragging the mountain moves 
     return c && c.toDataURL() !== before;
   }, picture);
 });
+
+test('ridgeline terrain view follows Morph CV, not just the knob', async ({ page, rack, errorWatch }) => {
+  // The knob never moves in this test. If the picture changes, it is because
+  // the panel followed the modulation on the morph_cv cable.
+  await spawnPatch(page, [
+    synth, scope,
+    { id: 'lfo', type: 'lfo', position: { x: 40, y: 320 }, params: { rate: 2 } },
+  ], [
+    audio,
+    { id: 'mod', from: { nodeId: 'lfo', portId: 'phase0' }, to: { nodeId: 'ridge', portId: 'morph_cv' },
+      sourceType: 'cv', targetType: 'cv' },
+  ]);
+  await page.evaluate(() => (window as unknown as { __openDockFullView(id: string): void }).__openDockFullView('ridge'));
+  const canvas = page.locator('[data-pane-node="ridge"]').getByTestId('ridgeline-terrain');
+  await expect(canvas).toBeVisible();
+  await loadedSample(page, 'Killington · VT', null);
+  const knob = await canvas.getAttribute('aria-valuenow');
+
+  // Count distinct pictures across animation frames. One picture means the
+  // view is frozen on the knob position while the sound moves.
+  await page.waitForFunction(() => {
+    const w = window as unknown as { __ridgelinePictures?: Set<string> };
+    const c = document.querySelector<HTMLCanvasElement>('[data-pane-node="ridge"] [data-testid="ridgeline-terrain"]');
+    if (!c) return false;
+    (w.__ridgelinePictures ??= new Set()).add(c.toDataURL());
+    return w.__ridgelinePictures.size >= 4;
+  }, undefined, { polling: 'raf' });
+  await expect(canvas).toHaveAttribute('aria-valuenow', knob!);
+});
