@@ -251,7 +251,11 @@ test('scene-launch fires a slot across content lanes; scene-repeat SET cycles th
   await expect.poll(async () => (await nodeData(page, 'cp'))?.sceneLaunch?.slot ?? -1).toBe(0);
   await expect.poll(async () => (await nodeData(page, 'cp'))?.playing?.[0] ?? -1).toBe(0);
 
-  // Scene-repeat SET on scene 0 cycles ∞(absent) → 2.
+  // Scene-repeat SET on scene 0 cycles ∞(absent) → 2. The repeat counts left
+  // the launch grid for the Arrange tab's scene chain, so open that tab first.
+  const arrange = pane.getByTestId('faceplate-tab-arrange');
+  await arrange.click();
+  await expect(arrange, 'the arrange page opens').toHaveAttribute('aria-selected', 'true');
   await pane.getByTestId('clipplayer-scene-repeat-0').click();
   await expect.poll(async () => (await nodeData(page, 'cp'))?.sceneRepeats?.['0'] ?? 0).toBe(2);
 });

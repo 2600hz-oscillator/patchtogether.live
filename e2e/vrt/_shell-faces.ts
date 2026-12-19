@@ -5979,11 +5979,12 @@ export const FACES = [
   // clipplayer specs, and by `clipplayer-face-model.test.ts`.
   {
     type: 'clipplayer',
-    // FOUR bands: session (the launch grid + the scene repeats its rows are),
+    // FIVE bands since the five-tab face (2026-12-19): play (the launch grid),
+    // edit, rec (the Audio Recorder), arrange, setup. It was four — session,
     // channels, editor, playback. Unpadded — nothing is invented to reach
     // `DOCK_TAB_MIN_BANDS`.
-    pages: 4,
-    // ⚠ RAILED BY DECLARATION, THREE BANDS UNDER THE THRESHOLD, AND THE REASON
+    pages: 5,
+    // ⚠ RAILED BY DECLARATION, TWO BANDS UNDER THE THRESHOLD, AND THE REASON
     // IS NOT DENSITY. Owner P0, 2026-09-04: "we do NOT want the clip viewer
     // always visible. we want to see it when we double click on a grid cell, at
     // which point, we do not see the grid." The launcher and the piano roll are

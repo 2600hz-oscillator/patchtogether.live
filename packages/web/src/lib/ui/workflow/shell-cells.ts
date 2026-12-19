@@ -265,6 +265,12 @@ import { electraSendToDevice } from '$lib/ui/modules/electra-cell-actions';
 import { readSurfaceData, setSurfaceLocked } from '$lib/graph/control-surface';
 import { outToLaunchConnect } from '$lib/ui/modules/out-to-launch-cell-actions';
 import { timelordeFaceTap } from '$lib/ui/modules/timelorde/face-tap';
+
+/** ONE WIDTH FOR ALL FIVE CLIP PLAYER TABS: the lane grid's own width, a 35 px
+ *  label column and eight 28 px lanes with 3 px gaps (`.cpf-grid`,
+ *  _clipplayer-face.css). Every panel declares it, so the faceplate does not
+ *  change width when the tab changes. */
+const CLIPPLAYER_TAB_W = 35 + 8 * 28 + 8 * 3;
 import {
   WAVESCULPT_WAV_ACCEPT,
   loadWavesculptPreset,
@@ -2150,6 +2156,16 @@ const SHELL_CELLS: Record<string, Record<string, ShellCell>> = {
   // LANES AGAINST EACH OTHER. A single "selected lane" cell in kria's style
   // would show one badge and hide seven.
   //
+  // SINCE THE FIVE-TAB DESIGN (owner-accepted 2026-12-19) EACH PANEL ALSO
+  // CARRIES THE REST OF ITS TAB. A family's cell is the only thing a page can
+  // rank, so what used to sit in the header above the tabs now sits in the
+  // panel of the tab it belongs to: mutes and stops with the pads on Play, the
+  // audio recorder with the automation arms on Audio Recorder, the timeline
+  // and Print with the scene repeats on Arrange, the lane colours with mono /
+  // poly and the device buttons with the clock rate on Setup. The def sets
+  // `panelCaptions: false`, so each `label` below is the cell's accessible
+  // name and is not painted; it names what the panel holds.
+  //
   // ⚠ EVERY PROBE HERE FIRES ON A FRESHLY SPAWNED PLAYER WITH NO SETUP, AND
   // THAT IS WHAT DECIDED WHICH FAMILIES SURVIVED. Four of the module's ten
   // declared families are pure or conditional READOUTS — the assigned-module
@@ -2160,16 +2176,20 @@ const SHELL_CELLS: Record<string, Record<string, ShellCell>> = {
   // cell contract applies. A family that cannot be probed is a cell that cannot
   // be proven alive, which is the class this registry exists for.
   clipplayer: {
-    // THE LAUNCH GRID — 8 instrument lanes × 8 clip slots, plus the scene
-    // column and the per-lane colour header. This IS the module: its seven
-    // params are global playback settings and everything a player performs
-    // lives in `node.data`.
+    // THE PLAY TAB — the launch grid: 8 instrument lanes × 8 clip slots, the
+    // scene launch column and the lane number chips. Around the pads, in the
+    // same grid: NOW and a mute per lane above them, the stop row with stop-all
+    // in its corner under them, and the line that names the selected clip with
+    // its EDIT button. This IS the module: its seven params are global playback
+    // settings and everything a player performs lives in `node.data`.
     //
-    // ⚠ RANKED FIRST VIA `face.hero.cell` — the kria route. `module-face-lint`
-    // refuses a panel SELECTED at a lane tier (a panel declares its own
-    // minWidth; a lane knob column is 46 px), which made a panel's first legal
-    // rank SEVEN. PF-22's `laneOrder` drops `face.hero.cell` from the lane
-    // roster only, so the picture costs no lane rank and may rank first.
+    // ⚠ RANKED EIGHTH, AND THERE IS NO `face.hero`. `module-face-lint` refuses a
+    // panel SELECTED at a lane tier (a panel declares its own minWidth; a lane
+    // knob column is 46 px), and the plate selects six, so a panel's first
+    // legal rank is SEVEN. This face shipped with the grid promoted through
+    // `face.hero.cell`; the hero was removed with the owner's 2026-09-04
+    // instruction that made the face tabbed (see the def), because a hero
+    // paints above every tab.
     //
     // ⚠ THE PROBE CLICKS AN EMPTY PAD, WHICH IS THE ONE GESTURE GUARANTEED TO
     // WRITE. `launchPad` on an empty slot CREATES the clip and arms the lane
@@ -2180,11 +2200,9 @@ const SHELL_CELLS: Record<string, Record<string, ShellCell>> = {
     // than read once; the sweep polls by construction.
     'clipplayer-pad-{n}': {
       kind: 'panel',
-      label: 'the launch grid',
+      label: 'launch grid, mutes and stops',
       component: ClipplayerLaunchPanel,
-      // Eight 28 px pads, seven 3 px gaps, the 14 px scene column and the
-      // plate's own padding. Width EARNED by a picture-you-play.
-      minWidth: 280,
+      minWidth: CLIPPLAYER_TAB_W,
       probe: {
         testid: 'clipplayer-pad-0',
         action: 'click',
@@ -2192,9 +2210,11 @@ const SHELL_CELLS: Record<string, Record<string, ShellCell>> = {
       },
     },
 
-    // THE PIANO ROLL — the note editor for whichever clip the launch grid has
-    // open, plus the clip-scoped gestures (length, scale, div, swing, double,
-    // custom scale) that operate on it.
+    // THE EDIT TAB — the piano roll for the selected clip, under the clip bar
+    // (‹ › to step through the lane's slots, NOW and QUEUE) and the clip tools
+    // (scale, length, ×2, DIV, swing, VEL, the custom scale). When the clip
+    // holds a take, its waveform and the NOTES / AUDIO TAKE choice follow the
+    // roll; CLR AUTO and EMPTY CLIP are at the bottom.
     //
     // ⚠ THE PROBE CLICKS A CELL AND IT WORKS IN BOTH STATES, which is the
     // ordering hazard this had to be designed around: the sweep drives every
@@ -2206,11 +2226,11 @@ const SHELL_CELLS: Record<string, Record<string, ShellCell>> = {
     // of what ran before it.
     'clipplayer-cell-{n}': {
       kind: 'panel',
-      label: 'the note editor',
+      label: 'clip editor: notes and audio take',
       component: ClipplayerNotePanel,
-      // 16 steps at 15 px with 2 px gaps is the DEFAULT clip; a longer clip
-      // scrolls inside the panel rather than widening the faceplate.
-      minWidth: 300,
+      // 16 steps at 15 px with 2 px gaps is the DEFAULT clip (270 px); a longer
+      // clip scrolls inside the panel rather than widening the faceplate.
+      minWidth: CLIPPLAYER_TAB_W,
       probe: {
         testid: 'clipplayer-cell-0-0',
         action: 'click',
@@ -2220,34 +2240,43 @@ const SHELL_CELLS: Record<string, Record<string, ShellCell>> = {
 
     // ── THE FOUR EIGHT-WIDE ROWS. Each is one declared family, each paints all
     // eight members, and each probe drives member 0 and watches the array that
-    // member writes.
+    // member writes. Two are on Setup, one on Audio Recorder, one on Arrange.
+    //
+    // SETUP, FIRST PANEL — the lane colours and the MONO / POLY row.
     'clipplayer-mono-{n}': {
       kind: 'panel',
-      label: 'mono / poly',
+      label: 'lane colour and mono / poly',
       component: ClipplayerMonoPanel,
-      minWidth: 248, // 8 × 28 px + 7 × 3 px
+      minWidth: CLIPPLAYER_TAB_W,
       probe: {
         testid: 'clipplayer-mono-0',
         action: 'click',
         effect: { kind: 'data', key: 'mono', expect: 'changed' },
       },
     },
+    // SETUP, SECOND PANEL — the RATE row (click to cycle up, shift- or
+    // right-click to cycle down) and the devices card under it: MONOME GRID and
+    // RESET.
     'clipplayer-rate-{n}': {
       kind: 'panel',
-      label: 'clock rate',
+      label: 'lane clock rate and devices',
       component: ClipplayerRatePanel,
-      minWidth: 248,
+      minWidth: CLIPPLAYER_TAB_W,
       probe: {
         testid: 'clipplayer-rate-0',
         action: 'click',
         effect: { kind: 'data', key: 'rate', expect: 'changed' },
       },
     },
+    // THE AUDIO RECORDER TAB — the audio recorder first (the CLIP target row,
+    // the AUDIO arm and LENGTH per lane, the replace question and the status
+    // line), then the automation recorder card: this family's eight arms, its
+    // three lamps and RESUME.
     'clipplayer-auto-arm-{n}': {
       kind: 'panel',
-      label: 'automation arm',
+      label: 'audio recorder and automation recorder',
       component: ClipplayerArmPanel,
-      minWidth: 248,
+      minWidth: CLIPPLAYER_TAB_W,
       // Arming writes ONE KEY of `automation.lanes` (per-key set/delete, so two
       // peers arming different lanes merge) — which is what the probe must
       // watch, not `automation` as a whole.
@@ -2257,11 +2286,14 @@ const SHELL_CELLS: Record<string, Record<string, ShellCell>> = {
         effect: { kind: 'data', key: 'automation.lanes', expect: 'changed' },
       },
     },
+    // THE ARRANGE TAB — PLAYS FROM, REPLACE / OVERDUB, SNAP and the inline
+    // timeline with FULL EDITOR, then the scene chain card that holds this
+    // family's eight repeat counts, then the collapsed Print section.
     'clipplayer-scene-repeat-{n}': {
       kind: 'panel',
-      label: 'scene repeats',
+      label: 'arrangement, scene chain and print',
       component: ClipplayerScenePanel,
-      minWidth: 248,
+      minWidth: CLIPPLAYER_TAB_W,
       // ⚠ THIS CELL EXISTS ONLY BECAUSE THE DEF'S PROSE WAS RE-READ AGAINST THE
       // CARD. `docs.controls` still called the flair "a small read-only ×N"
       // whose count is "SET on a Launchpad", card editing "a follow-up" — and

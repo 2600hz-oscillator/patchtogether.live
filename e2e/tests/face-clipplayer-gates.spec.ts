@@ -118,7 +118,7 @@ test('Shift-click ties selected notes into a solid, audible held bar', async ({ 
   const tile = page.locator('.svelte-flow__node[data-id="cp"] [data-testid="module-shell"]');
   await tile.getByTestId('shell-open-dock').click();
   const pane = page.locator('[data-testid="dock-fullview-pane"][data-pane-node="cp"]');
-  await pane.getByTestId('faceplate-tab-editor').click();
+  await pane.getByTestId('faceplate-tab-edit').click();
   const roll = pane.getByTestId('clipplayer-pianoroll');
   const cell = (step: number) => roll.getByTestId(`clipplayer-cell-28-${step}`);
   await cell(2).click();

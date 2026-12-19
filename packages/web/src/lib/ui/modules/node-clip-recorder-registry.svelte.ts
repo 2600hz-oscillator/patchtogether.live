@@ -665,7 +665,7 @@ export class NodeClipRecorderRegistry {
     }
     const priorTake = readClipAudio(data, clipIndex(slot, lane));
     if (request && priorTake?.mediaId !== request.replaceMediaId) {
-      this.#refuse(entry, lane, 'the clip’s audio layer changed; confirm Replace take again');
+      this.#refuse(entry, lane, 'the clip’s audio layer changed; confirm the replacement again');
       return false;
     }
     // ⚠ ARMING NO LONGER STARTS THE TRANSPORT (clause 4). It used to

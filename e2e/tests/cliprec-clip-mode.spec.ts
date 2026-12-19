@@ -30,6 +30,11 @@ const SILENCE_MS = SILENCE_POLL_MS + SILENCE_CONFIRM_MS;
  *  whole wall and blames the next line. */
 const UI_MS = 5_000;
 
+/** The five-tab face put the slot stepper, the record arm and the take on
+ *  three different pages, so the journey now also makes up to six tab switches
+ *  and seven ‹ › presses — each one click and one state wait. */
+const NAV_GESTURES = 13;
+
 const TEST_BUDGET_MS =
   2 * BOOT_MS +
   PANE_MS +
@@ -41,7 +46,8 @@ const TEST_BUDGET_MS =
   4 * STATE_MS +
   4 * AUDIBLE_MS +
   3 * SILENCE_MS +
-  10 * UI_MS;
+  10 * UI_MS +
+  NAV_GESTURES * (UI_MS + STATE_MS);
 
 const TL = 'tl1';
 const OSC = 'osc1';
@@ -138,13 +144,48 @@ async function openLauncher(page: Page): Promise<void> {
     .getByTestId('dock-full-view')
     .locator(`[data-testid="module-shell"][data-shell-tier="dock"][data-shell-node="${CP}"]`);
   await expect(dockShell).toBeVisible({ timeout: UI_MS });
+  await showTab(page, 'play');
+}
+
+/** Select one page of the launcher's railed face. The launch grid is on
+ *  `play`, the slot stepper and the take on `edit`, the per-lane record arm on
+ *  `rec` (the Audio Recorder tab); an unselected page is `display:none`.
+ *  `aria-selected` is the state the page swap commits. */
+async function showTab(page: Page, id: 'play' | 'edit' | 'rec'): Promise<void> {
   const tab = page
     .locator(`[data-testid="dock-fullview-pane"][data-pane-node="${CP}"]`)
-    .getByTestId('faceplate-tab-session');
+    .getByTestId(`faceplate-tab-${id}`);
   await tab.click({ timeout: UI_MS });
-  await expect(tab, 'the session page opens').toHaveAttribute('aria-selected', 'true', {
+  await expect(tab, `the ${id} page opens`).toHaveAttribute('aria-selected', 'true', {
     timeout: STATE_MS,
   });
+}
+
+/** Aim lane 1 at `slot` WITHOUT launching or creating anything: the Edit tab's
+ *  ‹ › step the selected clip through its lane, one slot per press.
+ *
+ *  They replaced the "Inspect slot" dropdown this journey used. A pad click is
+ *  not a substitute here: it also launches (and stops a clip that is already
+ *  playing, or creates one in an empty slot), and this journey asserts that
+ *  nothing but the target clip ever exists. */
+async function selectSlot(page: Page, slot: number): Promise<void> {
+  await showTab(page, 'edit');
+  const id = page.getByTestId(`clipplayer-edit-id-${CP}`);
+  await expect(id, 'the stepper is on lane 1').toHaveAttribute('data-lane', '0', { timeout: STATE_MS });
+  for (let presses = 0; presses < 8; presses++) {
+    const cur = Number(await id.getAttribute('data-slot', { timeout: UI_MS }));
+    if (cur === slot) return;
+    const forward = cur < slot;
+    await page
+      .getByTestId(`clipplayer-edit-${forward ? 'next' : 'prev'}-${CP}`)
+      .click({ timeout: UI_MS });
+    await expect(id, 'one press moves one slot').toHaveAttribute(
+      'data-slot',
+      String(cur + (forward ? 1 : -1)),
+      { timeout: STATE_MS },
+    );
+  }
+  throw new Error(`the slot stepper never reached slot ${slot}`);
 }
 
 type CaptureSurface = 'screen' | 'push' | 'launchpad' | 'pair';
@@ -225,15 +266,19 @@ for (const surface of ['screen', 'push', 'launchpad', 'pair'] as const) {
       w.__ydoc.transact(() => { w.__patch.nodes[id]!.data = { sv: 2, clips: { [String(index)]: notes }, auto: { [String(index)]: auto }, playing: [slot, null, null, null, null, null, null, null] }; });
     }, { id: CP, index: TARGET_INDEX, slot: TARGET_SLOT, notes, auto });
     await openLauncher(page);
-    if (surface === 'screen') await page.getByRole('combobox', { name: 'Inspect slot' }).selectOption({ value: String(TARGET_SLOT) });
+    // The "Inspect slot" dropdown is gone: the slot is picked with the Edit
+    // tab's ‹ › stepper, and the arm is on the Audio Recorder tab.
+    if (surface === 'screen') await selectSlot(page, TARGET_SLOT);
     else await hardwareAudio(page, surface, 'select');
+    await showTab(page, 'rec');
     const arm = page.getByTestId('clipplayer-rec-arm-0');
     if (surface === 'screen') await arm.click();
     else await hardwareAudio(page, surface, 'arm');
     await expect(arm).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('combobox', { name: 'Inspect slot' }).selectOption({ value: '5' });
+    await selectSlot(page, 5);
     expect(((await readData(page, CP)).recRequest as Record<string, {slot: number}>)['0']?.slot).toBe(TARGET_SLOT);
-    await page.getByRole('combobox', { name: 'Inspect slot' }).selectOption({ value: String(TARGET_SLOT) });
+    // Back on the target, and on the Edit tab, where the take will appear.
+    await selectSlot(page, TARGET_SLOT);
     await expectSilence(page, 'stopped transport');
     expect((await readData(page, CP)).audio ?? {}).toEqual({});
     expect((await readClipAt(page, TARGET_INDEX))?.kind).toBe('note');
@@ -287,12 +332,18 @@ for (const surface of ['screen', 'push', 'launchpad', 'pair'] as const) {
     expect((await take())?.mediaId).toBe(recorded.mediaId);
     if (surface === 'screen') await page.locator('[data-testid="clipplayer-source-recorded"]:visible').click();
     else await hardwareAudio(page, surface, 'source');
+    // The pad is on the Play tab; double-clicking it opens the Edit tab.
+    await showTab(page, 'play');
     await pad.dblclick();
     await expect(page.locator('.waveform[data-media-state="ready"]')).toBeVisible({ timeout: STATE_MS });
     await expect(page.locator('[data-testid="clipplayer-audio-panel"]:visible')).toHaveAttribute('data-clip-kind', 'note');
-    await page.locator('[data-testid="clipplayer-replace-take"]:visible').click();
-    expect((await readData(page, CP)).recArm).toEqual({ '0': false });
+    // REPLACE TAKE… is gone: pressing the lane's own arm on a clip that holds a
+    // take asks first, and arms nothing until the answer.
+    await showTab(page, 'rec');
+    await arm.click({ timeout: UI_MS });
     await expect(page.getByTestId('clipplayer-confirm-replace')).toBeVisible();
+    expect((await readData(page, CP)).recArm).toEqual({ '0': false });
+    await expect(arm, 'asking is not arming').toHaveAttribute('aria-pressed', 'false');
     await page.getByRole('button', { name: 'CANCEL', exact: true }).click();
     await page.getByTestId('dock-full-view').screenshot({ path: testInfo.outputPath('note-and-audio-layers.png') });
     expect(errors).toEqual([]);

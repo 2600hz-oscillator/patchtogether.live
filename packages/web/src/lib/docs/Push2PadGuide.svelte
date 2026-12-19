@@ -86,7 +86,7 @@
     <p>Enter LENGTH from the CLIP right column or the SHIFT GRID tools. Top row selects the ending 16-step block; the next two rows select its exact step 1–16. The top right-column button exits. Notes beyond a shortened end remain stored. A clip can contain up to 128 steps.</p>
   {:else}
     <h3>Arranger view is reserved</h3>
-    <p>The ARRANGER view button currently selects a blank reserved pad page. To record clip launches, use CONTROL’s REC and SES/ARR controls. To edit or overdub that launch log, use Clip Player’s on-screen ARR controls. Printed SONG is a separate note-recording workflow on screen. See <a href="/docs/modules/clipplayer#song">Song versus arrangement</a>.</p>
+    <p>The ARRANGER view button currently selects a blank reserved pad page. To record clip launches, use CONTROL’s REC and SES/ARR controls. To edit or overdub that launch log, use the Arrange tab of Clip Player on screen. Print, on the same tab, is a separate note-recording workflow. See <a href="/docs/modules/clipplayer#song">Arrange or Print</a>.</p>
   {/if}
   <p class="scope">LEGEND documents the two button rows, including their SHIFT layers. It does not label the pad matrix, encoder assignments, probability pages, copy/paste targets or GRID-held repeat selector; those gestures are documented above.</p>
 </section>

@@ -412,6 +412,40 @@
   box-shadow: 0 0 8px var(--domain);
 }
 
+/* ---- TAB RAIL, FITTED (`face.tabRail: 'fit'`, per face) ----
+ *
+ * The default rail above pads every tab 15 px a side, so a few long labels make
+ * a rail wider than the module's own controls, and the rail then sets the width
+ * of the whole faceplate (the limiter the #1794 note further up this file
+ * measured and left filed). A face that declares `tabRail: 'fit'` gets this
+ * instead:
+ *
+ *   - tabs keep only the padding a label needs, so the rail is as narrow as its
+ *     labels allow and the CONTROLS decide the faceplate's width;
+ *   - `flex: 1 0 auto` then shares whatever width the controls did claim, so the
+ *     row always ends where the faceplate ends;
+ *   - a tab never shrinks below its label (`0` shrink, `nowrap` from `.tab`), so
+ *     a label is never clipped. A pane squeezed narrower than the labels
+ *     themselves scrolls the rail sideways, as the default rail does.
+ *
+ * Nothing here is keyed to a module, and no selector touches `.faceplate-body`:
+ * the faceplate is still exactly as wide as its content
+ * (`face-width-source.test.ts`). A face that does not opt in never gets the
+ * `data-rail` attribute (`dockTabRailFit`), so none of these rules can reach
+ * it. */
+.dock-faceplate .tabrail[data-rail='fit'] {
+  gap: 2px;
+  padding: 9px 6px 0;
+}
+.dock-faceplate .tabrail[data-rail='fit'] .tab {
+  flex: 1 0 auto;
+  padding: 8px 4px 10px;
+}
+.dock-faceplate .tabrail[data-rail='fit'] .tab.on::after {
+  left: 6px;
+  right: 6px;
+}
+
 /* ---- PAGE grid: the editor, full width ----
    ⚠ ONE COLUMN, unconditionally. The `.has-sidebar` modifier, the `.sidebar`
    column and its `.side-h` heading are DELETED (2026-08-19): the owner refused

@@ -26,17 +26,18 @@ test.fixme('clip player: per-lane MONO toggle flips data + replaces-on-add in th
   const card = page.locator('.svelte-flow__node:has([data-shell-type="clipplayer"])');
   await expect(card).toHaveCount(1);
 
-  // Lane 0 starts POLY (button reads "∑" — the glyph replaced a stale "5" that
-  // named a poly width the cable has not had for a long time; the ARIA label
-  // stays as words, since "∑" tells a screen reader nothing).
+  // Lane 0 starts POLY. The button reads the word since the five-tab face (it
+  // read "∑", and "1" for mono, before); the ARIA label was always words. Only
+  // these two strings were updated while parked: the button is on the Setup tab
+  // now, and this body still has to be re-pointed at the dock when it returns.
   const mono0 = page.getByTestId('clipplayer-mono-0');
-  await expect(mono0).toHaveText('∑');
+  await expect(mono0).toHaveText('POLY');
   await expect(mono0).toHaveAttribute('aria-pressed', 'false');
   await expect(mono0).toHaveAttribute('aria-label', 'channel 1 poly');
 
-  // Toggle → MONO (button reads "1", flag synced).
+  // Toggle → MONO (button reads "MONO", flag synced).
   await mono0.click();
-  await expect(mono0).toHaveText('1');
+  await expect(mono0).toHaveText('MONO');
   await expect(mono0).toHaveAttribute('aria-pressed', 'true');
   await expect(mono0).toHaveAttribute('aria-label', 'channel 1 mono');
   const monoFlag = await page.evaluate(

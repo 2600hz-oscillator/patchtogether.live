@@ -65,12 +65,12 @@ async function clipNotes(page: Page, id: string, slot = '0'): Promise<number[]> 
 
 /** Bind a clip by double-clicking its PAD, returning to the grid band first.
  *
- *  The pad dblclick is what moves the railed face to `editor`, so a second bind
- *  has to come back to `session` before the pads exist to click. */
+ *  The pad dblclick is what moves the railed face to `edit`, so a second bind
+ *  has to come back to `play` before the pads exist to click. */
 async function bindPad(page: Page, dock: import('@playwright/test').Locator, idx: number) {
-  const tab = dock.getByTestId('faceplate-tab-session');
+  const tab = dock.getByTestId('faceplate-tab-play');
   await tab.click();
-  await expect(tab, 'the session page opens').toHaveAttribute('aria-selected', 'true');
+  await expect(tab, 'the play page opens').toHaveAttribute('aria-selected', 'true');
   await dock.locator(`[data-clip="${idx}"]`).dblclick();
   await expect(page.getByTestId('clipplayer-pianoroll')).toBeVisible();
 }
@@ -82,16 +82,16 @@ async function openDock(page: Page) {
   const dock = page.getByTestId('dock-full-view');
   await expect(dock).toBeVisible();
   // ⚠ SELECT THE BAND THE PADS ARE ON. The face is RAILED (`face.tabbed`, owner
-  // P0 2026-09-04) and renders exactly ONE band: the launch grid is `session`,
-  // the piano roll is `editor`. An unselected band is `display:none`, so a
+  // P0 2026-09-04) and renders exactly ONE band: the launch grid is `play`,
+  // the piano roll is `edit`. An unselected band is `display:none`, so a
   // `[data-clip]` locator resolves a real element with a 0×0 box and the
   // dblclick every caller starts with times out instead of failing on a missing
   // selector. Every test in this file opens with a pad, so the page is selected
   // here rather than repeated per test; the pad dblclick then moves the face to
-  // `editor` itself, which is the product's own gesture.
-  const tab = dock.getByTestId('faceplate-tab-session');
+  // `edit` itself, which is the product's own gesture.
+  const tab = dock.getByTestId('faceplate-tab-play');
   await tab.click();
-  await expect(tab, 'the session page opens').toHaveAttribute('aria-selected', 'true');
+  await expect(tab, 'the play page opens').toHaveAttribute('aria-selected', 'true');
   return dock;
 }
 
@@ -206,7 +206,7 @@ test('custom scale is PER LANE — applying it on lane 0 leaves lane 1 on the fu
 
   // Bind LANE 1's clip (index = lane*SCENE_STRIDE). Switching lanes means
   // returning to the GRID band first: the pad dblclick above moved the face to
-  // `editor`, which is the product's own gesture, so the pads are no longer
+  // `edit`, which is the product's own gesture, so the pads are no longer
   // rendered. (This comment used to read "on the face the grid is always on
   // screen" — true of the card, not of the railed face.)
   await bindPad(page, dock, 64);

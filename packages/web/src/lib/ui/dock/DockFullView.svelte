@@ -49,7 +49,7 @@
   import { getMetaModuleDef } from '$lib/meta/module-registry';
   import { domainClassForDef, type ShellDefLike } from '$lib/ui/workflow/module-shell-model';
   import { dockFacePlan, type FaceDefLike } from '$lib/ui/workflow/curated-face';
-  import { activeDockTab, dockTabPlan } from '$lib/ui/workflow/dock-tabs-model';
+  import { activeDockTab, dockTabPlan, dockTabRailFit } from '$lib/ui/workflow/dock-tabs-model';
   import { faceTabRequest, requestFaceTab } from '$lib/ui/workflow/face-tab-request.svelte';
   import {
     faceHasAnnotations,
@@ -171,6 +171,14 @@
   // — the clip player's double-click-a-pad-to-edit-it, the gesture its legacy
   // card has always had. See `face-tab-request.svelte.ts` for the argument.
   let activeTab = $derived(tabs ? activeDockTab(tabs, faceTabRequest(node.id)) : undefined);
+  /** `face.tabRail: 'fit'` — one row of tabs sharing the faceplate's width. The
+   *  rail markup is the same either way; this only adds `data-rail="fit"`, and
+   *  only to a rail that `dockTabPlan` said to paint. An ATTRIBUTE rather than
+   *  a `class:` directive on purpose: a directive makes Svelte write the class
+   *  attribute at runtime, which reorders the attributes of every rail, and
+   *  an undefined attribute is simply absent, so every other face's rail is
+   *  the same markup byte for byte. */
+  let railFit = $derived(dockTabRailFit(tabs, def as FaceplateDefLike | undefined));
 
   // ── PF-20: THE CONTEXT SIDEBAR — DELETED, 2026-08-19 ────────────────────
   //
@@ -218,7 +226,7 @@
 </script>
 
 {#snippet tabRail()}
-          <div class="tabrail" role="tablist" data-testid="faceplate-tabrail">
+          <div class="tabrail" role="tablist" data-testid="faceplate-tabrail" data-rail={railFit ? 'fit' : undefined}>
             {#if tabs}
               {#each tabs as t (t.id)}
                 <!-- `id` + `aria-controls` are the half of the tabs pattern

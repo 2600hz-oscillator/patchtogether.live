@@ -30,7 +30,8 @@
 //   4. SCREEN-touch suspends only the grabbed param until RELEASE.
 //   5. Hold-last-value on stop (param-jump policy).
 //   6. MIDI-twist suspends via the SAME seam; CC-idle resumes.
-//   7. The 🟡🟡🔴🔴 countdown flashes the recording lane's ◉ while armed.
+//   7. The WRITING lamp is lit for as long as a lane records (it replaced the
+//      🟡🟡🔴🔴 countdown, which the five-tab face retired).
 //   8. Scene-duplicate carries the automation (Launchpad copy/paste).
 //   9. LAUNCHPAD per-lane arm: HOLD SHIFT + top-row toggles a lane; HOLD SHIFT +
 //      the pad below SHFT toggles lane 8; the card ◉ mirrors the same synced state.
@@ -319,54 +320,71 @@ async function isLaneArmed(page: Page, lane: number): Promise<boolean> {
   }, lane);
 }
 
-/** Lane 0's ◉ arm button live countdown colour ('yellow' | 'red' | null) — the
- *  card mirror of the published per-lane render state (its cd-* classes). */
-async function countdownLampLit(page: Page): Promise<'1' | '0' | null> {
+/** The Audio Recorder tab's WRITING lamp ('1' lit | '0' dark | null missing).
+ *  It replaced the deck's REC countdown lamp in the five-tab face: lit for as
+ *  long as a lane writes automation, where the old lamp lit only on the last
+ *  four beats before a wrap. Read off the attribute, so the tab it sits on does
+ *  not have to be the one showing. */
+async function writingLampLit(page: Page): Promise<'1' | '0' | null> {
   return page.evaluate((id) => {
-    const lamp = document.querySelector(`[data-testid="clipplayer-auto-countdown-${id}"]`);
+    const lamp = document.querySelector(`[data-testid="clipplayer-auto-writing-${id}"]`);
     return (lamp?.getAttribute('data-lit') as '1' | '0' | null) ?? null;
   }, CP);
 }
 
-/** Observe the rendered lamp inside the page until it changes twice. The old
- *  Playwright-side sampler missed transitions under CI load (main run
- *  35246510753 saw only 01 in 9.5s). A MutationObserver sees every committed
- *  data-lit change without competing CDP round trips. Time bounds failure;
- *  the actual transitions define success. A stuck lamp cannot pass. */
-async function collectCountdown(page: Page): Promise<{
-  seq: Array<'1' | '0'>; samples: number; elapsedMs: number;
-}> {
-  return page.evaluate((id) => new Promise<{
-    seq: Array<'1' | '0'>; samples: number; elapsedMs: number;
-  }>((resolve, reject) => {
-    const lamp = document.querySelector(`[data-testid="clipplayer-auto-countdown-${id}"]`);
-    if (!lamp) { reject(new Error('REC countdown lamp is missing; zero samples')); return; }
-    const seq: Array<'1' | '0'> = [];
-    const start = performance.now();
-    let samples = 0;
-    const observer = new MutationObserver(sample);
-    const timeout = setTimeout(() => finish(false), 12_000);
-    function finish(pulsed: boolean): void {
-      observer.disconnect();
-      clearTimeout(timeout);
-      const elapsedMs = Math.round(performance.now() - start);
-      if (pulsed) resolve({ seq, samples, elapsedMs });
-      else reject(new Error(`REC lamp did not pulse: ${seq.join('')}, ${samples} samples in ${elapsedMs}ms`));
-    }
-    function sample(): void {
-      const value = lamp!.getAttribute('data-lit');
-      if (value !== '0' && value !== '1') return;
-      samples++;
-      if (seq[seq.length - 1] !== value) seq.push(value);
-      if (seq.length >= 3) finish(true);
-    }
-    observer.observe(lamp, { attributes: true, attributeFilter: ['data-lit'] });
-    sample();
-  }), CP);
+/** Record every committed change of the WRITING lamp from here on, in the
+ *  page. A Playwright-side sampler missed transitions under CI load (main run
+ *  35246510753 saw only 01 in 9.5s); a MutationObserver sees every committed
+ *  data-lit change without competing CDP round trips, so a lamp that went dark
+ *  between two polls cannot slip through. */
+async function watchWritingLamp(page: Page): Promise<void> {
+  await page.evaluate((id) => {
+    const lamp = document.querySelector(`[data-testid="clipplayer-auto-writing-${id}"]`);
+    if (!lamp) throw new Error('WRITING lamp is missing; nothing to watch');
+    const seen: string[] = [];
+    (globalThis as unknown as { __writingSeen: string[] }).__writingSeen = seen;
+    new MutationObserver(() => seen.push(lamp.getAttribute('data-lit') ?? '?')).observe(lamp, {
+      attributes: true,
+      attributeFilter: ['data-lit'],
+    });
+  }, CP);
+}
+
+/** Every value the WRITING lamp has changed to since `watchWritingLamp`. */
+async function writingLampSeen(page: Page): Promise<string[]> {
+  return page.evaluate(() => [...(globalThis as unknown as { __writingSeen: string[] }).__writingSeen]);
+}
+
+/** Wait for `lane`'s sounding step to WRAP once: the step counter only ever
+ *  goes down on a loop wrap (or a reset, which nothing here fires), so one
+ *  decrease between two reads is the wrap. Observable state, never a sleep,
+ *  and a late poll cannot miss it the way an `=== n` step wait can. */
+async function waitForLaneWrap(page: Page, lane: number, timeoutMs = 20_000): Promise<void> {
+  await page.waitForFunction(
+    ({ id, key }) => {
+      const w = globalThis as unknown as {
+        __engine?: () => { read: (n: unknown, k: string) => unknown } | null;
+        __patch: { nodes: Record<string, unknown> };
+        __wrapProbe?: { last: number | null };
+      };
+      const eng = w.__engine?.();
+      const node = w.__patch?.nodes?.[id];
+      if (!eng || !node) return false;
+      const v = eng.read(node, key);
+      if (typeof v !== 'number') return false;
+      const probe = (w.__wrapProbe ??= { last: null });
+      const wrapped = probe.last !== null && v < probe.last;
+      probe.last = v;
+      if (wrapped) delete w.__wrapProbe;
+      return wrapped;
+    },
+    { id: CP, key: `currentStep:${lane}` },
+    { timeout: timeoutMs, polling: 25 },
+  );
 }
 
 /** Open the clip player's dock pane (idempotent) — the pad grid, arm row and
- *  deck lamps live there on the default shell. */
+ *  automation lamps live there on the default shell. */
 async function openCpDock(page: Page): Promise<void> {
   const pane = page.locator(`[data-testid="dock-fullview-pane"][data-pane-node="${CP}"]`);
   if ((await pane.count()) === 0) {
@@ -398,13 +416,14 @@ async function launchClip(page: Page, idx: number, lane: number, slot = 0): Prom
 
 /** Select one page of the clip player's RAILED face.
  *
- * ⚠ THE ARM ROW IS ON THE `channels` PAGE. The face is tabbed (`face.tabbed`,
+ * ⚠ THE ARM ROW IS ON THE `rec` PAGE (the Audio Recorder tab; it was on
+ * `channels` before the five-tab face). The face is tabbed (`face.tabbed`,
  * owner P0 2026-09-04) and renders exactly ONE band; the others are
  * `display:none`, so `clipplayer-auto-arm-N` resolves to a real element with a
  * 0×0 box and the click waits out the whole test budget instead of failing on a
  * missing selector. The `aria-selected` wait is the state the band swap
  * commits. */
-async function showClipPage(page: Page, pageId: 'session' | 'channels' | 'editor' | 'playback') {
+async function showClipPage(page: Page, pageId: 'play' | 'edit' | 'rec' | 'arrange' | 'setup') {
   const tab = page.getByTestId('dock-full-view').getByTestId(`faceplate-tab-${pageId}`);
   await tab.click();
   await expect(tab, `the ${pageId} page opens`).toHaveAttribute('aria-selected', 'true');
@@ -413,7 +432,7 @@ async function showClipPage(page: Page, pageId: 'session' | 'channels' | 'editor
 /** ARM lane `lane` from the face's per-lane ◉ (the dock arm row). */
 async function armLaneViaCard(page: Page, lane: number): Promise<void> {
   await openCpDock(page);
-  await showClipPage(page, 'channels');
+  await showClipPage(page, 'rec');
   await page.getByTestId(`clipplayer-auto-arm-${lane}`).click();
 }
 
@@ -1274,9 +1293,14 @@ test('CV exclusion: an LFO CV cable driving the assigned module records NOTHING 
   await armLaneViaCard(page, 0); // tidy: disarm
 });
 
-// ── Case 7: the 🟡🟡🔴🔴 countdown flashes the recording lane's ◉ ────────────
+// ── Case 7: the WRITING lamp is lit for as long as a lane records ───────────
+//
+// The five-tab face replaced the deck's REC countdown lamp (lit only on the
+// last four beats before a wrap) with a steady WRITING lamp on the Audio
+// Recorder tab. This case used to assert the pulse; it now asserts the steady
+// lamp: dark before the arm, lit across a whole loop wrap, dark on disarm.
 
-test('per-clip automation: the REC countdown lamp pulses while a lane records; disarm clears it', async ({ page, rack }) => {
+test('per-clip automation: the WRITING lamp is lit for as long as a lane records; disarm clears it', async ({ page, rack }) => {
   void rack;
   await spawnPatch(page, [
     { id: CP, type: 'clipplayer', position: { x: 80, y: 80 }, domain: 'audio' },
@@ -1285,27 +1309,32 @@ test('per-clip automation: the REC countdown lamp pulses while a lane records; d
   await ensureTransportRunning(page);
   await openCpDock(page);
 
-  // A LONGER clip so the 4-beat countdown is a distinct window: 32 steps on the
-  // 1/16 grid ≈ 4s = 8 beats (countdown = the last ~2s). Assign the MODULE to
-  // lane 0 (the countdown publishes only for lanes with assigned modules).
+  // A LONGER clip so a loop is a distinct window: 32 steps on the 1/16 grid
+  // ≈ 4s = 8 beats. Assign the MODULE to lane 0 (a lane writes only when it has
+  // assigned modules).
   await seedClip(page, IDX_L0S0, { len: 32, assign: { va: 0 } });
 
-  // LAUNCH + ARM LANE 0 — the countdown flashes while armed + looping.
+  // LAUNCH, and read the lamp DARK before any lane is armed: a lamp stuck lit
+  // cannot pass the rest of this case.
   await launchClip(page, IDX_L0S0, 0);
+  expect(await writingLampLit(page), 'dark while no lane is armed').toBe('0');
+  await watchWritingLamp(page);
+
+  // ARM LANE 0 — the lane punches in and the lamp lights.
   await armLaneViaCard(page, 0);
   expect(await isLaneArmed(page, 0)).toBe(true);
+  await expect
+    .poll(async () => writingLampLit(page), { message: 'the WRITING lamp lights once the lane punches in', timeout: 12_000 })
+    .toBe('1');
 
-  // Observe two actual transitions: the deck REC lamp pulses on the last four
-  // beats before each wrap, published from the tick. Either 010 or 101 rules
-  // out a lamp stuck lit or stuck dark, without guessing a wall-clock window.
-  // (The card's per-◉ 🟡→🔴 colour order died with the card — S2 manifest.)
-  const { seq, samples, elapsedMs } = await collectCountdown(page);
-  expect(seq, 'the REC lamp lights on the approach to a wrap').toContain('1');
-  expect(seq, 'and goes dark between approaches').toContain('0');
-  expect(seq.length, `REC pulses: ${seq.join('')}, ${samples} samples in ${elapsedMs}ms`).toBeGreaterThanOrEqual(3);
+  // One whole loop wrap while armed. The old lamp went dark between
+  // approaches to a wrap; this one must not, so the only change recorded since
+  // the watch began is the one that lit it.
+  await waitForLaneWrap(page, 0);
+  expect(await writingLampSeen(page), 'lit once and steady across the loop wrap').toEqual(['1']);
 
-  // DISARM → the countdown clears (no stuck light).
+  // DISARM → the lamp clears (no stuck light).
   await armLaneViaCard(page, 0);
   expect(await isLaneArmed(page, 0)).toBe(false);
-  await expect.poll(async () => countdownLampLit(page), { timeout: 4000 }).toBe('0');
+  await expect.poll(async () => writingLampLit(page), { timeout: 4000 }).toBe('0');
 });

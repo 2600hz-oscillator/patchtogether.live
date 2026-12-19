@@ -10,7 +10,7 @@
 
 <details id="monome" class="monome-guide">
   <summary>monome grid 128 — connection and visual reference</summary>
-  <p>A monome grid uses browser WebSerial with no companion app or serialosc. On localhost or HTTPS in a browser that supports WebSerial, connect the grid and press <strong>GRID</strong> in Clip Player. Choose its USB serial port; macOS may show a generic <code>usbserial</code> entry. Press GRID again to disconnect. The hardware connection is local to your browser.</p>
+  <p>A monome grid uses browser WebSerial with no companion app or serialosc. On localhost or HTTPS in a browser that supports WebSerial, connect the grid and press <strong>MONOME GRID</strong> on Clip Player’s Setup tab. Choose its USB serial port; macOS may show a generic <code>usbserial</code> entry. The button reads MONOME GRID · BOUND while the grid is connected. Press it again to disconnect. The hardware connection is local to your browser.</p>
 
   <h3>Session map</h3>
   <GridDiagram cols={session.cols} rows={session.rows} cells={session.cells} callouts={session.callouts} sideLabels={session.sideLabels} caption={session.caption} />
@@ -36,7 +36,7 @@
   <p>LEN opens the length page. Select the ending 16-step block on the top row, then its exact last step on the second row. For example, 113 steps is block 8, step 1. Shortening hides later notes from playback without deleting them. EXIT returns to the note editor.</p>
 
   <h3>What stays on screen</h3>
-  <p>The monome launches and stops clips in its first eight slots using each clip’s selected NOTES or RECORDED source; LEDs use the ordinary clip states. Audio recording, waveform/source selection, confirmed replacement, AUTO arm, mono/poly, lane rate and extended scene banking are not mapped here. Use Clip Player’s screen for those actions. EDIT and copy/paste work with note clips, including attached audio, but do not edit legacy standalone audio clips. Push 2 and Launchpad provide the AUDIO page.</p>
+  <p>The monome launches and stops clips in its first eight slots using each clip’s selected NOTES or AUDIO TAKE choice; LEDs use the ordinary clip states. Audio recording, the waveform and the NOTES / AUDIO TAKE choice, confirmed replacement, the AUTO arm, MONO / POLY and lane RATE are not mapped here. Use Clip Player’s screen for those: the Audio Recorder tab, the Edit tab and the Setup tab. Slots past the first eight are not mapped here either. EDIT and copy/paste work with note clips, including attached audio, but do not edit legacy standalone audio clips. Push 2 and Launchpad provide the AUDIO page.</p>
 </details>
 
 <style>

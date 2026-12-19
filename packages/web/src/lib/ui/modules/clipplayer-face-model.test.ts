@@ -138,16 +138,16 @@ describe('clipplayer face — the ranking', () => {
   // of its band and ModuleShell paints it ABOVE `.dock-pages`, outside every
   // tab panel — so a hero launch grid stays on screen on the EDITOR tab no
   // matter what the rail says, and the instruction becomes undeliverable. The
-  // grid is an ordinary panel on the `session` page instead, and `session` is
-  // `pages[0]` and therefore the DEFAULT tab: what a freshly opened faceplate
-  // paints is unchanged.
+  // grid is an ordinary panel on the `play` page instead, and `play` is
+  // `pages[0]` and therefore the DEFAULT tab: a freshly opened faceplate paints
+  // the launch grid. (The page was `session` until the 2026-12-19 redesign.)
   it('declares NO hero — the launch grid is a hideable band, not a promoted picture', () => {
     expect(clipplayerDef.face!.hero, 'a hero cannot be hidden by the rail').toBeUndefined();
     expect(panelCellKeys('clipplayer'), 'the grid is still a PF-14 panel').toContain(
       'clipplayer-pad-{n}',
     );
     const pages = clipplayerDef.face!.pages ?? [];
-    expect(pages[0]!.id, 'GRID is the default view, as `cardView` starts at grid').toBe('session');
+    expect(pages[0]!.id, 'the launch grid is the default tab').toBe('play');
     expect(pages[0]!.controls).toContain('clipplayer-pad-{n}');
   });
 
@@ -184,20 +184,31 @@ describe('clipplayer face — the ranking', () => {
     );
   });
 
-  // ⚠ FOUR HONEST PAGES **AND** AN OWNER-INSTRUCTED RAIL — the two used to be
-  // asserted as mutually exclusive here ("four honest pages, NO tab rail"), and
-  // that was the defect. The face has four bands, three UNDER
-  // `DOCK_TAB_MIN_BANDS`, and it is still railed, because the rail is not being
-  // taken for density: it is the only mechanism that hides a band, and hiding
-  // the grid while the editor shows is the owner's 2026-09-04 P0 verbatim. The
-  // pages are NOT padded to reach seven — the ruttetra ruling stands.
-  it('four honest pages, an owner-instructed rail, and every ranked key is on one', () => {
+  // ⚠ FIVE HONEST PAGES **AND** AN OWNER-INSTRUCTED RAIL. The face has five
+  // bands, UNDER `DOCK_TAB_MIN_BANDS`, and it is still railed, because the rail
+  // is not being taken for density: it is the only mechanism that hides a band,
+  // and hiding the grid while the editor shows is the owner's 2026-09-04 P0
+  // verbatim. The pages are NOT padded to reach seven — the ruttetra ruling
+  // stands.
+  //
+  // THE FIVE ARE THE OWNER-ACCEPTED REDESIGN (2026-12-19, verbatim: "i accept
+  // all your proposals on that we can build it."). They were four —
+  // session / channels / editor / playback — and each new tab is one job: play
+  // clips, edit one, record audio, arrange, set up. The owner also asked, of the
+  // third: "make sure the audio recording tab is clearly labeled Audio
+  // Recorder."
+  it('five honest pages, an owner-instructed rail, and every ranked key is on one', () => {
     const pages = clipplayerDef.face!.pages ?? [];
-    expect(pages.map((p) => p.id)).toEqual(['session', 'channels', 'editor', 'playback']);
+    expect(pages.map((p) => p.id)).toEqual(['play', 'edit', 'rec', 'arrange', 'setup']);
+    expect(pages.map((p) => p.label)).toEqual(['play', 'edit', 'audio recorder', 'arrange', 'setup']);
     const claimed = new Set(pages.flatMap((p) => p.controls));
     expect([...clipplayerDef.face!.order].sort()).toEqual([...claimed].sort());
     expect(pages.length, 'unpadded — the rail is NOT earned by band count').toBeLessThan(7);
     expect(clipplayerDef.face!.tabbed, 'the owner-instructed rail opt-in').toBe(true);
+    // One fitted row of tabs, and no shell caption under a panel whose tab
+    // already names it (accepted decision 2).
+    expect(clipplayerDef.face!.tabRail).toBe('fit');
+    expect(clipplayerDef.face!.panelCaptions).toBe(false);
   });
 
   // ⚠ THE GRID AND THE EDITOR ARE ON DIFFERENT PAGES, WHICH IS THE WHOLE FIX.
@@ -210,22 +221,39 @@ describe('clipplayer face — the ranking', () => {
     const pages = clipplayerDef.face!.pages ?? [];
     const gridPage = pages.find((p) => p.controls.includes('clipplayer-pad-{n}'))!;
     const rollPage = pages.find((p) => p.controls.includes('clipplayer-cell-{n}'))!;
-    expect(gridPage.id).toBe('session');
-    expect(rollPage.id).toBe('editor');
+    expect(gridPage.id).toBe('play');
+    expect(rollPage.id).toBe('edit');
     expect(gridPage.id, 'one band renders at a time — same page = both visible').not.toBe(
       rollPage.id,
     );
   });
 
-  // ⚠ THE SESSION PAGE CARRIES A SECOND CONTROL. The mechanical reason retired
-  // with the hero (`heroFacePlan` used to DROP a band the hero emptied, taking
-  // its hint with it); the design reason is what is left and was always the
-  // stronger one — a row of the grid IS a scene.
-  it('the session page pairs the grid with the scenes its rows are', () => {
-    const session = (clipplayerDef.face!.pages ?? []).find((p) => p.id === 'session')!;
-    expect(session.controls).toContain('clipplayer-pad-{n}');
-    expect(session.controls.filter((c) => c !== 'clipplayer-pad-{n}').length).toBeGreaterThan(0);
-    expect(session.hint, 'the band has a hint to paint').toBeTruthy();
+  // ⚠ ONE JOB PER TAB, SO EACH FAMILY HAS ONE HOME. This used to assert that
+  // the grid's page ALSO carried the scene-repeat band ("a row of the grid IS a
+  // scene"). The 2026-12-19 redesign moves the repeat counts to ARRANGE, where
+  // the chain they form is edited, and keeps the link on the grid as paint: a
+  // row's launch button shows that scene's repeat count.
+  it('each family is on exactly one page, and Play is the grid alone', () => {
+    const pages = clipplayerDef.face!.pages ?? [];
+    const pageOf = (key: string) => pages.filter((p) => p.controls.includes(key)).map((p) => p.id);
+    expect(pageOf('clipplayer-pad-{n}')).toEqual(['play']);
+    expect(pageOf('clipplayer-cell-{n}')).toEqual(['edit']);
+    expect(pageOf('clipplayer-auto-arm-{n}')).toEqual(['rec']);
+    expect(pageOf('clipplayer-scene-repeat-{n}')).toEqual(['arrange']);
+    expect(pageOf('clipplayer-mono-{n}')).toEqual(['setup']);
+    expect(pageOf('clipplayer-rate-{n}')).toEqual(['setup']);
+    // …and that list is every family the def declares, so none is homeless.
+    const families = panelCellKeys('clipplayer');
+    expect(families).toHaveLength((clipplayerDef.controlFamilies ?? []).length);
+    for (const f of families) expect(pageOf(f), f).toHaveLength(1);
+
+    const play = pages.find((p) => p.id === 'play')!;
+    expect(play.controls).toEqual(['clipplayer-pad-{n}']);
+    expect(play.hint, 'the band has a hint to paint').toBeTruthy();
+    // The row-is-a-scene link, kept as paint on the row's own launch button.
+    const grid = read('ClipplayerLaunchPanel.svelte');
+    expect(grid).toContain('clipplayer-scene-launch-');
+    expect(grid).toContain('data-repeat=');
   });
 
   it("glyph is 'none' — a per-lane module refuses the lane-1 meter", () => {
@@ -558,14 +586,28 @@ describe('clipplayer face — what a def-reading gate cannot see', () => {
   });
 
   // ⚠ THE FOUR DELETED FAMILIES STILL PAINT, which is the difference between
-  // "not a cell" and "gone". Three are StatusLed lamps in the deck body; CLR
-  // AUTO is a button in the note panel, where the clip it clears is open.
+  // "not a cell" and "gone". Three are lamps beside the automation arms on the
+  // AUDIO RECORDER tab (they were StatusLeds in the header until the
+  // 2026-12-19 redesign); CLR AUTO is a button in the note panel, where the
+  // clip it clears is open.
+  //
+  // ⚠ THE LAMPS MOVED BUT THEIR ENGINE READS DID NOT. Two of those reads
+  // CONSUME a flag, so they may run in exactly one place: the header's frame
+  // poll, which is mounted on every tab. It publishes what it read and the
+  // recorder tab paints from that. A second poll in the recorder tab would
+  // steal the flag from the first on alternate frames.
   it('every deleted family still has a surface', () => {
-    const deck = read('ClipplayerDeckBody.svelte');
-    expect(deck).toContain('clipplayer-auto-assigned-');
-    expect(deck).toContain('clipplayer-auto-cap-');
-    expect(deck).toContain('clipplayer-auto-override-');
-    expect(deck).toContain('StatusLed');
+    const recorder = read('ClipplayerArmPanel.svelte');
+    expect(recorder).toContain('clipplayer-auto-assigned-');
+    expect(recorder).toContain('clipplayer-auto-cap-');
+    expect(recorder).toContain('clipplayer-auto-override-');
+    expect(recorder, 'paints from the published read').toContain('clipplayerDeckLive(nodeId)');
+    expect(recorder, 'and runs no poll of its own').not.toMatch(/requestAnimationFrame|onMeterFrame/);
+    expect(read('ClipplayerDeckBody.svelte'), 'the one poll publishes').toContain(
+      'publishClipplayerDeckLive(',
+    );
+    // From any tab, the header says how many lanes are armed.
+    expect(read('ClipplayerDeckBody.svelte')).toContain('clipplayer-lamp-auto-');
     expect(read('ClipplayerNotePanel.svelte')).toContain('clipplayer-clear-auto-');
   });
 
@@ -588,15 +630,17 @@ describe('clipplayer face — what a def-reading gate cannot see', () => {
     expect(panel).not.toMatch(/nowSticky[^\n]*writeClipplayer/);
   });
 
-  // ⚠ EVERY CELL THAT LAUNCHES READS THE SAME NOW, and the scenes band is the
-  // reason this leg exists. `launchClipplayerScene` has TWO callers on the
-  // faceplate — the grid's per-row ▶ and `ClipplayerScenePanel`'s ▶ — and they
-  // are separate PF-14 cells, so a NOW held as component state in the grid
-  // reached one and not the other: pressing NOW then launching a scene from the
-  // SESSION band quantized anyway. The legacy card cannot express that bug
-  // (`launchScene` and `launchPad` read one `nowSticky`), which is exactly why
-  // no parity gate could see it — both surfaces have a NOW and both launch.
-  it('BOTH launching cells read the same node-keyed NOW', () => {
+  // ⚠ EVERY CELL THAT LAUNCHES READS THE SAME NOW. `launchClipplayerScene` used
+  // to have TWO callers on the faceplate — the grid's per-row ▶ and the scenes
+  // band's ▶ — in separate PF-14 cells, so a NOW held as component state in the
+  // grid reached one and not the other: pressing NOW then launching a scene
+  // from the scenes band quantized anyway.
+  //
+  // The 2026-12-19 redesign removed the scenes band's ▶ (a scene is launched
+  // from its row on the grid, and nowhere else), so there is ONE launching
+  // panel. Both halves are asserted: the grid still reads the node-keyed NOW,
+  // and no other panel launches, which is what keeps the old bug unbuildable.
+  it('the one launching panel reads the node-keyed NOW, and no other panel launches', () => {
     const store = readFileSync(
       resolve(HERE, 'clipplayer', 'clipplayer-face-selection.svelte.ts'),
       'utf8',
@@ -604,16 +648,18 @@ describe('clipplayer face — what a def-reading gate cannot see', () => {
     // The flag is node-keyed and view-local — never node.data, never synced.
     expect(store, 'NOW is node-keyed').toMatch(/nowSticky\s*=\s*new SvelteMap<string, boolean>/);
     expect(store, 'and pruned with the selection').toMatch(/nowSticky\.keys\(\)/);
-    for (const f of ['ClipplayerLaunchPanel.svelte', 'ClipplayerScenePanel.svelte']) {
+    const grid = read('ClipplayerLaunchPanel.svelte');
+    expect(grid, 'the grid reads the shared NOW').toContain('clipplayerNowSticky(nodeId)');
+    // …and every launch call in it passes it, never a bare shiftKey.
+    const launches = [...grid.matchAll(/launchClipplayer(?:Scene|Pad)\([^)]*\)/g)];
+    expect(launches.length, 'the grid launches pads and scenes').toBeGreaterThanOrEqual(2);
+    for (const m of launches) expect(m[0], `${m[0]} must honour sticky NOW`).toMatch(/nowSticky|\bnow\b/);
+    // No other panel launches a scene or a pad, and only the grid owns the toggle.
+    for (const f of PANELS.filter((x) => x !== 'ClipplayerLaunchPanel.svelte')) {
       const src = read(f);
-      expect(src, `${f} reads the shared NOW`).toContain('clipplayerNowSticky(nodeId)');
-      // …and every launch call in the file passes it, never a bare shiftKey.
-      for (const m of src.matchAll(/launchClipplayer(?:Scene|Pad)\([^)]*\)/g)) {
-        expect(m[0], `${f}: ${m[0]} must honour sticky NOW`).toMatch(/nowSticky|\bnow\b/);
-      }
+      expect(src, `${f} does not launch`).not.toMatch(/launchClipplayer(?:Scene|Pad)\(/);
+      expect(src, `${f} does not own NOW`).not.toContain('clipplayerSetNowSticky');
     }
-    // Only the grid owns the TOGGLE; the scenes band reads it.
-    expect(read('ClipplayerScenePanel.svelte')).not.toContain('clipplayerSetNowSticky');
   });
 
   it('keeps velocity editing on the VEL latch and Alt-click alongside Shift-click ties', () => {
@@ -623,14 +669,18 @@ describe('clipplayer face — what a def-reading gate cannot see', () => {
     expect(src).toContain('tieClipplayerNote(nodeId, selectedClip, anchor.step, step, midi)');
   });
 
-  // ⚠ THE MIDI BINDING ON RST IS DOCUMENTED AND PERSISTED (its keys live in
-  // localStorage and the def advertises it), and a bare <Button> in a shell
-  // action cell would have dropped it. The body wraps RST in the same
-  // MidiAssignButton the card does, on the same paramId.
-  it('RST keeps its MIDI-assign binding on the face', () => {
-    const deck = read('ClipplayerDeckBody.svelte');
-    expect(deck).toContain('MidiAssignButton');
-    expect(deck).toMatch(/paramId="reset"/);
+  // ⚠ THE MIDI BINDING ON RESET IS DOCUMENTED AND PERSISTED (its keys live in
+  // localStorage as `${moduleId}:reset` and the def advertises it), and a bare
+  // <Button> would have dropped it. RESET moved from the header to the SETUP
+  // tab's Devices card in the 2026-12-19 redesign; it is wrapped in the same
+  // MidiAssignButton on the same paramId, so a pad bound before the move still
+  // fires it.
+  it('RESET keeps its MIDI-assign binding on the face', () => {
+    const setup = read('ClipplayerRatePanel.svelte');
+    expect(setup).toContain('MidiAssignButton');
+    expect(setup).toMatch(/paramId="reset"/);
+    // One RESET on the face, not one per place it has lived.
+    expect(read('ClipplayerDeckBody.svelte')).not.toMatch(/paramId="reset"/);
   });
 
   // ⚠ THE ONE ONGOING BEHAVIOUR, AND WHY IT NEEDED NO MOVE. The card's
@@ -655,15 +705,19 @@ describe('clipplayer face — what a def-reading gate cannot see', () => {
   // ⚠ THE REFUSAL REACHES THE BUTTON, and only from the one surface that has
   // the button. `lastRefusal(nodeId)` existed and was read by nothing but the
   // registry's own test — the owner's "stays red" report is what a field with
-  // no reader looks like. The launch panel hands it to the projection and
-  // paints all three channels (tooltip, accessible name, test attribute); the
-  // lane TILE, which mounts on every rack boot, does not touch the registry.
-  it('the launch panel paints the recorder refusal; the tile never reads the registry', () => {
-    const panel = read('ClipplayerLaunchPanel.svelte');
+  // no reader looks like. The panel with the arm button hands it to the
+  // projection and paints all three channels (tooltip, accessible name, test
+  // attribute); the lane TILE, which mounts on every rack boot, does not touch
+  // the registry.
+  //
+  // The arm button moved from the launch grid to the AUDIO RECORDER tab in the
+  // 2026-12-19 redesign, and the refusal moved with it.
+  it('the audio recorder paints the recorder refusal; the tile and the grid never read the registry', () => {
+    const panel = read('ClipplayerArmPanel.svelte');
     expect(panel, 'reads the registry').toContain("from '../node-clip-recorder-registry.svelte'");
     expect(panel, 'the reactive PER-LANE read').toContain('nodeClipRecorder.laneRefusals(nodeId)');
     expect(panel, 'hands it to the projection, never attributes it itself').toMatch(
-      /clipplayerLaneViews\(live\.d, undefined, recRefusals\)/,
+      /clipplayerLaneViews\(live\.d, [^\n]*, recRefusals\)/,
     );
     expect(panel, 'the painted state').toContain('class:refused={l.recRefusal !== null}');
     expect(panel, 'the test attribute').toContain('data-rec-refusal={l.recRefusal ?? undefined}');
@@ -673,6 +727,7 @@ describe('clipplayer face — what a def-reading gate cannot see', () => {
     // A resting glyph — the empty 10 px button the owner could not identify.
     expect(panel, 'the record dot').toMatch(/\.rec-arm::before\s*\{[\s\S]*?border-radius: 50%/);
     expect(read('ClipplayerTileBody.svelte')).not.toContain('node-clip-recorder-registry');
+    expect(read('ClipplayerLaunchPanel.svelte')).not.toContain('node-clip-recorder-registry');
   });
 
   // ⚠ THE PANELS WRITE THROUGH THE SHARED SEAMS, never their own arithmetic.
