@@ -23,19 +23,30 @@
 // The room keeps its members in WebSocket attachments (hibernation-safe), so
 // an evicted Durable Object loses nothing. An empty room deletes its storage:
 // there is no record of a room nobody is in.
+//
+// What one client can make it do is bounded (limits.ts): a room holds at most
+// MAX_SOCKETS and takes new connections at a bounded rate, a socket that does
+// not say hello in time is closed, and a socket that sends a frame the client
+// never sends, or sends faster than its allowance, is closed. These bound one
+// room. Nothing here bounds how many rooms one client opens; that needs a
+// limit by address, which belongs in front of the Worker. Close codes: 4000 rejected hello, 4001 replaced by the
+// same tab's new socket, 4002 no hello in time, 4003 too fast, 4004 bad frame.
 
 import {
   admit, promotions, roster, validPeerId, validRoomId, validVerifier,
   COLLABORATOR_SEATS, PROTOCOL_VERSION, type Member,
 } from './room';
+import {
+  helloOverdue, take, type Bucket,
+  ACCEPT_BURST, ACCEPT_PER_S,
+  CLOSE_BAD_FRAME, CLOSE_HELLO_TIMEOUT, CLOSE_RATE, HELLO_DEADLINE_MS, MAX_FRAME, MAX_SOCKETS,
+} from './limits';
 
 export interface Env {
   ROOM: DurableObjectNamespace;
   /** Comma-separated origins allowed to open a socket. Unset = any (local dev). */
   ALLOWED_ORIGINS?: string;
 }
-
-const MAX_FRAME = 32 * 1024;
 
 function originAllowed(req: Request, env: Env): boolean {
   if (!env.ALLOWED_ORIGINS) return true;
@@ -68,24 +79,98 @@ interface Attachment extends Member {
   secret: string;
 }
 
+/** A socket that has connected and not yet said hello. */
+interface Pending {
+  pendingSince: number;
+}
+
+/** What a socket's attachment holds. `null` is a socket on its way out: it has
+ *  left its seat, or was closed by this service, and counts for nothing. */
+type Stored = Attachment | Pending | null;
+
+function isMember(a: Stored): a is Attachment {
+  return a !== null && typeof (a as Attachment).id === 'string';
+}
+
 export class Room implements DurableObject {
   /** Changes whenever this object is re-created; the clock estimator resets on it. */
   private readonly session = crypto.randomUUID();
 
+  /** Message allowances. In memory only: a socket busy enough to need one
+   *  keeps this object awake, and a fresh allowance after a sleep is harmless. */
+  private readonly buckets = new WeakMap<WebSocket, Bucket>();
+  /** This room's allowance of new connections. In memory for the same reason. */
+  private accepts: Bucket | undefined;
+
   constructor(private readonly ctx: DurableObjectState) {}
 
   async fetch(): Promise<Response> {
+    const now = Date.now();
+    // Sweep first, so sockets that overstayed do not count against a newcomer.
+    this.sweepPending(now);
+    if (this.live() >= MAX_SOCKETS) return new Response('room busy', { status: 503 });
+    const accept = take(this.accepts, now, ACCEPT_BURST, ACCEPT_PER_S);
+    this.accepts = accept.bucket;
+    if (!accept.ok) return new Response('room busy', { status: 503 });
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
+    pair[1].serializeAttachment({ pendingSince: now } satisfies Pending);
+    // An alarm, not a timer: this object sleeps between events, and a socket
+    // that never speaks would otherwise never wake it.
+    if ((await this.ctx.storage.getAlarm()) === null) {
+      await this.ctx.storage.setAlarm(now + HELLO_DEADLINE_MS);
+    }
     return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  async alarm(): Promise<void> {
+    const next = this.sweepPending(Date.now());
+    if (next !== null) await this.ctx.storage.setAlarm(next);
+  }
+
+  /** Sockets that count: seated, or still within their time to say hello. */
+  private live(): number {
+    let n = 0;
+    for (const ws of this.ctx.getWebSockets()) if (ws.deserializeAttachment() !== null) n++;
+    return n;
+  }
+
+  /** Close every socket that never said hello in time. Returns when the next
+   *  one falls due, or null when none is waiting. */
+  private sweepPending(now: number): number | null {
+    let next: number | null = null;
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment() as Stored;
+      if (a === null || isMember(a)) continue;
+      if (helloOverdue(a.pendingSince, now)) {
+        this.drop(ws, CLOSE_HELLO_TIMEOUT, 'hello-timeout');
+        continue;
+      }
+      const due = a.pendingSince + HELLO_DEADLINE_MS;
+      if (next === null || due < next) next = due;
+    }
+    return next;
+  }
+
+  /** Close a socket that is not seated. It stops counting at once, whether or
+   *  not its owner ever answers the close. */
+  private drop(ws: WebSocket, code: number, reason: string): void {
+    ws.serializeAttachment(null);
+    try { ws.close(code, reason); } catch { /* already closed */ }
+  }
+
+  /** Close a socket for breaking a limit, freeing its seat first if it has one. */
+  private async expel(ws: WebSocket, code: number, reason: string): Promise<void> {
+    await this.departed(ws);
+    this.drop(ws, code, reason);
   }
 
   private seated(except?: WebSocket): Array<{ ws: WebSocket; a: Attachment }> {
     const out: Array<{ ws: WebSocket; a: Attachment }> = [];
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === except) continue;
-      const a = ws.deserializeAttachment() as Attachment | null;
-      if (a) out.push({ ws, a });
+      const a = ws.deserializeAttachment() as Stored;
+      if (isMember(a)) out.push({ ws, a });
     }
     return out;
   }
@@ -103,11 +188,18 @@ export class Room implements DurableObject {
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    if (typeof raw !== 'string' || raw.length > MAX_FRAME) return;
+    const stored = ws.deserializeAttachment() as Stored;
+    if (stored === null) return; // already on its way out
+    // The client sends small JSON text frames and nothing else. Anything else
+    // is not a slow or confused client; close it instead of reading on.
+    if (typeof raw !== 'string' || raw.length > MAX_FRAME) return this.expel(ws, CLOSE_BAD_FRAME, 'bad-frame');
+    const spend = take(this.buckets.get(ws), Date.now());
+    this.buckets.set(ws, spend.bucket);
+    if (!spend.ok) return this.expel(ws, CLOSE_RATE, 'rate');
     let msg: Record<string, unknown>;
-    try { msg = JSON.parse(raw); } catch { return; }
-    if (!msg || typeof msg !== 'object') return;
-    const me = ws.deserializeAttachment() as Attachment | null;
+    try { msg = JSON.parse(raw); } catch { return this.expel(ws, CLOSE_BAD_FRAME, 'bad-frame'); }
+    if (!msg || typeof msg !== 'object') return this.expel(ws, CLOSE_BAD_FRAME, 'bad-frame');
+    const me = isMember(stored) ? stored : null;
 
     if (msg.t === 'hello') {
       if (me) return;
@@ -138,7 +230,7 @@ export class Room implements DurableObject {
 
   private reject(ws: WebSocket, reason: string): void {
     this.send(ws, { t: 'reject', reason });
-    try { ws.close(4000, reason); } catch { /* already closed */ }
+    this.drop(ws, 4000, reason);
   }
 
   private async hello(ws: WebSocket, msg: Record<string, unknown>): Promise<void> {
@@ -155,6 +247,9 @@ export class Room implements DurableObject {
     if (prior) {
       if (prior.a.secret !== msg.secret) return this.reject(ws, 'id-taken');
       ws.serializeAttachment(prior.a);
+      // The seat keeps its message allowance: reconnecting is not a refill.
+      const spent = this.buckets.get(prior.ws);
+      if (spent) this.buckets.set(ws, spent);
       prior.ws.serializeAttachment(null);
       try { prior.ws.close(4001, 'replaced'); } catch { /* already closed */ }
       const peers = roster(this.seated().map((s) => s.a));
@@ -173,12 +268,20 @@ export class Room implements DurableObject {
   }
 
   private async departed(ws: WebSocket): Promise<void> {
-    const me = ws.deserializeAttachment() as Attachment | null;
-    if (!me) return;
+    const me = ws.deserializeAttachment() as Stored;
+    if (!isMember(me)) {
+      // Never seated: nothing to hand on. It just stops counting.
+      if (me !== null) ws.serializeAttachment(null);
+      return;
+    }
     ws.serializeAttachment(null);
     const rest = this.seated(ws);
     if (rest.length === 0) {
       await this.ctx.storage.deleteAll();
+      // Clearing storage may clear the alarm too. Someone may still be
+      // connecting; keep their deadline.
+      const next = this.sweepPending(Date.now());
+      if (next !== null) await this.ctx.storage.setAlarm(next);
       return;
     }
     for (const promoted of promotions(rest.map((s) => s.a))) {
