@@ -128,7 +128,7 @@ Doesn't work offline (visible but harmlessly inert):
 
 ## Modules
 
-200 modules total (125 audio · 69 video · 6 meta), registered across three per-domain catalogs (`packages/web/src/lib/audio/module-registry.ts`, `.../video/module-registry.ts` and `.../meta/module-registry.ts`). Registration is glob-driven, so these counts are asserted against the live registries by `packages/web/src/lib/docs/docs-facts.test.ts` rather than maintained by hand. The full I/O + param tables are auto-generated from the registries and published at <https://patchtogether.live/docs/modules>; right-clicking any module on the canvas opens its per-module docs page in a new tab.
+201 modules total (125 audio · 69 video · 7 meta), registered across three per-domain catalogs (`packages/web/src/lib/audio/module-registry.ts`, `.../video/module-registry.ts` and `.../meta/module-registry.ts`). Registration is glob-driven, so these counts are asserted against the live registries by `packages/web/src/lib/docs/docs-facts.test.ts` rather than maintained by hand. The full I/O + param tables are auto-generated from the registries and published at <https://patchtogether.live/docs/modules>; right-clicking any module on the canvas opens its per-module docs page in a new tab.
 
 ### Audio (30)
 

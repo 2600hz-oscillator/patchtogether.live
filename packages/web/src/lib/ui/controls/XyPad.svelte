@@ -377,6 +377,9 @@
     onsendtosurface={ctxMidi.sendToSurface}
     onremovefromsurface={ctxMidi.removeFromSurface}
     electras={ctxMidi.electras}
+    maschines={ctxMidi.maschines}
+    onassignmaschine={ctxMidi.assignMaschine}
+    onclearmaschine={ctxMidi.clearMaschine}
     onassignelectra={ctxMidi.assignElectra}
     onclearelectra={ctxMidi.clearElectra}
     automationRecorded={ctxMidi.automationRecorded}

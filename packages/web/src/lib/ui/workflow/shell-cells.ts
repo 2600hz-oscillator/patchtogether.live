@@ -262,6 +262,7 @@ import {
   chromaconsolePushAll,
 } from '$lib/ui/modules/chromaconsole-cell-actions';
 import { electraSendToDevice } from '$lib/ui/modules/electra-cell-actions';
+import { maschineConnect } from '$lib/ui/modules/maschine-cell-actions';
 import { readSurfaceData, setSurfaceLocked } from '$lib/graph/control-surface';
 import { outToLaunchConnect } from '$lib/ui/modules/out-to-launch-cell-actions';
 import { timelordeFaceTap } from '$lib/ui/modules/timelorde/face-tap';
@@ -3519,6 +3520,22 @@ const SHELL_CELLS: Record<string, Record<string, ShellCell>> = {
       mode: 'trigger',
       probe: { effect: { kind: 'audition', seam: 'engine-message' } },
       onFire: (nodeId) => { electraSendToDevice(nodeId); },
+    },
+  },
+
+  // MASCHINE CONTROL — electraControl's sibling, and the same one-cell shape for
+  // the same reason: every other affordance on the surface proxies a param on
+  // ANOTHER node. CONNECT opens the session with a Maschine+ running our
+  // firmware; the session is owned by `$lib/ui/modules/maschine-cell-actions`,
+  // not by a component, so it outlives the surface that started it.
+  maschineControl: {
+    'maschine-connect-button-{n}': {
+      kind: 'action',
+      label: 'Connect Maschine',
+      title: 'Connect to a Maschine+ running the patchtogether firmware over USB MIDI and show this board on its encoders and screens. Asks for MIDI access on first click.',
+      mode: 'trigger',
+      probe: { effect: { kind: 'audition', seam: 'engine-message' } },
+      onFire: (nodeId) => { maschineConnect(nodeId); },
     },
   },
 

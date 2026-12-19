@@ -4005,6 +4005,23 @@ export const FACES = [
     // boot path applies.
   },
 
+  // ── MASCHINE CONTROL — electraControl's sibling for the Maschine+ ──────────
+  {
+    type: 'maschineControl',
+    // ONE band: the single CONNECT action cell. `params: []`, so nothing else
+    // can rank; the eight encoder proxies and two screen pickers are a body.
+    pages: 1,
+    // Deterministic by construction, for electraControl's reason: a fresh node
+    // has no slots and no screen sources, and the body enumerates all eight
+    // encoder places and both pickers from the geometry, never from the data —
+    // eight dashed svg dials and two pickers reading `Legends`. No canvas, no
+    // clock, no engine node. The FILLED board (proxied knobs, colour stripes,
+    // a screen pointed at a video module) is NOT covered by this baseline; the
+    // model and session are covered by the `maschine-*` unit tests.
+    // No `videoFaceWhy`, `simPin` or `singletonAdoptWhy`: meta domain, not a
+    // workflow-pinned type, so the ordinary audio boot path applies.
+  },
+
   // ── CONTROL SURFACE — the FIFTH meta scene, electraControl's DYNAMIC
   //    sibling, and the first face whose promotion is an owner-approved
   //    LANE-TIER change (the free-growing card becomes a 192×180 tile) ───────

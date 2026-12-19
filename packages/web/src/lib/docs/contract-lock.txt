@@ -1815,6 +1815,8 @@ marbles param x_bias 0..1 linear default=0.5
 marbles param x_deja_vu 0..1 linear default=0
 marbles param x_length 1..16 discrete default=8
 marbles family marbles-loop kind=cell prefix=marbles-loop
+maschineControl meta domain=meta maxInstances=1
+maschineControl family maschine-connect-button kind=other prefix=maschine-connect-button
 matrixMix meta domain=meta
 matrixMix family matrixmix-x kind=other prefix=matrixmix-x
 matrixMix family matrixmix-y kind=other prefix=matrixmix-y

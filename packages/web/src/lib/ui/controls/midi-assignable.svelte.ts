@@ -46,6 +46,13 @@ import {
   assignSlotToElectra,
   clearSlot,
 } from '$lib/graph/electra-control';
+import {
+  listMaschineControls,
+  readMaschineData,
+  encoderForBinding,
+  assignEncoder,
+  clearEncoder,
+} from '$lib/graph/maschine-control';
 import { notifyAutomationTouch, notifyAutomationRelease } from '$lib/audio/automation-touch';
 import {
   hasRecordedAutomation,
@@ -92,6 +99,9 @@ export interface MidiAssignableArgs {
 
 export interface SurfaceEntry { id: string; name: string; bound: boolean }
 export interface ElectraEntry { id: string; name: string; assignedSlot: number | null }
+/** A MASCHINE CONTROL this control can be sent to. `assignedSlot` = the 0..7
+ *  encoder it already occupies there, or null. */
+export interface MaschineEntry { id: string; name: string; assignedSlot: number | null }
 
 export interface MidiAssignable {
   /** The persisted binding for this control (CC or NOTE), or undefined. */
@@ -106,6 +116,8 @@ export interface MidiAssignable {
   readonly surfaces: SurfaceEntry[];
   /** Snapshot of ElectraControls this control can be assigned to (recompute on open). */
   readonly electras: ElectraEntry[];
+  /** Snapshot of MaschineControls this control can be assigned to (recompute on open). */
+  readonly maschines: MaschineEntry[];
   /** True when this control has RECORDED envelopes in some clip — surfaces the
    *  "Clear recorded automation" menu item (module-level UN-assignment lives on
    *  the module card's menu; deleting recorded data stays control-precise). */
@@ -122,6 +134,9 @@ export interface MidiAssignable {
   /** Assign/clear this control on an ElectraControl slot. */
   assignElectra(electraId: string, slot: number): void;
   clearElectra(electraId: string, slot: number): void;
+  /** Assign/clear this control on a MaschineControl encoder (0..7). */
+  assignMaschine(maschineId: string, slot: number): void;
+  clearMaschine(maschineId: string, slot: number): void;
   /** DELETE this control's RECORDED envelopes — from every clip in its module's
    *  assigned lane (or ALL clips when unassigned). One undoable transaction. */
   clearAutomation(): void;
@@ -230,6 +245,7 @@ export function makeMidiAssignable(args: MidiAssignableArgs): MidiAssignable {
 
   let surfaces = $state<SurfaceEntry[]>([]);
   let electras = $state<ElectraEntry[]>([]);
+  let maschines = $state<MaschineEntry[]>([]);
   let automationRecorded = $state(false);
 
   const binding = $derived.by<MidiBinding | undefined>(() => {
@@ -262,7 +278,7 @@ export function makeMidiAssignable(args: MidiAssignableArgs): MidiAssignable {
   function refresh(): void {
     const m = args.moduleId, p = args.paramId;
     if (!m || !p) {
-      surfaces = []; electras = []; automationRecorded = false;
+      surfaces = []; electras = []; maschines = []; automationRecorded = false;
       return;
     }
     surfaces = listControlSurfaces(patch.nodes).map((s) => ({
@@ -274,6 +290,11 @@ export function makeMidiAssignable(args: MidiAssignableArgs): MidiAssignable {
       id: e.id,
       name: e.name,
       assignedSlot: slotForBinding(readElectraData(patch.nodes[e.id]), m, p),
+    }));
+    maschines = listMaschineControls(patch.nodes).map((e) => ({
+      id: e.id,
+      name: e.name,
+      assignedSlot: encoderForBinding(readMaschineData(patch.nodes[e.id]), m, p),
     }));
     automationRecorded = hasRecordedAutomation(patch.nodes, { nodeId: m, paramId: p });
   }
@@ -351,6 +372,14 @@ export function makeMidiAssignable(args: MidiAssignableArgs): MidiAssignable {
   function clearElectra(electraId: string, slot: number): void {
     clearSlot(electraId, slot);
   }
+  function assignMaschine(maschineId: string, slot: number): void {
+    const m = args.moduleId, p = args.paramId;
+    if (!m || !p) return;
+    assignEncoder(maschineId, slot, m, p);
+  }
+  function clearMaschine(maschineId: string, slot: number): void {
+    clearEncoder(maschineId, slot);
+  }
 
   return {
     get binding() { return binding; },
@@ -359,6 +388,7 @@ export function makeMidiAssignable(args: MidiAssignableArgs): MidiAssignable {
     get badge() { return badge; },
     get surfaces() { return surfaces; },
     get electras() { return electras; },
+    get maschines() { return maschines; },
     get automationRecorded() { return automationRecorded; },
     refresh,
     learn,
@@ -367,6 +397,8 @@ export function makeMidiAssignable(args: MidiAssignableArgs): MidiAssignable {
     removeFromSurface,
     assignElectra,
     clearElectra,
+    assignMaschine,
+    clearMaschine,
     clearAutomation,
     register,
     unregister,
