@@ -1,26 +1,18 @@
 {
   "schemaVersion": 1,
-  "webglContentHash": "16eda3cccf12266e87fa0aca0adbb81d31bb6d4a0b3328125f86d94563ac59bc",
-  "attestedAt": "2026-10-02T20:17:22.437Z",
+  "webglContentHash": "6671aeb249ccb8759a3a49df393597be86b7eaa252b9c9e721ac975adf7dd04f",
+  "attestedAt": "2026-12-19T01:23:51.161Z",
   "attestedBy": "patchtogether-maintainer",
-  "gitHeadAtAttest": "1c40bf4d34cef4c94f45e38e877641ee6b1c22d6",
+  "gitHeadAtAttest": "2f9ce4fca8be09435de90eeacda456fd25cc1a6c",
   "playwrightVersion": "1.50.0",
   "os": "darwin 25.4.0 (arm64)",
   "machineClass": "local-trusted-gpu-workstation",
-  "preflight": {
-    "samples": 7,
-    "windowMs": 10204,
-    "maxForeignCpu": 2.4,
-    "thresholdCpu": 25,
-    "load1": 1.4765625,
-    "cores": 10
-  },
   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
   "appServer": {
-    "url": "http://127.0.0.1:52015",
+    "url": "http://127.0.0.1:55799",
     "mode": "dev",
-    "root": "/Users/2600hz/Documents/workspace/wt-pbflicker",
-    "commit": "1c40bf4d34cef4c94f45e38e877641ee6b1c22d6"
+    "root": "/Users/2600hz/Documents/workspace/patchtogether.live",
+    "commit": "2f9ce4fca8be09435de90eeacda456fd25cc1a6c"
   },
   "repeatEach": 1,
   "suites": {
@@ -57,5 +49,5 @@
       "flakyDetails": []
     }
   },
-  "durationSec": 229
+  "durationSec": 223
 }
