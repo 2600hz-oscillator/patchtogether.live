@@ -296,6 +296,45 @@ test.describe('@collab shared rack over WebRTC', () => {
     }
   });
 
+  test('a greeting lost on a new link does not leave that person without the rack', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { owner, url } = await shareFromScratch(browser);
+      peers.push(owner);
+      await addNode(owner, 'from-owner-early');
+
+      // The guest's opening messages on its first link go missing — the loss a
+      // CI runner produced for real on PR #2450, from the other end. The guest
+      // therefore never asks the owner for the rack. The owner still asks the
+      // guest what IT has, and the guest must take that as its cue to ask again.
+      const ctx = await browser.newContext();
+      await ctx.addInitScript(() => {
+        (window as unknown as { __rtcLoseFirstGreeting: boolean }).__rtcLoseFirstGreeting = true;
+      });
+      const guest: Peer = { ctx, page: await ctx.newPage() };
+      peers.push(guest);
+      await guest.page.goto(url);
+      await expect(badge(guest)).toHaveAttribute('data-role', 'collaborator', { timeout: SYNC_BUDGET_MS });
+
+      await expectNode(guest, 'from-owner-early');
+      // The control that this run exercised the loss at all: the seam fired.
+      expect(await guest.page.evaluate(() =>
+        (window as unknown as { __provider: { loseNextGreeting: boolean } }).__provider.loseNextGreeting)).toBe(false);
+
+      // And nothing is left parked in either direction.
+      await addNode(guest, 'from-guest-after-loss');
+      await expectNode(owner, 'from-guest-after-loss');
+      await addNode(owner, 'from-owner-after-loss');
+      await expectNode(guest, 'from-owner-after-loss');
+      for (const p of [owner, guest]) {
+        expect(await p.page.evaluate(() =>
+          (window as unknown as { __provider: { debugSnapshot(): { parkedUpdates: boolean } } }).__provider.debugSnapshot().parkedUpdates)).toBe(false);
+      }
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
   test('a room with no seat and no place in line says so, and its retry link is still a whole link', async ({ browser }) => {
     const peers: Peer[] = [];
     try {

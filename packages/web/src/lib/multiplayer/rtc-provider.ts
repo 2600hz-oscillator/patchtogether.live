@@ -190,6 +190,15 @@ export class RtcProvider {
     for (const link of this.links.values()) this.sendTo(link, message);
   }
 
+  /**
+   * TEST SEAM. When true, the next greeting this provider would send on a
+   * newly opened link is silently lost — what a GitHub runner did for real on
+   * PR #2450 (the answering side's first messages never reached the dialer).
+   * The app never sets it. A spec arms it for a tab that has not loaded yet
+   * through `window.__rtcLoseFirstGreeting`.
+   */
+  loseNextGreeting = (globalThis as { __rtcLoseFirstGreeting?: boolean }).__rtcLoseFirstGreeting === true;
+
   /** Come back after disconnect(). Takes whatever seat is free now. */
   connect(): void {
     if (this.destroyed || this.rejected) return;
@@ -563,6 +572,7 @@ export class RtcProvider {
 
   /** (Re)introduce ourselves on a link: who we are, and what we lack. */
   private greet(link: Link): void {
+    if (this.loseNextGreeting) { this.loseNextGreeting = false; this.log(link.id, 'greeting lost (test)'); return; }
     const hello = encoding.createEncoder();
     encoding.writeVarUint(hello, MSG_HELLO);
     encoding.writeVarUint(hello, this.document.clientID);
@@ -605,6 +615,16 @@ export class RtcProvider {
         encoding.writeVarUint(reply, MSG_SYNC);
         const handled = syncProtocol.readSyncMessage(d, reply, this.document, link);
         if (encoding.length(reply) > 1) this.sendTo(link, encoding.toUint8Array(reply));
+        // They asked what we have, and we still have not heard what THEY have:
+        // our own greeting may never have arrived. A data channel is reliable
+        // once both ends are open, but the answering end can report open, and
+        // send, before the dialing end is listening — seen on a CI runner,
+        // where it left the dialer's earlier writes unknown to the answerer
+        // and every later edit from the dialer parked behind them. Greeting
+        // again is idempotent. It cannot loop: the peer's answer to our
+        // question is ordered ahead of any question it re-asks, so by the time
+        // that arrives `link.synced` is already true.
+        if (subtype === SYNC_STEP1 && !link.synced) this.greet(link);
         if (handled === syncProtocol.messageYjsSyncStep2) {
           link.synced = true;
           this.markSynced();
