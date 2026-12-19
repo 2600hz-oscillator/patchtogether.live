@@ -60,6 +60,7 @@
   import CameraSurface from './CameraSurface.svelte';
   import type { ModuleNode } from '$lib/graph/types';
   import { nativeAvailable, exitNative } from '$lib/platform/native';
+  import { GLOBAL_HOTKEY_HINTS } from '$lib/graph/workflow-pins';
 
   interface Props {
     appVersion: string;
@@ -701,6 +702,20 @@
   </div>
 
   <span class="spacer"></span>
+
+  <!-- GLOBAL HOTKEYS hint (owner 2026-12-19): right-justified, two lines,
+       small type. It is sized to sit inside the bar's existing 26px control
+       height, so the bar does not grow ("i don't want to expand that bar").
+       The keys are read from the bindings (GLOBAL_HOTKEY_HINTS), never typed
+       here, so a rebind cannot leave this lying. -->
+  <div class="hotkey-hints" data-testid="workflow-hotkey-hints">
+    <span class="hk-title">Global Hotkeys:</span>
+    <span class="hk-list">
+      {#each GLOBAL_HOTKEY_HINTS as h (h.key)}
+        <span class="hk" data-testid={`workflow-hotkey-hint-${h.key}`}>[{h.key}] - {h.label}</span>
+      {/each}
+    </span>
+  </div>
 </header>
 
 <style>
@@ -890,5 +905,28 @@
   }
   .spacer {
     flex: 1;
+  }
+  .hotkey-hints {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    flex: none;
+    font-family: ui-monospace, monospace;
+    font-size: 0.6rem;
+    line-height: 12px;
+    color: var(--text-dim);
+    white-space: nowrap;
+    user-select: none;
+  }
+  .hk-list {
+    display: flex;
+    gap: 0.9em;
+  }
+  /* No room beside the slot row on a narrow window: the hint goes before the
+     controls do. */
+  @media (max-width: 900px) {
+    .hotkey-hints {
+      display: none;
+    }
   }
 </style>

@@ -558,6 +558,29 @@ export const DEFAULT_VIDEO_OUT_ID = 'workflow-videoOut';
 export const DEFAULT_RECORDERBOX_ID = 'workflow-recorderbox';
 export const DEFAULT_SYNESTHESIA_ID = 'workflow-synesthesia';
 
+/**
+ * Which node the `s` hotkey opens: the rack's SYNESTHESIA.
+ *
+ * Unlike the M / E / C trio, synesthesia is NOT a pinned singleton — it is a
+ * one-shot default the user may delete, and a loaded rack may carry its own
+ * instance under another id (the seed respects that and never adds a second).
+ * So the target is resolved at keystroke time: the default id when it is
+ * there, otherwise the lowest-id synesthesia in the rack (lowest id, not
+ * first-in-list, so every collaborator's `s` opens the same one), otherwise
+ * nothing — the key then does nothing rather than re-spawn what was deleted.
+ */
+export function resolveSynesthesiaHotkeyTarget(
+  nodes: ReadonlyArray<{ id: string; type: string }>,
+): string | null {
+  let best: string | null = null;
+  for (const n of nodes) {
+    if (n.type !== 'synesthesia') continue;
+    if (n.id === DEFAULT_SYNESTHESIA_ID) return n.id;
+    if (best === null || n.id < best) best = n.id;
+  }
+  return best;
+}
+
 /** Horizontal pitch between the video-zone default cards' TOP-LEFT corners —
  *  one channel-column width (765px). The widest default card (synesthesia,
  *  460px) clears its neighbour with a comfortable gutter, and each slot lands

@@ -19,6 +19,8 @@ import {
   isTypingTarget,
   isRackFlipKey,
   RACK_FLIP_KEY,
+  SYNESTHESIA_HOTKEY,
+  GLOBAL_HOTKEY_HINTS,
 } from './workflow-pins';
 
 /** Fixture: every always-on module present in its pinned form. */
@@ -546,5 +548,36 @@ describe('isRackFlipKey — the rack/dock flip shortcut', () => {
   it('the collision gate can actually detect a collision', () => {
     const colliding = ['x', RACK_FLIP_KEY, 'y'].filter((k) => isRackFlipKey({ key: k }));
     expect(colliding).toEqual([RACK_FLIP_KEY]);
+  });
+});
+
+describe('the `s` hotkey and the topbar hint', () => {
+  // Same collision families the flip key is checked against, plus the flip key
+  // itself: `s` is dispatched from the SAME keydown handler as the drawer keys.
+  it('`s` collides with no drawer key, the flip key, or a viewport-nav key', () => {
+    const navKeys = ['v', ...Array.from({ length: 10 }, (_, i) => String(i))];
+    const taken = [...DRAWER_KEY_TO_PINNED.keys(), ...navKeys];
+    expect(taken).not.toContain(SYNESTHESIA_HOTKEY);
+    expect(isRackFlipKey({ key: SYNESTHESIA_HOTKEY })).toBe(false);
+  });
+
+  it('advertises exactly what the owner asked for, in that order', () => {
+    expect(GLOBAL_HOTKEY_HINTS.map((h) => `[${h.key}] - ${h.label}`)).toEqual([
+      '[c] - clip editor',
+      '[m] - mixer',
+      '[s] - synesthesia',
+    ]);
+  });
+
+  // The hint is only honest if each key it shows is a live binding. Derived
+  // from the bindings, not from the list above.
+  it('every advertised key is bound to the thing its label names', () => {
+    const boundTo = (key: string): string | undefined =>
+      DRAWER_KEY_TO_PINNED.get(key)?.type ?? (key === SYNESTHESIA_HOTKEY ? 'synesthesia' : undefined);
+    expect(GLOBAL_HOTKEY_HINTS.map((h) => [h.label, boundTo(h.key)])).toEqual([
+      ['clip editor', 'clipplayer'],
+      ['mixer', 'mixmstrs'],
+      ['synesthesia', 'synesthesia'],
+    ]);
   });
 });

@@ -84,6 +84,7 @@
     videoAreaViewport,
     fitLanesViewport,
     spawnRevealViewport,
+    resolveSynesthesiaHotkeyTarget,
     type ModuleBoxLike,
     type ViewportMetrics,
   } from '$lib/graph/channel-columns';
@@ -429,6 +430,7 @@
     WORKFLOW_PIN_SPAWN_ORIGIN,
     WORKFLOW_DEFAULT_WIRE_LATCH,
     DRAWER_KEY_TO_PINNED,
+    SYNESTHESIA_HOTKEY,
     planPinnedSpawns,
     planPinnedIdentityRepairs,
     planDefaultWires,
@@ -2249,6 +2251,17 @@
           e.preventDefault();
           dockStore.toggleFullViewFlipped();
         }
+        return;
+      }
+      if (e.key.toLowerCase() === SYNESTHESIA_HOTKEY) {
+        // S = the rack's SYNESTHESIA as a full-view PANE (owner 2026-12-19),
+        // the same surface `c` gives the clip player, so the two can sit side
+        // by side. Synesthesia is a deletable default, not a pinned singleton:
+        // resolve it now, and do nothing when the rack has none.
+        const target = resolveSynesthesiaHotkeyTarget(snapshot.nodes);
+        if (!target) return;
+        e.preventDefault();
+        dockStore.toggleFullView(target);
         return;
       }
       const spec = DRAWER_KEY_TO_PINNED.get(e.key.toLowerCase());

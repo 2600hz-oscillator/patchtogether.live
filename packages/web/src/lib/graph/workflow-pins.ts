@@ -132,6 +132,39 @@ export const ALL_WORKFLOW_PINNED: readonly PinnedSpawnSpec[] = [
   ...WORKFLOW_PINNED_SURFACES,
 ] as const;
 
+/**
+ * `s` — opens the rack's SYNESTHESIA as a dock full-view pane (owner
+ * 2026-12-19: "make it so S pops our global synesthesia control"). It is not
+ * in WORKFLOW_PINNED_MODULES because synesthesia is not pinned; the target is
+ * resolved per keystroke by `resolveSynesthesiaHotkeyTarget` (channel-columns).
+ */
+export const SYNESTHESIA_HOTKEY = 's';
+
+/** One line of the topbar's "Global Hotkeys" hint. */
+export interface GlobalHotkeyHint {
+  key: string;
+  label: string;
+}
+
+const pinnedKeyFor = (type: string): string => {
+  const spec = WORKFLOW_PINNED_MODULES.find((s) => s.type === type);
+  if (!spec) throw new Error(`no pinned hotkey for ${type}`);
+  return spec.key;
+};
+
+/**
+ * What the topbar advertises, in the owner's words and order (2026-12-19):
+ * "[c] - clip editor [m] - mixer [s] - synesthesia". The KEYS are read from
+ * the bindings themselves, so a rebind cannot leave the hint lying; the
+ * labels are the owner's. `e` (electra control) is a live hotkey the owner did
+ * not list — left off the hint on purpose, not forgotten.
+ */
+export const GLOBAL_HOTKEY_HINTS: readonly GlobalHotkeyHint[] = [
+  { key: pinnedKeyFor('clipplayer'), label: 'clip editor' },
+  { key: pinnedKeyFor('mixmstrs'), label: 'mixer' },
+  { key: SYNESTHESIA_HOTKEY, label: 'synesthesia' },
+];
+
 /** Lowercase key → pinned spec (the M/E/C drawer toggles). */
 export const DRAWER_KEY_TO_PINNED: ReadonlyMap<string, PinnedModuleSpec> = new Map(
   WORKFLOW_PINNED_MODULES.map((s) => [s.key, s]),
