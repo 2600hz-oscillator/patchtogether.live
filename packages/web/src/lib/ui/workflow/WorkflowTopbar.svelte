@@ -75,6 +75,11 @@
     newRackBusy: boolean;
     /** File → New rack: fresh rack of the current kind (see Canvas.newRack). */
     onNewRack: () => void | Promise<void>;
+    /** File → Share rack: open this rack to others by link (see Canvas.shareThisRack).
+     *  Absent where sharing makes no sense; the row is then not rendered. */
+    onShare?: () => void | Promise<void>;
+    /** Row label — 'Share rack…' on a private rack, 'Copy share link' in a shared one. */
+    shareLabel?: string;
     onQuicksave: (index: number) => void | Promise<void>;
     onQuickload: (index: number) => void | Promise<void>;
     onSavePerformance: () => void | Promise<void>;
@@ -140,6 +145,8 @@
     hasNodes,
     newRackBusy,
     onNewRack,
+    onShare,
+    shareLabel = 'Share rack…',
     onQuicksave,
     onQuickload,
     onSavePerformance,
@@ -298,6 +305,15 @@
           onclick={() => fire(onNewRack)}
           title="New rack — a fresh empty workflow rack (signed in: a new saved rack; logged out: a clean scratch canvas)"
         >New rack</button>
+        {#if onShare}
+          <button
+            class="row"
+            role="menuitem"
+            data-testid="workflow-file-share"
+            onclick={() => fire(onShare)}
+            title="Share this rack by link. No account needed. Up to 4 people edit together; anyone after that watches until a seat frees up."
+          >{shareLabel}</button>
+        {/if}
 
         <div class="divider"></div>
 

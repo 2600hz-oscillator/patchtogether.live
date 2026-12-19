@@ -65,6 +65,8 @@ test.describe('auth-route shape', () => {
     // deps.hocuspocus is the cross-tier relay probe.
     expect(body.deps?.hocuspocus, 'deps.hocuspocus present').toBeTruthy();
     expect(typeof body.deps.hocuspocus.ok, 'deps.hocuspocus.ok is boolean').toBe('boolean');
+    // deps.signal is the WebRTC rendezvous probe (what shared racks depend on now).
+    expect(typeof body.deps?.signal?.ok, 'deps.signal.ok is boolean').toBe('boolean');
     // deps.database is PRESENT but NOT PROBED on the shallow default — the DB
     // read is opt-in (`?deep=1`) because this endpoint is polled every 3
     // minutes and a query on that path kept Neon awake 24/7 (99.8% of the
@@ -114,35 +116,25 @@ test.describe('auth-route shape', () => {
   //   • `db: 'missing'` (no DATABASE_URL — prod before launch, a DB-less
   //     preview) is exempt: an absent database is a valid configuration, an
   //     unreachable one is not.
-  test('deployed tier can REACH its configured database @smoke', async ({ request }) => {
+  // ── The DB-reachability smoke that stood here was retired 2026-12-18. ──
+  //
+  // It asserted that a deployed tier could reach its Neon database, on the
+  // grounds that "every rackspace URL on this tier is degraded (503)" when it
+  // could not. That stopped being true the day shared racks went peer-to-peer:
+  // /r/<room> has no server load and reads no database (owner direction
+  // 2026-12-18 — no login, no relay). Login and the dashboard are unsupported
+  // and vestigial, and the Neon credentials were shut down with them, so the
+  // assertion was failing on every deploy for a dependency nothing supported
+  // uses. What shared racks DO depend on is asserted below instead.
+  test('deployed tier can REACH its rendezvous service @smoke', async ({ request }) => {
     test.skip(!IS_LIVE_TARGET, 'live-deploy only (E2E_BASE_URL must be a remote host)');
-
-    // ⚠ `?deep=1` IS REQUIRED. `/api/health` is SHALLOW by default and does not
-    // touch Postgres — it is polled every 3 minutes by uptime monitors, and a DB
-    // read on that path kept Neon awake 24/7 (99.8% of the bill). Without the
-    // flag `deps.database.ok` is `null` (not probed) and this assertion fails
-    // with "Probe error: none reported" — which is precisely the trap: there is
-    // no error because the query never ran. THIS TEST FAILED ON MAIN EXACTLY
-    // THAT WAY, reporting a healthy autotest tier as an infrastructure outage.
-    const body = await (await request.get('/api/health?deep=1')).json();
-    test.skip(body.db === 'missing', 'tier has no DATABASE_URL configured — nothing to reach');
-
-    // Assert the probe RAN before trusting its verdict. An unasked question is
-    // not a bad answer, and without this the failure above is unreadable.
+    const body = await (await request.get('/api/health')).json();
     expect(
-      body.deps.database.probed,
-      'the DB probe did not RUN — `?deep=1` was dropped from the request above, ' +
-        'or the endpoint stopped honouring it. The reachability verdict below is ' +
-        'meaningless until this is true.',
-    ).toBe(true);
-
-    expect(
-      body.deps.database.ok,
-      `Deployed tier reports a configured database it CANNOT REACH — every ` +
-        `rackspace URL on this tier is degraded (503). This is an ` +
-        `INFRASTRUCTURE/BILLING condition, not a code regression: check the ` +
-        `Neon project quota + status first. Probe error: ` +
-        `${body.deps.database.error ?? 'none reported'}`,
+      body.deps.signal.ok,
+      `Deployed tier cannot reach its WebRTC rendezvous service — nobody can ` +
+        `join a shared rack on this tier. Check that the packages/signal Worker ` +
+        `for this tier is deployed and that the build's VITE_SIGNAL_URL points ` +
+        `at it. Probe error: ${body.deps.signal.error ?? 'none reported'}`,
     ).toBe(true);
   });
 

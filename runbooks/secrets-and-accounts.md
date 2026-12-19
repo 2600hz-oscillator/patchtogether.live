@@ -35,7 +35,7 @@ the server at request time, **local** = operator's `cf.env` / `.env.local`.
 | `DATABASE_URL` | CF (runtime, Neon HTTP) + Fly (TCP) + local | Postgres connection string | web uses Neon HTTP, relay uses TCP — **different strings**. Missing in prod relay = crash-loop. |
 | `BETA_GATE_PASS` | CF (runtime) + GH (smoke) + local | basic-auth password for deployed tiers | unset = gate disabled (local dev). Different per tier. |
 | `BETA_GATE_USER` | CF (Variable) + local | basic-auth username | defaults to a placeholder `<beta-user>` if unset. |
-| `VITE_SERVER_WS_URL` | build | Hocuspocus relay WS URL per tier | baked at build; changing it in the dashboard does nothing. |
+| `VITE_SIGNAL_URL` | build | WebRTC rendezvous Worker URL per tier | baked at build by the deploy job from `deploy-signal.sh`'s output; not a stored secret. |
 | `VITE_E2E_HOOKS` | build | exposes in-page test globals (`__patch`/`__ydoc`/…) | `1` on autotest/dev/preview; **never prod**. |
 | `VITE_VIDEO_WORKER` | build | enable WebGL video worker | build-time toggle. |
 | `RACKSPACE_SEED_ENABLED` | CF (runtime) | enable `POST /api/test/seed-rackspace` | **autotest only** (or local dev). Security risk elsewhere. |
@@ -45,9 +45,9 @@ the server at request time, **local** = operator's `cf.env` / `.env.local`.
 | `ALLOW_LOCALHOST_DB` | CF (optional) | use localhost DB on a deployed worker | rare debugging only. |
 | `NODE_ENV` | Fly `[env]` / process | `production` on all tiers | triggers prod fail-fast + anon rack-existence checks. |
 | `PORT` / `HOST` | Fly `[env]` | relay listen port/bind | 8080 on Fly; 1235 locally. |
-| `CLOUDFLARE_API_TOKEN` | GH | wrangler Pages deploy token | workflow-only; scoped to Pages deploy. |
+| `CLOUDFLARE_API_TOKEN` | GH | wrangler deploy token | workflow-only. Needs **Pages: Edit** and **Workers Scripts: Edit** — every web deploy also deploys the rendezvous Worker and fails without the second. |
 | `CLOUDFLARE_ACCOUNT_ID` | GH | Cloudflare account id | workflow-only. |
-| `FLY_API_TOKEN` | GH | flyctl relay deploy token | optional — relay deploy no-ops if unset. |
+| `FLY_API_TOKEN` | GH | (retired 2026-12-18 with the relay; no workflow reads it) | safe to delete. |
 | `GITHUB_TOKEN` | GH (auto-injected) | `gh` CLI / branch checks in CI | provided by Actions. |
 | `AUTOTEST_BETA_GATE_PASS` | GH | basic-auth pass for autotest smoke | smoke-live job. |
 | `AUTOTEST_INVITE_SECRET` | GH | canonical autotest `INVITE_SECRET` for smoke cross-check | smoke-live job. |

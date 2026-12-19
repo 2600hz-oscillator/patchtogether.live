@@ -27,12 +27,13 @@ const clerkHandle = withClerkHandler();
 // rate limit into the ground (parallel Playwright workers all asking Clerk
 // "what's the auth status of this anonymous request?" at once → 429s).
 //
-// Auth-touched routes — dashboard, the /r/[id] rackspace canvas, all
+// Auth-touched routes — dashboard (vestigial since login was dropped,
+// 2026-12-18; the shared rack at /r/[id] is anonymous and NOT in this list), all
 // /api/rackspaces endpoints (except /api/health, which is public), plus the
 // sign-in/sign-up pages so Clerk's components can talk to it — get the full
 // handler. Everything else (the public canvas at /, static assets, smoke
 // tests) bypasses it and runs as anonymous.
-const AUTH_PREFIXES = ['/dashboard', '/r/', '/api/', '/sign-in', '/sign-up'];
+const AUTH_PREFIXES = ['/dashboard', '/api/', '/sign-in', '/sign-up'];
 // Carve-outs from AUTH_PREFIXES — public API routes that should never trigger
 // the Clerk handler. /api/health is the canonical example: ops needs to be
 // able to probe it from anywhere, including environments where Clerk isn't

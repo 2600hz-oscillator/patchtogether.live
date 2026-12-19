@@ -1,0 +1,19 @@
+{
+  "name": "@patchtogether.live/signal",
+  "version": "0.0.0",
+  "private": true,
+  "description": "WebRTC rendezvous + seat allocation for shared racks. A Cloudflare Worker with one Durable Object per room. Holds no rack data.",
+  "type": "module",
+  "scripts": {
+    "dev": "WRANGLER_SEND_METRICS=false wrangler dev --local --port 1236 --ip 127.0.0.1",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --reporter=default"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250101.0",
+    "typescript": "^5.6.0",
+    "vitest": "^3.0.0",
+    "wrangler": "^4.0.0"
+  }
+}

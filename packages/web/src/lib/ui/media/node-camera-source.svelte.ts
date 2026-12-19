@@ -15,7 +15,7 @@
 // acquire command.
 
 import type { ModuleNode } from '$lib/graph/types';
-import type { HocuspocusProvider } from '@hocuspocus/provider';
+import type { CollabProvider } from '$lib/multiplayer/provider';
 import type { PatchEngine } from '$lib/audio/engine';
 import type { VideoEngine } from '$lib/video/engine';
 import { patch } from '$lib/graph/store';
@@ -56,7 +56,7 @@ const commandLeases = new Map<string, CameraCommandLease>();
  * the getter is what crosses the boundary, and it is re-supplied on every sync
  * rather than bound once.
  */
-let getProvider: () => HocuspocusProvider | null = () => null;
+let getProvider: () => CollabProvider | null = () => null;
 
 function adaptEngine(engine: PatchEngine | null): CameraSourceEngine | null {
   if (!engine) return null;
@@ -276,7 +276,7 @@ export const nodeCameraSource = {
   sync(
     nodes: readonly ModuleNode[],
     engine: PatchEngine | null,
-    provider: () => HocuspocusProvider | null,
+    provider: () => CollabProvider | null,
   ): void {
     getProvider = provider;
     registry.sync(nodes, adaptEngine(engine));
@@ -306,7 +306,7 @@ export const nodeCameraSource = {
   sync(
     nodes: readonly ModuleNode[],
     engine: PatchEngine | null,
-    provider: () => HocuspocusProvider | null,
+    provider: () => CollabProvider | null,
   ): void;
 };
 

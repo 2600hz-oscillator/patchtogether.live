@@ -1,15 +1,13 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { goto } from '$app/navigation';
-  import { UserButton, SignOutButton, getToken, useClerkContext } from 'svelte-clerk';
   import Canvas from '$lib/ui/Canvas.svelte';
   import AudioGate from '$lib/ui/AudioGate.svelte';
-  import FeedbackBox from '$lib/ui/FeedbackBox.svelte';
   import { createAudioGate } from '$lib/audio/audio-gate.svelte';
   import { ydoc, patch, bindRackspace, unbindRackspace } from '$lib/graph/store';
-  import { makeEnvelope } from '$lib/graph/persistence';
   import { attachProvider } from '$lib/multiplayer/provider';
-  import { attachLocalReplica, clearLocalReplica } from '$lib/multiplayer/local-replica';
+  import { keyFromHash, type Member, type Role } from '$lib/multiplayer/rtc-wire';
+  import { attachLocalReplica } from '$lib/multiplayer/local-replica';
   import { createCarlController, type CarlController } from '$lib/carl/controller';
   import { buildCatalogFromRegistry } from '$lib/carl/catalog';
   import {
@@ -43,7 +41,7 @@
     type PresenceUser,
     type RemotePresence,
   } from '$lib/multiplayer/presence';
-  import type { HocuspocusProvider } from '@hocuspocus/provider';
+  import type { CollabProvider } from '$lib/multiplayer/provider';
   import {
     createSharedClock,
     type SharedClockHandle,
@@ -67,8 +65,6 @@
   const audioGate = createAudioGate();
 
   let { data } = $props();
-  let joining = $state(false);
-  let joinError: string | null = $state(null);
 
   // Rackspace isolation: bind the singleton patch/ydoc/undoManager to a
   // fresh Y.Doc for THIS rackspace BEFORE anything else in the page
@@ -83,54 +79,32 @@
   // svelte-ignore state_referenced_locally -- init-only ON PURPOSE, and paired with the
   // onDestroy(unbindRackspace) below: one bind per page-component lifetime. It must run before
   // any child subscribes to the store, which a $derived/$effect cannot guarantee.
-  if (data.isMember) bindRackspace(data.rackspace.id);
+  bindRackspace(data.rackspace.id);
 
 
-  // Stage B PR B-c (awareness): resolve a stable presence identity for this
-  // session. Authed users pull displayName from Clerk's reactive context;
-  // anon users get a per-tab UUID (sessionStorage) → "guest 1234" + a
-  // deterministic palette color derived from that UUID.
-  // svelte-ignore state_referenced_locally -- both MUST run during component init:
-  // useClerkContext() is a getContext() call (illegal later), and getOrCreateAnonTabId()
-  // must mint the per-tab id exactly once. `data.isAnon` is a property of the loaded
-  // rackspace, so it cannot change without this component being torn down.
-  const clerkCtx = data.isAnon ? null : useClerkContext();
-  // svelte-ignore state_referenced_locally -- see above; one per-tab anon id per mount.
-  const anonId = data.isAnon ? getOrCreateAnonTabId() : null;
-  let presenceUser = $derived.by<PresenceUser | null>(() => {
-    if (!data.isMember) return null;
-    if (data.isAnon) {
-      return resolvePresenceUser({ userId: anonId, isAnon: true });
-    }
-    const u = clerkCtx?.user;
-    const displayName =
-      u?.fullName ?? u?.username ?? u?.firstName ?? u?.primaryEmailAddress?.emailAddress ?? null;
-    return resolvePresenceUser({
-      userId: data.currentUserId ?? null,
-      displayName,
-      isAnon: false,
-      // Publish rack ownership so per-module arbiter election (DOOM host /
-      // player-0) prefers the owner over a lex-min tiebreak.
-      isRackOwner:
-        !!data.rackspace.ownerUserId &&
-        !!data.currentUserId &&
-        data.rackspace.ownerUserId === data.currentUserId,
-    });
-  });
+  // The link key is the URL fragment. Without it this tab cannot open any
+  // handshake, so there is nothing to attach — the page says so instead.
+  // svelte-ignore state_referenced_locally -- read once per mount; a different
+  // link is a different page load.
+  const linkKey = typeof window === 'undefined' ? null : keyFromHash(window.location.hash);
+  /** Set when the rendezvous service turns the key away for this room. */
+  let badLink = $state(false);
 
-  // Hocuspocus provider wires the existing Yjs doc to the collaboration
-  // server so updates flow between participants. Auth IS verified
-  // server-side: the server's onAuthenticate (packages/server) validates
-  // the token on every (re)connect — a Clerk session JWT for authed users,
-  // the HMAC-derived invite code for anon — and rejects bad tokens. And
-  // per-user layouts ARE enforced: Canvas keys node positions on
-  // currentUserId, so dragging on one client does NOT move the card on
-  // another (anon users, with a null currentUserId, share the default
-  // single-user layout).
-  //
-  // Only attach for members; non-members see the join page and shouldn't
-  // hold an open WebSocket.
-  let provider: HocuspocusProvider | null = $state(null);
+  // Presence identity: nobody has an account, so everyone is a per-tab guest
+  // ("guest 1234" + a colour derived from the tab id).
+  const anonId = getOrCreateAnonTabId();
+  const presenceUser: PresenceUser | null = resolvePresenceUser({ userId: anonId, isAnon: true });
+
+  // The provider links this tab to the other people in the room over WebRTC.
+  // Seats are assigned by the rendezvous service in join order; `role` below
+  // follows its roster.
+  let provider: CollabProvider | null = $state(null);
+  let role = $state<Role | null>(null);
+  let queuePosition = $state<number | null>(null);
+  let roster = $state<readonly Member[]>([]);
+  const canEdit = $derived(role === 'collaborator');
+  const collaboratorCount = $derived(roster.filter((m) => m.role === 'collaborator').length);
+  const observerCount = $derived(roster.length - collaboratorCount);
 
   // ---- Persistence-hardening P1/P2: durability status signals ----
   // Fed to the pure helpers in $lib/ui/rack-status; the RackStatusBanner is a
@@ -144,7 +118,7 @@
   let graceElapsed = $state(false); // short grace so restoring never flashes
 
   $effect(() => {
-    if (!data.isMember) return;
+    if (!linkKey) return;
     // LOCAL REPLICA (before the provider): seed the freshly-bound Y.Doc
     // from IndexedDB immediately — a relay outage becomes a sync outage,
     // not a blank rack. The provider's y-sync handshake then reconciles
@@ -163,60 +137,39 @@
     void replica.whenSeeded.then((result) => {
       if (result === 'seeded') replicaSeeded = true;
     });
-    // PR-D: token is a callback so Hocuspocus pulls a fresh value on every
-    // (re)connect. Anon users carry their HMAC-derived invite code; authed
-    // users carry their Clerk session JWT. The server's onAuthenticate
-    // verifies one or the other and rejects bad tokens.
-    const tokenProvider = async (): Promise<string> => {
-      if (data.isAnon) {
-        // Anon users land here only after page-server.ts validated the
-        // ?invite=<code> query. The page load doesn't expose that code in
-        // `data` (we don't want anon users redistributing their own URL),
-        // so read it back from the URL for the WS handshake.
-        const code = new URLSearchParams(window.location.search).get('invite');
-        return `anon:${code ?? ''}`;
-      }
-      // Authed: getToken() returns a fresh JWT (or null if signed out).
-      // If null, send an empty `clerk:` token; server will reject and the
-      // page navigates to /sign-in via onAuthRejected.
-      const jwt = await getToken();
-      return `clerk:${jwt ?? ''}`;
-    };
     const p = attachProvider({
       rackspaceId: data.rackspace.id,
       ydoc,
-      token: tokenProvider,
-      debug: import.meta.env.DEV,
+      key: linkKey,
+      // Also on in test-hook builds: CI runs the production bundle, and a
+      // failure trace with no transport log cannot be explained (PR #2450).
+      debug: import.meta.env.DEV || testHooksEnabled(),
       onCapacityRejected: () => {
-        // Server returned `rackspace-full`; route to the friendly page.
-        // Use replaceState so the browser back button doesn't bounce
-        // them right back to a 4/4 doc and re-trigger the rejection.
-        goto(`/r/${data.rackspace.id}/full`, { replaceState: true });
+        // Every seat and every queue slot is taken. replaceState so Back
+        // does not bounce straight into the same rejection.
+        goto(`/r/${data.rackspace.id}/full#${linkKey}`, { replaceState: true });
       },
-      onAuthRejected: (reason) => {
-        // Server rejected the token (signed-out user, expired JWT, or
-        // — rare — INVITE_SECRET mismatch between web and server). Send
-        // the user to /sign-in with the original rackspace URL so they
-        // come back here after auth. The HTTP route loader on /r/[id]
-        // already validated the page render, so an anon visitor reaching
-        // this branch means their invite was good HTTP-side but the
-        // server's HMAC disagrees — an ops issue worth surfacing in the
-        // sign-in URL via &reason=.
-        //
-        // Access is gone → this machine should not keep a browsable local
-        // copy of the rack. Best-effort wipe (never blocks navigation).
-        void clearLocalReplica(data.rackspace.id);
-        const here = window.location.pathname + window.location.search;
-        goto(
-          `/sign-in?redirect_url=${encodeURIComponent(here)}&reason=${encodeURIComponent(reason)}`,
-          { replaceState: true },
-        );
+      onAuthRejected: () => {
+        // The key does not open this room. Nothing was received, so there is
+        // no local copy to wipe; just say so.
+        badLink = true;
       },
     });
+    const onRoster = (e: { you: Member; peers: Member[]; queuePosition: number | null }) => {
+      role = e.you.role;
+      queuePosition = e.queuePosition;
+      roster = e.peers;
+    };
+    p.on('roster', onRoster as (payload: never) => void);
+    // Specs read seats and peer links off the live provider.
+    if (testHooksEnabled()) (window as unknown as { __provider?: unknown }).__provider = p;
     provider = p;
     return () => {
       p.destroy();
       provider = null;
+      role = null;
+      queuePosition = null;
+      roster = [];
       // Detach the replica listeners; the stored data STAYS (it must
       // survive navigation/reload — that's the whole point).
       void replica.destroy();
@@ -262,7 +215,6 @@
   // unreachable. Both re-arm per rackspace (they read data.rackspace.id).
   $effect(() => {
     void data.rackspace.id;
-    if (!data.isMember) return;
     graceElapsed = false;
     offlineElapsed = 0;
     const grace = setTimeout(() => {
@@ -298,7 +250,6 @@
   // here — WS/IDB writes are async and can't be forced in beforeunload; the
   // prompt just gives those in-flight writes a beat and warns on a real loss.
   $effect(() => {
-    if (!data.isMember) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       if (!shouldPromptUnsaved({ hasUnsyncedChanges })) return;
       event.preventDefault();
@@ -339,15 +290,9 @@
     };
   });
 
-  const isOwner = $derived(
-    !!data.rackspace.ownerUserId &&
-      !!data.currentUserId &&
-      data.rackspace.ownerUserId === data.currentUserId,
-  );
-
   // ---------- Rackspace Carl (Approach B: Leader-Elected) ----------
   //
-  // - Spawn/86 buttons are visible ONLY for authed users (data.isAnon=false).
+  // - Spawn/86 buttons are visible to collaborators (not to observers).
   // - At most one Carl per rackspace; exclusivity = `active` flag in
   //   the carlSession Y.Map.
   // - Tick loop runs in the LEADER's tab. Leader = lowest awareness
@@ -367,7 +312,6 @@
 
   // Subscribe to session changes.
   $effect(() => {
-    if (!data.isMember) return;
     return observeCarlSession(ydoc, (rec) => {
       carlSession = rec;
     });
@@ -415,12 +359,12 @@
   });
 
   function spawnCarl() {
-    if (!data.currentUserId) return;
+    if (!canEdit) return;
     if (carlSession?.active) return;
-    const displayName = presenceUser?.displayName ?? data.currentUserId.slice(0, 8);
+    const displayName = presenceUser?.displayName ?? anonId.slice(0, 8);
     const seed = Math.floor(Date.now() % 0x7fffffff);
     attemptCarlSpawn(ydoc, {
-      ownerUserId: data.currentUserId,
+      ownerUserId: anonId,
       ownerDisplayName: displayName,
       spawnedAt: Date.now(),
       seed,
@@ -454,7 +398,6 @@
   let mikeController: MikeController | null = $state(null);
 
   $effect(() => {
-    if (!data.isMember) return;
     return observeMikeSession(ydoc, (rec) => {
       mikeSession = rec;
     });
@@ -498,13 +441,13 @@
   });
 
   function spawnMike() {
-    if (!data.currentUserId) return;
+    if (!canEdit) return;
     if (mikeSession?.active) return;
     if (carlSession?.active) return; // belt + suspenders; the bot lock would refuse anyway
-    const displayName = presenceUser?.displayName ?? data.currentUserId.slice(0, 8);
+    const displayName = presenceUser?.displayName ?? anonId.slice(0, 8);
     const seed = Math.floor(Date.now() % 0x7fffffff);
     attemptMikeSpawn(ydoc, {
-      ownerUserId: data.currentUserId,
+      ownerUserId: anonId,
       ownerDisplayName: displayName,
       spawnedAt: Date.now(),
       seed,
@@ -571,7 +514,7 @@
   // "5/4" if more tabs than the cap momentarily race in; the "/N" cap display
   // is preserved.
   let presentCount = $derived(
-    Math.min(presentUsers.length, data.rackspace.maxMembers),
+    Math.min(presentUsers.length, data.rackspace.maxCollaborators),
   );
 
   onDestroy(() => {
@@ -584,62 +527,55 @@
     unbindRackspace();
   });
 
-  async function join() {
-    joining = true;
-    joinError = null;
-    try {
-      const res = await fetch(`/api/rackspaces/${data.rackspace.id}/join`, {
-        method: 'POST',
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        joinError = body?.message ?? `Join failed: ${res.status}`;
-        return;
-      }
-      // Reload so the server-side load function re-checks membership.
-      window.location.reload();
-    } catch (e) {
-      joinError = e instanceof Error ? e.message : String(e);
-    } finally {
-      joining = false;
-    }
-  }
-
+  let copied = $state(false);
   async function copyShareUrl() {
-    // For owners/members we share an invite URL (?invite=<code>) so the
-    // recipient doesn't need to sign in. Bare URL still works for users
-    // who have a Clerk account and want to be added as a member.
-    const base = `${window.location.origin}${window.location.pathname}`;
-    const url = data.inviteCode ? `${base}?invite=${data.inviteCode}` : window.location.href;
-    await navigator.clipboard.writeText(url);
-  }
-
-  function signInToClaim() {
-    // Send the user back to the same URL after sign-in (with invite intact)
-    // so the reload re-enters this page authed and they can request membership.
-    const here = window.location.pathname + window.location.search;
-    goto(`/sign-in?redirect_url=${encodeURIComponent(here)}`);
+    // The address bar IS the share link: room in the path, key in the fragment.
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      copied = true;
+      setTimeout(() => (copied = false), 1500);
+    } catch {
+      /* clipboard permission denied — the link is still in the address bar */
+    }
   }
 </script>
 
-<svelte:head><title>{data.rackspace.name || 'Rackspace'} — patchtogether.live</title></svelte:head>
+<svelte:head><title>Shared rack — patchtogether.live</title></svelte:head>
 
-{#if data.isMember}
-  <!-- Member or anon-via-invite: render the canvas. The currentUserId
-       prop is null for anon, which Canvas interprets as single-user mode
-       for layouts (anon users share the default position). The shared
-       graph (nodes/edges/params) syncs for everyone. -->
+{#if !linkKey || badLink}
+  <!-- No key, or a key that does not open this room. Either way there is
+       nothing this tab can join. -->
+  <div class="join-page">
+    <div class="join-card" data-testid="share-link-problem">
+      <h1>{badLink ? 'This link does not open this rack' : 'This link is incomplete'}</h1>
+      <p class="meta">
+        {#if badLink}
+          The key in the link does not match the rack. Ask whoever shared it to copy the link again.
+        {:else}
+          A shared rack link ends in <code>#</code> followed by a long key. The part after the
+          <code>#</code> is missing — ask for the whole link.
+        {/if}
+      </p>
+      <a href="/rack">Open your own rack</a>
+    </div>
+  </div>
+{:else}
   <div class="rackspace-shell">
     <div class="rackspace-bar">
-      {#if data.isAnon}
-        <span class="anon-badge" title="Guest viewer">guest</span>
+      {#if role === 'observer'}
+        <span class="anon-badge" data-testid="role-badge" data-role="observer"
+          title="View only. You become a collaborator when a seat frees up and you are next in line.">
+          watching · #{queuePosition} in line
+        </span>
+      {:else if role === 'collaborator'}
+        <span class="anon-badge" data-testid="role-badge" data-role="collaborator" title="You can edit this rack">
+          collaborator
+        </span>
       {:else}
-        <a href="/dashboard" class="back">← Dashboard</a>
+        <span class="anon-badge" data-testid="role-badge" data-role="connecting">connecting…</span>
       {/if}
-      <span class="rackspace-name">{data.rackspace.name || 'Untitled'}</span>
-      <span class="rackspace-id">{data.rackspace.id}</span>
       <span class="member-count" data-testid="member-count">
-        {presentCount}/{data.rackspace.maxMembers} members
+        {collaboratorCount}/{data.rackspace.maxCollaborators} collaborators{observerCount > 0 ? ` · ${observerCount} watching` : ''}
       </span>
       <span class="presence-dots" data-testid="presence-dots" aria-label="Active users">
         {#each presentUsers as u (u.id)}
@@ -684,7 +620,7 @@
       <!-- The "Send to Electra" affordance lives ON the ELECTRA CONTROL card
            (ElectraControlCard.svelte) — added per-rack via the module, not a
            global bar button. -->
-      {#if !data.isAnon}
+      {#if canEdit}
         {#if !carlSession}
           <button
             class="carl-btn carl-spawn"
@@ -730,94 +666,59 @@
           </button>
         {/if}
       {/if}
-      {#if data.isAnon}
+      {#if canEdit}
         <button
-          class="share sign-in"
-          onclick={signInToClaim}
-          title="Sign in to claim ownership and save your own racks"
+          class="reset-session"
+          data-testid="reset-session"
+          onclick={resetSession}
+          disabled={!sharedClock}
+          title="Re-broadcast a fresh epoch. All time-driven modules snap back to zero."
         >
-          Sign in
+          Reset session
         </button>
-      {:else}
-        {#if isOwner}
-          <button
-            class="reset-session"
-            data-testid="reset-session"
-            onclick={resetSession}
-            disabled={!sharedClock}
-            title="Re-broadcast a fresh epoch. All time-driven modules snap back to zero."
-          >
-            Reset session
-          </button>
-        {/if}
-        <button
-          class="share"
-          onclick={copyShareUrl}
-          title="Copy invite URL — recipients can join without signing in"
-        >
-          Copy invite URL
-        </button>
-        {#if data.currentUserId}
-          <span class="feedback-slot">
-            <FeedbackBox
-              rackId={data.rackspace.id}
-              getPatchJson={() => makeEnvelope(ydoc)}
-            />
-          </span>
-        {/if}
-        <SignOutButton redirectUrl="/">
-          <button class="signout" title="Sign out">Sign out</button>
-        </SignOutButton>
-        <UserButton />
       {/if}
+      <button
+        class="share"
+        data-testid="copy-share-link"
+        onclick={copyShareUrl}
+        title="Copy the link to this rack. Anyone with it can join — no account needed."
+      >
+        {copied ? 'Copied' : 'Copy share link'}
+      </button>
     </div>
     <!-- {#key data.rackspace.id} forces a full Canvas remount when the
          user navigates between rackspaces in the same JS context, so
          every $derived/$effect inside Canvas tears down and reattaches
          to the freshly-bound `patch`/`ydoc` proxies. Without this the
          old proxies would dangle and updates wouldn't render. -->
-    {#key data.rackspace.id}
-      <Canvas
-        currentUserId={data.currentUserId ?? undefined}
-        {provider}
-        {presenceUser}
-        {audioGate}
-        rackspaceId={data.rackspace.id}
-      />
-    {/key}
+    <!-- An observer watches: `inert` takes the whole canvas out of pointer,
+         keyboard and focus reach. This is the courtesy half of view-only; the
+         enforcing half is in the transport, where collaborators discard
+         anything an observer sends. -->
+    <div class="canvas-host" inert={role === 'observer'} data-testid="canvas-host" data-view-only={role === 'observer'}>
+      {#key data.rackspace.id}
+        <Canvas
+          {provider}
+          {presenceUser}
+          {audioGate}
+          rackspaceId={data.rackspace.id}
+        />
+      {/key}
+    </div>
     <AudioGate gate={audioGate} />
     <!-- Non-blocking durability status (P1 restore/offline + P2 saving). Sits
          OUTSIDE {#key} so it isn't torn down on a rackspace switch. -->
     <RackStatusBanner status={displayStatus} {saveStatus} />
   </div>
-{:else}
-  <!-- Non-member: prompt to join, or show "full" -->
-  <div class="join-page">
-    <div class="join-card">
-      <h1>Join "{data.rackspace.name || 'this rackspace'}"</h1>
-      <p class="meta">
-        {data.rackspace.memberCount}/{data.rackspace.maxMembers} members ·
-        rackspace ID: <code>{data.rackspace.id}</code>
-      </p>
-
-      {#if data.rackspace.memberCount >= data.rackspace.maxMembers}
-        <p class="full-msg">
-          This rackspace is full ({data.rackspace.maxMembers} members max).
-        </p>
-        <a href="/dashboard">Back to dashboard</a>
-      {:else}
-        <button class="primary" onclick={join} disabled={joining}>
-          {joining ? 'Joining…' : 'Join rackspace'}
-        </button>
-        {#if joinError}
-          <p class="error">{joinError}</p>
-        {/if}
-      {/if}
-    </div>
-  </div>
 {/if}
 
 <style>
+  .canvas-host {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
   .rackspace-shell {
     height: 100vh;
     display: flex;
@@ -833,17 +734,6 @@
     border-bottom: 1px solid #2a2f3a;
     font-size: 0.8rem;
   }
-  .back {
-    color: var(--text-dim);
-    text-decoration: none;
-  }
-  .back:hover {
-    color: var(--text);
-  }
-  .rackspace-name {
-    font-weight: 500;
-  }
-  .rackspace-id,
   .member-count {
     color: var(--text-dim);
     font-family: ui-monospace, monospace;
@@ -995,24 +885,6 @@
   .share:hover {
     background: #353a47;
   }
-  .share.sign-in {
-    border-color: var(--cable-cv);
-    color: var(--cable-cv);
-  }
-  .signout {
-    background: transparent;
-    color: var(--text-dim);
-    border: 1px solid #404652;
-    padding: 4px 10px;
-    border-radius: 3px;
-    cursor: pointer;
-    font-family: inherit;
-    font-size: 0.75rem;
-  }
-  .signout:hover {
-    background: #2a2f3a;
-    color: var(--text);
-  }
   .anon-badge {
     display: inline-block;
     padding: 2px 8px;
@@ -1056,28 +928,5 @@
     background: #14171c;
     padding: 1px 5px;
     border-radius: 2px;
-  }
-  .full-msg {
-    color: var(--cable-gate);
-  }
-  button.primary {
-    background: var(--cable-cv);
-    color: #1a1d23;
-    border: none;
-    padding: 10px 20px;
-    border-radius: 4px;
-    cursor: pointer;
-    font-family: inherit;
-    font-size: 0.9rem;
-    font-weight: 500;
-  }
-  button.primary:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  .error {
-    color: var(--cable-gate);
-    margin-top: 12px;
-    font-size: 0.85rem;
   }
 </style>

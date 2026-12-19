@@ -8,7 +8,7 @@ thanks to DSP-artifact deduplication.
 | Workflow | File | Trigger | Purpose |
 | --- | --- | --- | --- |
 | **CI** | `ci.yml` | push to `main`/`first-mvp`, every PR, `workflow_dispatch` | PR-gate suite: typecheck, unit, ART, E2E, build, VRT |
-| **Deploy** | `deploy.yml` | push to main, PR, `workflow_dispatch` | Web (CF Pages) + relay (Fly); main deploys dev/autotest, manual/version bumps can ship prod |
+| **Deploy** | `deploy.yml` | push to main, PR, `workflow_dispatch` | Web (CF Pages) + rendezvous Worker; main deploys dev/autotest, manual/version bumps can ship prod |
 | **Daily prod** | `daily-prod-deploy.yml` | nightly cron, `workflow_dispatch` | deploy the latest fully-green main SHA to production |
 | **VRT update** | `vrt-update.yml` | `workflow_dispatch` | author the single Linux VRT baseline set |
 | **Live smoke** | `live-smoke-alert.yml` | cron (~10 min), `workflow_dispatch` | probe dev web + relay; open GH issue on sustained unhealth |
@@ -179,9 +179,8 @@ flox activate -- gh workflow run live-smoke-alert.yml -f force_fire=true
   unit, `postgres:17` elsewhere) to dodge Docker Hub rate limits.
 - **actionlint** (pinned) lints the workflow YAML itself, not shell inside
   `run:` blocks.
-- **Relay CD** only fires on `packages/server/**` or `fly.*.toml` changes —
-  web-only merges skip relay redeploy (no dropped WS connections). See
-  [deployment.md](deployment.md).
+- **The rendezvous Worker** (`packages/signal`) is deployed by every web deploy
+  job before its build. See [deployment.md](deployment.md).
 - **A timeout kill concludes `cancelled`, not `failure`.** A `timeout-minutes`
   ceiling that fires ends the job as cancelled, so an alert / notify / watchdog
   step guarded by `if: failure()` alone is silent for exactly the runs that hang.

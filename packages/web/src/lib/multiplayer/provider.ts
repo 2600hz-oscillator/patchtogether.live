@@ -1,102 +1,64 @@
-// Multiplayer provider — Stage B PR B.
+// The shared-rack transport, as the rest of the app sees it.
 //
-// Attaches a HocuspocusProvider to an existing Yjs doc so updates flow
-// across all participants in the same rackspace. The doc itself is the
-// per-route Yjs doc from `createPatch()` (graph/store.ts), reused as-is —
-// SyncedStore's proxy doesn't care that the underlying doc is now
-// network-replicated.
+// Since 2026-12-18 this is WebRTC (rtc-provider.ts): peers hold the document
+// between them and a small rendezvous service (packages/signal) introduces
+// them. There is no login and no relay. The Hocuspocus relay client this file
+// used to construct is gone from the web bundle; packages/server is vestigial.
 //
-// Stage B PR B scope: provider attach only. No layout split (positions
-// are still in `node.position`, so dragging on one client moves on the
-// other — that's PR B-b's fix). No reconciler tiebreak (PR D), no
-// awareness (PR E).
-//
-// Connection lifecycle: caller (`/r/[id]/+page.svelte`) instantiates on
-// mount, calls `provider.destroy()` on unmount.
+// Connection lifecycle: the caller (`/r/[id]/+page.svelte`, or the e2e hook in
+// +layout.svelte) attaches on mount and calls `provider.destroy()` on unmount.
 
-import { HocuspocusProvider } from '@hocuspocus/provider';
 import * as Y from 'yjs';
+import { RtcProvider } from './rtc-provider';
+
+/** The provider type every consumer should name. */
+export type CollabProvider = RtcProvider;
 
 export interface AttachProviderOptions {
-  /** Rackspace id (used as Hocuspocus doc name). */
+  /** Room id — the path part of the share link. */
   rackspaceId: string;
   /** Existing Yjs doc to attach the provider to. */
   ydoc: Y.Doc;
-  /** Auth token sent in the Hocuspocus auth handshake. Either a string
-   *  or a callback that returns one (sync or async) — Hocuspocus calls
-   *  it on every (re)connect, so passing Clerk's getToken() means the
-   *  JWT is always fresh. PR-D format: `clerk:<jwt>` or `anon:<code>`. */
-  token?: string | (() => string | Promise<string>);
-  /** Optional WS URL override; defaults to env-configured. */
+  /** The link key — the fragment part of the share link. */
+  key: string;
+  /** Optional rendezvous URL override; defaults to env-configured. */
   url?: string;
-  /** Optional: log connection state changes to console for debugging. */
   debug?: boolean;
-  /** Called once when the server rejects the connection because the
-   *  rackspace is at capacity (4/4). The page should route to /full. */
+  /** The room has no seat or queue slot left. The page routes to /full. */
   onCapacityRejected?: () => void;
-  /** Called once when the server rejects the connection because the
-   *  auth token is missing/invalid/expired (PR-D). Signals the user
-   *  needs to sign in again or the invite link is bad. */
+  /** The key does not match the room (or the hello was malformed). */
   onAuthRejected?: (reason: string) => void;
 }
 
-// Server-side wire-format strings for handshake rejections. Mirror the
-// values in packages/server/src/{capacity,auth}.ts; kept as duplicated
-// literals so the client doesn't depend on the server package.
 export const CAPACITY_REJECTION_CODE = 'rackspace-full';
-export const AUTH_REJECTION_CODES = ['unauthorized', 'invalid-format'] as const;
 
-const DEFAULT_WS_URL = (() => {
-  // SvelteKit exposes Vite env to client code via import.meta.env. The
-  // VITE_SERVER_WS_URL var is read at build time. In dev the default
-  // points at the local Hocuspocus server; in prod it points at the
-  // deployed Fly.io instance. Port 1235 (not Hocuspocus's documented
-  // 1234) to avoid colliding with BitwigStudio + other DAWs that reserve
-  // 1234 for OSC.
-  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-  return env?.VITE_SERVER_WS_URL ?? 'ws://localhost:1235';
-})();
+type BuildEnv = Record<string, string | undefined>;
+const buildEnv = (): BuildEnv =>
+  (import.meta as unknown as { env?: BuildEnv }).env ?? {};
 
-export function attachProvider(opts: AttachProviderOptions): HocuspocusProvider {
-  const provider = new HocuspocusProvider({
-    url: opts.url ?? DEFAULT_WS_URL,
-    name: opts.rackspaceId,
+/** Port 1236: 1234 is taken by DAWs for OSC, 1235 by the retired relay. */
+export const DEFAULT_SIGNAL_URL = (): string => buildEnv().VITE_SIGNAL_URL ?? 'ws://localhost:1236';
+
+function iceServers(): RTCIceServer[] | undefined {
+  const raw = buildEnv().VITE_RTC_ICE_SERVERS;
+  if (raw === undefined) return undefined;
+  try { return JSON.parse(raw) as RTCIceServer[]; } catch { return undefined; }
+}
+
+export function attachProvider(opts: AttachProviderOptions): CollabProvider {
+  const provider = new RtcProvider({
+    signalUrl: opts.url ?? DEFAULT_SIGNAL_URL(),
+    roomId: opts.rackspaceId,
+    key: opts.key,
     document: opts.ydoc,
-    // Hocuspocus's typing splits sync vs async callbacks into a union of
-    // function types — we accept the more permissive single-callback
-    // shape and let the runtime handle either return shape.
-    token: opts.token as string | (() => Promise<string>) | undefined,
+    iceServers: iceServers(),
+    debug: opts.debug,
   });
-
-  if (opts.debug) {
-    provider.on('status', (e: { status: string }) => {
-      // eslint-disable-next-line no-console
-      console.log(`[hocuspocus] status: ${e.status}`);
-    });
-    provider.on('synced', () => {
-      // eslint-disable-next-line no-console
-      console.log(`[hocuspocus] synced`);
-    });
-  }
-
-  // Server emits the rejection reason as the .reason field of the
-  // PermissionDenied wire message. We match by exact code rather than
-  // .startsWith so future codes don't collide.
-  provider.on('authenticationFailed', (e: { reason: string }) => {
-    const reason = e.reason ?? '';
-    const isCapacity = reason === CAPACITY_REJECTION_CODE;
-    const isAuth = (AUTH_REJECTION_CODES as readonly string[]).includes(reason);
-    if (!isCapacity && !isAuth) return;
-    // Tear down the provider so it doesn't keep retrying — Hocuspocus
-    // re-attempts auth on a backoff schedule by default.
-    try {
-      provider.destroy();
-    } catch {
-      /* destroy is idempotent in practice */
-    }
-    if (isCapacity) opts.onCapacityRejected?.();
-    else opts.onAuthRejected?.(reason);
-  });
-
+  provider.on('authenticationFailed', ((e: { reason: string }) => {
+    // The provider does not retry after a rejection; just release it.
+    try { provider.destroy(); } catch { /* idempotent */ }
+    if (e.reason === CAPACITY_REJECTION_CODE) opts.onCapacityRejected?.();
+    else opts.onAuthRejected?.(e.reason);
+  }) as (p: never) => void);
   return provider;
 }

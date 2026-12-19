@@ -11,22 +11,29 @@ Deploys are normally automatic via `.github/workflows/deploy.yml` and
 
 ## Tier map
 
-| Tier | Web project | Web domain | Relay app | Relay host |
-| --- | --- | --- | --- | --- |
-| **prod** | `patchtogether-live` | `patchtogether.live` | `patchtogether-server` | `patchtogether-server.fly.dev` |
-| **dev** | `patchtogether-live-dev` | `dev.patchtogether.live` | `patchtogether-server-dev` | `patchtogether-server-dev.fly.dev` |
-| **autotest** | `patchtogether-live-autotest` | `autotest.patchtogether.live` | `patchtogether-server-autotest` | `patchtogether-server-autotest.fly.dev` |
-| **PR preview** | `patchtogether-live-autotest` (branch `pr-<N>`) | `pr-<N>.patchtogether-live-autotest.pages.dev` | shares autotest relay | (autotest) |
+| Tier | Web project | Web domain | Rendezvous Worker (`packages/signal`, wrangler env) |
+| --- | --- | --- | --- |
+| **prod** | `patchtogether-live` | `patchtogether.live` | `patchtogether-signal` (`prod`) |
+| **dev** | `patchtogether-live-dev` | `dev.patchtogether.live` | `patchtogether-signal-dev` (`dev`) |
+| **autotest** | `patchtogether-live-autotest` | `autotest.patchtogether.live` | `patchtogether-signal-autotest` (`autotest`) |
+| **PR preview** | `patchtogether-live-autotest` (branch `pr-<N>`) | `pr-<N>.patchtogether-live-autotest.pages.dev` | shares the autotest Worker |
+
+The Fly relay apps that used to sit in this table were retired 2026-12-18 (ADR-021).
 
 ## Triggers (automatic)
 
-| Event | Web result | Relay result |
-| --- | --- | --- |
-| **PR opened / synced** | deploy to PR preview (autotest project, branch `pr-<N>`) | none (shares autotest relay) |
-| **push to `main`** | deploy **autotest + dev** | deploy autotest + dev **only if** `packages/server/**` or `fly.*.toml` changed |
-| **version bump on `main`** (package.json `.version` differs vs `HEAD~1`) | deploy **prod** | deploy prod relay (on version bump) |
-| **nightly production cron** | deploy the latest fully-green `main` SHA to **prod** | deploy its prod relay |
-| **`workflow_dispatch`** | deploy chosen tier(s) — escape hatch | same |
+Every web deploy first deploys that tier's rendezvous Worker, in the same job.
+
+| Event | Result |
+| --- | --- |
+| **PR opened / synced** | deploy the **autotest** Worker, then the PR preview (autotest project, branch `pr-<N>`) |
+| **push to `main`** | deploy **autotest + dev** (Worker, then web, each) |
+| **version bump on `main`** (package.json `.version` differs vs `HEAD~1`) | deploy **prod** |
+| **nightly production cron** | deploy the latest fully-green `main` SHA to **prod** |
+| **`workflow_dispatch`** | deploy chosen tier(s) — escape hatch |
+
+A PR that changes `packages/signal` therefore redeploys the **autotest** Worker
+that `autotest.patchtogether.live` and every other open preview are using.
 
 Notes:
 
@@ -36,13 +43,11 @@ Notes:
 - **`workflow_dispatch` requires latest CI green** on the chosen branch
   (`verify-ci` job). Automatic push/version-bump deploys rely on branch protection
   having required CI to be green before merge.
-- **Relay CD is change-gated** (`dorny/paths-filter`): web-only merges skip relay
-  redeploy so live WS connections aren't dropped.
-- **Relay upgrades precede their web clients.** A selected relay deployment
-  fails if its credential is absent; its web deployment then stays blocked.
-  Web-only releases continue when the relay is unchanged. A failed change
-  detection also blocks the web release. Apply required database migrations
-  before triggering either deployment.
+- **The Worker is deployed before the pages that use it**, and the job stops if
+  that deploy fails (most likely cause: `CLOUDFLARE_API_TOKEN` without Workers
+  Scripts: Edit). `scripts/deploy-signal-order.test.ts` holds this in place.
+- **A Worker deploy does not disturb racks in progress**: peers are connected to
+  each other, not through the Worker. People mid-handshake may need to retry.
 
 Dispatch a deploy via the CLI:
 
@@ -53,17 +58,18 @@ flox activate -- gh workflow run deploy.yml --ref <branch> -f target=autotest   
 ## By-hand deploy — WEB (Cloudflare Pages)
 
 Requires `wrangler` authenticated (`CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`
-in env) and the **build-time** `VITE_SERVER_WS_URL` pointed at the matching relay
-(it's baked into the bundle — see [build.md](build.md)).
+in env; the token needs Pages: Edit **and** Workers Scripts: Edit). Deploy the
+tier's rendezvous Worker first and build with the URL it reports — it's baked
+into the bundle (see [build.md](build.md)).
 
 ```sh
 cd packages/web
 flox activate -- npm install
-# Build with the correct per-tier WS URL (and VITE_E2E_HOOKS=1 for non-prod):
-#   prod     → wss://patchtogether-server.fly.dev          (no VITE_E2E_HOOKS)
-#   dev      → wss://patchtogether-server-dev.fly.dev      (VITE_E2E_HOOKS=1)
-#   autotest → wss://patchtogether-server-autotest.fly.dev (VITE_E2E_HOOKS=1)
-flox activate -- VITE_SERVER_WS_URL=<ws-url> VITE_E2E_HOOKS=<0|1> npm run build
+# 1. Deploy the tier's rendezvous Worker; it prints the wss:// URL to bake in.
+#    (prod | dev | autotest — PR previews use autotest)
+SIGNAL_URL="$(flox activate -- bash ../../.github/scripts/deploy-signal.sh <tier>)"
+# 2. Build with it (and VITE_E2E_HOOKS=1 for non-prod):
+flox activate -- VITE_SIGNAL_URL="$SIGNAL_URL" VITE_E2E_HOOKS=<0|1> npm run build
 
 # Deploy (the build output dir is .svelte-kit/cloudflare):
 flox activate -- wrangler pages deploy .svelte-kit/cloudflare --project-name=patchtogether-live          --branch=main   # prod
@@ -76,7 +82,10 @@ flox activate -- wrangler pages deploy .svelte-kit/cloudflare --project-name=pat
 > deploy re-bundles `_worker.js` with esbuild, so it needs both the
 > `.svelte-kit/` output **and** `node_modules` present.
 
-## By-hand deploy — RELAY (Fly)
+## By-hand deploy — RELAY (Fly) — RETIRED
+
+> The relay was retired 2026-12-18 (ADR-021) and its Fly apps shut down. This
+> section is kept as a record of the vestigial setup; do not run it.
 
 Requires `flyctl` authenticated (`FLY_API_TOKEN`). Run from the **workspace root**:
 
@@ -120,17 +129,12 @@ See [integrations/fly.md](integrations/fly.md) for full relay details.
 # Web health (no auth on /api/health):
 curl https://dev.patchtogether.live/api/health
 
-# Relay health + metrics:
-curl https://patchtogether-server-dev.fly.dev/health
-curl https://patchtogether-server-dev.fly.dev/metrics
-
-# Anon-invite handshake (catches INVITE_SECRET drift web↔relay):
-flox activate -- node scripts/anon-handshake-smoke.mjs <tier>
-flox activate -- task smoke:anon-handshake          # task wrapper
+# `deps.signal.ok` in that response is the rendezvous Worker's reachability.
 ```
 
-The `deploy.yml` `smoke-live` job runs `@smoke`-tagged e2e + the anon-handshake
-guard against autotest right after deploy. See [observability.md](observability.md).
+The `deploy.yml` `smoke-live` job runs the `@smoke`-tagged e2e against autotest
+right after deploy, including a real two-tab share over WebRTC through the
+deployed Worker. See [observability.md](observability.md).
 
 ## Secrets must be in lockstep before deploy
 
