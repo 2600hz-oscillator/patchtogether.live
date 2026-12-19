@@ -110,7 +110,20 @@ async function shareFromScratch(browser: Browser): Promise<{ owner: Peer; url: s
   return { owner, url: owner.page.url() };
 }
 
+/** Attach every tab's view of its seats and links before tearing down. On a
+ *  green run it is a few hundred bytes nobody reads; on a red one it is the
+ *  difference between "an edit did not arrive" and knowing which end dropped it. */
+async function attachTransportState(peers: Array<Peer | undefined>): Promise<void> {
+  const states = await Promise.all(peers.filter(Boolean).map((p, i) =>
+    p!.page.evaluate(() => {
+      const w = window as unknown as { __provider?: { debugSnapshot?: () => unknown } };
+      return w.__provider?.debugSnapshot?.() ?? null;
+    }).then((state) => ({ tab: i, url: p!.page.url().split('#')[0], state }), (e) => ({ tab: i, error: String(e) }))));
+  await test.info().attach('transport-state.json', { body: JSON.stringify(states, null, 2), contentType: 'application/json' });
+}
+
 async function closeAll(peers: Array<Peer | undefined>): Promise<void> {
+  await attachTransportState(peers).catch(() => {});
   await Promise.all(peers.filter(Boolean).map((p) => p!.ctx.close().catch(() => {})));
 }
 

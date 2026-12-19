@@ -141,7 +141,9 @@
       rackspaceId: data.rackspace.id,
       ydoc,
       key: linkKey,
-      debug: import.meta.env.DEV,
+      // Also on in test-hook builds: CI runs the production bundle, and a
+      // failure trace with no transport log cannot be explained (PR #2450).
+      debug: import.meta.env.DEV || testHooksEnabled(),
       onCapacityRejected: () => {
         // Every seat and every queue slot is taken. replaceState so Back
         // does not bounce straight into the same rejection.

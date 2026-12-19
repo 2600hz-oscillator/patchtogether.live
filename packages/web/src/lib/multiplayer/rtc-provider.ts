@@ -625,6 +625,27 @@ export class RtcProvider {
     }
   }
 
+  /** Everything needed to explain "an edit did not arrive", as plain data.
+   *  Specs attach it to every run; it is not used by the app. */
+  debugSnapshot(): Record<string, unknown> {
+    const store = (this.document as unknown as { store?: { pendingStructs?: unknown; pendingDs?: unknown } }).store;
+    return {
+      peerId: this.peerId,
+      me: this.me,
+      members: this.members,
+      synced: this._synced,
+      socket: this.ws?.readyState ?? null,
+      parkedUpdates: !!store?.pendingStructs,
+      parkedDeletes: !!store?.pendingDs,
+      links: [...this.links.values()].map((l) => ({
+        id: l.id, initiate: l.initiate, open: l.open, dead: l.dead, synced: l.synced,
+        clientId: l.clientId, queued: l.queue.length,
+        pc: l.pc.connectionState, ice: l.pc.iceConnectionState, signaling: l.pc.signalingState,
+        channel: l.channel?.readyState ?? null, buffered: l.channel?.bufferedAmount ?? null,
+      })),
+    };
+  }
+
   private onDocUpdate = (update: Uint8Array, origin: unknown): void => {
     // An observer's local writes go nowhere: peers would discard them.
     if (this.me?.role !== 'collaborator') return;
