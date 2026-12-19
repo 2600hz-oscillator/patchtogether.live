@@ -33,7 +33,7 @@ const loadedContexts = new WeakSet<BaseAudioContext>();
 
 export const snaredrumDef: AudioModuleDef = {
   type: 'snaredrum',
-  palette: { top: 'Audio modules', sub: 'VCOs' },
+  palette: { top: 'Audio modules', sub: 'Full voices' },
   domain: 'audio',
   label: 'snare drum',
   category: 'sources',

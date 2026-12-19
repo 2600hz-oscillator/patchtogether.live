@@ -55,7 +55,7 @@ const loadedContexts = new WeakSet<BaseAudioContext>();
 
 export const kickdrumDef: AudioModuleDef = {
   type: 'kickdrum',
-  palette: { top: 'Audio modules', sub: 'VCOs' },
+  palette: { top: 'Audio modules', sub: 'Full voices' },
   domain: 'audio',
   label: 'kick drum',
   category: 'sources',

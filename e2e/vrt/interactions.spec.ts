@@ -6,7 +6,7 @@
 //   - node-context-menu     → right-click NodeContextMenu
 //   - port-context-menu     → right-click PortContextMenu (a port handle)
 //   - module-palette        → Add-module palette (pane right-click), default view
-//   - palette-vcos          → palette drilled into "Audio modules → VCOs"
+//   - palette-full-voices   → palette drilled into "Audio modules → Full voices"
 //   (- saved-groups-picker  → DELETED with the GROUP! module; see the note
 //                            where scene 6 stood.)
 //
@@ -77,10 +77,11 @@ test('module-palette: default nested view', async ({ page }) => {
   await expect(palette).toHaveScreenshot('module-palette.png');
 });
 
-// 2. Module palette → Audio modules → VCOs. Catches palette categorisation
-//    regressions. Testid is `palette-sub-{slug-of-name}` — VCOs slugifies
-//    to "vcos".
-test('palette-vcos: nested drill-down (Audio → VCOs)', async ({ page }) => {
+// 2. Module palette → Audio modules → Full voices. Catches palette
+//    categorisation regressions. Testid is `palette-sub-{subSlug(name)}`.
+//    (This scene was `palette-vcos` until the VCOs group was split into
+//    "Full voices" and "Modular / complex", owner request 2026-12-19.)
+test('palette-full-voices: nested drill-down (Audio → Full voices)', async ({ page }) => {
   await bootCanvas(page);
 
   await openModulePalette(page, { position: { x: 300, y: 200 } });
@@ -90,14 +91,14 @@ test('palette-vcos: nested drill-down (Audio → VCOs)', async ({ page }) => {
   const audioTop = palette.locator('[data-testid^="palette-top-audio"]').first();
   await audioTop.click();
 
-  const vcosSub = palette.locator('[data-testid="palette-sub-vcos"]');
-  await vcosSub.waitFor({ state: 'visible', timeout: 5_000 });
-  await vcosSub.click();
+  const voicesSub = palette.locator('[data-testid="palette-sub-full-voices"]');
+  await voicesSub.waitFor({ state: 'visible', timeout: 5_000 });
+  await voicesSub.click();
 
   await page.evaluate(
     () => new Promise<void>((r) => requestAnimationFrame(() => r())),
   );
-  await expect(palette).toHaveScreenshot('palette-vcos.png');
+  await expect(palette).toHaveScreenshot('palette-full-voices.png');
 });
 
 // 3. Patch panel open. Click the trigger on an analogVco card (the task

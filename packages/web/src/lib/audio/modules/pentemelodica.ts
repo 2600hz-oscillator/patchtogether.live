@@ -139,7 +139,7 @@ function voiceParams(): ParamDef[] {
 
 export const pentemelodicaDef: AudioModuleDef = {
   type: 'pentemelodica',
-  palette: { top: 'Audio modules', sub: 'VCOs' },
+  palette: { top: 'Audio modules', sub: 'Full voices' },
   domain: 'audio',
   label: 'pentemelodica',
   category: 'sources',

@@ -5,7 +5,8 @@
 //
 //   Top                          Sub                Items
 //   --------------------------- ------------------ ------------------------
-//   Audio modules               VCOs               ANALOGVCO, WAVETABLEVCO …
+//   Audio modules               Full voices        TREE.OH.VOX, KICK DRUM, DX7 …
+//                               Modular / complex  ANALOGVCO, WAVETABLEVCO, NOISE …
 //                               Utility            ADSR, VCA, SIDECAR …
 //                               Effects            REVERB, CHARLOTTESECHOS …
 //                               Mixing             MIXER, MIXMSTRS …
@@ -54,12 +55,35 @@ export interface CategoryEntry {
   sub: string;
 }
 
+/** The two sound-source groups, named once: the tutorial points at them. */
+export const FULL_VOICES = 'Full voices';
+export const MODULAR_COMPLEX = 'Modular / complex';
+
+/** A group's name as it appears in a test id: lower case, and every run of
+ *  anything that is not a letter or a digit becomes one dash, so 'Modular /
+ *  complex' is `modular-complex` and not `modular-/-complex`. */
+export function subSlug(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
 /** Canonical sub-category order per top category (drives menu order). */
 export const SUB_ORDER: Record<TopCategory, readonly string[]> = {
   // 'sequencers' = clocked step/pattern sources (CARTESIAN, DRUMSEQZ, MACSEQ,
   // POLYSEQZ, SCORE). 'I/O' (formerly "End of chain") = signal in/out of the
   // rack (AUDIO IN, AUDIO OUT, GAMEPAD).
-  'Audio modules': ['VCOs', 'Utility', 'Effects', 'Mixing', 'sequencers', 'I/O'],
+  //
+  // 'Full voices' and 'Modular / complex' are the old 'VCOs' group split in
+  // two (owner request, 2026-12-19). The owner's rule, verbatim: "anything
+  // which autowires properly as a full voice when dropped in a lane, which has
+  // its own envelopes, goes into "full voices", the the rest goes in
+  // "modular/complex"". A full voice plays as soon as it is in a lane; the
+  // other group holds the parts you patch together first.
+  //
+  // ⚠ bluebox, macrooscillator, samsloop and twotracks sit in 'Modular /
+  // complex' on a RECOMMENDATION, not a ruling: each takes a gate, but whether
+  // it shapes its own note could not be told from the def. Move one by
+  // changing its own `palette.sub`.
+  'Audio modules': [FULL_VOICES, MODULAR_COMPLEX, 'Utility', 'Effects', 'Mixing', 'sequencers', 'I/O'],
   'Video modules': ['Sources', 'Processors', 'Utilities'],
   // Games = playable game modules (emulators + in-house arcade ports) that
   // emit game-event CV/GATE. Two subs: Emulators (load an external game

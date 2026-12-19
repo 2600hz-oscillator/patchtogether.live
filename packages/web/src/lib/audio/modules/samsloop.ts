@@ -1151,7 +1151,7 @@ export function postSampleBuffer(
 
 export const samsloopDef: AudioModuleDef = {
   type: 'samsloop',
-  palette: { top: 'Audio modules', sub: 'VCOs' },
+  palette: { top: 'Audio modules', sub: 'Modular / complex' },
   domain: 'audio',
   label: 'samsloop',
   category: 'sources',

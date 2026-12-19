@@ -57,7 +57,7 @@ const PARAM_PREFIX = '/Analog_VCO';
 
 export const analogVcoDef: AudioModuleDef = {
   type: 'analogVco',
-  palette: { top: 'Audio modules', sub: 'VCOs' },
+  palette: { top: 'Audio modules', sub: 'Modular / complex' },
   domain: 'audio',
   label: 'analog vco',
   category: 'sources',
