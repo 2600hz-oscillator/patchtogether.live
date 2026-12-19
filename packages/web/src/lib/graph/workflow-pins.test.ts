@@ -20,6 +20,8 @@ import {
   isRackFlipKey,
   RACK_FLIP_KEY,
   SYNESTHESIA_HOTKEY,
+  WIRING_KEY_HOTKEY,
+  TUTORIAL_HOTKEY,
   GLOBAL_HOTKEY_HINTS,
 } from './workflow-pins';
 
@@ -561,11 +563,23 @@ describe('the `s` hotkey and the topbar hint', () => {
     expect(isRackFlipKey({ key: SYNESTHESIA_HOTKEY })).toBe(false);
   });
 
+  it('the wiring key and tutorial keys collide with nothing either', () => {
+    const navKeys = ['v', ...Array.from({ length: 10 }, (_, i) => String(i))];
+    const taken = [...DRAWER_KEY_TO_PINNED.keys(), ...navKeys, SYNESTHESIA_HOTKEY];
+    for (const key of [WIRING_KEY_HOTKEY, TUTORIAL_HOTKEY]) {
+      expect(taken, key).not.toContain(key);
+      expect(isRackFlipKey({ key }), key).toBe(false);
+    }
+    expect(WIRING_KEY_HOTKEY).not.toBe(TUTORIAL_HOTKEY);
+  });
+
   it('advertises exactly what the owner asked for, in that order', () => {
     expect(GLOBAL_HOTKEY_HINTS.map((h) => `[${h.key}] - ${h.label}`)).toEqual([
       '[c] - clip editor',
       '[m] - mixer',
       '[s] - synesthesia',
+      '[k] - wiring key',
+      '[t] - tutorial',
     ]);
   });
 
@@ -573,11 +587,20 @@ describe('the `s` hotkey and the topbar hint', () => {
   // from the bindings, not from the list above.
   it('every advertised key is bound to the thing its label names', () => {
     const boundTo = (key: string): string | undefined =>
-      DRAWER_KEY_TO_PINNED.get(key)?.type ?? (key === SYNESTHESIA_HOTKEY ? 'synesthesia' : undefined);
+      DRAWER_KEY_TO_PINNED.get(key)?.type ??
+      (key === SYNESTHESIA_HOTKEY
+        ? 'synesthesia'
+        : key === WIRING_KEY_HOTKEY
+          ? 'wiring key overlay'
+          : key === TUTORIAL_HOTKEY
+            ? 'tutorial overlay'
+            : undefined);
     expect(GLOBAL_HOTKEY_HINTS.map((h) => [h.label, boundTo(h.key)])).toEqual([
       ['clip editor', 'clipplayer'],
       ['mixer', 'mixmstrs'],
       ['synesthesia', 'synesthesia'],
+      ['wiring key', 'wiring key overlay'],
+      ['tutorial', 'tutorial overlay'],
     ]);
   });
 });

@@ -53,6 +53,8 @@ test.describe('topbar: Global Hotkeys hint', () => {
       '[c] - clip editor',
       '[m] - mixer',
       '[s] - synesthesia',
+      '[k] - wiring key',
+      '[t] - tutorial',
     ]);
 
     const [t, l, h, b] = await Promise.all([title, list, hint, bar].map((x) => x.boundingBox()));
@@ -92,6 +94,16 @@ test.describe('topbar: Global Hotkeys hint', () => {
     // [s] — synesthesia, as a full-view pane.
     await page.keyboard.press('s');
     await expect(paneFor(page, SYN_ID)).toBeVisible();
+    await page.keyboard.press('s');
+    await expect(drawer(page)).toHaveCount(0);
+    // [k] — the wiring key, over the rack.
+    await page.keyboard.press('k');
+    await expect(page.getByTestId('wiring-key')).toBeVisible();
+    await page.keyboard.press('k');
+    await expect(page.getByTestId('wiring-key')).toHaveCount(0);
+    // [t] — the tutorial card.
+    await page.keyboard.press('t');
+    await expect(page.getByTestId('tutorial-card')).toBeVisible();
   });
 });
 
