@@ -33,7 +33,7 @@ import {
   type GameStartEnvelope,
   type TiccmdEnvelope,
 } from './doom-netcode';
-import type { HocuspocusProvider } from '@hocuspocus/provider';
+import type { CollabProvider } from '$lib/multiplayer/provider';
 
 // ─────────────────────────────────────────────────────────────────────────
 //  Fake awareness: a shared bus so multiple netcodes can "see" each other.
@@ -108,8 +108,8 @@ class FakeAwareness {
   }
 }
 
-function makeProvider(aw: FakeAwareness): HocuspocusProvider {
-  return { awareness: aw } as unknown as HocuspocusProvider;
+function makeProvider(aw: FakeAwareness): CollabProvider {
+  return { awareness: aw } as unknown as CollabProvider;
 }
 
 /** Set the `user.id` membership field the way multiplayer/presence.ts does. */

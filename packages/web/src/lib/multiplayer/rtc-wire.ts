@@ -1,0 +1,199 @@
+// The pure parts of the WebRTC transport: who connects to whom, how a message
+// is cut to fit a data channel, and how handshakes are sealed with the link
+// key. No sockets and no peer connections here, so all of it unit-tests.
+
+export type Role = 'collaborator' | 'observer';
+
+export interface Member {
+  id: string;
+  /** Join order, from the rendezvous service. Lower joined earlier. */
+  seq: number;
+  role: Role;
+}
+
+// ---------------------------------------------------------------------------
+// Topology
+//
+// Collaborators form a full mesh. An observer links to every collaborator and
+// to no other observer — observers have nothing to tell each other, and the
+// queue can be three times the size of the mesh.
+// ---------------------------------------------------------------------------
+
+export function shouldLink(a: Member, b: Member): boolean {
+  return a.id !== b.id && (a.role === 'collaborator' || b.role === 'collaborator');
+}
+
+/** The later joiner makes the offer. Both ends compute this from the same
+ *  roster, so exactly one of them does. */
+export function isInitiator(me: Member, other: Member): boolean {
+  return me.seq > other.seq;
+}
+
+export interface LinkPlan {
+  /** Peers we must be linked to, with whether we make the offer. */
+  want: Array<{ id: string; initiate: boolean }>;
+}
+
+export function planLinks(me: Member, roster: readonly Member[]): LinkPlan {
+  const want: LinkPlan['want'] = [];
+  for (const other of roster) {
+    if (shouldLink(me, other)) want.push({ id: other.id, initiate: isInitiator(me, other) });
+  }
+  return { want };
+}
+
+/** An observer's place in line, 1-based; null for a collaborator. */
+export function queuePosition(me: Member, roster: readonly Member[]): number | null {
+  if (me.role !== 'observer') return null;
+  const ahead = roster.filter((m) => m.role === 'observer' && m.seq < me.seq).length;
+  return ahead + 1;
+}
+
+// ---------------------------------------------------------------------------
+// Fragmentation
+//
+// A data channel message has a size ceiling (16 KiB is the only figure every
+// browser pair honours), and a rack's first sync is routinely larger. Each
+// frame carries one flag byte: 1 = more follows, 0 = last. The channel is
+// ordered and reliable, so reassembly is concatenation.
+// ---------------------------------------------------------------------------
+
+export const FRAME_PAYLOAD = 16 * 1024 - 1;
+
+export function fragment(message: Uint8Array, payload = FRAME_PAYLOAD): Uint8Array[] {
+  const frames: Uint8Array[] = [];
+  let offset = 0;
+  do {
+    const end = Math.min(offset + payload, message.length);
+    const frame = new Uint8Array(end - offset + 1);
+    frame[0] = end < message.length ? 1 : 0;
+    frame.set(message.subarray(offset, end), 1);
+    frames.push(frame);
+    offset = end;
+  } while (offset < message.length);
+  return frames;
+}
+
+export class Reassembler {
+  private parts: Uint8Array[] = [];
+  private size = 0;
+
+  constructor(private readonly maxBytes = 64 * 1024 * 1024) {}
+
+  /** Feed one frame; returns the whole message when its last frame arrives. */
+  push(frame: Uint8Array): Uint8Array | null {
+    if (frame.length === 0) return null;
+    const body = frame.subarray(1);
+    this.size += body.length;
+    if (this.size > this.maxBytes) {
+      this.parts = [];
+      this.size = 0;
+      throw new Error('rtc: message exceeds reassembly limit');
+    }
+    if (frame[0] === 1) {
+      this.parts.push(body.slice());
+      return null;
+    }
+    if (this.parts.length === 0) {
+      this.size = 0;
+      return body.slice();
+    }
+    const out = new Uint8Array(this.size);
+    let at = 0;
+    for (const p of this.parts) { out.set(p, at); at += p.length; }
+    out.set(body, at);
+    this.parts = [];
+    this.size = 0;
+    return out;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The link key
+//
+// The share link is /r/<room>#<key>. The fragment never reaches a server. From
+// the key we derive two unrelated things:
+//   - `auth`: a hash the rendezvous service stores to turn away strangers.
+//     Knowing it does not reveal the key.
+//   - a sealing key for handshake payloads (offers, answers, candidates).
+//     A handshake the service cannot read or forge means the DTLS fingerprints
+//     inside it are authentic, so the data channel is end-to-end between
+//     holders of the link.
+// ---------------------------------------------------------------------------
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+function b64(bytes: Uint8Array): string {
+  let s = '';
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s);
+}
+function unb64(s: string): Uint8Array<ArrayBuffer> {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+const ROOM_ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-';
+/** URL-safe random token; `bytes` of entropy. */
+export function randomToken(bytes: number): string {
+  const raw = crypto.getRandomValues(new Uint8Array(bytes));
+  let s = '';
+  for (const b of raw) s += ROOM_ALPHABET[b & 63];
+  return s;
+}
+
+export interface LinkSecrets {
+  auth: string;
+  seal(from: string, to: string, value: unknown): Promise<string>;
+  /** Throws if the payload was not sealed with this key for this exact pair. */
+  open(from: string, to: string, sealed: string): Promise<unknown>;
+}
+
+async function sha256(text: string): Promise<Uint8Array<ArrayBuffer>> {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(text)));
+}
+
+export async function deriveLinkSecrets(roomId: string, key: string): Promise<LinkSecrets> {
+  const authBytes = await sha256(`patchtogether/auth/v1\n${roomId}\n${key}`);
+  let auth = '';
+  for (const b of authBytes) auth += b.toString(16).padStart(2, '0');
+  const sealKey = await crypto.subtle.importKey(
+    'raw', await sha256(`patchtogether/seal/v1\n${roomId}\n${key}`),
+    { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'],
+  );
+  // The sender and recipient ids are bound in as associated data, so the
+  // service cannot replay one pair's handshake into another pair.
+  const aad = (from: string, to: string) => enc.encode(`${from}\n${to}`);
+  return {
+    auth,
+    async seal(from, to, value) {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const ct = new Uint8Array(await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv, additionalData: aad(from, to) }, sealKey, enc.encode(JSON.stringify(value)),
+      ));
+      const out = new Uint8Array(12 + ct.length);
+      out.set(iv);
+      out.set(ct, 12);
+      return b64(out);
+    },
+    async open(from, to, sealed) {
+      const raw = unb64(sealed);
+      const pt = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: raw.subarray(0, 12), additionalData: aad(from, to) }, sealKey, raw.subarray(12),
+      );
+      return JSON.parse(dec.decode(pt));
+    },
+  };
+}
+
+/** Parse `#<key>` or `#k=<key>` from a location hash. */
+export function keyFromHash(hash: string): string | null {
+  const h = hash.replace(/^#/, '');
+  if (!h) return null;
+  const m = /(?:^|&)k=([A-Za-z0-9_-]{16,128})(?:&|$)/.exec(h);
+  if (m) return m[1];
+  return /^[A-Za-z0-9_-]{16,128}$/.test(h) ? h : null;
+}

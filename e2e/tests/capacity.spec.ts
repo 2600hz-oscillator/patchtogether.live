@@ -1,6 +1,11 @@
-// @capacity tests: per-rackspace concurrent-connection cap (Stage B PR B-d).
-// Cap is 4 total; the 5th visitor is rejected at the auth handshake and
-// gets surfaced as `rackspace-full` to the client.
+// @capacity tests: seats in a shared rack.
+//
+// Four people edit (the creator plus three). The fifth is NOT turned away: they
+// are seated as an observer and wait in line (owner direction 2026-12-18 —
+// before that, the relay rejected the fifth with `rackspace-full`). The hard
+// bound on a room, and everything else about seat order, is pinned against the
+// rendezvous service directly in signal-room.spec.ts, where a seventeenth
+// socket costs nothing; here it is five real tabs.
 //
 // Run only @capacity:  flox activate -- task e2e -- --grep @capacity
 
@@ -84,61 +89,58 @@ async function attach(page: Page, rackspaceId: string): Promise<{ ok: boolean; r
   }, rackspaceId);
 }
 
+const role = (page: Page): Promise<string | null> =>
+  page.evaluate(() => (window as unknown as { __provider?: { role: string | null } }).__provider?.role ?? null);
+
+async function fresh(browser: Browser, s: CapacitySession): Promise<Page> {
+  const ctx = await browser.newContext();
+  const p = await ctx.newPage();
+  await p.goto('/rack?seed=none');
+  await p.waitForLoadState('networkidle');
+  await p.waitForFunction(
+    () => typeof (window as unknown as { __attachProvider?: unknown }).__attachProvider === 'function',
+  );
+  s.contexts.push(ctx);
+  s.pages.push(p);
+  return p;
+}
+
 test.describe('@capacity', () => {
-  test('admits 4 concurrent connections, rejects the 5th with rackspace-full', async ({
-    browser,
-  }) => {
+  test('seats 4 collaborators; the 5th is admitted as an observer', async ({ browser }) => {
     const rackspaceId = `cap-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const s = await openContexts(browser, 5);
     try {
-      // First four should sync without error.
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 5; i++) {
         const r = await attach(s.pages[i], rackspaceId);
         expect(r.ok, `context ${i} attach: ${r.reason ?? 'ok'}`).toBe(true);
       }
-
-      // Fifth should reject with rackspace-full.
-      const fifth = await attach(s.pages[4], rackspaceId);
-      expect(fifth.ok).toBe(false);
-      expect(fifth.reason).toBe('rackspace-full');
+      for (let i = 0; i < 4; i++) expect(await role(s.pages[i]), `context ${i}`).toBe('collaborator');
+      expect(await role(s.pages[4])).toBe('observer');
     } finally {
       await s.close();
     }
   });
 
-  test('frees a slot on disconnect; the previously-rejected context can attach next', async ({
-    browser,
-  }) => {
+  test('a seat freed with nobody waiting goes to the next person to arrive', async ({ browser }) => {
     const rackspaceId = `cap-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const s = await openContexts(browser, 4);
     try {
-      for (let i = 0; i < 4; i++) {
-        const r = await attach(s.pages[i], rackspaceId);
-        expect(r.ok).toBe(true);
-      }
+      for (let i = 0; i < 4; i++) expect((await attach(s.pages[i], rackspaceId)).ok).toBe(true);
 
-      // Close one context (releases its slot on disconnect). Wait briefly
-      // so the server's onDisconnect lands before the next attach.
       await s.contexts[0].close();
       s.contexts.splice(0, 1);
       s.pages.splice(0, 1);
-      await new Promise((r) => setTimeout(r, 500));
+      // Observable barrier, not a sleep: the remaining tabs see the roster shrink.
+      await expect
+        .poll(() => s.pages[0].evaluate(
+          () => (window as unknown as { __provider: { roster: unknown[] } }).__provider.roster.length,
+        ))
+        .toBe(3);
 
-      // Open a fresh fifth context and attach — should succeed now.
-      const ctx = await browser.newContext();
-      const p = await ctx.newPage();
-      await p.goto('/rack?seed=none');
-      await p.waitForLoadState('networkidle');
-      await p.waitForFunction(
-        () =>
-          typeof (window as unknown as { __attachProvider?: unknown }).__attachProvider ===
-          'function',
-      );
-      s.contexts.push(ctx);
-      s.pages.push(p);
-
+      const p = await fresh(browser, s);
       const r = await attach(p, rackspaceId);
-      expect(r.ok, `re-attach after disconnect: ${r.reason ?? 'ok'}`).toBe(true);
+      expect(r.ok, `attach after a seat freed: ${r.reason ?? 'ok'}`).toBe(true);
+      expect(await role(p)).toBe('collaborator');
     } finally {
       await s.close();
     }

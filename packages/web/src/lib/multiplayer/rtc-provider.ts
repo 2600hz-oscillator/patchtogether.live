@@ -1,0 +1,669 @@
+// RtcProvider — a shared rack over WebRTC, with no relay holding the document.
+//
+// Owner direction 2026-12-18: no login, no hosted relay; anyone with the share
+// link joins peer-to-peer. The rack lives in the browsers of whoever is
+// present (plus each browser's local replica).
+//
+// Moving parts:
+//   - A WebSocket to the rendezvous service (packages/signal). It hands out
+//     seats and forwards sealed handshakes. It never sees the document.
+//   - One RTCPeerConnection + one ordered, reliable data channel per linked
+//     peer (topology in rtc-wire.ts).
+//   - On each channel: the standard Yjs sync protocol and awareness protocol.
+//
+// View-only is enforced at the RECEIVER, not just in the observer's UI: a
+// collaborator discards document and awareness writes that arrive from a peer
+// the roster calls an observer. An observer running modified code can change
+// only its own copy.
+//
+// The public surface mirrors the parts of HocuspocusProvider this app used
+// (awareness, on/off, synced, sendStateless, destroy, …) so the rest of the
+// app did not have to learn a new transport. `role`, `roster` and the
+// 'roster' event are the additions.
+
+import * as Y from 'yjs';
+import * as syncProtocol from 'y-protocols/sync';
+import * as awarenessProtocol from 'y-protocols/awareness';
+import * as encoding from 'lib0/encoding';
+import * as decoding from 'lib0/decoding';
+import {
+  deriveLinkSecrets, fragment, planLinks, queuePosition, randomToken, Reassembler,
+  type LinkSecrets, type Member, type Role,
+} from './rtc-wire';
+
+const PROTOCOL_VERSION = 1;
+
+const MSG_SYNC = 0;
+const MSG_AWARENESS = 1;
+const MSG_HELLO = 2;
+const MSG_AWARENESS_QUERY = 3;
+/** Opaque application datagrams (DOOM lockstep). Never relayed. */
+const MSG_APP = 4;
+
+const SYNC_STEP1 = 0;
+
+/** Hold sends while this much is already queued in the channel. */
+const HIGH_WATER = 1024 * 1024;
+const LOW_WATER = 256 * 1024;
+
+export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:stun.l.google.com:19302' },
+];
+
+export type RtcStatus = 'connecting' | 'connected' | 'disconnected';
+
+export interface RtcProviderOptions {
+  /** ws(s):// base of the rendezvous service. */
+  signalUrl: string;
+  roomId: string;
+  /** The link key (URL fragment). */
+  key: string;
+  document: Y.Doc;
+  iceServers?: RTCIceServer[];
+  debug?: boolean;
+}
+
+type Listener = (payload: never) => void;
+
+interface Link {
+  id: string;
+  pc: RTCPeerConnection;
+  channel: RTCDataChannel | null;
+  open: boolean;
+  initiate: boolean;
+  /** Yjs clientID the peer announced, for awareness cleanup when it leaves. */
+  clientId: number | null;
+  reassembler: Reassembler;
+  queue: Uint8Array[];
+  pendingCandidates: RTCIceCandidateInit[];
+  remoteSet: boolean;
+  /** We have received this peer's full state at least once. */
+  synced: boolean;
+  dead: boolean;
+}
+
+export class RtcProvider {
+  readonly document: Y.Doc;
+  readonly awareness: awarenessProtocol.Awareness;
+  /** Always false: there is no server acknowledgement in a peer mesh. The
+   *  local replica is the durability story. Kept for the status UI. */
+  readonly hasUnsyncedChanges = false;
+
+  private readonly opts: RtcProviderOptions;
+  private readonly peerId = randomToken(16);
+  private readonly peerSecret = randomToken(24);
+  private readonly listeners = new Map<string, Set<Listener>>();
+  private readonly links = new Map<string, Link>();
+  private readonly retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly retryCount = new Map<string, number>();
+
+  private secrets: LinkSecrets | null = null;
+  private ws: WebSocket | null = null;
+  private wsStatus: RtcStatus = 'connecting';
+  private wsBackoff = 0;
+  private wsTimer: ReturnType<typeof setTimeout> | null = null;
+  private keepalive: ReturnType<typeof setInterval> | null = null;
+  private me: Member | null = null;
+  private members: Member[] = [];
+  private _synced = false;
+  private destroyed = false;
+  private rejected = false;
+  private offline = false;
+  private signalChain: Promise<void> = Promise.resolve();
+
+  constructor(opts: RtcProviderOptions) {
+    this.opts = opts;
+    this.document = opts.document;
+    this.awareness = new awarenessProtocol.Awareness(opts.document);
+    this.document.on('update', this.onDocUpdate);
+    this.awareness.on('update', this.onAwarenessUpdate);
+    void this.start();
+  }
+
+  // ---- public surface ------------------------------------------------------
+
+  get synced(): boolean { return this._synced; }
+  get isSynced(): boolean { return this._synced; }
+  get status(): RtcStatus { return this.wsStatus; }
+  get role(): Role | null { return this.me?.role ?? null; }
+  get localPeerId(): string { return this.peerId; }
+  /** Everyone in the room, in join order, including this tab. */
+  get roster(): readonly Member[] { return this.members; }
+  /** 1-based place in the observer queue; null for a collaborator. */
+  get queuePosition(): number | null { return this.me ? queuePosition(this.me, this.members) : null; }
+  /** Peer ids with an open data channel right now. */
+  get connectedPeers(): string[] {
+    return [...this.links.values()].filter((l) => l.open).map((l) => l.id);
+  }
+  /** HocuspocusProvider-shaped status probe (shared-clock reads this). */
+  get configuration(): { websocketProvider: { status: RtcStatus } } {
+    return { websocketProvider: { status: this.wsStatus } };
+  }
+
+  on(event: string, fn: (payload: never) => void): this {
+    let set = this.listeners.get(event);
+    if (!set) this.listeners.set(event, (set = new Set()));
+    set.add(fn);
+    return this;
+  }
+  off(event: string, fn: (payload: never) => void): this {
+    this.listeners.get(event)?.delete(fn);
+    return this;
+  }
+  private emit(event: string, payload: unknown): void {
+    for (const fn of [...(this.listeners.get(event) ?? [])]) {
+      try { (fn as (p: unknown) => void)(payload); } catch (e) { console.error(`[rtc] listener for ${event} threw`, e); }
+    }
+  }
+
+  /** Only the neutral clock exchange goes this way; the service answers it. */
+  sendStateless(payload: string): void {
+    if (this.ws?.readyState !== WebSocket.OPEN || !this.me) throw new Error('rtc: not connected');
+    this.ws.send(JSON.stringify({ t: 'stateless', payload }));
+  }
+
+  /** Send an opaque datagram to one linked peer. False if no open channel. */
+  sendApp(peerId: string, data: Uint8Array): boolean {
+    const link = this.links.get(peerId);
+    if (!link?.open) return false;
+    const e = encoding.createEncoder();
+    encoding.writeVarUint(e, MSG_APP);
+    encoding.writeVarUint8Array(e, data);
+    this.sendTo(link, encoding.toUint8Array(e));
+    return true;
+  }
+
+  /**
+   * Send this tab's ENTIRE document to every linked peer as one update.
+   * The app never calls this — incremental updates and the sync handshake
+   * cover every honest case. It exists so a test can play a misbehaving
+   * observer at full strength: an incremental update that depends on writes
+   * the receiver never saw is parked by Yjs rather than applied, which would
+   * let a broken view-only check pass unnoticed.
+   */
+  pushFullState(): void {
+    const e = encoding.createEncoder();
+    encoding.writeVarUint(e, MSG_SYNC);
+    syncProtocol.writeUpdate(e, Y.encodeStateAsUpdate(this.document));
+    const message = encoding.toUint8Array(e);
+    for (const link of this.links.values()) this.sendTo(link, message);
+  }
+
+  /** Come back after disconnect(). Takes whatever seat is free now. */
+  connect(): void {
+    if (this.destroyed || this.rejected) return;
+    this.offline = false;
+    if (!this.ws) this.openSocket();
+  }
+
+  /** Leave the room without discarding the provider: drops the seat and every
+   *  peer link, and stays away until connect(). Local edits keep accumulating
+   *  in the document and merge on return. */
+  disconnect(): void {
+    if (this.destroyed) return;
+    this.offline = true;
+    for (const id of [...this.links.keys()]) this.dropLink(id);
+    for (const t of this.retryTimers.values()) clearTimeout(t);
+    this.retryTimers.clear();
+    if (this.wsTimer) { clearTimeout(this.wsTimer); this.wsTimer = null; }
+    if (this.keepalive) { clearInterval(this.keepalive); this.keepalive = null; }
+    const ws = this.ws;
+    this.ws = null;
+    try { ws?.close(1000, 'disconnect'); } catch { /* already closed */ }
+    this.me = null;
+    this.members = [];
+    this._synced = false;
+    this.setStatus('disconnected');
+  }
+
+  destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.document.off('update', this.onDocUpdate);
+    this.awareness.off('update', this.onAwarenessUpdate);
+    awarenessProtocol.removeAwarenessStates(this.awareness, [this.document.clientID], 'destroy');
+    for (const id of [...this.links.keys()]) this.dropLink(id);
+    for (const t of this.retryTimers.values()) clearTimeout(t);
+    this.retryTimers.clear();
+    if (this.wsTimer) clearTimeout(this.wsTimer);
+    if (this.keepalive) clearInterval(this.keepalive);
+    const ws = this.ws;
+    this.ws = null;
+    try { ws?.close(1000, 'destroy'); } catch { /* already closed */ }
+    this.awareness.destroy();
+    this.listeners.clear();
+  }
+
+  // ---- rendezvous socket ---------------------------------------------------
+
+  private log(...args: unknown[]): void {
+    // eslint-disable-next-line no-console
+    if (this.opts.debug) console.log('[rtc]', ...args);
+  }
+
+  private setStatus(status: RtcStatus): void {
+    if (this.wsStatus === status) return;
+    this.wsStatus = status;
+    this.emit('status', { status });
+  }
+
+  private async start(): Promise<void> {
+    try {
+      this.secrets = await deriveLinkSecrets(this.opts.roomId, this.opts.key);
+    } catch (e) {
+      console.error('[rtc] cannot derive link secrets', e);
+      this.rejected = true;
+      this.emit('authenticationFailed', { reason: 'unauthorized' });
+      return;
+    }
+    if (!this.destroyed) this.openSocket();
+  }
+
+  private openSocket(): void {
+    if (!this.secrets) return;
+    this.setStatus('connecting');
+    const url = `${this.opts.signalUrl.replace(/\/$/, '')}/room/${encodeURIComponent(this.opts.roomId)}`;
+    let ws: WebSocket;
+    try { ws = new WebSocket(url); } catch (e) { this.log('socket ctor failed', e); this.scheduleReconnect(); return; }
+    this.ws = ws;
+    ws.onopen = () => {
+      ws.send(JSON.stringify({
+        t: 'hello', v: PROTOCOL_VERSION, id: this.peerId, secret: this.peerSecret, auth: this.secrets!.auth,
+      }));
+    };
+    ws.onmessage = (ev) => {
+      if (this.ws !== ws || typeof ev.data !== 'string') return;
+      let msg: Record<string, unknown>;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      // Strictly in arrival order: opening a sealed payload is async, and a
+      // candidate must never overtake the offer it belongs to.
+      this.signalChain = this.signalChain.then(() => this.onSignalMessage(msg)).catch((e) => this.log('signal error', e));
+    };
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      if (this.keepalive) { clearInterval(this.keepalive); this.keepalive = null; }
+      if (this.destroyed || this.rejected) return;
+      // Peer links are independent of this socket and stay up; only new
+      // handshakes and seat changes wait for it to come back.
+      this.setStatus('disconnected');
+      this.scheduleReconnect();
+    };
+    ws.onerror = () => { /* onclose follows */ };
+  }
+
+  private scheduleReconnect(): void {
+    if (this.destroyed || this.rejected || this.offline || this.wsTimer) return;
+    const delay = Math.min(8000, 250 * 2 ** this.wsBackoff++);
+    this.wsTimer = setTimeout(() => {
+      this.wsTimer = null;
+      if (!this.destroyed && !this.rejected && !this.offline && !this.ws) this.openSocket();
+    }, delay);
+  }
+
+  private async onSignalMessage(msg: Record<string, unknown>): Promise<void> {
+    switch (msg.t) {
+      case 'welcome': {
+        this.wsBackoff = 0;
+        this.me = msg.you as Member;
+        this.log('welcome', this.me.role, 'seq', this.me.seq, 'peers', (msg.peers as Member[]).length);
+        this.setStatus('connected');
+        if (!this.keepalive) {
+          this.keepalive = setInterval(() => {
+            try { this.ws?.send(JSON.stringify({ t: 'ping' })); } catch { /* closing */ }
+          }, 25_000);
+        }
+        this.applyRoster(msg.peers as Member[]);
+        return;
+      }
+      case 'roster':
+        if (this.me) this.applyRoster(msg.peers as Member[]);
+        return;
+      case 'reject': {
+        this.rejected = true;
+        const reason = msg.reason === 'room-full' ? 'rackspace-full' : 'unauthorized';
+        this.log('rejected', msg.reason);
+        this.setStatus('disconnected');
+        this.emit('authenticationFailed', { reason });
+        return;
+      }
+      case 'signal':
+        if (typeof msg.from === 'string' && typeof msg.data === 'string') {
+          await this.onPeerSignal(msg.from, msg.data);
+        }
+        return;
+      case 'stateless':
+        if (typeof msg.payload === 'string') this.emit('stateless', { payload: msg.payload });
+        return;
+    }
+  }
+
+  // ---- roster → links ------------------------------------------------------
+
+  private roleOf(peerId: string): Role | null {
+    return this.members.find((m) => m.id === peerId)?.role ?? null;
+  }
+
+  private applyRoster(peers: Member[]): void {
+    const before = new Map(this.members.map((m) => [m.id, m.role]));
+    const myOldRole = this.me?.role ?? null;
+    this.members = peers;
+    const mine = peers.find((m) => m.id === this.peerId);
+    if (mine) this.me = mine;
+    const me = this.me!;
+
+    // Peers that left: close the link and clear their presence at once
+    // rather than waiting out the awareness timeout.
+    const present = new Set(peers.map((m) => m.id));
+    for (const [id, link] of this.links) {
+      if (present.has(id)) continue;
+      if (link.clientId !== null) {
+        awarenessProtocol.removeAwarenessStates(this.awareness, [link.clientId], 'left');
+      }
+      this.dropLink(id);
+    }
+
+    const plan = planLinks(me, peers);
+    const wanted = new Set(plan.want.map((w) => w.id));
+    for (const id of [...this.links.keys()]) if (!wanted.has(id)) this.dropLink(id);
+    for (const w of plan.want) {
+      if (this.links.has(w.id)) continue;
+      if (w.initiate) void this.dial(w.id);
+      // else: the other end dials; the link is created when its offer lands.
+    }
+
+    // A peer just promoted: whatever it sent while we still read it as an
+    // observer was discarded. Ask again now that we accept it.
+    for (const m of peers) {
+      if (m.id === this.peerId || m.role !== 'collaborator') continue;
+      if (before.get(m.id) !== 'observer') continue;
+      const link = this.links.get(m.id);
+      if (link?.open) this.greet(link);
+    }
+    // We were just promoted: start publishing.
+    if (myOldRole === 'observer' && me.role === 'collaborator') {
+      for (const link of this.links.values()) if (link.open) this.greet(link);
+    }
+
+    this.emit('roster', { you: me, peers, queuePosition: this.queuePosition });
+    this.maybeSyncedAlone();
+  }
+
+  /** With no collaborator to sync from, the local copy IS the rack. */
+  private maybeSyncedAlone(): void {
+    if (this._synced || !this.me) return;
+    const sources = this.members.filter((m) => m.id !== this.peerId && m.role === 'collaborator');
+    if (sources.length === 0) this.markSynced();
+  }
+
+  private markSynced(): void {
+    if (this._synced) return;
+    this._synced = true;
+    this.emit('synced', { state: true });
+  }
+
+  // ---- peer connections ----------------------------------------------------
+
+  private newLink(id: string, initiate: boolean): Link {
+    const pc = new RTCPeerConnection({ iceServers: this.opts.iceServers ?? DEFAULT_ICE_SERVERS });
+    const link: Link = {
+      id, pc, channel: null, open: false, initiate, clientId: null,
+      reassembler: new Reassembler(), queue: [], pendingCandidates: [],
+      remoteSet: false, synced: false, dead: false,
+    };
+    this.links.set(id, link);
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) void this.signal(id, { k: 'ice', c: ev.candidate.toJSON() });
+    };
+    pc.onconnectionstatechange = () => {
+      this.log(id, 'pc', pc.connectionState);
+      if (link.dead) return;
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') this.linkFailed(link);
+    };
+    pc.ondatachannel = (ev) => this.adopt(link, ev.channel);
+    return link;
+  }
+
+  private adopt(link: Link, channel: RTCDataChannel): void {
+    link.channel = channel;
+    channel.binaryType = 'arraybuffer';
+    channel.bufferedAmountLowThreshold = LOW_WATER;
+    channel.onopen = () => {
+      if (link.dead || link.open) return;
+      link.open = true;
+      this.retryCount.delete(link.id);
+      this.log(link.id, 'channel open');
+      this.greet(link);
+      this.emit('peers', { connected: this.connectedPeers });
+    };
+    channel.onclose = () => { if (!link.dead) this.linkFailed(link); };
+    channel.onbufferedamountlow = () => this.flush(link);
+    channel.onmessage = (ev) => {
+      if (link.dead) return;
+      let whole: Uint8Array | null;
+      try { whole = link.reassembler.push(new Uint8Array(ev.data as ArrayBuffer)); }
+      catch (e) { console.error('[rtc] dropping link:', e); this.linkFailed(link); return; }
+      if (whole) this.onPeerMessage(link, whole);
+    };
+    if (channel.readyState === 'open') channel.onopen?.(new Event('open'));
+  }
+
+  private async dial(id: string): Promise<void> {
+    if (this.destroyed || this.links.has(id)) return;
+    this.log(id, 'dialing');
+    const link = this.newLink(id, true);
+    this.adopt(link, link.pc.createDataChannel('y', { ordered: true }));
+    try {
+      await link.pc.setLocalDescription(await link.pc.createOffer());
+      if (link.dead) return;
+      await this.signal(id, { k: 'offer', sdp: link.pc.localDescription!.sdp });
+    } catch (e) {
+      this.log(id, 'dial failed', e);
+      this.linkFailed(link);
+    }
+  }
+
+  private async signal(to: string, value: unknown): Promise<void> {
+    if (!this.secrets || this.ws?.readyState !== WebSocket.OPEN) return;
+    const data = await this.secrets.seal(this.peerId, to, value);
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: 'signal', to, data }));
+  }
+
+  private async onPeerSignal(from: string, sealed: string): Promise<void> {
+    if (!this.secrets || !this.me) return;
+    const other = this.members.find((m) => m.id === from);
+    if (!other) return;
+    let msg: { k?: string; sdp?: string; c?: RTCIceCandidateInit };
+    try {
+      msg = (await this.secrets.open(from, this.peerId, sealed)) as typeof msg;
+    } catch {
+      // Not sealed with our link key for this pair: forged, replayed, or a
+      // peer holding a different key. Either way it is not ours to act on.
+      this.log(from, 'unopenable signal dropped');
+      return;
+    }
+    if (this.destroyed) return;
+    this.log(from, 'signal', msg.k);
+    try {
+      if (msg.k === 'offer' && typeof msg.sdp === 'string') {
+        // The dialer starts over (first attempt, or a retry after a failure).
+        if (this.links.has(from)) this.dropLink(from);
+        const link = this.newLink(from, false);
+        await link.pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
+        link.remoteSet = true;
+        for (const c of link.pendingCandidates.splice(0)) await link.pc.addIceCandidate(c);
+        await link.pc.setLocalDescription(await link.pc.createAnswer());
+        if (link.dead) return;
+        await this.signal(from, { k: 'answer', sdp: link.pc.localDescription!.sdp });
+        return;
+      }
+      const link = this.links.get(from);
+      if (!link || link.dead) return;
+      if (msg.k === 'answer' && typeof msg.sdp === 'string') {
+        if (link.pc.signalingState !== 'have-local-offer') return;
+        await link.pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
+        link.remoteSet = true;
+        for (const c of link.pendingCandidates.splice(0)) await link.pc.addIceCandidate(c);
+      } else if (msg.k === 'ice' && msg.c) {
+        if (link.remoteSet) await link.pc.addIceCandidate(msg.c);
+        else link.pendingCandidates.push(msg.c);
+      }
+    } catch (e) {
+      this.log(from, 'signal handling failed', e);
+    }
+  }
+
+  private dropLink(id: string): void {
+    const link = this.links.get(id);
+    if (!link) return;
+    link.dead = true;
+    this.links.delete(id);
+    const t = this.retryTimers.get(id);
+    if (t) { clearTimeout(t); this.retryTimers.delete(id); }
+    try { link.channel?.close(); } catch { /* closed */ }
+    try { link.pc.close(); } catch { /* closed */ }
+    if (link.open) this.emit('peers', { connected: this.connectedPeers });
+  }
+
+  private linkFailed(link: Link): void {
+    if (link.dead) return;
+    const id = link.id;
+    const wasInitiator = link.initiate;
+    this.dropLink(id);
+    // Only the dialer retries; the other end waits for the next offer.
+    if (!wasInitiator || this.destroyed) return;
+    const n = this.retryCount.get(id) ?? 0;
+    this.retryCount.set(id, n + 1);
+    const delay = Math.min(15_000, 500 * 2 ** n);
+    this.retryTimers.set(id, setTimeout(() => {
+      this.retryTimers.delete(id);
+      if (this.destroyed || !this.me) return;
+      const still = planLinks(this.me, this.members).want.find((w) => w.id === id);
+      if (still?.initiate && !this.links.has(id)) void this.dial(id);
+    }, delay));
+  }
+
+  // ---- channel traffic -----------------------------------------------------
+
+  private sendTo(link: Link, message: Uint8Array): void {
+    if (!link.open || link.dead) return;
+    for (const frame of fragment(message)) link.queue.push(frame);
+    this.flush(link);
+  }
+
+  private flush(link: Link): void {
+    const ch = link.channel;
+    if (!ch || ch.readyState !== 'open') return;
+    while (link.queue.length > 0 && ch.bufferedAmount < HIGH_WATER) {
+      try { ch.send(link.queue.shift()! as Uint8Array<ArrayBuffer>); }
+      catch (e) { this.log(link.id, 'send failed', e); this.linkFailed(link); return; }
+    }
+  }
+
+  /** (Re)introduce ourselves on a link: who we are, and what we lack. */
+  private greet(link: Link): void {
+    const hello = encoding.createEncoder();
+    encoding.writeVarUint(hello, MSG_HELLO);
+    encoding.writeVarUint(hello, this.document.clientID);
+    this.sendTo(link, encoding.toUint8Array(hello));
+
+    const step1 = encoding.createEncoder();
+    encoding.writeVarUint(step1, MSG_SYNC);
+    syncProtocol.writeSyncStep1(step1, this.document);
+    this.sendTo(link, encoding.toUint8Array(step1));
+
+    const query = encoding.createEncoder();
+    encoding.writeVarUint(query, MSG_AWARENESS_QUERY);
+    this.sendTo(link, encoding.toUint8Array(query));
+
+    this.sendAwareness(link, [...this.awareness.getStates().keys()]);
+  }
+
+  private sendAwareness(link: Link, clients: number[]): void {
+    // Observers are receivers only.
+    if (this.me?.role !== 'collaborator' || clients.length === 0) return;
+    const e = encoding.createEncoder();
+    encoding.writeVarUint(e, MSG_AWARENESS);
+    encoding.writeVarUint8Array(e, awarenessProtocol.encodeAwarenessUpdate(this.awareness, clients));
+    this.sendTo(link, encoding.toUint8Array(e));
+  }
+
+  private onPeerMessage(link: Link, message: Uint8Array): void {
+    const d = decoding.createDecoder(message);
+    const kind = decoding.readVarUint(d);
+    const senderWrites = this.roleOf(link.id) === 'collaborator';
+    switch (kind) {
+      case MSG_HELLO:
+        link.clientId = decoding.readVarUint(d);
+        return;
+      case MSG_SYNC: {
+        // Peek the sync sub-type without consuming it.
+        const subtype = decoding.readVarUint(decoding.createDecoder(message.subarray(d.pos)));
+        if (subtype !== SYNC_STEP1 && !senderWrites) return; // view-only, enforced here
+        const reply = encoding.createEncoder();
+        encoding.writeVarUint(reply, MSG_SYNC);
+        const handled = syncProtocol.readSyncMessage(d, reply, this.document, link);
+        if (encoding.length(reply) > 1) this.sendTo(link, encoding.toUint8Array(reply));
+        if (handled === syncProtocol.messageYjsSyncStep2) {
+          link.synced = true;
+          this.markSynced();
+        }
+        return;
+      }
+      case MSG_AWARENESS:
+        if (!senderWrites) return;
+        awarenessProtocol.applyAwarenessUpdate(this.awareness, decoding.readVarUint8Array(d), link);
+        return;
+      case MSG_AWARENESS_QUERY:
+        this.sendAwareness(link, [...this.awareness.getStates().keys()]);
+        return;
+      case MSG_APP:
+        if (!senderWrites) return;
+        this.emit('app', { from: link.id, data: decoding.readVarUint8Array(d) });
+        return;
+    }
+  }
+
+  /** Everything needed to explain "an edit did not arrive", as plain data.
+   *  Specs attach it to every run; it is not used by the app. */
+  debugSnapshot(): Record<string, unknown> {
+    const store = (this.document as unknown as { store?: { pendingStructs?: unknown; pendingDs?: unknown } }).store;
+    return {
+      peerId: this.peerId,
+      me: this.me,
+      members: this.members,
+      synced: this._synced,
+      socket: this.ws?.readyState ?? null,
+      parkedUpdates: !!store?.pendingStructs,
+      parkedDeletes: !!store?.pendingDs,
+      links: [...this.links.values()].map((l) => ({
+        id: l.id, initiate: l.initiate, open: l.open, dead: l.dead, synced: l.synced,
+        clientId: l.clientId, queued: l.queue.length,
+        pc: l.pc.connectionState, ice: l.pc.iceConnectionState, signaling: l.pc.signalingState,
+        channel: l.channel?.readyState ?? null, buffered: l.channel?.bufferedAmount ?? null,
+      })),
+    };
+  }
+
+  private onDocUpdate = (update: Uint8Array, origin: unknown): void => {
+    // An observer's local writes go nowhere: peers would discard them.
+    if (this.me?.role !== 'collaborator') return;
+    const e = encoding.createEncoder();
+    encoding.writeVarUint(e, MSG_SYNC);
+    syncProtocol.writeUpdate(e, update);
+    const message = encoding.toUint8Array(e);
+    // Forward to everyone but the link it came from. A peer that already has
+    // the update applies it as a no-op and emits nothing, so this terminates —
+    // and it keeps a partially connected mesh (no TURN) converging.
+    for (const link of this.links.values()) if (link !== origin) this.sendTo(link, message);
+  };
+
+  private onAwarenessUpdate = (
+    { added, updated, removed }: { added: number[]; updated: number[]; removed: number[] },
+    origin: unknown,
+  ): void => {
+    const clients = [...added, ...updated, ...removed];
+    for (const link of this.links.values()) if (link !== origin) this.sendAwareness(link, clients);
+  };
+}

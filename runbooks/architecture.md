@@ -3,17 +3,46 @@
 patchtogether.live is a browser-first collaborative modular synthesizer. The
 heavy lifting (audio DSP via Faust/WebAudio worklets, video via WebGL, retro
 emulator modules via WASM) all runs **in the user's browser**. The server side is
-deliberately thin: a static web bundle, a stateful real-time sync relay, a
-database, and an auth provider.
+deliberately thin: a static web bundle and a small rendezvous service that
+introduces browsers to each other. There is no login, no database behind any
+supported route, and no server that holds a rack (ADR-021, 2026-12-18).
+
+## Shared racks
+
+```
+   browser A  ◀══════ WebRTC data channel (Yjs sync + awareness) ══════▶  browser B
+       │                                                                    │
+       └──── wss ────▶  rendezvous Worker (packages/signal)  ◀──── wss ────┘
+                        seats in join order · forwards sealed handshakes
+                        holds no rack data
+```
+
+- **The link** is `/r/<room>#<key>`, minted in the sharer's browser by
+  File → Share rack…. The key is in the URL fragment and never reaches a server.
+- **Seats**: the first four people edit; everyone after that watches, queued in
+  join order; a freed seat goes to the head of the queue.
+- **Transport**: `RtcProvider` (`packages/web/src/lib/multiplayer/`) — one data
+  channel per linked pair. Collaborators mesh; observers link to collaborators
+  only. View-only is enforced by the receiving collaborator.
+- **Persistence**: each browser's IndexedDB replica. A rack exists while
+  someone holding a copy is present.
+- **No TURN**: two people who cannot connect directly cannot share a rack.
+- **Build var**: `VITE_SIGNAL_URL` (baked at build; default `ws://localhost:1236`).
+  Each web deploy job deploys its tier's Worker first and bakes the URL it
+  reports (`.github/scripts/deploy-signal.sh`).
+
+The rest of this page predates that change. Sections about the relay, Clerk and
+Neon describe **vestigial** code.
 
 ## Components
 
 | Component | Tech | Where it runs |
 | --- | --- | --- |
 | Web app | SvelteKit + Vite, `@sveltejs/adapter-cloudflare` | Cloudflare Pages (Workers runtime) |
-| Real-time relay | Hocuspocus (Yjs CRDT over WebSocket) | Fly.io (single machine per tier) |
-| Database | Postgres | Neon — **one database**; web uses the pooled endpoint over the HTTP driver, relay uses the direct (non-pooled) endpoint over `pg`/TCP |
-| Auth | Clerk (session JWTs) | Clerk-hosted; verified locally in web + relay |
+| Rendezvous service | Cloudflare Worker + one Durable Object per room (`packages/signal`) | Cloudflare Workers, one Worker per tier |
+| ~~Real-time relay~~ (retired) | Hocuspocus (Yjs CRDT over WebSocket) | was Fly.io; not deployed |
+| ~~Database~~ (retired) | Postgres | was Neon — **one database**; web uses the pooled endpoint over the HTTP driver, relay uses the direct (non-pooled) endpoint over `pg`/TCP |
+| ~~Auth~~ (retired) | Clerk (session JWTs) | was Clerk-hosted; routes remain, unsupported |
 | DSP | Faust `.dsp` → WASM + TS AudioWorklets | client browser |
 | Emulator modules | Emscripten-compiled C (DOOM, …) → WASM | client browser |
 | Present shell | Electron kiosk wrapper (`packages/present-shell/`) — loads the hosted web app, no runtime bridge | operator's machine, hand-run at a venue |
@@ -89,6 +118,10 @@ database, and an auth provider.
 
 ### Key flows
 
+> **Retired 2026-12-18 (ADR-021).** Login, the Fly relay and the Neon database are
+> shut down and unsupported. What follows in this section describes vestigial
+> code that is still in the tree; nothing here is deployed.
+
 - **Loading a rackspace** (`/r/<id>`): the SvelteKit route loader checks Clerk
   membership *or* an HMAC-verified anonymous invite code, then the browser opens a
   WebSocket to the relay tier baked into the bundle (`VITE_SERVER_WS_URL`).
@@ -126,7 +159,7 @@ database, and an auth provider.
 | prod | `patchtogether.live` | `patchtogether-server.fly.dev` |
 | dev | `dev.patchtogether.live` | `patchtogether-server-dev.fly.dev` |
 | autotest | `autotest.patchtogether.live` | `patchtogether-server-autotest.fly.dev` |
-| PR preview | `pr-<N>.patchtogether-live-autotest.pages.dev` | (shares autotest relay) |
+| PR preview | `pr-<N>.patchtogether-live-autotest.pages.dev` | (shares the autotest rendezvous Worker) |
 
 Per-tier behavior and triggers: [deployment.md](deployment.md).
 

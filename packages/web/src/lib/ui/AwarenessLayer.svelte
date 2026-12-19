@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import type { HocuspocusProvider } from '@hocuspocus/provider';
+  import type { CollabProvider } from '$lib/multiplayer/provider';
   import { readRemotePresence, type RemotePresence } from '$lib/multiplayer/presence';
 
   interface Props {
-    provider: HocuspocusProvider | null;
+    provider: CollabProvider | null;
   }
   let { provider }: Props = $props();
 

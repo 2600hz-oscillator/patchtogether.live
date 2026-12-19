@@ -12,7 +12,7 @@
 // is updated at ~30 Hz from pointer-move handlers. Y.Awareness handles the
 // actual broadcast + GC of disconnected peers (30s timeout).
 
-import type { HocuspocusProvider } from '@hocuspocus/provider';
+import type { CollabProvider } from '$lib/multiplayer/provider';
 
 export interface PresenceUser {
   id: string;
@@ -122,7 +122,7 @@ export function getOrCreateAnonTabId(): string {
 }
 
 export interface InitAwarenessOptions {
-  provider: HocuspocusProvider;
+  provider: CollabProvider;
   user: PresenceUser;
 }
 

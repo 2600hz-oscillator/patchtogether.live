@@ -457,7 +457,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { resetLocalScratchId } from '$lib/storage/local-scratch';
-  import type { HocuspocusProvider } from '@hocuspocus/provider';
+  import type { CollabProvider } from '$lib/multiplayer/provider';
   import type { PresenceUser } from '$lib/multiplayer/presence';
   import { installSimulatedMidiDevice, installSimulatedNoteDevice } from '$lib/midi/midi-learn.svelte';
   import { installSimulatedTrails, type SimulatedTrails } from '$lib/midi/trails-device';
@@ -498,7 +498,7 @@
   // optional — the public `/` canvas leaves them undefined.
   interface Props {
     currentUserId?: string;
-    provider?: HocuspocusProvider | null;
+    provider?: CollabProvider | null;
     presenceUser?: PresenceUser | null;
     audioGate?: import('$lib/audio/audio-gate.svelte').AudioGate;
     // Server-derived auth state for the header on routes that DON'T mount
@@ -702,7 +702,7 @@
   // only ever set in DEV.
   provideProviderContext(() => {
     if (provider) return provider;
-    const g = globalThis as unknown as { __provider?: HocuspocusProvider | null };
+    const g = globalThis as unknown as { __provider?: CollabProvider | null };
     return g.__provider ?? null;
   });
 
@@ -1185,7 +1185,7 @@
     const timer = setInterval(() => {
       attempts++;
       const g = (globalThis as unknown as {
-        __provider?: HocuspocusProvider | null;
+        __provider?: CollabProvider | null;
       }).__provider ?? null;
       if (g) {
         clearInterval(timer);
@@ -1445,7 +1445,7 @@
     //    here because a store change does not move `snapshot.nodes`.
     nodeCameraSource.sync(snapshot.nodes, engine, () => {
       if (provider) return provider;
-      const g = globalThis as unknown as { __provider?: HocuspocusProvider | null };
+      const g = globalThis as unknown as { __provider?: CollabProvider | null };
       return g.__provider ?? null;
     });
 
@@ -3106,7 +3106,7 @@
   $effect(() => {
     nodeCameraSource.sync(snapshot.nodes, engine, () => {
       if (provider) return provider;
-      const g = globalThis as unknown as { __provider?: HocuspocusProvider | null };
+      const g = globalThis as unknown as { __provider?: CollabProvider | null };
       return g.__provider ?? null;
     });
   });
@@ -3831,6 +3831,22 @@
     } finally {
       newRackBusy = false;
     }
+  }
+
+  // ---------------- File → Share rack ----------------
+  //
+  // On a private rack: mint a room + link key in this browser, copy the rack
+  // into that room's local replica, and move there. On a rack that is already
+  // shared: the link is the address bar, so just copy it.
+  async function shareThisRack() {
+    if (provider) {
+      try { await navigator.clipboard.writeText(window.location.href); } catch { /* no clipboard permission */ }
+      return;
+    }
+    const { shareRack } = await import('$lib/multiplayer/share');
+    const link = await shareRack(ydoc);
+    try { await navigator.clipboard.writeText(`${window.location.origin}${link.path}`); } catch { /* no clipboard permission */ }
+    await goto(link.path);
   }
 
   // ---------------- Raw JSON export / import ----------------
@@ -8469,7 +8485,7 @@
           // Offer its element on readiness even after the startup retry expires.
           onReconciled: () => nodeCameraSource.sync(snapshot.nodes, e, () => {
             if (provider) return provider;
-            const g = globalThis as unknown as { __provider?: HocuspocusProvider | null };
+            const g = globalThis as unknown as { __provider?: CollabProvider | null };
             return g.__provider ?? null;
           }),
         });
@@ -8533,7 +8549,7 @@
     // awareness in PROCESS MEMORY (no persistence), so when it restarts (or a
     // client reconnects to a fresh machine) the server's awareness set is
     // EMPTY — every peer momentarily "alone in its own view" (the live
-    // "1/4 members" / DOOM split-brain symptom). The HocuspocusProvider already
+    // "1/4 members" / DOOM split-brain symptom). The CollabProvider already
     // re-sends local awareness inside startSync() on reconnect, but only when
     // getLocalState() !== null; re-asserting the `user` field on the provider's
     // own connect/sync events guarantees it is re-broadcast even if our local
@@ -8550,7 +8566,7 @@
     // 'synced' fires on the initial handshake AND every reconnect handshake;
     // 'status' → connected covers the websocket-level reconnect. Subscribe to
     // both so neither a fresh relay machine nor an in-memory wipe leaves us
-    // unseen. HocuspocusProvider's emitter tolerates unknown events as no-ops.
+    // unseen. CollabProvider's emitter tolerates unknown events as no-ops.
     p.on('synced', republish);
     p.on('status', republish);
     return () => {
@@ -9260,6 +9276,8 @@
     hasNodes={nodeCount > 0}
     newRackBusy={newRackBusy}
     onNewRack={newRack}
+    onShare={shareThisRack}
+    shareLabel={provider ? 'Copy share link' : 'Share rack…'}
     onQuicksave={quicksaveSlot}
     onQuickload={loadSlot}
     onSavePerformance={exportPerformanceZip}

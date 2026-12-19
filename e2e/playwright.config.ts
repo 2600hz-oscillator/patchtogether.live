@@ -269,11 +269,11 @@ export default defineConfig({
   // Boot the SvelteKit dev server before tests run, reusing if already up.
   // Skipped when E2E_BASE_URL points at a live deploy.
   //
-  // Two webServers when targeting local: the SvelteKit app PLUS the
-  // Hocuspocus collaboration server. The @collab tests connect from two
-  // browser contexts to the Hocuspocus instance via __attachProvider.
-  // The Hocuspocus server is harmless to non-collab tests (they don't
-  // import the provider), so we boot it unconditionally for local runs.
+  // Two webServers when targeting local: the SvelteKit app PLUS the WebRTC
+  // rendezvous service (packages/signal — the real Worker, run by wrangler in
+  // its local runtime). Multi-context specs put several browser contexts in
+  // one room through it via __attachProvider. It is harmless to every other
+  // spec, so it boots unconditionally for local runs.
   webServer: IS_LOCAL_TARGET
     ? [
         {
@@ -288,22 +288,14 @@ export default defineConfig({
           timeout: 120_000,
         },
         {
-          // Hocuspocus on ws://localhost:1235 (not Hocuspocus's documented
-          // default 1234, which BitwigStudio reserves for OSC). The provider
-          // in the web app reads VITE_SERVER_WS_URL with that as the default.
-          command: 'npm run dev -w packages/server',
+          // ws://localhost:1236 — the web app's default VITE_SIGNAL_URL.
+          command: 'npm run dev -w packages/signal',
           cwd: '..',
-          // Ready signal: TCP port. Hocuspocus's HTTP request handler is
-          // intercepted by an internal extension that doesn't write a
-          // response (curl reports "Empty reply from server"), so url:
-          // can't be used. port: just waits for the OS-level port to
-          // accept connections, which is the meaningful readiness for a
-          // WebSocket server anyway.
-          port: 1235,
+          url: 'http://127.0.0.1:1236/health',
           reuseExistingServer: !process.env.CI,
           stdout: 'pipe',
           stderr: 'pipe',
-          timeout: 60_000,
+          timeout: 120_000,
         },
       ]
     : undefined,
