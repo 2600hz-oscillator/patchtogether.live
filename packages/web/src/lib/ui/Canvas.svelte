@@ -2319,8 +2319,9 @@
   //  * '1'..'8' → center that channel column horizontally in the viewport with
   //    its BASELINE (where the number sits) at the viewport BOTTOM. Numbers
   //    beyond the active column count (COLUMN_COUNT) are ignored.
-  //  * 'v'/'V'  → snap the video zone's LOWER-LEFT corner to the viewport's
-  //    LOWER-LEFT corner.
+  //  * 'v'/'V'  → snap the video zone's TOP-LEFT corner to the viewport's
+  //    TOP-LEFT corner (the zone is taller than a laptop screen, and the
+  //    default output row is at its top).
   // Inert while typing (isTypingTarget: input/textarea/select/contenteditable —
   // so a card control's number entry is never hijacked) and under any modifier.
   // The pure translate math lives in channel-columns (laneCenterViewport /
