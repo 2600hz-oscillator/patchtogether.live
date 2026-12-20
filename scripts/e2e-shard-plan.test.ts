@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error — plain .mjs with JSDoc types, no declaration file
 import { planShards, median, loadTimings, loadContention } from './e2e-shard-plan.mjs';
 // @ts-expect-error — plain .mjs with JSDoc types, no declaration file
-import { scanContention, MEDIA_MARKERS, AUDIO_MARKERS } from './e2e-contention-scan.mjs';
+import { scanContention, MEDIA_MARKERS, AUDIO_MARKERS, RENDER_MARKERS } from './e2e-contention-scan.mjs';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -93,6 +93,15 @@ describe('contention classes are SPREAD, not packed', () => {
     expect(contention['snh-hold.spec.ts']).toBe('audio');
   });
 
+  it('the render class is derived and non-empty (not vacuous)', () => {
+    // Anchored to NAMES: the two specs that shared e2e shard 2 on CI run
+    // 50606821916, where a render-sweep batch failed its 630 s budget while
+    // ordinary tests ran only 1.07x-1.17x slower than on the green run.
+    expect(contention['face-screen-render-2.spec.ts']).toBe('render');
+    expect(contention['face-toybox.spec.ts']).toBe('render');
+    expect(contention['faces-parity.spec.ts']).toBe('render');
+  });
+
   it('no shard gets a disproportionate share of ANY class', () => {
     // WHY THIS EXISTS: cost balancing implicitly assumes specs are INDEPENDENT.
     // They are not. LPT packs expensive specs together precisely BECAUSE they
@@ -105,7 +114,7 @@ describe('contention classes are SPREAD, not packed', () => {
     // not the spec's.
     const { groups } = planShards(files, timings, SHARDS, contention);
     const classes = [...new Set(Object.values(contention))].sort();
-    expect(classes).toEqual(['audio', 'media']); // derived, and both present
+    expect(classes).toEqual(['audio', 'media', 'render']); // derived, and all present
     for (const cls of classes) {
       const perShard = groups.map(
         (g: string[]) => g.filter((f) => contention[f] === cls).length,
@@ -214,6 +223,10 @@ describe('contention is DERIVED AT PLAN TIME, never a committed snapshot (#1600)
     // observation windows read silence under co-scheduled audio graphs.
     expect(map['workflow-master-transport.spec.ts']).toBe('audio');
     expect(map['snh-hold.spec.ts']).toBe('audio');
+    // The render class's war story: face-screen-render-2 and face-toybox on
+    // one shard (runs 50596067038 green, 50606821916 red).
+    expect(map['face-screen-render-2.spec.ts']).toBe('render');
+    expect(map['face-toybox.spec.ts']).toBe('render');
   });
 
   it("a spec matching BOTH classes is 'media' — precedence is deliberate, not last-writer", () => {
@@ -248,6 +261,14 @@ describe('contention is DERIVED AT PLAN TIME, never a committed snapshot (#1600)
     for (const f of ['workflow-master-transport.spec.ts', 'snh-hold.spec.ts']) {
       const s = readFileSync(join(SPEC_DIR, f), 'utf8');
       expect(AUDIO_MARKERS.some((m: string) => s.includes(m)), `${f} matches AUDIO_MARKERS`).toBe(true);
+    }
+    // Same control for render: the two sweep seams, and the explicit token a
+    // heavy spec with no shared seam names in its source.
+    expect(RENDER_MARKERS).toContain('registerFaceScreenRenderTests');
+    expect(RENDER_MARKERS).toContain('E2E_CONTENTION_RENDER');
+    for (const f of ['face-screen-render-2.spec.ts', 'face-toybox.spec.ts']) {
+      const s = readFileSync(join(SPEC_DIR, f), 'utf8');
+      expect(RENDER_MARKERS.some((m: string) => s.includes(m)), `${f} matches RENDER_MARKERS`).toBe(true);
     }
   });
 });
