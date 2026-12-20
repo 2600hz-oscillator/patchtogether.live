@@ -133,6 +133,11 @@ const OVERRIDES: Record<string, ModuleDriver> = {
   // it. Gate-only (accent/pitch/choke are optional CV). Silent with no strike,
   // so the sequencer gate train is required for the outputs-emit dim.
   kickdrum:     { outputPort: 'audio_l', gatePort: 'trigger_in' },
+  // CYMBAL — closed hat / open hat / crash voice; trigger_in (edge:'trigger')
+  // plays the articulation the VOICE switch selects (closed by default).
+  // Silent with no strike, so the sequencer gate train is required for the
+  // outputs-emit dim.
+  cymbal:       { outputPort: 'audio_l', gatePort: 'trigger_in' },
   // SNARE DRUM — deep stereo snare voice + two-hand drumroll; trigger_in
   // (edge:'trigger') strikes a single hit (gate_in runs the roll). Silent with
   // no strike, so the sequencer gate train into trigger_in is required for the
