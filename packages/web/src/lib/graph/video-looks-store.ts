@@ -40,6 +40,7 @@ import {
 } from '$lib/audio/modules/clip-video';
 import { columnPitch, videoAreaBand } from './channel-columns';
 import { isCanvasHiddenNode } from './hidden-card';
+import { applyLookMaps, captureLookMaps, isLookController } from './video-looks-maps';
 import {
   applyLook,
   captureLook,
@@ -142,6 +143,25 @@ function liveNode(id: string): LookNodeLike | undefined {
   return patch.nodes[id] as unknown as LookNodeLike | undefined;
 }
 
+/** The ids of the controllers whose mappings a look records (the Electra
+ *  Control and every Control Surface). */
+export function videoLookControllerIds(): string[] {
+  const out: string[] = [];
+  for (const id of Object.keys(patch.nodes)) {
+    const n = patch.nodes[id];
+    if (n && isLookController(String(n.type))) out.push(id);
+  }
+  return out.sort();
+}
+
+function liveControllers(): LookNodeLike[] {
+  return videoLookControllerIds()
+    .map((id) => liveNode(id))
+    .filter((n): n is LookNodeLike => !!n);
+}
+
+const hasLiveNode = (id: string): boolean => !!patch.nodes[id];
+
 /** The containers are made at the clip engine's load seam. This is the
  *  fallback for a save that lands before the engine ever ran. */
 function ensureContainers(d: ClipPlayerData): void {
@@ -179,6 +199,10 @@ export function saveVideoLook(clipNodeId: string, slot: number): { modules: numb
       paramDefaults: paramDefaultsFor,
       pool: d.videoMedia,
     });
+    // CONTROLLER MAPPINGS that point at the look's modules ride along (see
+    // video-looks-maps.ts). Always recorded, even when there are none: that is
+    // what lets a recall remove a mapping made later, in another scene.
+    look.maps = captureLookMaps(liveControllers(), new Set(Object.keys(look.modules)));
     for (const k of Object.keys(poolAdds)) d.videoMedia![k] = poolAdds[k]!;
     d.videoLooks![key] = look;
     prunePool(d);
@@ -267,6 +291,7 @@ export function recallVideoLook(clipNodeId: string, slot: number): boolean {
       return;
     }
     applyLook(look, liveNode, d.videoMedia, { paramDefaults: paramDefaultsFor });
+    applyLookMaps(look.maps, liveControllers(), new Set(Object.keys(look.modules)), hasLiveNode);
     markVideoApplied(d, slot);
     applied = true;
   }, VIDEO_LOOK_RECALL_ORIGIN);
@@ -378,12 +403,17 @@ export function videoCellView(clipNodeId: string, slot: number): VideoCellView {
     compare: state === 'active',
     paramDefaults: paramDefaultsFor,
   });
+  // A remapped controller knob is a change to the look too.
+  const mapsDiffer =
+    state === 'active' &&
+    !st.differs &&
+    applyLookMaps(raw.maps, liveControllers(), new Set(Object.keys(raw.modules)), hasLiveNode, { dryRun: true }) > 0;
   return {
     slot,
     state,
     modules: st.total,
     missing: st.missing,
-    changed: state === 'active' && st.differs,
+    changed: state === 'active' && (st.differs || mapsDiffer),
   };
 }
 
@@ -391,4 +421,12 @@ export function videoCellView(clipNodeId: string, slot: number): VideoCellView {
 export function videoLookModuleIds(clipNodeId: string, slot: number): string[] {
   const raw = rawVideoLook(clipData(clipNodeId), slot) as { modules?: Record<string, unknown> } | undefined;
   return raw?.modules ? Object.keys(raw.modules) : [];
+}
+
+/** The ids a reactive view has to watch to know when the "changed" dot of the
+ *  look on `slot` moves: the modules the look names, plus the controllers
+ *  whose mappings it records. */
+export function videoLookWatchIds(clipNodeId: string, slot: number): string[] {
+  const ids = videoLookModuleIds(clipNodeId, slot);
+  return ids.length > 0 ? [...ids, ...videoLookControllerIds()] : ids;
 }

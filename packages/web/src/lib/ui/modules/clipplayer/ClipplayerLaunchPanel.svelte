@@ -31,7 +31,7 @@
   import { patch } from '$lib/graph/store';
   import { nodeVersion, nodesStructuralVersion } from '$lib/graph/node-versions.svelte';
   import { readVideoPlaying } from '$lib/audio/modules/clip-video';
-  import { videoCellView, videoLookModuleIds } from '$lib/graph/video-looks-store';
+  import { videoCellView, videoLookWatchIds } from '$lib/graph/video-looks-store';
   import type { ModuleNode } from '$lib/graph/types';
   import {
     CLIP_LANES,
@@ -105,8 +105,9 @@
   //
   // ⚠ THREE THINGS CAN CHANGE WHAT A CELL PAINTS, AND THE CLIP PLAYER'S OWN
   // VERSION IS ONLY THE FIRST. The orange "changed since it was saved" dot
-  // compares the look that is ON against the live modules it names, so it has
-  // to re-derive when one of THOSE modules changes; the red "!" says a module
+  // compares the look that is ON against the live modules it names (and the
+  // controllers whose mappings it records), so it has to re-derive when one
+  // of THOSE changes; the red "!" says a module
   // the look names is gone, so it has to re-derive when the set of modules
   // changes. Reading those versions here is what makes the dot appear while a
   // knob in the video area is still being turned. Only the look that is on is
@@ -115,7 +116,7 @@
     void live.v;
     void nodesStructuralVersion();
     const on = readVideoPlaying(live.d);
-    if (on !== null) for (const id of videoLookModuleIds(nodeId, on)) void nodeVersion(id);
+    if (on !== null) for (const id of videoLookWatchIds(nodeId, on)) void nodeVersion(id);
     return Array.from({ length: CLIP_SLOTS }, (_, slot) => videoCellView(nodeId, slot));
   });
 
