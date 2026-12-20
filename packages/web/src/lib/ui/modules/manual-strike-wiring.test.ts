@@ -60,6 +60,9 @@ const AUDITION_KEYS = [MANUAL_STRIKE_KEY, MANUAL_GATE_KEY];
  * other gate we own.
  */
 const EXPECTED_AUDITIONS: Record<string, string[]> = {
+  // cymbal's STRIKE plays whichever articulation the VOICE switch selects: it
+  // is one host-side source on the module's general trigger input.
+  'cymbal:cymbal-strike-{n}': [MANUAL_STRIKE_KEY],
   'karplus:karplus-strike-{n}': [MANUAL_STRIKE_KEY],
   'kickdrum:kickdrum-strike-{n}': [MANUAL_STRIKE_KEY],
   'snaredrum:snaredrum-hit-{n}': [MANUAL_STRIKE_KEY],

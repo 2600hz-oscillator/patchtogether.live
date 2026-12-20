@@ -201,6 +201,12 @@ const PASSTHROUGH_BY_DESIGN: Record<string, string[]> = {
   // trigger edge inside the worklet (a latch input, not a knob modulator —
   // no paramTarget), so cvScale doesn't apply.
   kickdrum: ['pitch_cv', 'accent_in'],
+  // CYMBAL pitch_cv: V/oct consumed directly by the worklet as its own node
+  // input (it transposes the oscillators AND the filter bank as a frequency
+  // multiplier, which an additive AudioParam cvScale could not do).
+  // accent_in: a raw per-hit 0..1 value read once at the strike inside the
+  // worklet (a latch input, not a knob modulator). Same shape as kickdrum.
+  cymbal: ['pitch_cv', 'accent_in'],
   // SAMSLOOP pitch_cv: V/oct consumed directly by the worklet as its own
   // audio-rate node input 1 (step = rate × 2^pitch_cv per-sample — an additive
   // AudioParam cvScale would NOT be 1V/oct: knob 1 + (−1 V) would FREEZE the

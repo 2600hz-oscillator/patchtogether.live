@@ -853,6 +853,61 @@ cvBuddyMini out pitchCv cv
 cvBuddyMini out run gate edge=gate
 cvBuddyMini param clockOffsetMs -20..20 linear default=0 unit=ms
 cvBuddyMini param ppqn 1..48 discrete default=24
+cymbal meta domain=audio
+cymbal in accent_in cv
+cymbal in air_cv cv param=air cvScale=linear
+cymbal in bloom_cv cv param=bloom cvScale=linear
+cymbal in body_cv cv param=body cvScale=linear
+cymbal in choke_in gate edge=gate
+cymbal in closed_decay_cv cv param=closed_decay cvScale=log
+cymbal in closed_in gate edge=trigger
+cymbal in color_cv cv param=color cvScale=log
+cymbal in crash_decay_cv cv param=crash_decay cvScale=log
+cymbal in crash_in gate edge=trigger
+cymbal in crash_tune_cv cv param=crash_tune cvScale=linear
+cymbal in damp_cv cv param=damp cvScale=linear
+cymbal in drive_cv cv param=drive cvScale=linear
+cymbal in hpf_cv cv param=hpf cvScale=log
+cymbal in level_cv cv param=level cvScale=linear
+cymbal in noise_cv cv param=noise cvScale=linear
+cymbal in open_decay_cv cv param=open_decay cvScale=log
+cymbal in open_in gate edge=trigger
+cymbal in pitch_cv cv
+cymbal in reso_cv cv param=reso cvScale=linear
+cymbal in ring_cv cv param=ring cvScale=linear
+cymbal in snap_cv cv param=snap cvScale=linear
+cymbal in spread_cv cv param=spread cvScale=linear
+cymbal in trigger_in gate edge=trigger
+cymbal in tune_cv cv param=tune cvScale=log
+cymbal in voice_cv cv param=voice cvScale=discrete
+cymbal in wash_cv cv param=wash cvScale=linear
+cymbal in width_cv cv param=width cvScale=linear
+cymbal out audio_l audio
+cymbal out audio_r audio
+cymbal param air 0..1 linear default=0.4
+cymbal param bloom 0..150 linear default=25 unit=ms
+cymbal param body 0..1 linear default=0.3
+cymbal param closed_decay 10..400 log default=60 unit=ms
+cymbal param color 2000..12000 log default=7000 unit=Hz
+cymbal param crash_decay 300..8000 log default=1800 unit=ms
+cymbal param crash_tune -24..12 linear default=-7 unit=st
+cymbal param damp 0..1 linear default=0.5
+cymbal param drive 0..1 linear default=0.15
+cymbal param hpf 100..8000 log default=1400 unit=Hz
+cymbal param level -24..12 linear default=0 unit=dB
+cymbal param noise 0..1 linear default=0.25
+cymbal param open_decay 100..4000 log default=500 unit=ms
+cymbal param reso 0..1 linear default=0.3
+cymbal param ring 0..1 linear default=0.35
+cymbal param snap 0..1 linear default=0.25
+cymbal param spread 0..1 linear default=0.5
+cymbal param tune 100..1000 log default=205 unit=Hz
+cymbal param voice 0..2 discrete default=0
+cymbal param wash 0..1 linear default=0.5
+cymbal param width 0..1 linear default=0.6
+cymbal stereo audio_l+audio_r
+cymbal family cymbal-hero kind=cell prefix=cymbal-hero
+cymbal family cymbal-strike kind=other prefix=cymbal-strike
 delay meta domain=audio
 delay in audio audio
 delay in time cv param=time cvScale=linear

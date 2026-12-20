@@ -774,6 +774,9 @@ export const STRICT_FACES: ReadonlySet<string> = new Set<string>([
   'sixstrum',
   'snaredrum',
   'tomtom',
+  // CYMBAL (2026-12-19): five bands under a hero (decay graph + VOICE switch +
+  // STRIKE). Ships on the shell.
+  'cymbal',
   // P1 batch 3 — 5 more faces (1 voice, 4 processors/utility)
   'delay',
   'filter',

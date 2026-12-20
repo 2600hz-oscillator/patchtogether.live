@@ -111,6 +111,7 @@ clouds input:in_l+in_r output:out_l+out_r
 cloudseed input:in_l+in_r output:out_l+out_r
 cofefve input:inL+inR output:outL+outR
 cube output:L+R:token
+cymbal output:audio_l+audio_r
 doom output:audio_l+audio_r:token
 es9 output:spdif_l+spdif_r:token
 foxy output:out_l+out_r
