@@ -54,7 +54,7 @@ describe('tutorial: the slides', () => {
     //  also how to switch which direction it's going"
     expect(slide('drop').text.join(' ')).toMatch(/drop it on/);
     expect(slide('drop').text.join(' ')).toContain('patch bay');
-    expect(slide('drop').text.join(' ')).toContain('Press Tab to turn it around');
+    expect(slide('drop').text.join(' ')).toContain('press Tab to flip it');
     // "connect it to synesthesia bass response"
     expect(slide('bass').text.join(' ')).toContain('Band 1 is the bass');
     // "a last slide for "and now jam with friends""
