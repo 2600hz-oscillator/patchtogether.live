@@ -16,7 +16,8 @@
 //
 // DETERMINISTIC BY CONSTRUCTION (the DRS harness, _render-smoke.ts): the video
 // draw loop is paused and its clock pinned before boot, and this file steps
-// the engine a fixed number of frames itself. LINES's only moving term is a
+// the engine a fixed number of frames itself (see `brightness` for why it
+// does not use the shared stepAndReadStats). LINES's only moving term is a
 // phase derived from that clock, so a frozen clock gives a bit-stable frame
 // and the mean brightness depends on THICKNESS alone.
 //
@@ -34,7 +35,7 @@ import { test, expect, type Page } from './_fixtures';
 import type { Locator } from '@playwright/test';
 import { spawnPatch } from './_helpers';
 import { BOOT_MS, SLOW_BOOT_TEST_TIMEOUT_MS } from '../_helpers/boot-budget';
-import { installRenderSmokeHooks, stepAndReadStats } from './_render-smoke';
+import { installRenderSmokeHooks } from './_render-smoke';
 
 const CP = 'cp';
 const LINES = 'vl-lines';
@@ -50,7 +51,15 @@ interface PageGlobals {
   __patch: { nodes: Record<string, { params?: Record<string, number>; data?: Record<string, unknown> }> };
   __ydoc: { transact: (fn: () => void) => void };
   __openDockFullView: (id: string) => void;
-  __engine: () => { getDomain: (d: string) => { outputTexture: (id: string) => unknown } };
+  __engine: () => {
+    getDomain: (d: string) => {
+      gl: WebGL2RenderingContext;
+      step: () => void;
+      currentFrameCount: () => number;
+      outputTexture: (id: string) => WebGLTexture | null;
+      res: { width: number; height: number };
+    };
+  };
 }
 
 /** Turn LINES's THICKNESS the way a mapped controller or a rack-mate would:
@@ -74,9 +83,54 @@ async function setThickness(page: Page, v: number): Promise<void> {
 const thickness = (page: Page) =>
   page.evaluate((id) => (globalThis as unknown as PageGlobals).__patch.nodes[id]?.params?.thickness ?? null, LINES);
 
-/** Mean brightness (0..255) of the frame LINES draws right now. */
+/**
+ * Mean brightness (0..255) of the frame LINES draws right now.
+ *
+ * ⚠ ONE EVALUATE: MARK, STEP, READ. The video engine draws on demand: a step
+ * draws only what a recent watch mark reaches, `outputTexture()` is that mark,
+ * and a mark lasts 1.5 s of wall clock. The shared `stepAndReadStats` takes
+ * the mark AFTER its steps, so on its own it reads a frame the node was
+ * skipped in — a black one — whenever the previous mark has run out, which
+ * between two polls it has. Marking in a separate evaluate first (the
+ * edgefader.spec.ts `readBands` way) leaves a gap a loaded runner can stretch
+ * past the 1.5 s, and several reads here are single reads, not polls. So the
+ * mark, the steps and the read happen in one synchronous turn of the page.
+ *
+ * The first CI run of this file read 0 for every setting. The floor on the
+ * dark picture in the test is there so that can never pass again.
+ */
 async function brightness(page: Page): Promise<number> {
-  const s = await stepAndReadStats(page, { nodeId: LINES, steps: STEPS });
+  const s = await page.evaluate(
+    ({ id, steps }) => {
+      const vid = (globalThis as unknown as PageGlobals).__engine().getDomain('video');
+      const gl = vid.gl;
+      while (gl.getError() !== gl.NO_ERROR) { /* drain what was there before */ }
+      const tex = vid.outputTexture(id); // the watch mark
+      const before = vid.currentFrameCount();
+      for (let i = 0; i < steps; i++) vid.step();
+      const framesDelta = vid.currentFrameCount() - before;
+      const glErrors: number[] = [];
+      let e: number;
+      while ((e = gl.getError()) !== gl.NO_ERROR) glErrors.push(e);
+      const { width: W, height: H } = vid.res;
+      const fb = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      const fbComplete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      const px = new Uint8Array(W * H * 4);
+      if (fbComplete) gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(fb);
+      while (gl.getError() !== gl.NO_ERROR) { /* drain the readback */ }
+      // Every pixel, not a stride: LINES is horizontal stripes, and a stride
+      // that lands on the same columns of every row is fine, but one that
+      // skips rows could fall in step with the stripes.
+      let sum = 0;
+      for (let i = 0; i < px.length; i += 4) sum += (px[i]! + px[i + 1]! + px[i + 2]!) / 3;
+      return { framesDelta, fbComplete, glErrors, mean: px.length ? sum / (px.length / 4) : 0 };
+    },
+    { id: LINES, steps: STEPS },
+  );
   expect(s.fbComplete, 'the LINES output can be read').toBe(true);
   expect(s.glErrors, 'no GL errors while drawing').toEqual([]);
   expect(s.framesDelta, 'the engine drew exactly the frames this test asked for').toBe(STEPS);
@@ -128,10 +182,15 @@ test.describe('video scene clips — the picture changes with the scene', () => 
     //    wide margin. If this did not hold, nothing below would mean anything.
     //    (LINES starts at thickness 0.35, which draws a mean near 59, so the
     //    two bounds below are each on the far side of that from the other:
-    //    neither can be met by the picture the module booted with.)
+    //    neither can be met by the picture the module booted with — and the
+    //    floor on the dark one means neither can be met by no picture at all.)
     await setThickness(page, THIN);
     await expect.poll(() => brightness(page), { timeout: 20_000, message: 'thin lines are a dark picture' }).toBeLessThan(35);
     const dark = await brightness(page);
+    // …and it IS a picture. Thin lines light about 6% of the frame (a mean
+    // near 16); a frame that was never drawn reads exactly 0 and would pass
+    // "dark" on its own.
+    expect(dark, 'thin lines are still lines, not a black frame').toBeGreaterThan(4);
     await setThickness(page, THICK);
     await expect.poll(() => brightness(page), { timeout: 20_000, message: 'thick lines are a bright picture' }).toBeGreaterThan(120);
     const bright = await brightness(page);
