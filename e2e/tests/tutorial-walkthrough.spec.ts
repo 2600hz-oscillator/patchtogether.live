@@ -15,11 +15,24 @@
 // test that derived its clicks from the text would agree with any text.
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { BOOT_MS } from '../_helpers/boot-budget';
+import { BOOT_MS, SLOW_BOOT_TEST_TIMEOUT_MS } from '../_helpers/boot-budget';
+import { applyCpuThrottle } from '../_helpers/cpu-throttle';
 import { subSlug } from '../../packages/web/src/lib/ui/module-categories';
 import { TUTORIAL_PICKS, TUTORIAL_SLIDES, type MenuPick } from '../../packages/web/src/lib/ui/help/tutorial';
 
 test.use({ viewport: { width: 1440, height: 900 } });
+
+/**
+ * Pointer moves in one drag. Enough for the canvas to see a drag and not a
+ * click, and no more.
+ *
+ * This is the cost that matters on CI. Both drags here happen with the Lines
+ * video module on the canvas, and under CI's software renderer one mouse move
+ * then takes over a second (measured: 16 moves, 22 s). The number of moves is
+ * what the time scales with, so it is kept small instead of the time limit
+ * being raised to fit.
+ */
+const DRAG_STEPS = 6;
 
 const CLIP = 'pinned-clipplayer';
 const MIX = 'pinned-mixmstrs';
@@ -126,8 +139,8 @@ async function dropOnto(page: Page, fromId: string, toId: string): Promise<void>
   const to = { x: t.x + t.width / 2, y: t.y + t.height / 2 };
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
-  for (let i = 1; i <= 16; i++)
-    await page.mouse.move(from.x + ((to.x - from.x) * i) / 16, from.y + ((to.y - from.y) * i) / 16);
+  for (let i = 1; i <= DRAG_STEPS; i++)
+    await page.mouse.move(from.x + ((to.x - from.x) * i) / DRAG_STEPS, from.y + ((to.y - from.y) * i) / DRAG_STEPS);
   await page.mouse.up();
   await expect(page.getByTestId('drop-patch-modal'), 'a patch bay opens').toBeVisible();
   // The slide's last instruction is "press patch". The card has to leave that
@@ -219,7 +232,23 @@ async function lighterRow(page: Page): Promise<{ row: number; midi: number }> {
 }
 
 test('a newcomer can follow the tutorial from an empty rack to a beat that moves the picture', async ({ page }) => {
-  test.setTimeout(180_000);
+  // BOUNDS, not claims: nothing here asserts how long a step takes.
+  //
+  // What this test costs is its number of pointer actions, about fifty real
+  // clicks, and that number grows with the number of slides. On a starved CI
+  // shard every one of those clicks took 3 to 4 s (measured on this test's
+  // first CI run: tick 307 ms, 180 s gone by slide 10, nothing wrong on the
+  // page). So the total bound is PER SLIDE: one third of the suite's shared
+  // slow-boot bound for each (10 s on a dev box, 30 s on CI). A slide added to
+  // the tutorial extends it; a flat number would have to be remembered.
+  //
+  // And each single action is bounded on its own, so a step that really is
+  // broken fails in seconds with its own name instead of using up the lot.
+  test.setTimeout(TUTORIAL_SLIDES.length * (SLOW_BOOT_TEST_TIMEOUT_MS / 3));
+  page.setDefaultTimeout(SLOW_BOOT_TEST_TIMEOUT_MS / 2);
+  // E2E_CPU_THROTTLE=8 (with E2E_SWIFTSHADER=1) stands in for a starved CI
+  // shard on a dev box. A no-op otherwise.
+  await applyCpuThrottle(page);
   await page.goto('/rack');
   await expect(page.getByTestId('workflow-topbar')).toBeVisible({ timeout: BOOT_MS });
   await page.waitForFunction(

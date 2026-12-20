@@ -52,6 +52,22 @@ const WIDE_TYPE = 'dx7';
 /** Sub-pixel slack for comparing fractional layout boxes. */
 const PX = 0.5;
 
+/**
+ * How much width a fitted rail must have LEFT OVER after its labels, in px.
+ *
+ * The labels' width depends on the machine. The app asks for Inter and does not
+ * ship it, so each machine draws tab labels in whatever it has: on a Mac with
+ * Inter installed the clip player's five labels take 246 px, and on Linux CI
+ * the system font makes them about 280. The first cut of the rail fitted with
+ * 33 px to spare on the Mac and was 0.56 px too wide on CI.
+ *
+ * ⚠ WHAT THIS CAN AND CANNOT SEE. It measures the fonts of the machine it runs
+ * on. It cannot tell a Mac run that Linux will not fit; only the Linux run can
+ * see Linux's font. What it adds there is a margin: a rail that only just fits
+ * on CI is one label edit from scrolling, and now says so.
+ */
+const MIN_SPARE_PX = 4;
+
 interface FaceOptIns {
   tabRail: unknown;
   panelCaptions: unknown;
@@ -91,6 +107,9 @@ interface TabBox {
   labelLines: number;
   labelLeft: number;
   labelRight: number;
+  /** The width the tab NEEDS: its label's text, its padding and its border.
+   *  Anything the tab is wider than this by is spare width it was handed. */
+  needs: number;
 }
 
 interface RailGeometry {
@@ -123,6 +142,12 @@ async function railGeometry(pane: Locator): Promise<RailGeometry> {
       range.selectNodeContents(label);
       const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
       const lr = label.getBoundingClientRect();
+      const cs = getComputedStyle(tab);
+      const edges =
+        parseFloat(cs.paddingLeft) +
+        parseFloat(cs.paddingRight) +
+        parseFloat(cs.borderLeftWidth) +
+        parseFloat(cs.borderRightWidth);
       return {
         id: tab.dataset.faceTab ?? '',
         top: tr.top,
@@ -133,6 +158,7 @@ async function railGeometry(pane: Locator): Promise<RailGeometry> {
         labelLines: lines.size,
         labelLeft: lr.left,
         labelRight: lr.right,
+        needs: range.getBoundingClientRect().width + edges,
       };
     });
     return {
@@ -185,6 +211,14 @@ function expectRailFitsTheModule(g: RailGeometry, where: string): void {
     expect(t.left, `${where}: tab '${t.id}' starts outside the rail`).toBeGreaterThanOrEqual(g.railLeft - PX);
     expect(t.right, `${where}: tab '${t.id}' ends outside the rail`).toBeLessThanOrEqual(g.railRight + PX);
   }
+  // …and it fits with room. See MIN_SPARE_PX.
+  const spare = g.tabs.reduce((sum, t) => sum + (t.right - t.left - t.needs), 0);
+  expect(
+    spare,
+    `${where}: the labels fit with only ${spare.toFixed(2)} px to spare ` +
+      `(${g.tabs.map((t) => `${t.id} ${(t.right - t.left).toFixed(1)}/${t.needs.toFixed(1)}`).join(', ')}); ` +
+      `a slightly wider font or label will push the row past the faceplate`,
+  ).toBeGreaterThanOrEqual(MIN_SPARE_PX);
   expect(g.attr, `${where}: the rail is not marked fitted`).toBe('fit');
 }
 

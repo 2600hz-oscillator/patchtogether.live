@@ -13,11 +13,31 @@
 // itself for a first visit and only then.
 
 import { test, expect, type Page } from '@playwright/test';
-import { BOOT_MS } from '../_helpers/boot-budget';
+import { BOOT_MS, SLOW_BOOT_TEST_TIMEOUT_MS } from '../_helpers/boot-budget';
+import { applyCpuThrottle } from '../_helpers/cpu-throttle';
 import { SYNC_BUDGET_MS } from './_collab-helpers';
+
+// ── PER-FILE BOUND, NOT A BUDGET RAISE ──────────────────────────────────────
+//
+// On this file's first CI run one test went `timedOut -> passed`: 30 s gone
+// inside plain actions (`mouse.move`, then `boundingBox`), on a shard whose
+// page reported a 417 ms main-thread tick. Nothing was wrong on the page (the
+// snapshot at the timeout shows the state the test was about to assert); every
+// action completed and each one cost seconds. None of these tests claims a
+// duration, and their actions carry no timeout of their own, so the test
+// budget is the only bound. This is the suite's shared bound for that case
+// (see boot-budget.ts): 30 s on a dev box, 90 s on CI.
+//
+// The cost was cut too, which is the real fix: the test that timed out adds
+// its module with one right-click and a typed name instead of three menu
+// clicks, and drags in 6 moves, not 16.
+test.describe.configure({ timeout: SLOW_BOOT_TEST_TIMEOUT_MS });
 import { DEFAULT_CABLES } from '../../packages/web/src/lib/ui/help/wiring-key';
 
 const CLIP_ID = 'pinned-clipplayer';
+/** Pointer moves in a drag. Enough for the canvas to see a drag and not a
+ *  click, and no more: each one is a round trip to the page. */
+const DRAG_STEPS = 6;
 const SEEN_KEY = 'pt.tutorial.seen';
 
 const wiring = (page: Page) => page.getByTestId('wiring-key');
@@ -38,6 +58,9 @@ async function waitForRack(page: Page): Promise<void> {
   );
 }
 async function gotoRack(page: Page): Promise<void> {
+  // E2E_CPU_THROTTLE=8 (with E2E_SWIFTSHADER=1) stands in for a starved CI
+  // shard on a dev box. A no-op otherwise.
+  await applyCpuThrottle(page);
   await page.goto('/rack');
   await waitForRack(page);
 }
@@ -218,7 +241,8 @@ test.describe('T: the tutorial', () => {
   // in the middle of the window. The full card sat on its bottom right corner,
   // on that button. While the patch bay is up the card is words only, in the
   // strip to the left of it. This runs at the default 1280×720, a small laptop;
-  // tutorial-walkthrough.spec.ts checks the same thing at 1440×900.
+  // tutorial-walkthrough.spec.ts checks the same thing at 1440×900, with the
+  // tutorial's own modules.
   test('the card shrinks and steps aside for the patch bay, then comes back', async ({ page }) => {
     await gotoRack(page);
     await page.keyboard.press('t');
@@ -226,12 +250,27 @@ test.describe('T: the tutorial', () => {
     await expect(tutorial(page)).not.toHaveAttribute('data-compact', 'true');
 
     // Add Lines above output1 and drop it on output1, as slides 10 and 11 say.
+    //
+    // KEPT CHEAP, because of what this cost on CI. With a video module on the
+    // canvas the software renderer keeps the page's main thread busy enough
+    // that ONE mouse move of a drag takes over a second (measured on this
+    // test's first CI run: 16 moves, 22 s). So Lines is added through the
+    // menu's search box (one right-click, five keys, Enter) instead of three
+    // menu clicks, and the drag is DRAG_STEPS moves. It has to be a video
+    // module: dropping one lane instrument on another moves it between lanes
+    // and opens nothing.
     const screen = page.locator('.svelte-flow__node[data-id="workflow-videoOut"]');
     const s = (await screen.boundingBox())!;
     await page.mouse.click(s.x + s.width / 2, s.y - 90, { button: 'right' });
-    await page.getByTestId('palette-top-video-modules').click();
-    await page.getByTestId('palette-sub-sources').click();
-    await page.getByTestId('palette-item-lines').click();
+    const search = page.getByPlaceholder('Add module… (type to filter, Enter to add)');
+    await expect(search).toBeFocused();
+    await page.keyboard.type('lines');
+    await expect(page.locator('[data-testid^="palette-item-"]').first()).toHaveAttribute(
+      'data-testid',
+      'palette-item-lines',
+    );
+    await page.keyboard.press('Enter');
+    await expect(search).toHaveCount(0);
     const linesId = await page.waitForFunction(() => {
       const w = globalThis as unknown as { __patch: { nodes: Record<string, { id: string; type: string }> } };
       return Object.values(w.__patch.nodes).find((n) => n.type === 'lines')?.id ?? null;
@@ -240,12 +279,14 @@ test.describe('T: the tutorial', () => {
     await expect(grip).toBeVisible();
     const g = (await grip.boundingBox())!;
     const to = (await screen.boundingBox())!;
-    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    const from = { x: g.x + g.width / 2, y: g.y + g.height / 2 };
+    const dest = { x: to.x + to.width / 2, y: to.y + to.height / 2 };
+    await page.mouse.move(from.x, from.y);
     await page.mouse.down();
-    for (let i = 1; i <= 16; i++)
+    for (let i = 1; i <= DRAG_STEPS; i++)
       await page.mouse.move(
-        g.x + g.width / 2 + ((to.x + to.width / 2 - g.x - g.width / 2) * i) / 16,
-        g.y + g.height / 2 + ((to.y + to.height / 2 - g.y - g.height / 2) * i) / 16,
+        from.x + ((dest.x - from.x) * i) / DRAG_STEPS,
+        from.y + ((dest.y - from.y) * i) / DRAG_STEPS,
       );
     await page.mouse.up();
     const bay = page.getByTestId('drop-patch-modal');
