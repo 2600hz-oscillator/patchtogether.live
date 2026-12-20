@@ -18,7 +18,23 @@
 // cables) and clap-factory-strike.test.ts (which output each jack is wired to).
 //
 // NEGATIVE CONTROLS at the bottom prove the comparison can fail: one moves a
-// new param off its default, one moves a legacy param on one side only.
+// new param off its default, one moves a legacy param on one side only, and
+// one puts a NaN on one side for a moment.
+//
+// ⚠ THE RANDOM SWEEPS RUN A FEW CASES PER TEST, AND THAT IS ABOUT TIME ONLY.
+// Every case renders two cores sample by sample, which is real work. With a
+// whole sweep inside ONE test, that test took seconds on a fast machine and
+// went past vitest's 5 s per-test limit on a slow CI runner (5674 ms was
+// seen). A bigger timeout only moves the cliff, so each sweep is cut into
+// small groups and no test here needs more than the default limit.
+//
+// The split must not change WHAT is compared. The cases come from one seeded
+// stream, and a setting takes a different number of draws depending on what it
+// draws, so each sweep's whole case list is drawn FIRST, in one pass, in the
+// order the single loop used to draw it. The tests then take consecutive
+// slices of that list. Same seed, same order, same cases. `groupsOf` is the
+// one new thing that could lose a case, so each sweep has a test that every
+// case is in exactly one group.
 
 import { describe, it, expect, beforeAll } from 'vitest';
 import {
@@ -90,6 +106,40 @@ function randomSetting(r: () => number): LegacySetting {
   };
 }
 
+/** Cases per test. At 5 the dearest group (the 96 kHz renders) is a few
+ *  hundred ms on a laptop, so a runner several times slower is still far
+ *  inside the default per-test limit. */
+const CASES_PER_TEST = 5;
+
+interface Group<T> {
+  /** 0-based index, in the whole list, of this group's first case. */
+  first: number;
+  cases: readonly T[];
+}
+
+/** Cut `all` into consecutive groups of at most `size`, keeping the order. */
+function groupsOf<T>(all: readonly T[], size: number): Array<Group<T>> {
+  const out: Array<Group<T>> = [];
+  for (let first = 0; first < all.length; first += size) {
+    out.push({ first, cases: all.slice(first, first + size) });
+  }
+  return out;
+}
+
+/** "cases 6–10 of 40", for a test title. */
+function span<T>(g: Group<T>, of: number): string {
+  return `cases ${g.first + 1}–${g.first + g.cases.length} of ${of}`;
+}
+
+/** Every case of `all` is in exactly one group, in order: none dropped, none
+ *  run twice. The same `groups` array is the one the tests are made from. */
+function expectCovers<T>(groups: ReadonlyArray<Group<T>>, all: readonly T[]): void {
+  const seen = groups.flatMap((g) => g.cases);
+  expect(seen.length).toBe(all.length);
+  seen.forEach((c, i) => expect(c, `case ${i}`).toBe(all[i]));
+  for (const g of groups) expect(g.cases.length).toBeGreaterThan(0);
+}
+
 function toV1(s: LegacySetting): V1Params {
   return { ...V1_DEFAULTS, ...s };
 }
@@ -140,8 +190,12 @@ function compareCores(
       b = clapStep(t, acc, pb, sr, sb);
     }
     const d = Math.abs(a - b);
-    // NaN must fail loudly, not compare as "no difference".
-    if (!(d <= max)) {
+    // NaN must fail loudly, not compare as "no difference": a NaN difference
+    // is taken (`d <= max` is false for it), and once `max` is NaN it STAYS
+    // NaN. Without the first guard the next finite sample would overwrite it,
+    // and a NaN that lasted only until the next strike reset the state would
+    // end the render reading as a clean 0.
+    if (!Number.isNaN(max) && !(d <= max)) {
       max = d;
       at = n;
     }
@@ -159,6 +213,76 @@ function pulsesAt(starts: readonly number[], sr: number): (n: number) => number 
   };
 }
 
+// ── The sweeps' case lists, drawn up front (see the note at the top) ────────
+
+const SWEEP_RATES = [44100, 48000, 96000] as const;
+
+interface SweepCase {
+  sr: number;
+  /** 0-based index within this sample rate's 40 cases. */
+  i: number;
+  setting: LegacySetting;
+  accent: number;
+  /** Three strikes: one from rest, one that lands while the room is still
+   *  ringing, one after a gap. Re-striking mid-ring is the case where stale
+   *  state from one hit could leak into the next. */
+  starts: readonly [number, number, number];
+  total: number;
+}
+
+/** 40 random legacy settings at each of 3 sample rates, from ONE stream. */
+function drawSweep(): SweepCase[] {
+  const r = makeRand(0x51ab1e);
+  const out: SweepCase[] = [];
+  for (const sr of SWEEP_RATES) {
+    for (let i = 0; i < 40; i++) {
+      const setting = randomSetting(r);
+      const accent = r() < 0.5 ? 0 : r();
+      const t0 = Math.round(0.01 * sr);
+      const t1 = t0 + Math.round((0.03 + 0.2 * r()) * sr);
+      const t2 = t1 + Math.round((0.25 + 0.3 * r()) * sr);
+      out.push({ sr, i, setting, accent, starts: [t0, t1, t2], total: t2 + Math.round(0.35 * sr) });
+    }
+  }
+  return out;
+}
+
+const SWEEP = drawSweep();
+/** Grouped per sample rate, in the list's own order. */
+const SWEEP_GROUPS: ReadonlyArray<Group<SweepCase>> = SWEEP_RATES.flatMap((sr) => {
+  const offset = SWEEP.findIndex((c) => c.sr === sr);
+  return groupsOf(SWEEP.filter((c) => c.sr === sr), CASES_PER_TEST).map((g) => ({
+    first: offset + g.first,
+    cases: g.cases,
+  }));
+});
+
+/** 40 pairs of settings to glide between while the voice rings. */
+function drawGlides(): Array<{ from: LegacySetting; to: LegacySetting }> {
+  const r = makeRand(0xc1a9);
+  const out: Array<{ from: LegacySetting; to: LegacySetting }> = [];
+  for (let i = 0; i < 40; i++) {
+    const from = randomSetting(r);
+    const to = randomSetting(r);
+    out.push({ from, to });
+  }
+  return out;
+}
+
+const GLIDES = drawGlides();
+const GLIDE_GROUPS = groupsOf(GLIDES, CASES_PER_TEST);
+
+/** 20 settings for the stereo entry point. */
+function drawStereoEntry(): LegacySetting[] {
+  const r = makeRand(0x5e7e0);
+  const out: LegacySetting[] = [];
+  for (let i = 0; i < 20; i++) out.push(randomSetting(r));
+  return out;
+}
+
+const STEREO_ENTRY = drawStereoEntry();
+const STEREO_ENTRY_GROUPS = groupsOf(STEREO_ENTRY, CASES_PER_TEST);
+
 describe('clap v1 parity — the pure core', () => {
   it('the legacy defaults are unchanged', () => {
     for (const k of LEGACY_KEYS) expect(CLAP_DEFAULTS[k], k).toBe(V1_DEFAULTS[k]);
@@ -171,65 +295,58 @@ describe('clap v1 parity — the pure core', () => {
     expect(d.max).toBe(0);
   });
 
-  it('120 random legacy settings over 3 sample rates: max difference is exactly 0', () => {
-    const r = makeRand(0x51ab1e);
-    let worst = 0;
-    let worstCase = '';
-    let quietest = Infinity;
-    for (const sr of [44100, 48000, 96000]) {
-      for (let i = 0; i < 40; i++) {
-        const setting = randomSetting(r);
-        const accent = r() < 0.5 ? 0 : r();
-        // Three strikes: one from rest, one that lands while the room is
-        // still ringing, one after a gap. Re-striking mid-ring is the case
-        // where stale state from one hit could leak into the next.
-        const t0 = Math.round(0.01 * sr);
-        const t1 = t0 + Math.round((0.03 + 0.2 * r()) * sr);
-        const t2 = t1 + Math.round((0.25 + 0.3 * r()) * sr);
-        const total = t2 + Math.round(0.35 * sr);
-        const d = compareCores(sr, total, setting, pulsesAt([t0, t1, t2], sr), () => accent);
-        if (d.peak < quietest) quietest = d.peak;
-        if (d.max > worst) {
-          worst = d.max;
-          worstCase = `sr=${sr} #${i} at sample ${d.at}: ${JSON.stringify(setting)}`;
-        }
-      }
-    }
-    // Every case made sound: a sweep of silent renders would pass vacuously.
-    expect(quietest).toBeGreaterThan(0.005);
-    expect(worst, worstCase).toBe(0);
-  }, 30_000);
-
-  it('params moving while the voice rings: still exactly 0', () => {
-    const sr = 48000;
-    const r = makeRand(0xc1a9);
-    let worst = 0;
-    for (let i = 0; i < 40; i++) {
-      const from = randomSetting(r);
-      const to = randomSetting(r);
-      const total = Math.round(0.9 * sr);
-      // Glide every continuous legacy param from one setting to the other
-      // across the render, and wobble the three CVs at audio-ish rates.
-      const mutate = (n: number, a: V1Params, b: ClapParams): void => {
-        const x = n / total;
-        for (const k of LEGACY_KEYS) {
-          if (k === 'pulses') continue;
-          const v = from[k] + (to[k] - from[k]) * x;
-          a[k] = v;
-          b[k] = v;
-        }
-        const w = Math.sin((2 * Math.PI * 7 * n) / sr);
-        a.toneCv = b.toneCv = 0.8 * w;
-        a.tailCv = b.tailCv = -0.6 * w;
-        a.spreadCv = b.spreadCv = 0.5 * w;
-      };
-      const starts = [480, 480 + Math.round(0.2 * sr), 480 + Math.round(0.55 * sr)];
-      const d = compareCores(sr, total, from, pulsesAt(starts, sr), () => 0.5, mutate);
-      if (d.max > worst) worst = d.max;
-      expect(d.peak).toBeGreaterThan(0.005);
-    }
-    expect(worst).toBe(0);
+  it('the settings sweep is 120 cases, 40 at each of 3 sample rates, each in exactly one test', () => {
+    expect(SWEEP.length).toBe(120);
+    for (const sr of SWEEP_RATES) expect(SWEEP.filter((c) => c.sr === sr).length, `${sr}`).toBe(40);
+    expectCovers(SWEEP_GROUPS, SWEEP);
   });
+
+  for (const g of SWEEP_GROUPS) {
+    const sr = g.cases[0]!.sr;
+    it(`random legacy settings at ${sr} Hz, ${span({ ...g, first: g.cases[0]!.i }, 40)}: max difference is exactly 0`, () => {
+      for (const c of g.cases) {
+        const d = compareCores(c.sr, c.total, c.setting, pulsesAt(c.starts, c.sr), () => c.accent);
+        const label = `sr=${c.sr} #${c.i} at sample ${d.at}: ${JSON.stringify(c.setting)}`;
+        // Every case made sound: a sweep of silent renders would pass vacuously.
+        expect(d.peak, label).toBeGreaterThan(0.005);
+        expect(d.max, label).toBe(0);
+      }
+    });
+  }
+
+  it('the moving-params sweep is 40 cases, each in exactly one test', () => {
+    expect(GLIDES.length).toBe(40);
+    expectCovers(GLIDE_GROUPS, GLIDES);
+  });
+
+  for (const g of GLIDE_GROUPS) {
+    it(`params moving while the voice rings, ${span(g, GLIDES.length)}: still exactly 0`, () => {
+      const sr = 48000;
+      g.cases.forEach(({ from, to }, k) => {
+        const total = Math.round(0.9 * sr);
+        // Glide every continuous legacy param from one setting to the other
+        // across the render, and wobble the three CVs at audio-ish rates.
+        const mutate = (n: number, a: V1Params, b: ClapParams): void => {
+          const x = n / total;
+          for (const key of LEGACY_KEYS) {
+            if (key === 'pulses') continue;
+            const v = from[key] + (to[key] - from[key]) * x;
+            a[key] = v;
+            b[key] = v;
+          }
+          const w = Math.sin((2 * Math.PI * 7 * n) / sr);
+          a.toneCv = b.toneCv = 0.8 * w;
+          a.tailCv = b.tailCv = -0.6 * w;
+          a.spreadCv = b.spreadCv = 0.5 * w;
+        };
+        const starts = [480, 480 + Math.round(0.2 * sr), 480 + Math.round(0.55 * sr)];
+        const d = compareCores(sr, total, from, pulsesAt(starts, sr), () => 0.5, mutate);
+        const label = `#${g.first + k} at sample ${d.at}`;
+        expect(d.peak, label).toBeGreaterThan(0.005);
+        expect(d.max, label).toBe(0);
+      });
+    });
+  }
 
   it('long silence after a hit, then another hit: still exactly 0', () => {
     // The new core stops running its noise generator once the voice has
@@ -265,17 +382,23 @@ describe('clap v1 parity — the pure core', () => {
     expect(d.max).toBe(0);
   });
 
-  it('the stereo entry point writes the same mono sample as the mono one', () => {
-    const sr = 48000;
-    const r = makeRand(0x5e7e0);
-    for (let i = 0; i < 20; i++) {
-      const d = compareCores(
-        sr, Math.round(0.6 * sr), randomSetting(r), pulsesAt([480, 9000], sr), () => 0.3,
-        undefined, true,
-      );
-      expect(d.max).toBe(0);
-    }
+  it('the stereo-entry sweep is 20 cases, each in exactly one test', () => {
+    expect(STEREO_ENTRY.length).toBe(20);
+    expectCovers(STEREO_ENTRY_GROUPS, STEREO_ENTRY);
   });
+
+  for (const g of STEREO_ENTRY_GROUPS) {
+    it(`the stereo entry point writes the same mono sample as the mono one, ${span(g, STEREO_ENTRY.length)}`, () => {
+      const sr = 48000;
+      g.cases.forEach((setting, k) => {
+        const d = compareCores(
+          sr, Math.round(0.6 * sr), setting, pulsesAt([480, 9000], sr), () => 0.3,
+          undefined, true,
+        );
+        expect(d.max, `#${g.first + k} at sample ${d.at}`).toBe(0);
+      });
+    });
+  }
 
   it('STEREO never reaches the mono output, at any width', () => {
     // `stereo` is the one new param whose default (0.5) is not "off": the
@@ -329,6 +452,24 @@ describe('clap v1 parity — negative controls (the comparison can fail)', () =>
       b.tone = 1001;
     });
     expect(d.max).toBeGreaterThan(1e-4);
+  });
+
+  it('a NaN on one side for a moment is seen, even though the two sides agree again after it', () => {
+    // LEVEL is applied after every filter, so a NaN there poisons the output
+    // for exactly as long as it lasts and leaves no state behind: the two
+    // sides are identical again from the next sample on. That is the case a
+    // "largest difference so far" that let a finite sample overwrite a NaN
+    // would report as a clean 0.
+    const from = Math.round(0.02 * sr);
+    const to = from + 100;
+    const d = compareCores(sr, total, { ...V1_DEFAULTS }, trig, () => 0, (n, _a, b) => {
+      b.level = n >= from && n < to ? Number.NaN : V1_DEFAULTS.level;
+    });
+    expect(Number.isNaN(d.max)).toBe(true);
+    expect(d.at).toBe(from);
+    // The same render with no NaN is a clean 0, so the NaN is what was seen.
+    const clean = compareCores(sr, total, { ...V1_DEFAULTS }, trig, () => 0);
+    expect(clean.max).toBe(0);
   });
 });
 
@@ -410,7 +551,8 @@ function compareWorklets(
     const c = newOut[0]![0]!;
     for (let s = 0; s < BLOCK; s++) {
       const d = Math.abs((a[s] as number) - (c[s] as number));
-      if (!(d <= max)) {
+      // A NaN difference is taken and then kept (see compareCores).
+      if (!Number.isNaN(max) && !(d <= max)) {
         max = d;
         at = start + s;
       }
@@ -419,6 +561,21 @@ function compareWorklets(
   }
   return { max, at, peak };
 }
+
+/** 12 pairs of settings: the knobs jump from `a` to `b` while it plays. */
+function drawKnobJumps(): Array<{ a: LegacySetting; b: LegacySetting }> {
+  const r = makeRand(0xfade);
+  const out: Array<{ a: LegacySetting; b: LegacySetting }> = [];
+  for (let i = 0; i < 12; i++) {
+    const a = randomSetting(r);
+    const b = randomSetting(r);
+    out.push({ a, b });
+  }
+  return out;
+}
+
+const KNOB_JUMPS = drawKnobJumps();
+const KNOB_JUMP_GROUPS = groupsOf(KNOB_JUMPS, CASES_PER_TEST);
 
 describe('clap v1 parity — the worklet wrapper (audio_out is output 0)', () => {
   it('trigger cable, defaults: identical', () => {
@@ -445,28 +602,31 @@ describe('clap v1 parity — the worklet wrapper (audio_out is output 0)', () =>
     expect(d.max).toBe(0);
   });
 
-  it('knobs turned while it plays (the smoothers match): identical', () => {
-    const r = makeRand(0xfade);
-    let worst = 0;
-    for (let i = 0; i < 12; i++) {
-      const a = randomSetting(r);
-      const b = randomSetting(r);
-      const d = compareWorklets(
-        0.9,
-        // Jump from one setting to another a third of the way in: the
-        // smoothers then glide, which is where two wrappers could disagree.
-        (blk) => {
-          const s = blk < 110 ? a : b;
-          return {
-            pulses: s.pulses, spread: s.spread, tone: s.tone, width: s.width, tail: s.tail,
-            color: s.color, snap: s.snap, drive: s.drive, level: s.level, strike: 0,
-          };
-        },
-        (inp, n) => (inp === 0 && ((n >= 480 && n < 580) || (n >= 15000 && n < 15100)) ? 1 : 0),
-      );
-      if (d.max > worst) worst = d.max;
-      expect(d.peak).toBeGreaterThan(0.005);
-    }
-    expect(worst).toBe(0);
+  it('the knobs-turned sweep is 12 cases, each in exactly one test', () => {
+    expect(KNOB_JUMPS.length).toBe(12);
+    expectCovers(KNOB_JUMP_GROUPS, KNOB_JUMPS);
   });
+
+  for (const g of KNOB_JUMP_GROUPS) {
+    it(`knobs turned while it plays (the smoothers match), ${span(g, KNOB_JUMPS.length)}: identical`, () => {
+      g.cases.forEach(({ a, b }, k) => {
+        const d = compareWorklets(
+          0.9,
+          // Jump from one setting to another a third of the way in: the
+          // smoothers then glide, which is where two wrappers could disagree.
+          (blk) => {
+            const s = blk < 110 ? a : b;
+            return {
+              pulses: s.pulses, spread: s.spread, tone: s.tone, width: s.width, tail: s.tail,
+              color: s.color, snap: s.snap, drive: s.drive, level: s.level, strike: 0,
+            };
+          },
+          (inp, n) => (inp === 0 && ((n >= 480 && n < 580) || (n >= 15000 && n < 15100)) ? 1 : 0),
+        );
+        const label = `#${g.first + k} at sample ${d.at}`;
+        expect(d.peak, label).toBeGreaterThan(0.005);
+        expect(d.max, label).toBe(0);
+      });
+    });
+  }
 });
