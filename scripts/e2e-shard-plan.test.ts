@@ -100,6 +100,9 @@ describe('contention classes are SPREAD, not packed', () => {
     expect(contention['face-screen-render-2.spec.ts']).toBe('render');
     expect(contention['face-toybox.spec.ts']).toBe('render');
     expect(contention['faces-parity.spec.ts']).toBe('render');
+    // Not a sweep: a long audio-plus-video walkthrough that a render sweep beside
+    // it starved into a flake on two PRs (its own comment has the runs).
+    expect(contention['tutorial-walkthrough.spec.ts']).toBe('render');
   });
 
   it('no shard gets a disproportionate share of ANY class', () => {
