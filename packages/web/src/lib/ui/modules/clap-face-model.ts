@@ -1,19 +1,28 @@
-// THE PURE MODEL BEHIND CLAP's FACEPLATE — every number the faceplate prints or
-// draws, derived here and nowhere else, through the WORKLET'S OWN control laws
-// (`clapSpreadMs` / `clapPulseCount` / `clapTailMs` / `clapToneHz` /
-// `clapWidthQ`), imported by RELATIVE path exactly as kickdrum-face-model
-// imports its core.
+// THE PURE MODEL BEHIND CLAP's FACEPLATE — every number the faceplate draws,
+// derived here and nowhere else, through the WORKLET'S OWN control laws
+// (`clapSpreadMs` / `clapPulseCount` / `clapTailMs` / `clapOnsetLevel` /
+// `clapPulseMs` / `clapRoomStartMs` / `clapRoomShape` …), imported by RELATIVE
+// path exactly as kickdrum-face-model imports its core.
 //
-// ⚠ CV IS STRUCTURALLY INVISIBLE HERE, and it is stated rather than hidden.
-// clap's CV jacks are separate worklet NODE INPUTS, not AudioParam connections,
-// so no host-side reader can see them: `readParam` returns the knob. Every law
-// below is therefore evaluated at cv = 0 — the effective SPREAD under a +1 V
-// spread_cv is 24.6 ms, and this model prints 10.
+// ⚠ CV IS NOT IN THIS PICTURE, and that is stated rather than hidden. The
+// three original CV jacks are separate worklet NODE INPUTS, not AudioParam
+// connections, so no host-side reader can see them: `readParam` returns the
+// knob. Every law below is therefore evaluated at cv = 0.
+//
+// ⚠ LOOSE IS NOT IN THIS PICTURE EITHER. It moves each hand by a different
+// random amount on every hit, so there is no one picture of it to draw. The
+// graph shows the grid the hands are loosened FROM.
 //
 // PURE — no DOM, no Svelte, no engine. Node-testable.
 
 import {
+  FINAL_PULSE_RATIO,
+  clapBurstDecayRatio,
+  clapOnsetLevel,
   clapPulseCount,
+  clapPulseMs,
+  clapRoomShape,
+  clapRoomStartMs,
   clapSpreadMs,
   clapTailMs,
   clapToneHz,
@@ -21,7 +30,7 @@ import {
 } from '../../../../../dsp/src/lib/clap-dsp';
 import { clapDef } from '$lib/audio/modules/clap';
 
-/** The six params the faceplate's graph + readouts read, by DEF param id. */
+/** The params the faceplate's graph reads, keyed by DEF param id. */
 export interface ClapVoiceParams {
   pulses: number;
   spread: number;
@@ -29,15 +38,21 @@ export interface ClapVoiceParams {
   width: number;
   tail: number;
   snap: number;
+  burst_decay: number;
+  build: number;
+  room_gate: number;
+  room_early: number;
 }
 
-/** The six ids, so a rename fails a test rather than silently defaulting. */
+/** The ids, so a rename fails a test rather than silently defaulting. */
 export const CLAP_VOICE_PARAM_IDS = [
   'pulses', 'spread', 'tone', 'width', 'tail', 'snap',
+  'burst_decay', 'build', 'room_gate', 'room_early',
 ] as const satisfies readonly (keyof ClapVoiceParams)[];
 
 /** Live values in, resolving the DEF DEFAULT for any param the node has not
- *  stored (node.params is a sparse overlay of what has been TOUCHED). */
+ *  stored (node.params is a sparse overlay of what has been TOUCHED — a rack
+ *  saved with the first clap has none of the newer ids at all). */
 export function clapVoiceParams(
   read: (paramId: string) => number | undefined,
 ): ClapVoiceParams {
@@ -55,29 +70,55 @@ export function clapVoiceParams(
     width: val('width'),
     tail: val('tail'),
     snap: val('snap'),
+    burst_decay: val('burst_decay'),
+    build: val('build'),
+    room_gate: val('room_gate'),
+    room_early: val('room_early'),
   };
 }
 
-/** −60 dB length of the BURST TRAIN. Pulse k fires at k·S and the FINAL pulse
- *  decays over 2·S (FINAL_PULSE_RATIO), so the last onset at (N−1)·S ends
- *  2·S later: (N+1)·S. */
-export function clapBurstMs(p: ClapVoiceParams): number {
-  return (clapPulseCount(p.pulses) + 1) * clapSpreadMs(p.spread, 0);
-}
-
-/** When the ROOM fires — at the LAST onset, (N−1)·S after the strike. The
- *  pre-delay no control on the panel is named after. */
-export function clapRoomOnsetMs(p: ClapVoiceParams): number {
+/** When the LAST hand lands: (N−1)·S after the strike. */
+export function clapLastOnsetMs(p: ClapVoiceParams): number {
   return (clapPulseCount(p.pulses) - 1) * clapSpreadMs(p.spread, 0);
 }
 
+/** −60 dB length of the BURST TRAIN: the last hand lands at (N−1)·S and rings
+ *  2·S × DECAY. At DECAY ×1 that is (N+1)·S. */
+export function clapBurstMs(p: ClapVoiceParams): number {
+  return clapLastOnsetMs(p) + clapPulseMs(clapSpreadMs(p.spread, 0), p.burst_decay, true);
+}
+
+/** When the ROOM starts. With EARLY at 0 that is the LAST hand, not the
+ *  strike; EARLY pulls it back toward the first hand. */
+export function clapRoomOnsetMs(p: ClapVoiceParams): number {
+  return clapRoomStartMs(clapLastOnsetMs(p), p.room_early);
+}
+
+/** How long the room takes to fall 60 dB once it has started. TAIL when GATE
+ *  is 0; shorter as GATE comes up, because a gated room shuts before the
+ *  natural fade would have finished. Found by bisection on the DSP's own
+ *  shape, so it cannot drift from it. */
+export function clapRoomLenMs(p: ClapVoiceParams): number {
+  const tail = clapTailMs(p.tail, 0);
+  const gate = Math.max(0, Math.min(1, p.room_gate));
+  if (gate <= 0) return tail;
+  const levelAt = (frac: number): number => clapRoomShape(Math.pow(10, -3 * frac), gate);
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (levelAt(mid) > 1e-3) lo = mid;
+    else hi = mid;
+  }
+  return tail * hi;
+}
+
 /** The whole voice's −60 dB length: the LONGER of the two branches SNAP
- *  actually lets through. NOT `tail` — a `paramId: 'tail'` readout prints
- *  150 ms at SNAP 0.5 AND at SNAP 1, where the room is gone entirely and the
- *  voice is 40 ms long. */
+ *  actually lets through. NOT `tail` — at SNAP 1 the room is gone entirely and
+ *  the voice is as long as the hands, whatever TAIL says. */
 export function clapVoiceMs(p: ClapVoiceParams): number {
   const burst = p.snap > 0 ? clapBurstMs(p) : 0;
-  const room = p.snap < 1 ? clapRoomOnsetMs(p) + clapTailMs(p.tail, 0) : 0;
+  const room = p.snap < 1 ? clapRoomOnsetMs(p) + clapRoomLenMs(p) : 0;
   return Math.max(burst, room);
 }
 
@@ -119,29 +160,38 @@ export function clapRoomGain(p: ClapVoiceParams): number {
   return Math.sqrt(1 - Math.max(0, Math.min(1, p.snap)));
 }
 
-/** Burst envelope at t ms — the max over the N pulses, each an exponential to
- *  −60 dB over its own spacing (the final pulse over twice that). */
+/** Burst envelope at t ms, the way the DSP runs it: ONE envelope that each
+ *  hand lifts to its own BUILD level (never pulls down), falling to −60 dB
+ *  over SPREAD × DECAY until the last hand has landed and over twice that
+ *  after. */
 function burstAt(p: ClapVoiceParams, tMs: number): number {
   const n = clapPulseCount(p.pulses);
   const s = clapSpreadMs(p.spread, 0);
-  let best = 0;
+  const ratio = clapBurstDecayRatio(p.burst_decay);
+  const fall = (env: number, dtMs: number, lenMs: number): number =>
+    env * Math.exp((-6.907755278982137 * dtMs) / lenMs);
+  let env = 0;
+  let at = 0;
   for (let k = 0; k < n; k++) {
     const t0 = k * s;
-    if (tMs < t0) continue;
-    const len = s * (k === n - 1 ? 2 : 1);
-    // exp decay reaching −60 dB (1e-3) at `len`.
-    const v = Math.exp((-6.907755278982137 * (tMs - t0)) / len);
-    if (v > best) best = v;
+    if (tMs < t0) break;
+    env = fall(env, t0 - at, s * ratio);
+    const lvl = clapOnsetLevel(k, n, p.build);
+    if (lvl > env) env = lvl;
+    at = t0;
+    if (k === n - 1) return fall(env, tMs - at, s * ratio * FINAL_PULSE_RATIO);
   }
-  return best;
+  return fall(env, tMs - at, s * ratio);
 }
 
-/** Room envelope at t ms — fires at the LAST onset, decays over TAIL. */
+/** Room envelope at t ms: starts at the room onset, runs the natural fade
+ *  over TAIL, shaped by GATE. */
 function roomAt(p: ClapVoiceParams, tMs: number): number {
   const t0 = clapRoomOnsetMs(p);
   if (tMs < t0) return 0;
   const len = clapTailMs(p.tail, 0);
-  return Math.exp((-6.907755278982137 * (tMs - t0)) / len);
+  const natural = Math.exp((-6.907755278982137 * (tMs - t0)) / len);
+  return clapRoomShape(natural, p.room_gate);
 }
 
 /** The two envelopes over `windowMs`, already scaled by the equal-power

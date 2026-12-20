@@ -1,40 +1,70 @@
-// CLAP — analog-modeled handclap voice, the fourth member of the drum
-// family (KICK DRUM / SNARE DRUM / TOM DRUM), at deliberately CURATED
-// complexity: one synthesis engine, eight voice knobs + level, spanning
-// the classic analog clap lineage in one continuous space:
+// CLAP — hand-clap voice. Three decoupled layers into one bus, the kick
+// drum's shape applied to a clap:
 //
-//   808-canonical — band-passed noise through the twin-VCA topology: a
-//                   3-pulse ~10 ms comparator retrigger burst (the final
-//                   discharge rings 2× longer) + the smooth "reverb"
-//                   envelope summed in. The shipping default.
-//   909-dense     — 4-5 fast bright pulses, white digital-register noise,
-//                   burst-forward: PULSES up, SPREAD down, TONE up,
-//                   COLOR 0, SNAP up.
-//   ClapTrap      — the Simmons 1980 clap box's adjustable spread:
-//                   SPREAD long (each pulse its own micro-clap), WIDTH
-//                   narrow for the tuned disco slap.
-//   LinnDrum-era  — dark roomy sampled-clap read: COLOR up, TAIL long,
-//                   SNAP low (room-dominant).
+//   1 BURST — the hands: how many, how far apart, how loose, how long each
+//             one rings, and how their levels run from first to last.
+//   2 NOISE — what a hand is made of: filtered noise, plus a lower BODY band
+//             and a high AIR band.
+//   3 ROOM  — the tail behind the hands: its length, colour, shape (natural
+//             fade to gated reverb), where it starts, and its balance against
+//             the hands.
+//   BUS     — drive → crush → low cut → tilt → transient shaper → glue →
+//             level → ceiling, then a stereo pair beside the mono output.
 //
-// DSP: packages/dsp/src/lib/clap-dsp.ts (seeded noise → COLOR pole →
-// Chamberlin band-pass at TONE/WIDTH with ×√q loudness compensation →
-// PULSES×SPREAD retrigger burst VCA + reverb-TAIL VCA fired at the last
-// pulse, SNAP equal-power balance, 2×-oversampled warm-tanh DRIVE, DC
-// block, true-peak bound). Mono voice, mono output.
+// DSP: packages/dsp/src/lib/clap-dsp.ts. Worklet: packages/dsp/src/clap.ts.
 //
-// Trigger semantics (declared, per CLAUDE.md): trigger_in edge:'trigger' —
-// ONE clap per rising edge (burst geometry + accent latched at that
-// instant); per-sample edge-detect in the worklet. The card's CLAP pad
-// writes the `strike` param (the bluebox press-param pattern) which the
-// worklet ORs with trigger_in.
+// ⚠ THIS MODULE WAS REWORKED IN PLACE, AND OLD RACKS MUST KEEP WORKING.
+// The first clap had ten params, five inputs and one mono output. A saved
+// rack stores a clap as its type id plus the params the user touched, and its
+// cables by port id; there is no migration step. So:
+//   * the type id is still `clap`;
+//   * the ten original params are BYTE-IDENTICAL (id, default, min, max,
+//     curve). Not even widened: clip automation is stored normalised 0..1 and
+//     mapped back through the range, so a wider range would move saved
+//     automation;
+//   * the five original inputs keep their ids and their meaning, and
+//     `audio_out` is still there, still mono, still worklet output 0;
+//   * every param added by the rework defaults to a value that leaves
+//     `audio_out` exactly as it was. packages/dsp/src/lib/
+//     clap-dsp.v1-parity.test.ts runs the old code beside the new and requires
+//     a difference of exactly zero; clap-saved-rack.test.ts loads a rack file
+//     saved with the first clap and checks its cables and params survive.
+// Read those before changing a default, a range or a port here.
+//
+// Trigger semantics (declared): trigger_in edge:'trigger' — ONE clap per
+// rising edge (the burst and the accent are latched at that instant);
+// per-sample edge-detect in the worklet. choke_in edge:'gate' — damps WHILE
+// high. The CLAP pad writes the `strike` param (the press-param pattern), which
+// the worklet ORs with trigger_in.
 
 import type { AudioDomainNodeHandle } from '$lib/audio/engine';
 import type { AudioModuleDef } from '$lib/audio/module-registry';
 import workletUrl from '@patchtogether.live/dsp/dist/clap.js?url';
 
 import { createWorkletNode } from '$lib/audio/worklet-guard';
+import { fmtAmount, fmtBipolar, fmtDb, fmtHz, fmtMs } from './kickdrum-format';
+import {
+  fmtClapColor,
+  fmtClapCrush,
+  fmtClapDecay,
+  fmtClapLowCut,
+  fmtClapRoomTone,
+  fmtClapSnap,
+  fmtClapSpread,
+  fmtClapStereo,
+  fmtClapWidth,
+} from './clap-format';
+
 const PROCESSOR_NAME = 'clap';
 const loadedContexts = new WeakSet<BaseAudioContext>();
+
+/** The worklet's audio-rate node inputs, in input-index order. */
+const NODE_INPUTS = [
+  'trigger_in', 'accent_in', 'tone_cv', 'tail_cv', 'spread_cv', 'choke_in',
+] as const;
+
+/** The worklet's outputs, in output-index order: one mono channel each. */
+const NODE_OUTPUTS = ['audio_out', 'stereo_l', 'stereo_r'] as const;
 
 export const clapDef: AudioModuleDef = {
   type: 'clap',
@@ -42,77 +72,134 @@ export const clapDef: AudioModuleDef = {
   domain: 'audio',
   label: 'clap',
   category: 'sources',
-  // Measured card box ≈ 200×460 px → 2u tall × 3 tiles wide (rack-sizes
-  // rule: new modules declare size/hp on the def).
   size: '2u',
   hp: 3,
 
   inputs: [
     // The STRIKE: one clap per rising edge. Accent is read from accent_in
-    // at that exact edge (per-hit latch), and the burst geometry (pulse
-    // count + spacing incl. spread_cv) latches at the same instant.
+    // at that exact edge (per-hit latch), and the burst (count, spacing incl.
+    // spread_cv, looseness, build) latches at the same instant.
     { id: 'trigger_in', type: 'gate', edge: 'trigger' },
     { id: 'accent_in',  type: 'cv' },
-    // Per-knob CV for the voice's musical core.
+    // The three CVs the first clap had. They are worklet NODE INPUTS with
+    // their own octave laws in the DSP (not AudioParam connections), and they
+    // stay that way: a saved cable into one of these must do what it did.
     { id: 'tone_cv',    type: 'cv' },
     { id: 'tail_cv',    type: 'cv' },
     { id: 'spread_cv',  type: 'cv' },
+    // CHOKE: level-sensitive (damps WHILE high, short ramp) — open-hat style.
+    { id: 'choke_in',   type: 'gate', edge: 'gate' },
+    // One CV per control → the matching AudioParam (paramTarget), in face
+    // order. cvScale follows each param's curve: log for the two log-swept
+    // params, discrete for the hand count, linear for the rest.
+    { id: 'pulses_cv',      type: 'cv', paramTarget: 'pulses',      cvScale: { mode: 'discrete' } },
+    { id: 'loose_cv',       type: 'cv', paramTarget: 'loose',       cvScale: { mode: 'linear' } },
+    { id: 'burst_decay_cv', type: 'cv', paramTarget: 'burst_decay', cvScale: { mode: 'log' } },
+    { id: 'build_cv',       type: 'cv', paramTarget: 'build',       cvScale: { mode: 'linear' } },
+    { id: 'color_cv',       type: 'cv', paramTarget: 'color',       cvScale: { mode: 'linear' } },
+    { id: 'width_cv',       type: 'cv', paramTarget: 'width',       cvScale: { mode: 'linear' } },
+    { id: 'body_cv',        type: 'cv', paramTarget: 'body',        cvScale: { mode: 'linear' } },
+    { id: 'air_cv',         type: 'cv', paramTarget: 'air',         cvScale: { mode: 'linear' } },
+    { id: 'snap_cv',        type: 'cv', paramTarget: 'snap',        cvScale: { mode: 'linear' } },
+    { id: 'room_tone_cv',   type: 'cv', paramTarget: 'room_tone',   cvScale: { mode: 'linear' } },
+    { id: 'room_gate_cv',   type: 'cv', paramTarget: 'room_gate',   cvScale: { mode: 'linear' } },
+    { id: 'room_early_cv',  type: 'cv', paramTarget: 'room_early',  cvScale: { mode: 'linear' } },
+    { id: 'drive_cv',       type: 'cv', paramTarget: 'drive',       cvScale: { mode: 'linear' } },
+    { id: 'crush_cv',       type: 'cv', paramTarget: 'crush',       cvScale: { mode: 'linear' } },
+    { id: 'low_cut_cv',     type: 'cv', paramTarget: 'low_cut',     cvScale: { mode: 'log' } },
+    { id: 'tilt_cv',        type: 'cv', paramTarget: 'tilt',        cvScale: { mode: 'linear' } },
+    { id: 'attack_cv',      type: 'cv', paramTarget: 'attack',      cvScale: { mode: 'linear' } },
+    { id: 'sustain_cv',     type: 'cv', paramTarget: 'sustain',     cvScale: { mode: 'linear' } },
+    { id: 'glue_cv',        type: 'cv', paramTarget: 'glue',        cvScale: { mode: 'linear' } },
+    { id: 'level_cv',       type: 'cv', paramTarget: 'level',       cvScale: { mode: 'linear' } },
+    { id: 'stereo_cv',      type: 'cv', paramTarget: 'stereo',      cvScale: { mode: 'linear' } },
+    { id: 'ceiling_cv',     type: 'cv', paramTarget: 'ceiling',     cvScale: { mode: 'linear' } },
   ],
   outputs: [
+    // `audio_out` stays FIRST and stays mono, and is otherwise untouched: it
+    // is the jack every rack saved with the first clap is patched from.
+    //
+    // ⚠ WHY THE PAIR IS `stereo_l` / `stereo_r` AND NOT THE KICK'S `audio_l` /
+    // `audio_r`. A jack prints its id with the `_out` suffix stripped, so the
+    // mono jack reads AUDIO. A stereo pair collapses to ONE jack named from the
+    // stem its two ids share — and `audio_l` + `audio_r` share `audio`, which
+    // also reads AUDIO. Two jacks called AUDIO on one rail, one mono and one
+    // stereo, is exactly what stereo-jack-collapse.test.ts refuses (and a
+    // `label` on the def would not fix it: the patch panel prints from the id).
+    // The kick and the snare have no mono jack, so they never meet this. Here
+    // the pair is named for what it is: the panel shows AUDIO and STEREO.
     { id: 'audio_out', type: 'audio' },
+    { id: 'stereo_l',  type: 'audio' },
+    { id: 'stereo_r',  type: 'audio' },
   ],
+  // Declared L/R pair: a cable from one leg offers its sibling.
+  stereoPairs: [['stereo_l', 'stereo_r']],
+
   params: [
+    // ── THE FIRST CLAP'S TEN PARAMS. Do not change id, default, min, max or
+    // curve on any of these (see the header). `format` is display only. ──
     { id: 'pulses', label: 'Pulses', defaultValue: 3,    min: 2,   max: 5,    curve: 'discrete' },
-    { id: 'spread', label: 'Spread', defaultValue: 10,   min: 4,   max: 25,   curve: 'log',    units: 'ms' },
-    { id: 'tone',   label: 'Tone',   defaultValue: 1000, min: 400, max: 3000, curve: 'log',    units: 'Hz' },
-    { id: 'width',  label: 'Width',  defaultValue: 0.5,  min: 0,   max: 1,    curve: 'linear' },
-    { id: 'tail',   label: 'Tail',   defaultValue: 150,  min: 30,  max: 800,  curve: 'log',    units: 'ms' },
-    { id: 'color',  label: 'Color',  defaultValue: 0.15, min: 0,   max: 1,    curve: 'linear' },
-    { id: 'snap',   label: 'Snap',   defaultValue: 0.5,  min: 0,   max: 1,    curve: 'linear' },
-    { id: 'drive',  label: 'Drive',  defaultValue: 0.2,  min: 0,   max: 1,    curve: 'linear' },
-    { id: 'level',  label: 'Level',  defaultValue: 0,    min: -24, max: 12,   curve: 'linear', units: 'dB' },
+    { id: 'spread', label: 'Spread', defaultValue: 10,   min: 4,   max: 25,   curve: 'log',    units: 'ms', format: fmtClapSpread },
+    { id: 'tone',   label: 'Tone',   defaultValue: 1000, min: 400, max: 3000, curve: 'log',    units: 'Hz', format: fmtHz },
+    { id: 'width',  label: 'Width',  defaultValue: 0.5,  min: 0,   max: 1,    curve: 'linear', format: fmtClapWidth },
+    { id: 'tail',   label: 'Tail',   defaultValue: 150,  min: 30,  max: 800,  curve: 'log',    units: 'ms', format: fmtMs },
+    { id: 'color',  label: 'Color',  defaultValue: 0.15, min: 0,   max: 1,    curve: 'linear', format: fmtClapColor },
+    { id: 'snap',   label: 'Snap',   defaultValue: 0.5,  min: 0,   max: 1,    curve: 'linear', format: fmtClapSnap },
+    { id: 'drive',  label: 'Drive',  defaultValue: 0.2,  min: 0,   max: 1,    curve: 'linear', format: fmtAmount },
+    { id: 'level',  label: 'Level',  defaultValue: 0,    min: -24, max: 12,   curve: 'linear', units: 'dB', format: fmtDb },
     // The card's manual CLAP pad (held 0/1; the worklet ORs it with
     // trigger_in — its rising edge fires exactly one clap).
     { id: 'strike', label: 'Clap',   defaultValue: 0,    min: 0,   max: 1,    curve: 'discrete' },
+
+    // ── ADDED BY THE REWORK. Each default leaves `audio_out` exactly as the
+    // first clap made it (STEREO only ever reaches the left/right pair). ──
+    // Burst
+    { id: 'loose',       label: 'Loose',     defaultValue: 0,   min: 0,    max: 1,    curve: 'linear', format: fmtAmount },
+    { id: 'burst_decay', label: 'Decay',     defaultValue: 1,   min: 0.25, max: 4,    curve: 'log',    format: fmtClapDecay },
+    { id: 'build',       label: 'Build',     defaultValue: 0,   min: -1,   max: 1,    curve: 'linear', format: fmtBipolar },
+    // Noise
+    { id: 'body',        label: 'Body',      defaultValue: 0,   min: 0,    max: 1,    curve: 'linear', format: fmtAmount },
+    { id: 'air',         label: 'Air',       defaultValue: 0,   min: 0,    max: 1,    curve: 'linear', format: fmtAmount },
+    // Room
+    { id: 'room_tone',   label: 'Room Tone', defaultValue: 0,   min: -1,   max: 1,    curve: 'linear', format: fmtClapRoomTone },
+    { id: 'room_gate',   label: 'Gate',      defaultValue: 0,   min: 0,    max: 1,    curve: 'linear', format: fmtAmount },
+    { id: 'room_early',  label: 'Early',     defaultValue: 0,   min: 0,    max: 1,    curve: 'linear', format: fmtAmount },
+    // Bus
+    { id: 'crush',       label: 'Crush',     defaultValue: 0,   min: 0,    max: 1,    curve: 'linear', format: fmtClapCrush },
+    { id: 'low_cut',     label: 'Low Cut',   defaultValue: 20,  min: 20,   max: 1000, curve: 'log',    units: 'Hz', format: fmtClapLowCut },
+    { id: 'tilt',        label: 'Tilt',      defaultValue: 0,   min: -1,   max: 1,    curve: 'linear', format: fmtBipolar },
+    { id: 'attack',      label: 'Attack',    defaultValue: 0,   min: -1,   max: 1,    curve: 'linear', format: fmtBipolar },
+    { id: 'sustain',     label: 'Sustain',   defaultValue: 0,   min: -1,   max: 1,    curve: 'linear', format: fmtBipolar },
+    { id: 'glue',        label: 'Glue',      defaultValue: 0,   min: 0,    max: 1,    curve: 'linear', format: fmtAmount },
+    { id: 'ceiling',     label: 'Ceiling',   defaultValue: 0,   min: 0,    max: 1,    curve: 'linear', format: fmtAmount },
+    { id: 'stereo',      label: 'Stereo',    defaultValue: 0.5, min: 0,    max: 1,    curve: 'linear', format: fmtClapStereo },
   ],
 
-  // ── RACKLINE face (face batch 3 — the fourth drum-family voice, and the
-  // SECOND PF-20 faceplate after kickdrum). UI CURATION ONLY, outside the I/O
-  // contract — see ModuleFace in $lib/graph/types.
+  // ── RACKLINE face. UI CURATION ONLY, outside the I/O contract — see
+  // ModuleFace in $lib/graph/types.
   //
-  // WHAT THIS MODULE IS, in one sentence: TWO ENVELOPES ON ONE NOISE SOURCE.
-  // A burst train of N hard onsets SPREAD ms apart, and a room tail that fires
-  // at the LAST onset — not at the strike. Everything a player hears is the
-  // interaction of those two, and the pre-promotion panel said none of it: nine
-  // peer faders in three boxes, four of which change the same duration.
+  // WHAT THIS MODULE IS, in one sentence: three layers you set separately (the
+  // hands, the noise they are made of, the room behind them), then one bus.
   //
   // ⚠ `order` and `pages` ANSWER DIFFERENT QUESTIONS. `order` is a PRIORITY
   // ranking for the tiers that show a SUBSET; `pages` is FUNCTION order for the
   // one tier that shows EVERYTHING. They disagree here on purpose.
   //
-  // THE TIER LADDER, read back as a sentence (glyph 'scope' ⇒ mini 1 /
-  // compact 2 / plate 6 — faceTierCap):
-  //   mini    (1)   SPREAD — the identity knob, and the only control that
-  //                 changes THREE quantities at once (onset spacing, each
-  //                 pulse's own decay, and when the room starts).
-  //   compact (2)   + PULSES. Spread is meaningless without knowing how many
-  //                 hands land; the two together ARE the clap.
-  //   plate   (6)   + SNAP, TONE, WIDTH, TAIL — the burst/room balance, the
-  //                 band-pass pair, and the room's ring time.
-  //   dock    (11)  everything, in the four bands below, under a hero.
+  // THE TIER LADDER (glyph 'scope' ⇒ mini 1 / compact 2 / plate 6):
+  //   mini    (1)   SPREAD — the identity knob: it sets the gap between hands,
+  //                 how long each rings, and when the room starts.
+  //   compact (2)   + PULSES. Spread means little without the hand count.
+  //   plate   (6)   + SNAP, TONE, WIDTH, TAIL — the hands/room balance, the
+  //                 band, and the room's length.
+  //   dock          everything, in the five bands below, under a hero.
   //
-  // ⚠ WIDTH IS RANKED 5 BECAUSE ITS LOUDNESS BUG WAS FIXED (290dcdb5,
-  // 2026-08-03). The face spec was written against the broken version, where
-  // `1/√q` was applied on top of the band-pass's own `1/q` and WIDTH was an
-  // 18.06 dB fader wearing a shape control's label. It is a shape control now:
-  // measured on the real core at LEVEL −24 / DRIVE 0, RMS moves −44.33 →
-  // −45.44 dB across the whole travel (1.11 dB) while Q sweeps 5.56 → 0.63.
+  // ⚠ RANKS 1–6 ARE THE FIRST CLAP'S, UNCHANGED. The lane plate is the part of
+  // this face people already know, and the rework added depth, not a new
+  // identity. Everything new is rank 7+ and therefore dock-only.
   //
   // ⚠ THE AUDITION RANKS 7, NOT 6 — the kickdrum/tomtom precedent. A momentary
-  // pad in a 46 px lane knob column is a bare glyph (laneBodyPlan's no-clip
-  // guarantee is derived entirely from knob-column geometry), and rank 7 is
-  // where the faceplate reads it anyway: hear it, see it, know what it is.
-  // Reachability is not lost — the hero slot promotes it to the top of the
+  // pad in a 46 px lane knob column is a bare glyph, and rank 7 is where the
+  // faceplate reads it anyway. The hero slot promotes it to the top of the
   // dock, which is where a voice that makes NO SOUND AT ALL until something
   // strikes it needs its pad.
   face: {
@@ -121,49 +208,67 @@ export const clapDef: AudioModuleDef = {
       'spread', 'pulses', 'snap',
       'tone', 'width', 'tail',
       // ── dock-only tail, in FACEPLATE reading order ──
-      // The audition heads it exactly as it heads the faceplate.
       'strike',
-      // THE HERO PICTURE — the two-envelope graph. A panel's first legal rank
-      // is 7 (module-face-lint fails any panel SELECTED at a lane tier: "a
-      // 380px panel in a 46px knob column"), and it sits behind the audition
-      // because that is the faceplate's own reading order.
+      // THE HERO PICTURE. A panel's first legal rank is 7 (module-face-lint
+      // fails any panel SELECTED at a lane tier).
       'clap-hero-{n}',
-      // the bus, in DSP order
-      'color', 'drive', 'level',
+      // burst
+      'loose', 'burst_decay', 'build',
+      // noise
+      'color', 'body', 'air',
+      // room
+      'room_tone', 'room_gate', 'room_early',
+      // bus, in DSP order
+      'drive', 'crush', 'low_cut', 'tilt',
+      'attack', 'sustain', 'glue', 'level', 'stereo', 'ceiling',
     ],
-    // FUNCTION order: the four stages of the DSP, in the DSP's own order. Each
-    // merge I considered fuses two different ideas — `noise` + `room` share
-    // TONE but not a mechanism (one is the band, the other a pole downstream of
-    // it), and merging `burst` + `room` would hide that SNAP is what balances
-    // them, which is the module's whole design.
+    // FUNCTION order: the three layers in the order the sound is made, then
+    // the bus in two bands split where the kick splits its own — tone-shaping
+    // stages first, dynamics and output second. Five bands, under the tab-rail
+    // threshold (DOCK_TAB_MIN_BANDS = 7).
     //
     // ⚠ THE THREE PROMOTED KEYS ARE LISTED IN BAND 1, and they must be.
     // `face.hero` does not ADD a cell — it MOVES one, and `heroFacePlan` can
     // only move a key some band already claims.
+    //
+    // ⚠ PAGE IDS ARE CHECKED AGAINST THE CURATED REAR GROUP IDS. The rear's
+    // leading group is 'voice'; no page may be called that.
     pages: [
       {
         id: 'burst',
         label: '1 · burst — the hands',
-        hint: 'PULSES onsets, SPREAD ms apart; each decays over SPREAD, the last over twice that. Both numbers LATCH at the strike, so a hit’s geometry is fixed the instant the hands land.',
-        controls: ['clap-hero-{n}', 'strike', 'spread', 'pulses'],
+        hint: 'How many hands, how far apart, how loose, how long each one rings. The count and the timing are fixed at the moment of the hit.',
+        controls: ['clap-hero-{n}', 'strike', 'spread', 'pulses', 'loose', 'burst_decay', 'build'],
       },
       {
         id: 'noise',
         label: '2 · noise — the material',
-        hint: 'one reseeded xorshift source through the COLOR pole (9 kHz → 700 Hz), then a band-pass at TONE whose Q is WIDTH — 5.6 down to 0.6.',
-        controls: ['color', 'tone', 'width'],
+        hint: 'What a hand is made of: filtered noise. COLOR darkens it, TONE and WIDTH set the band, BODY adds weight under it and AIR adds sizzle over it.',
+        controls: ['color', 'tone', 'width', 'body', 'air'],
       },
       {
         id: 'room',
         label: '3 · room — the tail',
-        hint: 'fires at the LAST onset, one pole darker than the band, decaying over TAIL — the only envelope read LIVE every sample rather than latched at the strike.',
-        controls: ['tail', 'snap'],
+        hint: 'What follows the hands. TAIL is how long, SNAP is how much of it you hear, GATE turns the fade into a held-then-cut gated reverb.',
+        controls: ['tail', 'snap', 'room_tone', 'room_gate', 'room_early'],
       },
       {
-        id: 'out',
-        label: 'bus · drive · out',
-        hint: '2× oversampled tanh, a 20 Hz DC block, then LEVEL — which runs INTO the final clipper, not past it, so a hot level saturates rather than escaping the bound.',
-        controls: ['drive', 'level'],
+        id: 'drive',
+        label: 'bus · drive · tone',
+        hint: 'Dirt and tone for the whole clap, in this order: drive, crush, low cut, tilt.',
+        controls: ['drive', 'crush', 'low_cut', 'tilt'],
+      },
+      {
+        id: 'dynamics',
+        label: 'bus · dynamics · out',
+        hint: 'Shape the hit and the tail, press them together, then set the level, the width and how hard it runs into the final clip.',
+        controls: ['attack', 'sustain', 'glue', 'level', 'stereo', 'ceiling'],
+        clusters: [
+          { label: 'transient · glue', controls: ['attack', 'sustain', 'glue'] },
+          // CEILING sits with LEVEL and STEREO because it is what they run
+          // INTO: level and the side both feed the per-channel clip.
+          { label: 'level · stereo · ceiling', controls: ['level', 'stereo', 'ceiling'] },
+        ],
       },
     ],
     glyph: 'scope',
@@ -172,92 +277,152 @@ export const clapDef: AudioModuleDef = {
     // ParamDef shape is IDENTICAL to a latching switch's, which is why the
     // intent is DECLARED here — and why the shell's press path writes the
     // ENGINE only, never the Y.Doc ($lib/audio/momentary-params: a rack must
-    // not be saveable with the pad held down). graph/types.ts cites
-    // "tomtom/clap `strike`" as the canonical example.
+    // not be saveable with the pad held down).
     momentary: ['strike'],
 
-    // ── PF-20 — THE FACEPLATE STRUCTURE (dock-only) ──────────────────────
     title: 'Voice',
     hint:
-      'Two envelopes on one band-passed noise source: a train of PULSES onsets ' +
-      'SPREAD apart, and a room tail that fires at the LAST onset — not at the ' +
-      'strike. SNAP crossfades them, and in doing so decides how long the whole ' +
-      'voice is.',
+      'Three layers into one bus: the hands, the noise they are made of, and ' +
+      'the room behind them. Then drive, tone, dynamics and a stereo pair.',
 
     // THE HERO. SPREAD leads because it is the only knob that moves three
-    // quantities; the pad rides beside it because this voice is SILENT until
-    // something strikes it; the graph is what tells you what the voice IS
-    // before you strike it.
+    // things at once; the pad rides beside it because this voice is SILENT
+    // until something strikes it; the graph shows what the voice IS before
+    // you strike it.
     hero: {
       cell: 'clap-hero-{n}',
       control: 'spread',
       action: 'strike',
     },
 
-    // REAR CARD curation (rear-card-model). Two curations, each a real
-    // exception the derivation cannot see:
-    //   * the leading band is renamed from the generic 'voice' to what its two
-    //     holes actually DO — strike the voice, and weight that strike. Both
-    //     are LATCHED at the same edge, which is why they belong together.
-    //   * audioRate = the CVs that are genuinely read AND USED per sample.
-    //     TONE_CV and TAIL_CV are (`clapToneHz`/`clapTailMs` are evaluated
-    //     inside the per-sample loop with no smoothing on the node inputs), so
-    //     patching audio into either is real modulation. SPREAD_CV is
-    //     deliberately NOT ticked: the worklet reads it per sample but the core
-    //     LATCHES it at the strike edge, so "audio-rate" would be a lie about
-    //     the only jack whose value is consumed once per hit.
+    // REAR CARD curation (rear-card-model).
+    //   * the leading band holds the three jacks that PLAY the voice rather
+    //     than set it: strike it, weight the strike, cut it short.
+    //   * the dynamics band carries six CV holes, split the way the front
+    //     clusters split the same six controls.
+    //   * audioRate = the CVs that are read AND USED per sample with no
+    //     smoothing: TONE_CV and TAIL_CV (worklet node inputs evaluated inside
+    //     the sample loop). SPREAD_CV is read per sample but LATCHED at the
+    //     strike, so it is not ticked. Every per-param CV lands on an 80 Hz
+    //     smoothed AudioParam — control-rate by construction.
     rear: {
       groups: [
-        { id: 'voice', label: 'strike · accent', ports: ['trigger_in', 'accent_in'] },
+        { id: 'voice', label: 'strike · accent · choke', ports: ['trigger_in', 'accent_in', 'choke_in'] },
+      ],
+      clusters: [
+        { group: 'dynamics', label: 'transient · glue', ports: ['attack_cv', 'sustain_cv', 'glue_cv'] },
+        { group: 'dynamics', label: 'level · stereo · ceiling', ports: ['level_cv', 'stereo_cv', 'ceiling_cv'] },
       ],
       audioRate: ['tone_cv', 'tail_cv'],
     },
   },
 
-  // THE ONE BESPOKE CELL THIS FACE NEEDS — the two-envelope graph promoted into
-  // the hero slot. Everything else the faceplate says (the chain, the presets,
-  // the numbers) is DECLARED data the shared platform paints; a per-module
-  // component for any of those is how faces drift apart.
+  // THE ONE BESPOKE CELL THIS FACE NEEDS — the burst + room graph promoted
+  // into the hero slot. Everything else is declared data the shared platform
+  // paints.
   controlFamilies: [
     { id: 'clap-hero', label: 'Burst + room envelope', kind: 'cell', testidPrefix: 'clap-hero' },
   ],
 
+  // ── DOCS. Owner asked for plain words here: short sentences, say what each
+  // control does to the sound. Keep it that way when you add one.
   docs: {
     explanation:
-      "An analog-modeled HANDCLAP voice that spans the classic clap circuits with eight curated knobs — TR-808 canonical, TR-909 dense, Simmons-ClapTrap spread, LinnDrum-dark are all corners of one continuous space, not presets. The model is the circuit every analog clap since the 808 has used, because a real clap is two palms' broadband impulse plus the ROOM: (1) a BURST of band-passed noise pulses — several hands landing milliseconds apart — retriggered PULSES times, SPREAD ms apart, each pulse decaying to −60 dB in exactly the spacing (the 808's quad-comparator sawtooth cycles) with the FINAL pulse ringing 2× longer (its uninterrupted last discharge), and (2) a separate smooth 'reverb' TAIL envelope summed in parallel — the fake room ring-out, fired at the last pulse and fed through one extra low-pass pole so the room sits darker than the crack. TONE places the band-pass center (the 808 sits near 1 kHz; the 909 near 1.14 kHz and brighter), WIDTH morphs the filter from ringy tuned slap (Q≈5.5) to broad splash with loudness compensation, COLOR darkens the noise source itself (white 909 registers → dark LinnDrum-era heft), and SNAP is the equal-power burst↔room balance (1 = bone-dry machine clap, 0 = room only). DRIVE is a 2×-oversampled warm tanh saturator, and the output stage ends in a true-peak bound so the voice never clips downstream. Recipes: 808 = the shipping defaults; 909 = Pulses 5, Spread ~5 ms, Tone 2.2k, Color 0, Snap up, Drive up; disco slap = Width near 0, Spread 15+; big dark room = Color 0.8+, Tail 500+, Snap 0.25. Strike it from any trigger/gate/sequencer source or the faceplate\'s CLAP pad; ACCENT makes a hit both louder and roomier, exactly like a harder clap.",
+      "A hand-clap voice. It is built from three layers that you set on their own, and one output bus after them. The BURST is the hands: a few short hits, a few milliseconds apart. The NOISE is what each hit is made of: filtered noise, with extra weight below and sizzle above if you want them. The ROOM is the tail that comes after the hands. Then the whole clap goes through drive, crush, a low cut, tilt, a transient shaper, a compressor and a final soft clip. It can do a tight machine clap, a loose group clap where no two hits are the same, a long gated-reverb clap and a finger snap. The defaults are the classic three-hit analog clap. It makes no sound until you trigger it: patch a trigger or gate into TRIGGER, or press the CLAP pad. There is a stereo pair, where the hands sit in different places and the room is wide, and a mono output. Some places to start. Machine clap: Pulses 4 or 5, Spread near 5 ms, Tone near 2 kHz, Color 0, Snap up. Group clap: Loose around 0.6, Pulses 5, Spread 15 ms, Stereo up. Gated reverb: Tail 500 ms or more, Gate near 1, Snap around 0.3. Finger snap: Pulses 2, Spread 4 ms, Snap near the top, Tail short, Width low, Tone high, a little Air.",
     inputs: {
       trigger_in:
-        "The STRIKE: each rising edge fires one clap — the burst geometry (pulse count + spacing, including spread_cv) and the accent are latched at that instant, the noise source reseeds (every hit is bit-identical), and the pulse scheduler arms. How long the signal stays high doesn't matter; it's a trigger, not a hold. Patch a sequencer gate, drum-seq lane, or clock here.",
+        "Plays the clap. Each rising edge fires one clap. It does not matter how long the signal stays high: this is a trigger, not a hold. The number of hands, their timing and the accent are all read at that moment. Patch a sequencer, a drum lane or a clock here.",
       accent_in:
-        "Per-hit intensity CV (0..1), LATCHED at the strike edge only — between hits it's ignored, so an LFO here gives every hit its own velocity. An accented clap lands hotter (up to +80 % velocity ≈ +5 dB into the output bound, which compresses it musically) AND pumps the room disproportionately (up to +60 % tail excitation) — a harder clap is bigger, not just louder.",
+        "How hard this hit is, from 0 to 1. It is read once, at the moment of the trigger, and ignored between hits. A harder hit is louder and also excites the room more, so it sounds bigger and not only louder.",
       tone_cv:
-        "Band-center CV: ±1.5 octaves per volt on TONE (multiplied, clamped 200 Hz–4.2 kHz) — a full ±1 V swing covers the knob's whole 400–3000 Hz range from the 1 kHz default (the house CV full-swing rule). Sequence it to alternate dark thuds and bright snaps from the same voice.",
+        "Moves TONE. One volt up raises the pitch of the noise by an octave and a half, one volt down lowers it by the same. A swing of plus and minus one volt covers the whole knob. It is read all the time, so an envelope or audio here changes the tone while the clap is sounding.",
       tail_cv:
-        "Room-size CV: 2 octaves of TAIL time per volt — +1 V = ×4 tail, −1 V = ×¼ (clamped 15 ms–1.6 s), so ±1 V spans close to the knob's full 30–800 ms range. Ride it with an envelope or sequencer step to open the room up on the backbeat.",
+        "Moves TAIL. One volt up makes the room four times as long, one volt down makes it a quarter as long. It is read all the time, so you can open or shut the room while it rings.",
       spread_cv:
-        "Burst-geometry CV: ±1.3 octaves per volt on SPREAD (clamped 2–50 ms), LATCHED per hit at the strike edge — ±1 V covers the knob's whole 4–25 ms range, so a slow LFO here makes each clap's hand-timing subtly different (the Simmons ClapTrap's 'random spread' trick, deterministic).",
+        "Moves SPREAD. Plus and minus one volt covers the whole knob. It is read once, at the moment of the trigger, so a slow LFO here gives each clap a slightly different timing.",
+      choke_in:
+        "Cuts the clap short. While this is high the sound fades out fast, in about 30 ms. When it goes low again the voice comes back smoothly. Hold it high to mute a long tail, or let another drum's gate cut this one off. It does not play the clap.",
+      pulses_cv:
+        "CV for PULSES. Plus and minus one volt covers the whole range, in whole hands. Read at the moment of the trigger.",
+      loose_cv:
+        "CV for LOOSE. Plus and minus one volt covers the whole knob, around where the knob is set. Read at the moment of the trigger.",
+      burst_decay_cv:
+        "CV for DECAY. Plus and minus one volt covers the whole knob, around where the knob is set.",
+      build_cv:
+        "CV for BUILD. Plus and minus one volt covers the whole knob, around where the knob is set. Read at the moment of the trigger.",
+      color_cv:
+        "CV for COLOR. Plus and minus one volt covers the whole knob, around where the knob is set.",
+      width_cv:
+        "CV for WIDTH. Plus and minus one volt covers the whole knob, around where the knob is set.",
+      body_cv:
+        "CV for BODY. Plus and minus one volt covers the whole knob, around where the knob is set.",
+      air_cv:
+        "CV for AIR. Plus and minus one volt covers the whole knob, around where the knob is set.",
+      snap_cv:
+        "CV for SNAP. Plus and minus one volt covers the whole knob, around where the knob is set. Use it to push the room forward on some hits and pull it back on others.",
+      room_tone_cv:
+        "CV for ROOM TONE. Plus and minus one volt covers the whole knob, around where the knob is set.",
+      room_gate_cv:
+        "CV for GATE. Plus and minus one volt covers the whole knob, around where the knob is set.",
+      room_early_cv:
+        "CV for EARLY. Plus and minus one volt covers the whole knob, around where the knob is set. Read at the moment of the trigger.",
+      drive_cv:
+        "CV for DRIVE. Plus and minus one volt covers the whole knob, around where the knob is set.",
+      crush_cv:
+        "CV for CRUSH. Plus and minus one volt covers the whole knob, around where the knob is set.",
+      low_cut_cv:
+        "CV for LOW CUT. Plus and minus one volt covers the whole knob, around where the knob is set.",
+      tilt_cv:
+        "CV for TILT. Plus and minus one volt covers the whole knob, around where the knob is set.",
+      attack_cv:
+        "CV for ATTACK. Plus and minus one volt covers the whole knob, around where the knob is set.",
+      sustain_cv:
+        "CV for SUSTAIN. Plus and minus one volt covers the whole knob, around where the knob is set.",
+      glue_cv:
+        "CV for GLUE. Plus and minus one volt covers the whole knob, around where the knob is set.",
+      level_cv:
+        "CV for LEVEL. Plus and minus one volt covers the whole knob, around where the knob is set. An envelope here works as a volume control that runs into the final clip.",
+      stereo_cv:
+        "CV for STEREO. Plus and minus one volt covers the whole knob, around where the knob is set. It only changes the stereo pair, not the mono output.",
+      ceiling_cv:
+        "CV for CEILING. Plus and minus one volt covers the whole knob, around where the knob is set.",
     },
     outputs: {
       audio_out:
-        "The mono clap voice: burst + room tail through the drive and the true-peak output bound (|out| < 1 always, so it patches hot safely). Layer it a few ms behind a snare for the classic 909 backbeat, or run SNAP low for a pure room layer under a dry snare.",
+        "The clap in mono. This is the original output. A rack made before the stereo pair was added is patched from here, and it sounds the same as it did. STEREO does not change this output.",
+      stereo_l:
+        "The left side of the stereo pair. The hands sit at different places between left and right, and the room is different in each speaker. How far apart is set by STEREO. Mix left and right together and you get the mono clap back, as long as the final clip is not working hard.",
+      stereo_r:
+        "The right side of the stereo pair. Patch it together with STEREO L. At STEREO 0 it is the same signal as STEREO L and as the mono output.",
     },
     controls: {
-      pulses: "How many hands land (2–5 burst onsets, latched per hit). 3 = the 808's comparator cycles, 4–5 = the 909's denser 'T-T-T' machine burst, 2 = a tight flam. The last pulse always rings 2× longer (the final discharge) and hands off to the room tail.",
-      spread: "Milliseconds between burst onsets (4–25, log, latched per hit). Short = one thick crack; the 808 sits at 10 ms; long reads as distinct micro-claps — the ClapTrap's spread into small-crowd 'applause' territory. Each pulse's decay time equals the spacing, so the sawtooth troughs stay deep at every setting. spread_cv adds ±1.3 oct/V.",
-      tone: "Band-pass center (400–3000 Hz, log). ~1 kHz = the 808's palm-cavity resonance; up = the 909's brighter snap; down = a soft dark pat. The room tail tracks it one pole darker. tone_cv sweeps ±1.5 oct/V.",
-      width: "Filter shape (0–1): 0 = ringy tuned slap (Q≈5.5 — the narrow disco clap that almost pitches), 1 = a broad noise splash. Loudness-compensated (the band trim scales with √q, normalised at the 0.5 default), so it changes the shape of the noise, not the volume: measured RMS moves 0.85 dB across the whole travel.",
-      tail: "The room's −60 dB ring time (30–800 ms, log). The 808's fake-reverb envelope sits near 100–150 ms; short = a dry stage, long = a hall bloom. Fired at the LAST burst pulse so the crack stays articulated. tail_cv doubles/halves per volt.",
-      color: "Noise color (0–1): a log-swept low-pass on the noise source from ~white (9 kHz pole — 909 shift-register bright) down to dark 700 Hz heft (the LinnDrum-era read), gain-compensated so dark stays loud. Upstream of the band-pass, so it tilts the whole voice including the room.",
-      snap: "Burst ↔ room balance (0–1, equal-power): 1 = bone-dry machine-gun burst only, 0 = the room envelope only (a ghost clap / reverb layer), 0.5 = the classic 808 sum. This is the 'how close is the mic' knob.",
-      drive: "Analog warmth (0–1): a 2×-oversampled warm tanh soft-clip on the summed voice. Low = clean; up = the crack fattens and the burst leans into the output bound instead of clipping — the 909-on-a-hot-mixer move.",
-      level: "Output level in dB (−24..+12). The chain ends in a true-peak tanh bound, so a hot Level saturates musically rather than clipping the rack.",
-      // ⚠ THE FINAL CLAUSE WAS FALSE and is corrected here.
-      // packages/dsp/src/clap.ts does `Math.max(inTrig[s], strike)`, so while the
-      // pad is held the combined line is PINNED HIGH and no incoming rising edge
-      // can occur. tomtom documents the identical circuit correctly; this now
-      // matches it.
-      strike: "The manual CLAP pad: press to fire exactly one clap (the pad's press edge is the strike — holding it does not retrigger). Handy for dialing the voice in without patching a trigger source. It is OR-ed with trigger_in, which means that while you hold it the combined trigger stays high and incoming trigger edges are masked until you let go; released, it sits at 0 and is a no-op. The pad is sampled once per audio block, so a press lands on the next block boundary rather than the exact sample (2.67 ms at 48 kHz).",
-      "clap-hero-{n}": "THE BURST + ROOM GRAPH — the picture of what this clap IS before anything strikes it. The filled spikes are the BURST train: PULSES onsets, the first at the strike and each one SPREAD ms after the last, every pulse decaying to \u221260 dB in exactly that spacing (the 808's comparator sawtooth) except the final one, which rings twice as long. The second, smoother curve is the ROOM \u2014 and where it starts is the whole point: it fires at the LAST onset, (PULSES \u2212 1) \u00d7 SPREAD after the strike, NOT at the strike, so at low SNAP this voice has a hard silent pre-delay that no control on the panel is named after. The two curves are scaled by \u221aSNAP and \u221a(1 \u2212 SNAP) \u2014 the equal-power crossfade \u2014 so the graph shows the balance you are actually hearing rather than two envelopes at full height. Everything is computed from the LIVE knob values through the worklet's own control laws (clapSpreadMs / clapPulseCount / clapTailMs), so the picture moves the instant you turn SPREAD, PULSES, TAIL or SNAP; it is not an illustration. The BURST / ROOM AT / VOICE readouts under it name what the picture shows \u2014 at the factory defaults 40 ms of burst, the room starting at 20 ms, and 170 ms of voice \u2014 and that last number is the one no knob can give you: turning SNAP to 1 removes the room entirely and the voice drops to 40 ms while the TAIL knob still reads 150 ms. The rendered length runs about 10\u201315 ms longer than the plotted envelope because the 20 Hz DC blocker has a tail of its own. The window button flips the plotted span for a long room that outruns the short view \u2014 a display setting, private to your screen: it is not shared with the rackspace and not saved with the patch. CV is not drawn: clap's tone/tail/spread jacks are worklet NODE INPUTS rather than AudioParam connections, so no host-side reader can see them, and every curve here is the knob position at cv = 0.",
+      pulses: "How many hands clap: 2 to 5. Three is the classic clap. Four or five is a denser machine clap. Two is a tight flam, or a snap. The last hand always rings twice as long as the others. Read at the moment of the trigger.",
+      spread: "The gap between one hand and the next, from 4 to 25 ms. Short and the hands blur into one thick crack. Long and you hear each hand on its own, like a few people clapping. It also sets how long each hand rings and when the room starts, so it changes the size of the whole clap. Read at the moment of the trigger.",
+      tone: "The pitch of the noise, from 400 Hz to 3 kHz. Low is a soft dark pat. Around 1 kHz is the classic clap. High is a bright crack. The room follows it.",
+      width: "How narrow the band of noise is. Low is narrow: it rings and almost has a note. High is wide: a broad splash of noise. The loudness stays about the same across the knob.",
+      tail: "How long the room rings after the hands, from 30 to 800 ms. Short is a dry clap in a small space. Long is a hall.",
+      color: "Darkens the noise before it is filtered. At 0 the noise is bright and white. Turn it up and the whole clap gets darker and heavier, room included. The loudness stays about the same.",
+      snap: "The balance between the hands and the room. All the way up is the hands only: dry and short. All the way down is the room only: a soft wash with no crack. The middle is both.",
+      drive: "Saturation for the whole clap. Low is clean. Higher makes it thicker and louder, and rounds off the peaks. It also narrows the stereo picture a little, because the hands are pushed into the same clip.",
+      level: "Output volume in dB. It comes before the final clip, so turning it up a lot makes the clap more saturated, not just louder.",
+      strike: "The CLAP pad. Press it to hear one clap. Holding it does not repeat the clap. It is there so you can set the sound up without patching a trigger. While you hold it, triggers coming in on TRIGGER are blocked until you let go. A press lands on the next audio block, a few milliseconds later at most.",
+      loose: "Makes the hands human. At 0 every hand lands exactly on time and every clap is identical. Turn it up and each hand lands a little early or late, at its own level, with its own tone and its own place between left and right, and every clap is different from the last. The first hand always stays on the beat. Read at the moment of the trigger.",
+      burst_decay: "How long each hand rings, compared with the gap to the next hand. At ×1 a hand dies away just as the next one lands, which is the classic clap. Lower and there is a gap of silence between hands, so they sound sharper and more separate. Higher and the hands run into each other, so the clap sounds thicker and smoother.",
+      build: "The loudness of the hands from first to last. In the middle they are all the same. Turn it up and the first hands are quiet and the clap swells into the last one. Turn it down and the first hand is the loudest and the rest fall away. Read at the moment of the trigger.",
+      body: "Adds a second band of noise lower down, a bit more than an octave under TONE. It gives the clap weight and chest. At 0 it is off.",
+      air: "Adds bright noise above 6 kHz to the hands. It gives the clap sizzle and makes it cut through. It still works when COLOR is dark. It is mostly in the hands, not the room. At 0 it is off.",
+      room_tone: "The colour of the room. In the middle it is the classic clap. Turn it down and the room is darker and duller than the hands. Turn it up and the room is as bright as the hands. The loudness of the room stays about the same.",
+      room_gate: "Changes how the room ends. At 0 it fades away naturally. Turn it up and the room stays loud for most of its length and then cuts off quickly. All the way up is the 1980s gated-reverb clap. TAIL still sets how long it is.",
+      room_early: "When the room starts. At 0 it starts with the last hand, so the hands stay clear. Turn it up and the room starts sooner. All the way up it starts with the first hand, and the hands are washed in room from the start. Read at the moment of the trigger.",
+      crush: "Plays the clap back at a lower sample rate, like an old sampler. At 0 it is off. A little adds grit to the top end. A lot makes it crunchy and metallic. The readout shows the sample rate.",
+      low_cut: "Removes the low end below the frequency you set, from 20 Hz to 1 kHz. At the bottom it is off. Use it to make room for a kick or snare, or to thin the clap out.",
+      tilt: "Tips the tone of the whole clap. Up is brighter and thinner. Down is darker and fuller. The middle is flat.",
+      attack: "Changes how hard the start of the clap hits. Up makes the hands punchier. Down softens them and pushes the clap back. The tail is left alone. The middle is off.",
+      sustain: "Changes how loud the tail is after the hit. Up brings the room forward and makes the clap seem longer. Down makes it tighter and drier. The hit itself is left alone. The middle is off.",
+      glue: "A compressor. It holds the loud hit back and brings the quiet tail up, so the clap sounds denser and more like one piece. At 0 it is off.",
+      ceiling: "How hard the clap is pushed into the final soft clip. At 0 only loud settings reach the clip. Turn it up and the clap gets louder, flatter and more aggressive. Each output is clipped on its own, so nothing leaves the module above full level.",
+      stereo: "How wide the stereo pair is. At 0 both sides are the mono clap. Turn it up and the hands move apart, some to the left and some to the right with the last one in the centre, and the room becomes different in each speaker. It does not change the mono output.",
+      "clap-hero-{n}": "A picture of the clap before you play it. The spikes are the hands. There is one spike for each hand, spaced by SPREAD, and the last one is longer. Their heights follow BUILD, and how far each one falls before the next follows DECAY. The dashed curve is the room. It starts where EARLY puts it, lasts as long as TAIL, and takes the held-then-cut shape when you turn GATE up. SNAP sets how tall the hands and the room are against each other, so the picture shows the balance you will hear. The dotted orange line marks where the room starts. The dotted grey line marks where the whole clap has died away. The picture moves as you turn the knobs. The button switches between a short view and a long view for long tails. That button only changes your own screen. It is not saved with the rack and other people do not see it. The picture shows where the knobs are. It does not show CV coming in on the jacks, and it does not show what LOOSE will do, because that is different on every hit.",
     },
   },
 
@@ -267,23 +432,27 @@ export const clapDef: AudioModuleDef = {
       loadedContexts.add(ctx);
     }
 
-    // 5 audio-rate node inputs: trigger (0), accent (1), tone (2),
-    // tail (3), spread (4). ONE mono output.
+    // 6 audio-rate node inputs (NODE_INPUTS, by index) and THREE mono outputs
+    // (NODE_OUTPUTS, by index). Output 0 is `audio_out`, as it always was.
+    // Each jack gets its own worklet output, so no two ports share a node
+    // output and the pair cannot collapse to one channel downstream.
     const worklet = createWorkletNode(node, ctx, PROCESSOR_NAME, {
-      numberOfInputs: 5,
-      numberOfOutputs: 1,
-      outputChannelCount: [1],
+      numberOfInputs: NODE_INPUTS.length,
+      numberOfOutputs: NODE_OUTPUTS.length,
+      outputChannelCount: NODE_OUTPUTS.map(() => 1),
     });
 
     // Keep the worklet alive with a single 0-offset silence source on every
     // input, so it processes blocks (and can be struck immediately) even
-    // when nothing is patched yet. One ConstantSource, five connections.
+    // when nothing is patched yet. One ConstantSource, one connection each.
     const silence = ctx.createConstantSource();
     silence.offset.value = 0;
     silence.start();
-    for (let i = 0; i < 5; i++) silence.connect(worklet, 0, i);
+    for (let i = 0; i < NODE_INPUTS.length; i++) silence.connect(worklet, 0, i);
 
-    // Set initial params from the persisted node state (or defaults).
+    // Set initial params from the persisted node state (or defaults). A rack
+    // saved with the first clap has no value for the params added since, so
+    // those land on their defaults — which is what keeps it sounding the same.
     const params = worklet.parameters as unknown as Map<string, AudioParam>;
     const initial = node.params ?? {};
     for (const def of clapDef.params) {
@@ -291,19 +460,26 @@ export const clapDef: AudioModuleDef = {
       params.get(def.id)?.setValueAtTime(v, ctx.currentTime);
     }
 
-    const inputsMap = new Map<string, { node: AudioNode; input: number }>();
-    inputsMap.set('trigger_in', { node: worklet, input: 0 });
-    inputsMap.set('accent_in',  { node: worklet, input: 1 });
-    inputsMap.set('tone_cv',    { node: worklet, input: 2 });
-    inputsMap.set('tail_cv',    { node: worklet, input: 3 });
-    inputsMap.set('spread_cv',  { node: worklet, input: 4 });
+    const inputsMap = new Map<string, { node: AudioNode; input: number; param?: AudioParam }>();
+    NODE_INPUTS.forEach((id, i) => inputsMap.set(id, { node: worklet, input: i }));
+    // Per-control CV → AudioParam routing, derived from the def so the ports
+    // and the wiring cannot disagree. `input: 0` is an unused placeholder; the
+    // engine routes onto the AudioParam named by `param` (with the port's
+    // cvScale applied).
+    for (const port of clapDef.inputs) {
+      if (!port.paramTarget) continue;
+      const param = params.get(port.paramTarget);
+      if (!param) continue;
+      inputsMap.set(port.id, { node: worklet, input: 0, param });
+    }
+
+    const outputsMap = new Map<string, { node: AudioNode; output: number }>();
+    NODE_OUTPUTS.forEach((id, i) => outputsMap.set(id, { node: worklet, output: i }));
 
     return {
       domain: 'audio',
       inputs: inputsMap,
-      outputs: new Map([
-        ['audio_out', { node: worklet, output: 0 }],
-      ]),
+      outputs: outputsMap,
       setParam(paramId, value) {
         params.get(paramId)?.setValueAtTime(value, ctx.currentTime);
       },

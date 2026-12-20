@@ -67,7 +67,7 @@ export const FACES = [
   // FACE BATCH 3 (2026-08-03) — the PF-20 wave. `pages` is the POST-hero-split
   // band count the dock renders, which is the declared `face.pages` length
   // unless a promotion empties a band (heroFacePlan drops an emptied band).
-  { type: 'clap', pages: 4 },
+  { type: 'clap', pages: 5 },
   { type: 'drummergirl', pages: 2 },
   // ⚠ THE ONLY FREE-RUNNING VOICE IN THIS ROSTER, and therefore the only entry
   // that EXERCISES the audio freeze above rather than being indifferent to it.
