@@ -13,6 +13,19 @@
 // Slides are read from TUTORIAL_SLIDES, so a reworded slide is checked as
 // reworded; the steps themselves are written here, by hand, on purpose. A
 // test that derived its clicks from the text would agree with any text.
+//
+// E2E_CONTENTION_RENDER — from slide 10 on, this test plays a beat AND draws
+// the Lines video module under SwiftShader, for minutes. That token puts it in
+// the shard planner's 'render' class (scripts/e2e-contention-scan.mjs), so it
+// never shares a shard with the render or parity sweeps. MEASURED, three CI
+// runs of shard 2, where the plan had put it beside faces-parity-2 for nearly
+// its whole life (the sweep held about two of the shard's four workers):
+//   main 50615029657 (fast runner, shard 0.84x its table cost): 230 s, passed;
+//   PR #2460 50633220156 (shard 1.36x):                      379 s, flaky;
+//   PR #2457 50651889234 (shard 1.29x):                      429 s, flaky.
+// It slowed 1.4-1.7x MORE than the shard it ran on, every time. The flaky
+// attempt's trace: the click on the "lines" menu item took 10 s and one read
+// of the rack took 3.6 s, so the 5 s wait for the module saw about one check.
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { BOOT_MS, SLOW_BOOT_TEST_TIMEOUT_MS } from '../_helpers/boot-budget';
