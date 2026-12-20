@@ -17,7 +17,8 @@
 // then measure a rail it no longer has.
 //
 // What "fits" means here, measured rather than assumed:
-//   - the rail is no wider than the module's own faceplate body;
+//   - the rail NEEDS no more width than the module's own faceplate body has,
+//     with a margin: it is never the part that makes the module wide;
 //   - every tab sits in one row, inside the rail, with nothing to scroll;
 //   - no label is clipped (scrollWidth <= clientWidth) or wrapped (one line box).
 // The first of those is the one the default rail fails, and the last test in
@@ -53,18 +54,19 @@ const WIDE_TYPE = 'dx7';
 const PX = 0.5;
 
 /**
- * How much width a fitted rail must have LEFT OVER after its labels, in px.
+ * How much of the module's width a fitted rail must leave UNUSED, in px.
  *
- * The labels' width depends on the machine. The app asks for Inter and does not
- * ship it, so each machine draws tab labels in whatever it has: on a Mac with
- * Inter installed the clip player's five labels take 246 px, and on Linux CI
- * the system font makes them about 280. The first cut of the rail fitted with
- * 33 px to spare on the Mac and was 0.56 px too wide on CI.
+ * How wide a label is depends on the machine. The app asks for Inter and does
+ * not ship it, so each machine draws the tab labels in what it has. On a Mac
+ * with Inter the clip player's rail needs 296 px of its 349 px faceplate; in
+ * DejaVu Sans, which is what Linux CI has, it needs 328. With the rail's first
+ * padding the CI figure was 348.3: under a pixel from scrolling, while every
+ * check in this file was green on the Mac it was written on.
  *
  * ⚠ WHAT THIS CAN AND CANNOT SEE. It measures the fonts of the machine it runs
- * on. It cannot tell a Mac run that Linux will not fit; only the Linux run can
- * see Linux's font. What it adds there is a margin: a rail that only just fits
- * on CI is one label edit from scrolling, and now says so.
+ * on. A Mac run cannot say Linux will fit; only the Linux run sees Linux's
+ * fonts. What the margin adds is that a rail which only just fits THERE fails
+ * now, with the numbers, and not when the next label is a letter longer.
  */
 const MIN_SPARE_PX = 4;
 
@@ -107,9 +109,6 @@ interface TabBox {
   labelLines: number;
   labelLeft: number;
   labelRight: number;
-  /** The width the tab NEEDS: its label's text, its padding and its border.
-   *  Anything the tab is wider than this by is spare width it was handed. */
-  needs: number;
 }
 
 interface RailGeometry {
@@ -120,7 +119,13 @@ interface RailGeometry {
   railRight: number;
   railScrollWidth: number;
   railClientWidth: number;
-  /** The module's own faceplate body: what the rail must not be wider than. */
+  /** The width the rail NEEDS (its max-content width: every label, its padding
+   *  and the gaps), as opposed to `railWidth`, the width it was laid out at. */
+  railNeeds: number;
+  /** What each part of the faceplate needs, widest first, for failure messages:
+   *  the faceplate is as wide as the widest of them. */
+  parts: string;
+  /** The module's own faceplate body: what the rail must not need more than. */
   bodyWidth: number;
   paneWidth: number;
   tabs: TabBox[];
@@ -142,12 +147,6 @@ async function railGeometry(pane: Locator): Promise<RailGeometry> {
       range.selectNodeContents(label);
       const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
       const lr = label.getBoundingClientRect();
-      const cs = getComputedStyle(tab);
-      const edges =
-        parseFloat(cs.paddingLeft) +
-        parseFloat(cs.paddingRight) +
-        parseFloat(cs.borderLeftWidth) +
-        parseFloat(cs.borderRightWidth);
       return {
         id: tab.dataset.faceTab ?? '',
         top: tr.top,
@@ -158,10 +157,9 @@ async function railGeometry(pane: Locator): Promise<RailGeometry> {
         labelLines: lines.size,
         labelLeft: lr.left,
         labelRight: lr.right,
-        needs: range.getBoundingClientRect().width + edges,
       };
     });
-    return {
+    const laidOut = {
       attr: rail.getAttribute('data-rail'),
       railWidth: rr.width,
       railLeft: rr.left,
@@ -172,6 +170,28 @@ async function railGeometry(pane: Locator): Promise<RailGeometry> {
       paneWidth: paneEl.getBoundingClientRect().width,
       tabs,
     };
+    // LAST, after everything above is read: what an element NEEDS, which is its
+    // max-content width. Its sizing is lifted for one synchronous measurement
+    // and its style put back; nothing is painted in between.
+    const needs = (el: HTMLElement): number => {
+      const saved = el.getAttribute('style');
+      el.style.width = 'max-content';
+      el.style.maxWidth = 'none';
+      el.style.flex = 'none';
+      const w = el.getBoundingClientRect().width;
+      if (saved === null) el.removeAttribute('style');
+      else el.setAttribute('style', saved);
+      return w;
+    };
+    const railNeeds = needs(rail);
+    const face = body.closest<HTMLElement>('.faceplate');
+    const parts = [...(face?.children ?? [])]
+      .filter((el): el is HTMLElement => el instanceof HTMLElement && el.getBoundingClientRect().width > 0)
+      .map((el) => ({ name: el.getAttribute('data-testid') ?? el.classList[0] ?? el.tagName, px: needs(el) }))
+      .sort((a, b) => b.px - a.px)
+      .map((p) => `${p.name} ${p.px.toFixed(2)}`)
+      .join(', ');
+    return { ...laidOut, railNeeds, parts };
   });
 }
 
@@ -193,16 +213,30 @@ function expectLabelsIntactInOneRow(g: RailGeometry, where: string): void {
   }
 }
 
-/** The fitted claim proper: the rail is no wider than the module, and every tab
- *  is in view with nothing to scroll. */
+/** The fitted claim proper: the rail is never what makes the module wide, and
+ *  every tab is in view with nothing to scroll. */
 function expectRailFitsTheModule(g: RailGeometry, where: string): void {
   // Geometry first, the marker last: when the shell stops honouring the option
   // the failure must name what the user would see, not an attribute.
+  //
+  // What the rail NEEDS, not the width it was laid out at. The rail is
+  // stretched to the faceplate, and the faceplate is as wide as its widest
+  // part, which is not always the body. In DejaVu Sans (Linux CI) the header
+  // bar above the rail needs 349.56 px over the clip player's 349 px body, so
+  // the rail is LAID OUT 0.56 px wider than the body while needing 328. The
+  // first cut of this check compared the laid-out width, and was red on CI
+  // twice for the header's sake while a change to the rail moved nothing.
+  //
+  // ⚠ So this cannot see a header wider than the body. That is the shared
+  // header's doing, on any module with a long name and a narrow body, and not
+  // what this option claims.
+  const needsVersusParts = `the rail needs ${g.railNeeds.toFixed(2)} px; the faceplate's parts need: ${g.parts}`;
   expect(
-    g.railWidth,
-    `${where}: the rail (${g.railWidth.toFixed(1)} px) is wider than the module's faceplate body ` +
-      `(${g.bodyWidth.toFixed(1)} px)`,
+    g.railNeeds,
+    `${where}: the rail's tabs are wider than the module's faceplate body ` +
+      `(${g.bodyWidth.toFixed(2)} px): ${needsVersusParts}`,
   ).toBeLessThanOrEqual(g.bodyWidth + PX);
+  expect(g.railWidth, `${where}: the rail sticks out of its pane`).toBeLessThanOrEqual(g.paneWidth + PX);
   expect(
     g.railScrollWidth,
     `${where}: the rail scrolls sideways (needs ${g.railScrollWidth} px, has ${g.railClientWidth} px)`,
@@ -212,12 +246,12 @@ function expectRailFitsTheModule(g: RailGeometry, where: string): void {
     expect(t.right, `${where}: tab '${t.id}' ends outside the rail`).toBeLessThanOrEqual(g.railRight + PX);
   }
   // …and it fits with room. See MIN_SPARE_PX.
-  const spare = g.tabs.reduce((sum, t) => sum + (t.right - t.left - t.needs), 0);
+  const spare = g.bodyWidth - g.railNeeds;
   expect(
     spare,
-    `${where}: the labels fit with only ${spare.toFixed(2)} px to spare ` +
-      `(${g.tabs.map((t) => `${t.id} ${(t.right - t.left).toFixed(1)}/${t.needs.toFixed(1)}`).join(', ')}); ` +
-      `a slightly wider font or label will push the row past the faceplate`,
+    `${where}: the tabs fit the module's faceplate body (${g.bodyWidth.toFixed(2)} px) with only ` +
+      `${spare.toFixed(2)} px to spare, so a slightly wider font or label makes them the widest part: ` +
+      needsVersusParts,
   ).toBeGreaterThanOrEqual(MIN_SPARE_PX);
   expect(g.attr, `${where}: the rail is not marked fitted`).toBe('fit');
 }
@@ -275,7 +309,9 @@ for (const viewport of [
           expectRailFitsTheModule(g, `tab ${id}`);
         }).toPass({ timeout: BOOT_MS });
         const g = await railGeometry(pane);
-        widths.push(`${id}: rail ${g.railWidth.toFixed(1)} / body ${g.bodyWidth.toFixed(1)}`);
+        widths.push(
+          `${id}: rail needs ${g.railNeeds.toFixed(1)}, laid out ${g.railWidth.toFixed(1)} / body ${g.bodyWidth.toFixed(1)}`,
+        );
       }
       test.info().annotations.push({ type: 'rail widths', description: widths.join(' · ') });
     });
@@ -360,7 +396,7 @@ test.describe('fitted rail — NEGATIVE CONTROL of the measurement, 1280×720', 
 
     const unfitted = await railGeometry(pane);
     expect(() => expectRailFitsTheModule({ ...unfitted, attr: 'fit' }, 'un-fitted')).toThrow(
-      /wider than the module's faceplate body/,
+      /the rail's tabs are wider than the module's faceplate body/,
     );
   });
 });

@@ -13,13 +13,17 @@
 // The other four tabs have their own specs (clipplayer-tab-*.spec.ts).
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { BOOT_MS } from '../_helpers/boot-budget';
+import { BOOT_MS, SLOW_BOOT_TEST_TIMEOUT_MS } from '../_helpers/boot-budget';
+import { applyCpuThrottle } from '../_helpers/cpu-throttle';
 
 const CLIP = 'pinned-clipplayer';
 
 type Data = Record<string, unknown>;
 
 async function openClipPlayer(page: Page): Promise<Locator> {
+  // E2E_CPU_THROTTLE=8 (with E2E_SWIFTSHADER=1) stands in for a starved CI
+  // shard on a dev box. A no-op otherwise.
+  await applyCpuThrottle(page);
   await page.goto('/rack');
   await expect(page.getByTestId('workflow-topbar')).toBeVisible({ timeout: BOOT_MS });
   await page.locator('.svelte-flow__pane:visible').first().waitFor({ state: 'visible' });
@@ -203,6 +207,16 @@ test.describe('clip player: the Play tab', () => {
   });
 
   test('mute, stop, stop-all and NOW do what they say', async ({ page }) => {
+    // A BOUND, not a claim: nothing here asserts how long a launch takes.
+    //
+    // This test has NOT itself been seen to time out. Its sibling on the Edit
+    // tab has (clipplayer-tab-edit.spec.ts, `timedOut -> passed` on CI with
+    // single clicks of 3.6 s and 10.2 s once the audio engine was running),
+    // and this one does the same thing twice over: the engine running, and
+    // four launch waits bounded at 20 s each inside a 30 s default budget. So
+    // it takes the same shared bound (boot-budget.ts): 30 s on a dev box, 90 s
+    // on CI.
+    test.setTimeout(SLOW_BOOT_TEST_TIMEOUT_MS);
     const pane = await openClipPlayer(page);
     await pane.getByTestId('clipplayer-mute-2').click();
     await expect.poll(async () => ((await clipData(page)).muted as boolean[] | undefined)?.[2]).toBe(true);

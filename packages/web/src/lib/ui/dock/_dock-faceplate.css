@@ -437,14 +437,14 @@
   gap: 2px;
   padding: 9px 6px 0;
 }
-/* 2px a side, not 4, because the labels' width is not ours to know. The app
-   asks for Inter and does not ship it, so a machine without Inter draws these
-   labels in its own system font. On Linux CI that font is about 14% wider: with
-   4px the clip player's five labels needed 349.56px in a 349px faceplate and
-   the rail scrolled sideways by half a pixel (dock-fitted-tab-rail.spec.ts,
-   red on CI and green on a Mac with Inter installed). At 2px the same labels
-   leave about 19px over there. The tabs still share the spare width
-   (`1 0 auto`), so where there was room nothing looks different. */
+/* 2px a side, not 4, because how wide a label is depends on the machine. The
+   app asks for Inter and does not ship it, so a machine without Inter draws
+   these labels in its own system font. In DejaVu Sans, which is what Linux CI
+   has, the clip player's five labels at 4px needed 348.3px of a 349px
+   faceplate: under a pixel from scrolling the rail sideways. At 2px they need
+   328.3. The tabs still share the spare width (`1 0 auto`), so each tab comes
+   out exactly as wide as it was. (Figures from CI's fonts loaded on a Mac, a
+   stand-in that reproduces CI's own measurements to the 1/64 px.) */
 .dock-faceplate .tabrail[data-rail='fit'] .tab {
   flex: 1 0 auto;
   padding: 8px 2px 10px;
