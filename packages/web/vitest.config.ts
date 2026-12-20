@@ -32,7 +32,13 @@ export default defineConfig({
     environment: 'node',
     globals: false,
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
+    // One file at a time. This was `poolOptions.forks.singleFork`, which
+    // Vitest 4 removed (5.x only logs a deprecation and then runs the files in
+    // PARALLEL, so the option must not come back). `isolate` stays at its
+    // default, so each file now gets its own fresh fork instead of sharing one
+    // process with a module reset between files — same order, no shared
+    // process state. Measured on this suite: 220 s vs 209 s under 3.2.4.
+    maxWorkers: 1,
     // Generate the gitignored `src/lib/docs/module-docs.generated.ts` BUILD
     // ARTIFACT when missing, before each test file is imported — several specs
     // import it transitively (module-manifest, modules-card-map) and it is no

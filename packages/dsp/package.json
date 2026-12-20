@@ -19,6 +19,6 @@
     "@grame/faustwasm": "^0.7.0",
     "chokidar": "^4.0.3",
     "esbuild": "^0.27.0",
-    "vitest": "^3.2.0"
+    "vitest": "^5.1.2"
   }
 }

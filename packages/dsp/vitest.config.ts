@@ -6,8 +6,8 @@
 //
 // Pure node environment: lib/ files are plain TS with no AudioContext/WASM/DOM
 // dependency (the worklet entries — which DO touch those — are tested via the
-// vitest registerProcessor shim + ART, not here). Single-fork to match the
-// repo's deterministic test posture.
+// vitest registerProcessor shim + ART, not here). One file at a time to match
+// the repo's deterministic test posture.
 
 import { defineConfig } from 'vitest/config';
 
@@ -17,6 +17,9 @@ export default defineConfig({
     environment: 'node',
     globals: false,
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
+    // One file at a time (was `poolOptions.forks.singleFork`, removed in
+    // Vitest 4). Each file gets its own fresh fork — see the note in
+    // packages/web/vitest.config.ts.
+    maxWorkers: 1,
   },
 });
