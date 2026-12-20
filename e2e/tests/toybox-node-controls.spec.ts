@@ -41,14 +41,20 @@
 // it runs in the normal parallel e2e shards.
 
 import { test, expect, type Page } from '@playwright/test';
-import { spawnPatch, ensureCombineOpen, openToyboxDock } from './_helpers';
+import { spawnPatch, ensureCombineOpen, openToyboxDock, openToyboxFaceTab } from './_helpers';
 import { installRenderSmokeHooks } from './_render-smoke';
 
 type GNode = { id: string; kind: string; layer?: number; x: number; y: number; params?: Record<string, number> };
 type GEdge = { id: string; from: string; to: string; toPort: string };
 type PatchGlobal = {
   __patch: {
-    nodes: Record<string, { data?: { combine?: { nodes?: GNode[]; edges?: GEdge[] }; layers?: unknown[] } }>;
+    nodes: Record<string, {
+      data?: {
+        combine?: { nodes?: GNode[]; edges?: GEdge[] };
+        layers?: unknown[];
+        cvInputs?: Record<string, { scale?: number; offset?: number } | undefined>;
+      };
+    }>;
   };
   __ydoc: { transact: (fn: () => void) => void };
   __toyboxFreeze?: (t?: number) => void;
@@ -217,6 +223,19 @@ async function assertKnobSticks(page: Page, nodeId: string, param: string, label
   const slider = page
     .locator(`[data-testid="toybox-combine-knob-${param}"]`)
     .locator('[role="slider"]');
+  await assertSliderSticks(page, slider, () => paramVal(page, nodeId, param), `${label}.${param}`);
+}
+
+/** The drag + "it stays where it was let go" proof, for ANY Knob: `slider` is
+ *  the `role="slider"` element, `readPersisted` reads the value the drag is
+ *  meant to write (null = nothing written yet, i.e. still the default).
+ *  Returns the value the knob was released at. */
+async function assertSliderSticks(
+  page: Page,
+  slider: ReturnType<Page['locator']>,
+  readPersisted: () => Promise<number | null>,
+  what: string,
+): Promise<number> {
   await expect(slider).toBeVisible();
   // ONE evaluate for all three aria reads. Three separate getAttribute calls
   // are three protocol round trips, and on the loaded shard that failed run
@@ -314,19 +333,31 @@ async function assertKnobSticks(page: Page, nodeId: string, param: string, label
   let persisted = before;
   await expect
     .poll(async () => {
-      persisted = (await paramVal(page, nodeId, param)) ?? before;
+      persisted = (await readPersisted()) ?? before;
       return Math.abs(persisted - before);
-    }, { timeout: 6_000, intervals: [100, 200, 400], message: `${label}.${param} committed a change (before=${before}, min=${min}, max=${max}, dy=${dy})` })
+    }, { timeout: 6_000, intervals: [100, 200, 400], message: `${what} committed a change (before=${before}, min=${min}, max=${max}, dy=${dy})` })
     .toBeGreaterThan(tol);
 
   // …and the KNOB keeps displaying it (the snap-back regression reset the tick to
   // `before` on pointer-up; poll so the idle-sync settles).
   await expect
     .poll(async () => Math.abs(Number(await slider.getAttribute('aria-valuenow')) - persisted),
-      { timeout: 6_000, intervals: [100, 200, 400], message: `${label}.${param} knob displays the persisted value (no snap-back)` })
+      { timeout: 6_000, intervals: [100, 200, 400], message: `${what} knob displays the persisted value (no snap-back)` })
     .toBeLessThan(tol);
   expect(Math.abs(Number(await slider.getAttribute('aria-valuenow')) - before),
-    `${label}.${param} knob stuck (off default)`).toBeGreaterThan(tol);
+    `${what} knob stuck (off default)`).toBeGreaterThan(tol);
+  return persisted;
+}
+
+/** Read one CV input's stored SCALE / OFFSET (null = never written). */
+async function cvInputVal(page: Page, port: string, which: 'scale' | 'offset'): Promise<number | null> {
+  return page.evaluate(
+    ({ port, which }) => {
+      const w = globalThis as unknown as PatchGlobal;
+      return w.__patch.nodes['tb']?.data?.cvInputs?.[port]?.[which] ?? null;
+    },
+    { port, which },
+  );
 }
 
 // ───────────────────────── (A)+(B) render + STICK ─────────────────────────
@@ -366,6 +397,63 @@ test.describe('TOYBOX node controls — every kind renders + knobs stick', () =>
     const params = await renderedKnobParams(page);
     expect(params.length, 'feedback exposes many knobs').toBeGreaterThan(5);
     for (const param of params) await assertKnobSticks(page, 'op', param, 'feedback');
+    noErrors(errors);
+  });
+});
+
+// ───────────────────────── (A'') the CV-input knobs ─────────────────────────
+// The six CV inputs each carry a SCALE and an OFFSET knob. They are a different
+// knob family from the combine-node knobs above (a different derived, a
+// different writer), and they had the same symptom for a different reason: the
+// write landed in node.data.cvInputs and the engine used it, but the face's
+// view of cvInputs never re-read, so on release the knob jumped back to the
+// value it had when the panel was mounted — and the next drag started from
+// that stale value too.
+//
+// ⚠ WHY THIS IS AN E2E AND NOT A UNIT TEST. The unit lane compiles `.svelte.ts`
+// against Svelte's SERVER runtime, where `$effect` never runs and a `$derived`
+// is re-read on every access — so a derived that is missing its dependency
+// looks correct there. Only a real mounted face can show a knob that does not
+// follow the store.
+test.describe('TOYBOX CV inputs — SCALE and OFFSET knobs stay where they are let go', () => {
+  test('cv1 SCALE and OFFSET: released value is shown, a second drag starts from it, and a write from elsewhere is followed', async ({ page }) => {
+    test.setTimeout(120_000);
+    const errors = await boot(page);
+    await openToyboxFaceTab(page, 'cv');
+    await expect(page.getByTestId('toybox-cv-rows')).toBeVisible();
+
+    for (const which of ['scale', 'offset'] as const) {
+      const slider = page.locator(`[data-testid="toybox-dial-cv1:${which}"]`);
+      const first = await assertSliderSticks(page, slider, () => cvInputVal(page, 'cv1', which), `cv1.${which}`);
+      // THE SECOND DRAG. The stale prop also fed the drag's START value, so
+      // before the fix a second drag began again from the mount-time value
+      // and wrote the same number the first one did. Dragging the same way
+      // twice must move the value twice.
+      const second = await assertSliderSticks(page, slider, () => cvInputVal(page, 'cv1', which), `cv1.${which} (second drag)`);
+      expect(Math.abs(second - first), `cv1.${which}: the second drag starts where the first one ended`).toBeGreaterThan(0.02);
+    }
+
+    // A WRITE THE KNOB DID NOT MAKE — a rack-mate's edit, a preset load, a
+    // saved look coming back. No drag is involved, so nothing but the face's
+    // own dependency on the store can move the knob.
+    await page.evaluate(() => {
+      const w = globalThis as unknown as PatchGlobal;
+      w.__ydoc.transact(() => {
+        const n = w.__patch.nodes['tb'];
+        if (!n) return;
+        if (!n.data) n.data = {};
+        if (!n.data.cvInputs) n.data.cvInputs = {};
+        n.data.cvInputs['cv2'] = { scale: -0.5, offset: 0.25 };
+      });
+    });
+    await expect
+      .poll(async () => Number(await page.locator('[data-testid="toybox-dial-cv2:scale"]').getAttribute('aria-valuenow')),
+        { timeout: 6_000, message: 'cv2 SCALE follows a write made elsewhere' })
+      .toBeCloseTo(-0.5, 2);
+    await expect
+      .poll(async () => Number(await page.locator('[data-testid="toybox-dial-cv2:offset"]').getAttribute('aria-valuenow')),
+        { timeout: 6_000, message: 'cv2 OFFSET follows a write made elsewhere' })
+      .toBeCloseTo(0.25, 2);
     noErrors(errors);
   });
 });

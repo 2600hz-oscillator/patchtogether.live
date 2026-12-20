@@ -11,7 +11,7 @@
 // Runs on /rack (no DB/relay) — the normal e2e lane, same as
 // workflow-dock.spec.ts. Shell state is transient/local (never in the Y.Doc).
 
-import { SHELL_COLUMN_W } from '../../packages/web/src/lib/graph/channel-columns';
+import { SHELL_COLUMN_W, VIDEO_AREA_HEIGHT } from '../../packages/web/src/lib/graph/channel-columns';
 import { SHELL_VIDEO_ZONE_TILE_INSET_Y } from '../../packages/web/src/lib/ui/workflow/module-shell-model';
 import { test, expect, type Page } from '@playwright/test';
 import { LANE_TILES, MAIN_CANVAS, spawnPatch, waitForLaneTier } from './_helpers';
@@ -108,9 +108,9 @@ const SHELL_TILE_W = 192; // module-shell-model.ts SHELL_TILE_W / tokens --shell
 const SHELL_TILE_H_SLOT = 180;
 // channel-columns.ts vertical geometry: RACK_UNIT 180 → COLUMN_SLOT_H 720 →
 // COLUMN_H 4320 → the baseline the lanes bottom-anchor to; the video zone is the
-// backdraft-tall (3u = 540px) band directly BELOW it.
+// band directly BELOW it (its height is IMPORTED, so this file cannot keep
+// asserting a zone height the app no longer has).
 const COLUMN_BASELINE_Y = 4320; // COLUMN_TOP_Y(0) + COLUMN_SLOT_H(720) * COLUMN_MAX_SLOTS(6)
-const VIDEO_AREA_HEIGHT = 540; // RACK_UNIT(180) * 3
 // `?shell=1` LANE HEADROOM rule (channel-columns.ts): the band top derives from
 // the FULLEST stack; ≥ half a tile (90) of EMPTY band stays above its top tile,
 // and every stack's BOTTOM edge floats half a tile (90) above the baseline so
@@ -1119,7 +1119,7 @@ test.describe('P0.3b workflow-shell ?shell=1 bug fixes', () => {
       // TOP strictly BELOW the baseline (the dashed video line) — pre-fix it sat
       // exactly ON it (p.y === COLUMN_BASELINE_Y). ±1px sub-pixel tolerance.
       expect(p!.y, `${id} tile top is below the video-zone baseline`).toBeGreaterThan(COLUMN_BASELINE_Y + 1);
-      // …and the whole tile stays INSIDE the 540px video area (top well within it).
+      // …and the whole tile stays INSIDE the video area (top well within it).
       expect(p!.y, `${id} tile top is inside the video area`).toBeLessThan(COLUMN_BASELINE_Y + VIDEO_AREA_HEIGHT);
     }
   });

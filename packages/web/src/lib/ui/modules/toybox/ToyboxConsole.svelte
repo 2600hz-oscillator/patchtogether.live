@@ -1703,7 +1703,20 @@
   // as a manual control value even with NO route. Read live (same dependency
   // trick as cvRoutesView: iterate ALL ports in one $derived.by so every key is
   // tracked). Defaults: scale +1, offset 0 (a fresh cable modulates at once).
+  //
+  // ⚠ THE THREE `void`S ARE THE DEPENDENCY, AND LEAVING THEM OUT WAS A SHIPPED
+  // BUG. `node` is the SyncedStore proxy, whose identity never changes, so
+  // reading it tracks nothing: without `extRev` (the node's version counter)
+  // this derived computed once at mount and never again. The write still
+  // landed in node.data.cvInputs and the engine used it, but the SCALE and
+  // OFFSET knobs kept their mount-time `value` prop — so a knob jumped back the
+  // moment it was let go, and the next drag started from the stale value.
+  // `cvRoutesView` has carried the same three lines since the face shipped;
+  // this one was missed. Proof: `e2e/tests/toybox-node-controls.spec.ts`.
   let cvInputsView = $derived.by<Record<string, { scale: number; offset: number }>>(() => {
+    void node;
+    void extRev;
+    void layersRev;
     const live = (node?.data as { cvInputs?: CvInputs } | undefined)?.cvInputs;
     const out: Record<string, { scale: number; offset: number }> = {};
     for (const p of CV_PORT_IDS) out[p] = getCvInput(live, p);

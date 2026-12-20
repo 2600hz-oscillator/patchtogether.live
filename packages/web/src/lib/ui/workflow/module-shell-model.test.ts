@@ -50,6 +50,7 @@ import {
   type ShellView,
 } from './module-shell-model';
 import { curatedFace, type FaceDefLike } from './curated-face';
+import { VIDEO_AREA_HEIGHT } from '$lib/graph/channel-columns';
 import type { Tier } from '$lib/ui/canvas/lod';
 
 describe('cableTypeForDef / spineCableVar — spine = the module domain hue', () => {
@@ -132,9 +133,9 @@ describe('SHELL_TILE_W / SHELL_TILE_H_SLOT — the RACKLINE tile geometry (CSS/T
   it('SHELL_VIDEO_ZONE_TILE_INSET_Y nudges a video tile fully inside the video area', () => {
     // A positive inset (so the tile top clears the zone's dashed border + VIDEO
     // label at COLUMN_BASELINE_Y), with room for the fixed-slot tile inside the
-    // 540px video area (inset + slot height stays well under the zone height).
+    // video area (inset + slot height stays well under the zone height).
     expect(SHELL_VIDEO_ZONE_TILE_INSET_Y).toBeGreaterThan(0);
-    expect(SHELL_VIDEO_ZONE_TILE_INSET_Y + SHELL_TILE_H_SLOT).toBeLessThan(540);
+    expect(SHELL_VIDEO_ZONE_TILE_INSET_Y + SHELL_TILE_H_SLOT).toBeLessThan(VIDEO_AREA_HEIGHT);
   });
 });
 
