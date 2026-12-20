@@ -284,6 +284,10 @@ test('@trails a simulated touch reaches x1 and opens a real VCA → audible RMS'
 // sends the real 0xFA the device sends "every time the playhead restarts from
 // the beginning of the track".
 
+/** Axis messages that show playback is really streaming: more than two
+ *  bursts' worth (each 30 ms burst glides 4 steps on two axes, 8 values). */
+const STREAMING_MIN_AXIS_MESSAGES = 20;
+
 /** How many loop repetitions the test announces. Small enough to stay fast,
  *  more than two so an off-by-one cannot pass. */
 const LOOP_REPS = 4;
@@ -426,8 +430,28 @@ test('@trails a looping gesture strikes the gate ONCE PER REPETITION → audible
   //     120 ms activity timeout, so pinning it would be asserting on the test
   //     rig's timer rather than on the module. The DELTA below is measured
   //     inside a single page call, so no round trip can land in it.
+  //
+  //     ⚠ WAIT FOR THE STREAM, THEN READ IT. The audible window above exits as
+  //     soon as the rms floor is reached, so how much playback has happened by
+  //     now is a matter of time, not of the module: each 30 ms burst glides 4
+  //     steps on two axes (8 axis values), and on CI run 50665233274 (a fast
+  //     shard) this read 16 — two bursts' worth. Waiting in the page for the count is
+  //     waiting for the premise ("it really is streaming") as observable state.
+  await page.waitForFunction(
+    ({ id, min }) => {
+      const w = globalThis as unknown as {
+        __engine?: () => { read: (n: unknown, k: string) => unknown } | null;
+        __patch: { nodes: Record<string, unknown> };
+      };
+      const node = w.__patch.nodes[id];
+      const st = node ? (w.__engine?.()?.read(node, 'state') as { axisMessages?: number } | null) : null;
+      return (st?.axisMessages ?? 0) > min;
+    },
+    { id: 'tr', min: STREAMING_MIN_AXIS_MESSAGES },
+    { timeout: AUDIBLE_CAP_MS },
+  );
   const streaming = await trailsState(page, 'tr');
-  expect(streaming?.axisMessages, 'the gesture really is streaming').toBeGreaterThan(20);
+  expect(streaming?.axisMessages, 'the gesture really is streaming').toBeGreaterThan(STREAMING_MIN_AXIS_MESSAGES);
   expect(streaming?.loopRestarts, 'no repetition has been announced yet').toBe(0);
 
   // (5) Now the device announces each repetition, as it does on hardware.
