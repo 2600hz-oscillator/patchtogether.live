@@ -17,7 +17,15 @@
 // Param changes land at the exact strike sample indexes (deterministic;
 // the strike latches burst geometry + reseeds the noise, so each hit is
 // bit-identical per render). Signature output captured: `audio_out` (the
-// module's ONE mono output).
+// module's mono output).
+//
+// ⚠ THIS PROFILE IS THE FIRST CLAP'S SOUND, AND IT IS LEFT AS IT WAS ON
+// PURPOSE. It renders only the first clap's params through the pure core. The
+// clap has since grown more layers, a bus and a stereo pair (pinned in
+// `range.test.ts` beside this file); every one of those is off at its default.
+// So this .f32 not moving across that rework is the ART half of "a rack saved
+// with the first clap sounds the same". If a change to the clap moves it, an
+// old rack changed too.
 //
 // The .sha pin covers the worklet entry AND every lib the per-sample math
 // flows through (clap-dsp + its dsp-utils / oversample imports), so a
@@ -109,6 +117,9 @@ describe('ART clap / audio profile (3-strike TONE/TAIL corner train)', () => {
       'lib/clap-dsp.ts',
       'lib/dsp-utils.ts',
       'lib/oversample.ts',
+      // The reworked core builds its bus filters from this lib. They are
+      // bypassed at the settings this profile renders, but it is on the path.
+      'lib/rbj-biquad.ts',
     );
     await pinAll('clap', srcSha, renderProfile());
   });

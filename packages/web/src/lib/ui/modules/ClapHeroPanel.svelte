@@ -3,15 +3,19 @@
   // against the ROOM tail on one time axis.
   //
   // ⚠ NOT A TRACE. Every point comes from `clap-face-model`, which computes the
-  // two envelopes through the WORKLET'S OWN control laws (`clapSpreadMs` /
-  // `clapPulseCount` / `clapTailMs`) off the LIVE param values — so the picture
-  // says what the voice WILL do before anything has struck it, which is what a
-  // `scope` glyph on a silent drum cannot do.
+  // two envelopes through the WORKLET'S OWN control laws off the LIVE param
+  // values — so the picture says what the voice WILL do before anything has
+  // struck it, which is what a `scope` glyph on a silent drum cannot do.
   //
-  // ⚠ THE POINT OF THE PICTURE is WHERE the room starts: it fires at the LAST
-  // onset, (PULSES − 1) × SPREAD after the strike, NOT at the strike — so at
-  // low SNAP this voice has a hard silent pre-delay that no control on the
-  // panel is named after.
+  // WHAT IT SHOWS, control by control:
+  //   PULSES / SPREAD — how many spikes, and how far apart.
+  //   DECAY           — how far each spike falls before the next.
+  //   BUILD           — the spikes' heights, first to last.
+  //   TAIL / GATE     — the room curve's length and its shape (a natural fade,
+  //                     or held then cut).
+  //   EARLY           — where the room curve starts (the dotted orange line).
+  //   SNAP            — the height of the spikes against the room.
+  // It does NOT show LOOSE (different on every hit) or incoming CV.
   //
   // ⚠ THIS PANEL EMITS NO `control-<paramId>` TESTID (shell-cells rule 1). Its
   // one writable affordance is the plot WINDOW, which is PRIVATE VIEW STATE
@@ -73,7 +77,7 @@
     viewBox="0 0 {PLOT_W} {PLOT_H}"
     preserveAspectRatio="none"
     role="img"
-    aria-label="the burst train and the room tail over the first {windowMs} ms after the strike"
+    aria-label="the hands and the room tail over the first {windowMs} ms after the hit"
   >
     {#each ticks as t (t.x)}
       <line class="grid" x1={t.x * PLOT_W} x2={t.x * PLOT_W} y1="0" y2={PLOT_H} />
@@ -114,16 +118,16 @@
       type="button"
       class="win"
       data-testid="clap-graph-window"
-      title="Plot window — flip to {windowMs === WINDOWS_MS[0]
+      title="Show the first {windowMs === WINDOWS_MS[0]
         ? WINDOWS_MS[1]
-        : WINDOWS_MS[0]} ms (a long room outruns the short view). Your screen only: this is not shared or saved."
+        : WINDOWS_MS[0]} ms instead. Use the long view for long tails. This only changes your screen: it is not shared or saved."
       onclick={() => (windowMs = windowMs === WINDOWS_MS[0] ? WINDOWS_MS[1] : WINDOWS_MS[0])}
     >{windowMs} ms</button>
   </div>
 
   <div class="key">
     <span class="k-burst">burst · the hands</span>
-    <span class="k-room">room · fires at the last onset</span>
+    <span class="k-room">room · the tail</span>
   </div>
 </div>
 

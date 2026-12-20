@@ -437,13 +437,28 @@ describe('the live faces', () => {
     expect(rows.every((r) => r.bands.length === 1)).toBe(true);
   });
 
-  it('clap and drummergirl collapse to ONE row each', () => {
-    for (const type of ['clap', 'drummergirl']) {
-      const { bands, def } = liveBands(type);
-      const rows = dockRowPlan(bands, def);
-      expect(rows, `${type}`).toHaveLength(1);
-      expect(rows[0].controls, `${type}`).toBeLessThanOrEqual(DOCK_ROW_MAX_CONTROLS);
-    }
+  it('drummergirl collapses to ONE row', () => {
+    // ⚠ THIS USED TO SAY "clap and drummergirl". The clap was a nine-param
+    // face then; its rework made it a twenty-six-param one, and it now has its
+    // own case below. drummergirl is unchanged.
+    const { bands, def } = liveBands('drummergirl');
+    const rows = dockRowPlan(bands, def);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].controls).toBeLessThanOrEqual(DOCK_ROW_MAX_CONTROLS);
+  });
+
+  it('clap packs its five bands into three rows: two layers, then room with drive, then dynamics alone', () => {
+    const { bands, def } = liveBands('clap');
+    expect(bands.map((b) => b.id)).toEqual(['burst', 'noise', 'room', 'drive', 'dynamics']);
+    const rows = dockRowPlan(bands, def);
+    expect(rows.map((r) => r.bands.map((b) => b.id))).toEqual([
+      ['burst', 'noise'],
+      ['room', 'drive'],
+      // Six controls in two clusters: a third band would not fit beside it.
+      ['dynamics'],
+    ]);
+    expect(rows.map((r) => r.controls)).toEqual([9, 9, 6]);
+    for (const r of rows) expect(r.controls).toBeLessThanOrEqual(DOCK_ROW_MAX_CONTROLS);
   });
 
   it("dx7's panel bands stay solo — a 560px operator detail never shares a row", () => {

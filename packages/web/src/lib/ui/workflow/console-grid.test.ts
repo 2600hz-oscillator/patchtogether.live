@@ -132,6 +132,14 @@ describe('console grid — which SHIPPED bands it claims (derived membership)', 
       // The Crutchfield tab stacks two groups of four physical controls.
       // Its four-column grid was reviewed with the new mode's face capture.
       'backdraft/crutchfield=4',
+      // The clap's `dynamics` band is the kick's, on purpose: two clusters of
+      // three, `transient · glue` over `level · stereo · ceiling`, and column
+      // j is the same KIND of thing in both rows (the first stage of the
+      // group, then the second, then the third). It joined with the clap
+      // rework, which re-captures the clap's dock baseline anyway (the face
+      // went from nine params to twenty-six), so no baseline moves for this
+      // reason alone.
+      'clap/dynamics=3',
       // ⚠ THE SECOND BAND CLUSTERED PURELY TO FIT THE CAPTURE BOX, and it is
       // the moog960 argument one entry down applied to a WIDER cell. es9's
       // eight OUT-JACK class switches are SEGMENTED cells painting FOUR option
@@ -310,6 +318,9 @@ describe('console grid — which SHIPPED bands it claims (derived membership)', 
     expect(singles.sort(), 'the roster must still contain single-console-band faces').toEqual([
       // Crutchfield is Backdraft's only console band; other tabs keep their own layout.
       'backdraft',
+      // `dynamics` is the clap's only clustered band; the other four are flat
+      // rows. One console band has nothing to align against.
+      'clap',
       'kickdrum',
       // kria's `track` is its only console band — `transport` and `scale` carry
       // no clusters at all — so the FACE-WIDE ruler must not engage. Same
