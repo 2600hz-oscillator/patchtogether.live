@@ -28,12 +28,10 @@
 
 <h2>Multi-user model</h2>
 <p>
-  Authoring runs over a Yjs doc accessed through SyncedStore (the patch graph). A
-  <a href="https://hocuspocus.dev">Hocuspocus</a> server on Fly.io brokers updates between
-  rackspace participants and persists snapshots to Neon Postgres. Auth is Clerk; an HMAC-derived
-  invite code (<code>/r/[id]?invite=...</code>) lets anonymous users join without an account. Cap:
-  4 concurrent users per rackspace (1 owner + 3 others); the 5th visitor gets a <code>/full</code>
-  page. Anonymous edits persist in the shared graph the same as any signed-in user's.
+  The patch is a Yjs document. A rack is private to your browser until you share it: File →
+  Share rack makes a link, and anyone who opens the link joins the same rack. There are no
+  accounts and nobody signs in. Browsers that share a rack talk to each other directly over
+  WebRTC. Up to 4 people edit together; anyone after that watches until a seat frees up.
 </p>
 
 <h2>Domains</h2>

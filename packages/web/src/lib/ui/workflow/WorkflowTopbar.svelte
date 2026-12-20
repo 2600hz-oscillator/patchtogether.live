@@ -528,8 +528,8 @@
         </div>
 
         <!-- No sign-in / account row: racks are shared by link and nobody
-             signs in (owner direction 2026-12-19). The /dashboard and /sign-in
-             pages still exist; nothing in the app links to them. -->
+             signs in (owner direction 2026-12-19). The login service and its
+             pages are gone too. -->
 
         <!-- DANGER ZONE, visually separated. Clear is the one
              DESTRUCTIVE action in this menu, so it deliberately does NOT sit

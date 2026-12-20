@@ -116,8 +116,9 @@ test.describe('landing routing', () => {
       // BETA_GATE_PASS) this is a redirect/200 and we skip the negative half —
       // the deterministic isBetaGatePublic unit test guards the carve-out
       // there. maxRedirects:0 so we read the RAW gate status, not the
-      // post-redirect sign-in page.
-      const gated = await anon.get('/dashboard', { maxRedirects: 0 });
+      // followed response. (`/rack` is the probe: a real page on every tier.
+      // It used to be /dashboard, which no longer exists.)
+      const gated = await anon.get('/rack', { maxRedirects: 0 });
       if (gated.status() === 401) {
         // Gate active → the `/` 200 above is a genuine carve-out, not gate-off.
         expect(
