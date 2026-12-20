@@ -27,6 +27,7 @@ import {
   requestHandleReadPermission,
   type StoredFileHandle,
 } from '$lib/video/video-file-store';
+import { mayDropReplacedVideoFile } from '$lib/graph/video-looks-store';
 import {
   registerVideoExport,
   unregisterVideoExport,
@@ -190,8 +191,12 @@ const registry = createNodeVarispeedRegistry<HTMLElement>({
     writeFileMeta(nodeId, meta) {
       // Drop a stale remembered handle in THIS browser's IDB when the id
       // changes (a fresh pick); a reload reuses the same id, so no churn there.
+      //
+      // ⚠ NOT WHEN A SAVED VIDEO LOOK STILL NAMES IT. "Replaced" is not
+      // "unused" any more: scene 1's look can want this exact file back when
+      // its scene is launched, and the bytes live nowhere else.
       const prevId = (patch.nodes[nodeId]?.data as VarispeedData | undefined)?.fileMeta?.handleId;
-      if (prevId && prevId !== meta.handleId) void deleteVideoFileHandle(prevId);
+      if (mayDropReplacedVideoFile(prevId, meta.handleId)) void deleteVideoFileHandle(prevId);
       ydoc.transact(() => {
         const t = patch.nodes[nodeId];
         if (!t) return;

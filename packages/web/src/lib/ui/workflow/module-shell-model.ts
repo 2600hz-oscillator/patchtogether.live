@@ -64,7 +64,7 @@ export const SHELL_TILE_H = SHELL_TILE_H_SLOT;
  * tile anchored flush at the baseline puts its top jack-rail on the dashed line
  * and collides with the lane-number badges just above it. Nudging the tile down
  * by this inset clears the label + border with room to spare (the fixed slot is
- * SHELL_TILE_H_SLOT = 180, and 48 + 180 << the 540px video area). Applied ONLY in
+ * SHELL_TILE_H_SLOT = 180, far less than the video area's height). Applied ONLY in
  * the Canvas render override under the preview — the pure `videoZoneSlotPos`
  * default (used by the persisted spawn geometry) is UNCHANGED, so preview-OFF is
  * byte-identical and no Y.Doc position moves. */
@@ -72,8 +72,8 @@ export const SHELL_TILE_H = SHELL_TILE_H_SLOT;
 // land on the zone's own dashed border with its jack rail in the lane badges
 // above — but 48 is not a multiple of RACK_UNIT, so a tile placed with it could
 // never be locked without moving. A full 1u is grid-aligned by construction AND
-// gives MORE clearance than the number it replaces; the zone is 3u tall, so a
-// 1u tile still sits with a full 1u of room below it.
+// gives MORE clearance than the number it replaces; the zone is 6u tall, so a
+// 1u tile still sits with four more units of room below it.
 export const SHELL_VIDEO_ZONE_TILE_INSET_Y = RACK_UNIT;
 
 /** The minimal def shape the shell/placeholder model reads. */

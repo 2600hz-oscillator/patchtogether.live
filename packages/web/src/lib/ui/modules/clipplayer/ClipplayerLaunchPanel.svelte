@@ -29,7 +29,9 @@
   // affordance here writes `node.data`, not a ParamDef.
 
   import { patch } from '$lib/graph/store';
-  import { nodeVersion } from '$lib/graph/node-versions.svelte';
+  import { nodeVersion, nodesStructuralVersion } from '$lib/graph/node-versions.svelte';
+  import { readVideoPlaying } from '$lib/audio/modules/clip-video';
+  import { videoCellView, videoLookWatchIds } from '$lib/graph/video-looks-store';
   import type { ModuleNode } from '$lib/graph/types';
   import {
     CLIP_LANES,
@@ -62,6 +64,8 @@
   } from './clipplayer-face-selection.svelte';
   import { requestFaceTab } from '$lib/ui/workflow/face-tab-request.svelte';
   import ClipplayerClipMenu from './ClipplayerClipMenu.svelte';
+  import ClipplayerVideoMenu from './ClipplayerVideoMenu.svelte';
+  import { launchClipplayerVideoLook, saveClipplayerVideoLook } from './clipplayer-video-actions';
   import './_clipplayer-face.css';
 
   interface Props {
@@ -92,6 +96,85 @@
   );
 
   let menu = $state<ClipplayerMenuAt | null>(null);
+
+  // ── THE VIDEO COLUMN (purple, far right): one VIDEO CLIP per scene row. ──
+  //
+  // A video clip holds a LOOK — how every module in the purple video area was
+  // set when it was saved. Launching the scene brings its look on with the
+  // music; clicking the purple cell brings on the look alone.
+  //
+  // ⚠ THREE THINGS CAN CHANGE WHAT A CELL PAINTS, AND THE CLIP PLAYER'S OWN
+  // VERSION IS ONLY THE FIRST. The orange "changed since it was saved" dot
+  // compares the look that is ON against the live modules it names (and the
+  // controllers whose mappings it records), so it has to re-derive when one
+  // of THOSE changes; the red "!" says a module
+  // the look names is gone, so it has to re-derive when the set of modules
+  // changes. Reading those versions here is what makes the dot appear while a
+  // knob in the video area is still being turned. Only the look that is on is
+  // compared (see `videoCellView`), so a knob drag costs one compare, not eight.
+  let videoCells = $derived.by(() => {
+    void live.v;
+    void nodesStructuralVersion();
+    const on = readVideoPlaying(live.d);
+    if (on !== null) for (const id of videoLookWatchIds(nodeId, on)) void nodeVersion(id);
+    return Array.from({ length: CLIP_SLOTS }, (_, slot) => videoCellView(nodeId, slot));
+  });
+
+  /** The video cell the line under the grid is describing, or null when it is
+   *  describing a pad. View-local: it is only "what did I click last". */
+  let videoSel = $state<number | null>(null);
+  let videoMenu = $state<{ x: number; y: number; slot: number } | null>(null);
+
+  /** What the line under the grid says about a video cell. */
+  function videoHolds(slot: number): string {
+    const c = videoCells[slot];
+    if (!c || c.state === 'empty') return 'empty · double-click to save the video area here';
+    const parts = [`look · ${c.modules} ${c.modules === 1 ? 'module' : 'modules'}`];
+    if (c.missing > 0) parts.push(`${c.missing} missing`);
+    if (c.state === 'queued') parts.push('comes on at the bar line');
+    else if (c.changed) parts.push('changed since it was saved');
+    else if (c.state === 'active') parts.push('on');
+    return parts.join(' · ');
+  }
+  function videoCellTitle(slot: number): string {
+    const c = videoCells[slot];
+    if (!c || c.state === 'empty') {
+      return `Scene ${slot + 1} has no video clip. Double-click: save how the video area is set right now · Right-click: paste a copied one`;
+    }
+    return `Scene ${slot + 1} video clip (${videoHolds(slot)}). Click: bring this look on · Right-click: save video state, copy, paste, clear`;
+  }
+
+  /** CLICK = bring this look on (at the bar line; NOW or shift = right away).
+   *  On an empty cell a click only selects it: there is nothing to launch, and
+   *  making a clip is the double-click, exactly as on a pad. */
+  function onVideoClick(slot: number, ev: MouseEvent) {
+    videoSel = slot;
+    launchClipplayerVideoLook(nodeId, slot, ev.shiftKey || nowSticky);
+  }
+  /**
+   * DOUBLE-CLICK ON AN EMPTY CELL = make the video clip, filled with how the
+   * video area is set right now, and STAY ON THIS TAB.
+   *
+   * ⚠ NO `requestFaceTab` HERE, AND THAT IS THE WHOLE DIFFERENCE FROM A PAD.
+   * The owner's words: "it initializes and fills in, but we do not see the
+   * usual note grid, it just turns the video clip on but leaves us on the clip
+   * view". A look has no notes to edit; its editor IS the video area.
+   *
+   * On a cell that already holds a look the two clicks have already launched
+   * it, so there is nothing more to do — and overwriting a saved look on a
+   * double-click would be a costly slip of the hand.
+   */
+  function onVideoDblClick(slot: number) {
+    videoSel = slot;
+    if (videoCells[slot]?.state !== 'empty') return;
+    saveClipplayerVideoLook(nodeId, slot);
+  }
+  function openVideoMenu(e: MouseEvent, slot: number) {
+    e.preventDefault();
+    e.stopPropagation(); // don't also open the node's "Module actions" menu
+    videoSel = slot;
+    videoMenu = { x: e.clientX, y: e.clientY, slot };
+  }
 
   /** THE SELECTED CLIP, for the one line under the grid that names it and says
    *  what it holds. Clicking a pad selects it; the line is how you see which
@@ -150,6 +233,7 @@
   }
   function onPadClick(index: number, ev: MouseEvent) {
     const now = ev.shiftKey || nowSticky;
+    videoSel = null; // the line under the grid describes this pad again
     // CLAUSE 2 — a plain click also aims this lane's RECORD button at this pad.
     // Immediate (not inside the double-click timer) so the target moves the
     // instant you touch a pad, and separate from the editor selection so it
@@ -184,6 +268,7 @@
    * grid rather than to a blank plate.
    */
   function onPadDblClick(index: number) {
+    videoSel = null;
     cancelPadClick(index);
     ensureClipplayerClip(nodeId, index);
     clipplayerInspectClip(nodeId, index);
@@ -208,7 +293,11 @@
        colour picker used to sit in a six-row header here; they are on the
        Audio Recorder and Setup tabs now, and the header's lamp strip shows
        what is armed from this tab. -->
-  <div class="cpf-grid pads" role="grid" aria-label="clip launch grid">
+  <!-- ⚠ `with-video` ADDS TWO TRACKS TO THIS GRID ONLY: a 9 px gutter and the
+       30 px purple video column. The eight lane columns keep their numbers, so
+       a pad sits exactly where it always did and every other tab's lane grid
+       still lines up with it. -->
+  <div class="cpf-grid pads with-video" role="grid" aria-label="clip launch grid">
     <div class="line" role="row">
       <span role="presentation"></span>
       {#each lanes as l (l.lane)}
@@ -220,6 +309,13 @@
           data-testid={`clipplayer-lane-chip-${l.lane}`}>{l.lane + 1}</span
         >
       {/each}
+      <span
+        class="cpf-chip vid-chip"
+        role="columnheader"
+        aria-label="video"
+        title="Video: one video clip per scene. It holds how every module in the purple video area is set."
+        data-testid={`clipplayer-video-chip-${nodeId}`}>VID</span
+      >
     </div>
     <div class="line" role="row">
       <button
@@ -246,6 +342,7 @@
     </div>
     {#each rows as row, slot (slot)}
       {@const repeat = scenes[slot]}
+      {@const vc = videoCells[slot]!}
       <div class="line grid-row" role="row">
         <!-- SCENE LAUNCH — fire this slot across every lane that has content.
              A scene with a repeat count shows it as a small badge. -->
@@ -287,6 +384,28 @@
             >{#if pad.hasClip}<span class="clip-kind" aria-hidden="true">{pad.hasAudio ? 'A' : 'N'}</span>{/if}{#if pad.hasAuto}<span class="auto-dot" aria-hidden="true"></span>{/if}</button
           >
         {/each}
+        <!-- THE SCENE'S VIDEO CLIP. `data-video-slot`, NOT `data-clip` or
+             `data-slot`: those are a pad's, and the clip menu and many specs
+             find a pad by them. -->
+        <button
+          class="vcell {vc.state}"
+          class:selected={videoSel === slot}
+          role="gridcell"
+          aria-label={`scene ${slot + 1} video clip ${vc.state === 'empty' ? 'empty' : vc.state === 'active' ? 'on' : vc.state === 'queued' ? 'queued' : 'saved'}${
+            vc.changed ? ' (changed since it was saved)' : ''
+          }${vc.missing > 0 ? ` (${vc.missing} missing)` : ''}`}
+          title={videoCellTitle(slot)}
+          data-video-slot={slot}
+          data-state={vc.state}
+          data-modules={vc.modules}
+          data-changed={vc.changed ? '1' : undefined}
+          data-missing={vc.missing > 0 ? vc.missing : undefined}
+          data-testid={`clipplayer-video-${slot}`}
+          onclick={(e) => onVideoClick(slot, e)}
+          ondblclick={() => onVideoDblClick(slot)}
+          oncontextmenu={(e) => openVideoMenu(e, slot)}
+          >{#if vc.state !== 'empty'}<span class="clip-kind" aria-hidden="true">V</span>{/if}{#if vc.missing > 0}<span class="vwarn" aria-hidden="true">!</span>{/if}{#if vc.changed}<span class="vdot" aria-hidden="true"></span>{/if}</button
+        >
       </div>
     {/each}
     <!-- STOP sits under the grid, with stop-all in its corner. -->
@@ -314,20 +433,29 @@
   <!-- `data-selected-clip`, NOT `data-clip`: that one is a pad's, and the clip
        menu and several specs find a pad by it. -->
   <div class="selbar" data-testid={`clipplayer-selected-${nodeId}`} data-selected-clip={clipplayerSelectedClip(nodeId)}>
-    <span class="dot" style={`background:${selected.color}`} aria-hidden="true"></span>
-    <span class="where">L{selected.lane + 1}·S{selected.slot + 1}</span>
-    <em>{selected.holds}</em>
-    <span class="cpf-sp"></span>
-    <button
-      class="cpf-btn"
-      title="Open this clip on the Edit tab (double-clicking a pad does the same)"
-      data-testid={`clipplayer-edit-open-${nodeId}`}
-      onclick={() => requestFaceTab(nodeId, 'edit')}>EDIT ▸</button
-    >
+    {#if videoSel !== null}
+      <!-- A VIDEO CLIP is selected. It has no notes, so there is no EDIT
+           button: you change a look in the video area and save it again. -->
+      <span class="dot vid" aria-hidden="true"></span>
+      <span class="where" data-testid={`clipplayer-video-selected-${nodeId}`} data-video-slot={videoSel}>VID·S{videoSel + 1}</span>
+      <em>{videoHolds(videoSel)}</em>
+    {:else}
+      <span class="dot" style={`background:${selected.color}`} aria-hidden="true"></span>
+      <span class="where">L{selected.lane + 1}·S{selected.slot + 1}</span>
+      <em>{selected.holds}</em>
+      <span class="cpf-sp"></span>
+      <button
+        class="cpf-btn"
+        title="Open this clip on the Edit tab (double-clicking a pad does the same)"
+        data-testid={`clipplayer-edit-open-${nodeId}`}
+        onclick={() => requestFaceTab(nodeId, 'edit')}>EDIT ▸</button
+      >
+    {/if}
   </div>
 </div>
 
 <ClipplayerClipMenu {nodeId} at={menu} onclose={() => (menu = null)} />
+<ClipplayerVideoMenu {nodeId} at={videoMenu} onclose={() => (videoMenu = null)} />
 
 <style>
   .launch {
@@ -398,6 +526,9 @@
     height: 8px;
     border-radius: 2px;
     flex: none;
+  }
+  .selbar .dot.vid {
+    background: #b57bff;
   }
   .selbar em {
     font-style: normal;
@@ -489,5 +620,96 @@
     height: 4px;
     border-radius: 50%;
     background: #4dd6c1;
+  }
+
+  /* ── THE VIDEO COLUMN ───────────────────────────────────────────────────
+     Two more tracks on the launch grid: a 9 px gutter that sets video apart
+     from the eight lanes, then the 30 px column. The lane tracks are the
+     shared `.cpf-grid` numbers, untouched, so no pad moves.
+
+     ⚠ THE ROWS ARE `display: contents`, SO PLACEMENT HAS TO BE SPELLED OUT.
+     The mute and stop rows have no video cell: without the first rule below,
+     the next row's first button would flow into their two empty tracks and
+     every row after it would be shifted. Pinning each row's first child to
+     column 1 starts every row on a fresh line whatever the row before held. */
+  .pads.with-video {
+    grid-template-columns: 35px repeat(8, 28px) 9px 30px;
+  }
+  .pads.with-video .line > :first-child {
+    grid-column-start: 1;
+  }
+  .vid-chip,
+  .vcell {
+    grid-column: 11;
+  }
+  .vid-chip {
+    background: #b57bff;
+    font-size: 8px;
+    letter-spacing: 0.04em;
+  }
+  /* A video cell. EMPTY is a dashed outline: a place a look can go. */
+  .vcell {
+    position: relative;
+    width: 30px;
+    height: 28px;
+    padding: 0;
+    border-radius: 3px;
+    border: 1px dashed rgb(181 123 255 / 0.4);
+    background: transparent;
+    cursor: pointer;
+  }
+  .vcell:hover {
+    border-color: #b57bff;
+  }
+  /* HOLDS A LOOK. */
+  .vcell.look {
+    background: rgb(181 123 255 / 0.34);
+    border: 1px solid rgb(181 123 255 / 0.75);
+  }
+  /* WAITING FOR THE BAR LINE — the pads' own blink, so "a change is coming"
+     looks the same in every column. */
+  .vcell.queued {
+    background: rgb(181 123 255 / 0.55);
+    border: 1px solid #fff;
+    animation: clipplayer-pad-blink 0.5s steps(2, end) infinite;
+  }
+  /* THE LOOK THAT IS ON. */
+  .vcell.active {
+    background: #b57bff;
+    border: 1px solid #fff;
+  }
+  .vcell.active .clip-kind {
+    color: #1a0b2c;
+    font-weight: 700;
+  }
+  .vcell.selected {
+    box-shadow: inset 0 0 0 1px #eee;
+  }
+  /* CHANGED SINCE IT WAS SAVED — the look is on and something in the video
+     area was moved after. Orange, bottom right. */
+  .vdot {
+    position: absolute;
+    right: 3px;
+    bottom: 3px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #ffb347;
+    box-shadow: 0 0 0 1px #1a0b2c;
+  }
+  /* A MODULE THE LOOK NAMES IS GONE. */
+  .vwarn {
+    position: absolute;
+    right: 2px;
+    top: 1px;
+    font: 700 8px monospace;
+    color: #ff6b5e;
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .vcell.queued {
+      animation: none;
+      opacity: 0.7;
+    }
   }
 </style>

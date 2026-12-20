@@ -88,6 +88,7 @@
     type ModuleBoxLike,
     type ViewportMetrics,
   } from '$lib/graph/channel-columns';
+  import { setVideoLookPositionSource, videoLookFileRefs } from '$lib/graph/video-looks-store';
   import { setControlColor, setNodeLocked, setNodeParam } from '$lib/graph/mutate';
   import { snapPositionToGrid, findFreeRackSlot, RACK_UNIT, type RackRect } from '$lib/ui/rack-grid';
   import { resolveControlColor } from '$lib/graph/control-color';
@@ -131,6 +132,7 @@
     buildPerformanceZip,
     describeSkippedMedia,
     parsePerformanceZip,
+    MAX_VIDEO_BYTES,
     type PerformanceMedia,
     type PerformanceZipBundle,
   } from '$lib/graph/performance-zip';
@@ -152,7 +154,8 @@
     listOccupied,
   } from '$lib/graph/preset-slot-store';
   import { resolveAllVideoExports } from '$lib/video/video-export-registry';
-  import { putVideoFileBlob } from '$lib/video/video-file-store';
+  import { getVideoFileHandle, putVideoFileBlob } from '$lib/video/video-file-store';
+  import { collectLookOnlyVideoMedia } from '$lib/graph/video-looks-export';
   import {
     exportBindings as exportMidiBindings,
     importBindings as importMidiBindings,
@@ -445,7 +448,9 @@
   } from '$lib/graph/workflow-pins';
   import DropPatchModal from '$lib/ui/patch-drop/DropPatchModal.svelte';
   import { pickDropTarget, type DropRect } from '$lib/ui/patch-drop/drop-target';
-  import { buildDropPlan, dropEdgeKey, type DropDefLike, type DropEdge } from '$lib/ui/patch-drop/drop-plan';
+  import { buildDropPlan,
+    startDirection, dropEdgeKey, type DropDefLike,
+    type DropDirection, type DropEdge } from '$lib/ui/patch-drop/drop-plan';
   import { removePatchNodeBridging, mutateNode } from '$lib/graph/mutate';
   import { planDeleteBridge } from '$lib/graph/delete-bridge';
   import DetachedDisplay from '$lib/ui/modules/DetachedDisplay.svelte';
@@ -2319,8 +2324,9 @@
   //  * '1'..'8' → center that channel column horizontally in the viewport with
   //    its BASELINE (where the number sits) at the viewport BOTTOM. Numbers
   //    beyond the active column count (COLUMN_COUNT) are ignored.
-  //  * 'v'/'V'  → snap the video zone's LOWER-LEFT corner to the viewport's
-  //    LOWER-LEFT corner.
+  //  * 'v'/'V'  → snap the video zone's TOP-LEFT corner to the viewport's
+  //    TOP-LEFT corner (the zone is taller than a laptop screen, and the
+  //    default output row is at its top).
   // Inert while typing (isTypingTarget: input/textarea/select/contenteditable —
   // so a card control's number entry is never hijacked) and under any modifier.
   // The pure translate math lives in channel-columns (laneCenterViewport /
@@ -4222,6 +4228,18 @@
         slot,
       };
     });
+    // VIDEO LOOKS: a saved look can name a video file that no module holds
+    // right now (scene 2 plays clip B; scene 1's look still wants clip A back).
+    // Those bytes are only in this browser's file store, so they ride the
+    // bundle too, under the id the look names. The load side already seeds
+    // every 'video' entry by its id, so nothing changes there.
+    const lookMedia = await collectLookOnlyVideoMedia(
+      videoLookFileRefs(),
+      new Set(media.map((m) => m.handleId)),
+      async (id) => (await (await getVideoFileHandle(id))?.getFile()) ?? null,
+      MAX_VIDEO_BYTES,
+    );
+    media.push(...lookMedia.media);
     // TWOTRACKS reel tapes: worklet-owned PCM that can't ride the envelope.
     // Dump each reel out-of-band as 'audio' media keyed `<nodeId>:<reel>`.
     media.push(...(await collectTwotracksTapes()));
@@ -4234,6 +4252,14 @@
       const n = clipTakes.missing.length;
       error = `Saved, but ${n} recorded clip take${n === 1 ? "'s audio is" : "s' audio is"} not in this browser's media store and could not ride the bundle`;
       trace(`export performance: ${n} clip take(s) had no local media: ${clipTakes.missing.join(', ')}`);
+    }
+    if (lookMedia.missing.length > 0) {
+      // Said out loud for the same reason as the clip takes above: a rack that
+      // loads with a scene's video missing must not be a surprise.
+      const n = lookMedia.missing.length;
+      const said = `${n} video file${n === 1 ? '' : 's'} that only a saved video look uses ${n === 1 ? 'is' : 'are'} not in this browser and could not be saved with the rack`;
+      error = clipTakes.missing.length > 0 ? `${error}; ${said}` : `Saved, but ${said}`;
+      trace(`export performance: ${n} look-only video file(s) had no local bytes: ${lookMedia.missing.join(', ')}`);
     }
     return { bundle, media, savedAt: Date.now() };
   }
@@ -5747,8 +5773,21 @@
     return false;
   }
 
+  /** Which way the patch bay opens for this drop — see `startDirection`
+   *  (drop-plan.ts) for the owner ruling. Decided ONCE, when the bay opens: a
+   *  commit changes the graph, and a start direction that re-derived from it
+   *  could turn the bay around under the user mid-session. */
+  function dropStartDirection(droppedId: string, ontoId: string): DropDirection {
+    const a = dropDefOf(droppedId);
+    const b = dropDefOf(ontoId);
+    if (!a || !b) return 'downstream';
+    return startDirection({ nodeId: droppedId, def: a }, { nodeId: ontoId, def: b }, 'downstream', {
+      adoption: liveAdoption(),
+    });
+  }
+
   /** The open drop-patch modal, or null. */
-  let patchDrop = $state<{ droppedId: string; ontoId: string } | null>(null);
+  let patchDrop = $state<{ droppedId: string; ontoId: string; direction: DropDirection } | null>(null);
 
   /** ⚠ THE ONE DEFINITION OF "the drop modal is open" — the fully RESOLVED
    *  subject, or null. Everything that renders the modal, and everything that
@@ -5773,7 +5812,7 @@
     const droppedDef = dropDefOf(s.droppedId);
     const ontoDef = dropDefOf(s.ontoId);
     if (!droppedDef || !ontoDef) return null;
-    return { droppedId: s.droppedId, ontoId: s.ontoId, droppedDef, ontoDef };
+    return { droppedId: s.droppedId, ontoId: s.ontoId, direction: s.direction, droppedDef, ontoDef };
   });
 
   /** Defs `findRepair` may search when a row is refused. The LIVE registry, so
@@ -5869,7 +5908,11 @@
       // short-circuit, so without a real position change xyflow's internal
       // store would keep the card at the drop point.
       writeMovedPositions([{ ...n, position: { x: cardDrop.restoreTo.x, y: cardDrop.restoreTo.y } }]);
-      patchDrop = { droppedId: cardDrop.droppedId, ontoId: cardDrop.ontoId };
+      patchDrop = {
+        droppedId: cardDrop.droppedId,
+        ontoId: cardDrop.ontoId,
+        direction: dropStartDirection(cardDrop.droppedId, cardDrop.ontoId),
+      };
       return;
     }
 
@@ -6015,6 +6058,15 @@
     if (!n) return null;
     return getNodePosition(ydoc, currentUserId, nodeId, { x: n.position.x, y: n.position.y });
   }
+
+  // VIDEO LOOKS: "which modules are in the purple video area" is decided by
+  // where each module sits ON THIS SCREEN at the moment somebody saves a look,
+  // so the look model asks the canvas (which knows about per-person layouts)
+  // instead of reading `node.position` on its own.
+  onMount(() => {
+    setVideoLookPositionSource(currentNodePosition);
+    return () => setVideoLookPositionSource(null);
+  });
 
   /** Write a node's position through the SAME dual-path as handleNodeDragStop:
    *  per-user layout map in multiplayer, shared node.position single-user. */
@@ -9488,7 +9540,7 @@
               label: patchDropLabel(dropModal.ontoId),
             }}
             adoption={liveAdoption()}
-            direction="downstream"
+            direction={dropModal.direction}
             live
             repairCandidates={patchDropRepairCandidates}
             committed={patchDropCommitted}

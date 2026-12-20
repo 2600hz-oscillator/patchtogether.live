@@ -21,6 +21,8 @@
 
 import { patch, ydoc } from '$lib/graph/store';
 import { clipUndoTransact } from '$lib/control/clip-undo';
+import { getActiveEngine } from '$lib/audio/engine-ref';
+import { recallQueuedVideoLook } from '$lib/graph/video-looks-store';
 import {
   CLIP_LANES,
   SCENE_STRIDE,
@@ -336,6 +338,12 @@ export function launchClipplayerScene(nodeId: string, slot: number, immediate = 
   writeClipplayerData(nodeId, (d) => {
     applySceneLaunchWrite(d, slot, immediate);
   });
+  // The scene's VIDEO LOOK was queued together with the lanes. The clip engine
+  // is what brings a queued look on, and there is no engine until sound is
+  // switched on. Clips can wait for that; a look is picture, not sound, so it
+  // comes on here instead — the same rule the purple cell follows
+  // (`launchClipplayerVideoLook`).
+  if (!getActiveEngine()) recallQueuedVideoLook(nodeId);
 }
 
 /** Stop every lane (the panic button). */

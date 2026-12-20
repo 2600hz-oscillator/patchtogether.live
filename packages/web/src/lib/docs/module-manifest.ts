@@ -1535,6 +1535,9 @@ export function buildModuleManifest(
       // CLIPPLAYER launch-quantization helper (Deluge next-loop-boundary math) —
       // not a ModuleDef (the def lives in clipplayer.ts).
       if (file === 'clip-launch-quantize.ts') return false;
+      // CLIPPLAYER video-clip column model (which scene holds a look, which
+      // look is queued / on) — not a ModuleDef (the def lives in clipplayer.ts).
+      if (file === 'clip-video.ts') return false;
       // CLIPPLAYER per-clip automation helpers (record model, controller,
       // engine cores, render state) — not ModuleDefs (the def lives in
       // clipplayer.ts; automation is per-clip sibling DATA, not a module).

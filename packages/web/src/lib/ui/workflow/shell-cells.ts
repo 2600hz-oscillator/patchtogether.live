@@ -267,11 +267,17 @@ import { readSurfaceData, setSurfaceLocked } from '$lib/graph/control-surface';
 import { outToLaunchConnect } from '$lib/ui/modules/out-to-launch-cell-actions';
 import { timelordeFaceTap } from '$lib/ui/modules/timelorde/face-tap';
 
-/** ONE WIDTH FOR ALL FIVE CLIP PLAYER TABS: the lane grid's own width, a 35 px
- *  label column and eight 28 px lanes with 3 px gaps (`.cpf-grid`,
- *  _clipplayer-face.css). Every panel declares it, so the faceplate does not
- *  change width when the tab changes. */
-const CLIPPLAYER_TAB_W = 35 + 8 * 28 + 8 * 3;
+/** ONE WIDTH FOR ALL FIVE CLIP PLAYER TABS: the LAUNCH grid's own width. That
+ *  is the lane grid every tab shares — a 35 px label column and eight 28 px
+ *  lanes with 3 px gaps (`.cpf-grid`, _clipplayer-face.css) — plus the two
+ *  tracks only the launch grid has: a 9 px gutter and the 30 px purple VIDEO
+ *  column (`.pads.with-video`, ClipplayerLaunchPanel.svelte). Every panel
+ *  declares it, so the faceplate does not change width when the tab changes;
+ *  on the other four tabs the lane grid keeps its own width and its columns
+ *  still line up with the pads. */
+const CLIPPLAYER_LANE_GRID_W = 35 + 8 * 28 + 8 * 3;
+const CLIPPLAYER_VIDEO_COLUMN_W = 3 + 9 + 3 + 30;
+const CLIPPLAYER_TAB_W = CLIPPLAYER_LANE_GRID_W + CLIPPLAYER_VIDEO_COLUMN_W;
 import {
   WAVESCULPT_WAV_ACCEPT,
   loadWavesculptPreset,

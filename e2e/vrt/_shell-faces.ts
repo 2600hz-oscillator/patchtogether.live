@@ -8170,7 +8170,7 @@ async function spawnVideoZoneMember(page: Page, type: string): Promise<string> {
       __spawnFromPalette: (t: string) => void;
     };
     // Inside the purple VIDEO ZONE: the band starts at the channel-lane
-    // baseline (COLUMN_BASELINE_Y = 4320) and is VIDEO_AREA_HEIGHT (3u = 540)
+    // baseline (COLUMN_BASELINE_Y = 4320) and is VIDEO_AREA_HEIGHT (6u = 1080)
     // tall, spanning columns 1..8 from COLUMN_ORIGIN_X. A point comfortably
     // inside it, since the drop hit-test is 2-D.
     w.__setSpawnFlowPos({ x: 200, y: 4560 });
