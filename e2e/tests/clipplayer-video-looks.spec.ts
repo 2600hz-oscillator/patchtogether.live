@@ -510,6 +510,25 @@ async function ownerFlow(page: Page, clip: Locator, mods: ModCase[]): Promise<vo
   await expect(cell(clip, 1)).toHaveAttribute('data-state', 'active');
 }
 
+// ── THE THREE TESTS RUN ONE AFTER ANOTHER, NOT SIDE BY SIDE ────────────────
+//
+// Same reason, same fix as the heavy sweep in io-spec-consistency.spec.ts.
+// Each test here is about 190 clicks and reads on a rack that is drawing video
+// modules, and on CI that drawing is done by the software renderer. The suite
+// runs four workers, so left alone these three start together and take the
+// renderer from each other.
+//
+// MEASURED, same code both times (CI runs 50623754665 and 50630234601, e2e
+// shard 2): on an ordinary runner the two engine tests took 102 s and 99 s.
+// On a slow runner, where the whole shard took 1.6 times as long, they took
+// 220 s and 235 s: 2.2 times as long, so they slowed down more than the shard
+// did, against a 270 s limit. They passed, with 35 s to spare.
+//
+// `mode: 'default'`, not `'serial'`: in order in one worker, and a failure in
+// one does not skip the others. This changes when they run. No limit was
+// raised.
+test.describe.configure({ mode: 'default' });
+
 test.describe('video scene clips — before sound is switched on', () => {
   test('BACKDRAFT and LINES: save scene 1, copy, paste to scene 2, tweak, save again, and each scene brings its own look back', async ({
     page,
