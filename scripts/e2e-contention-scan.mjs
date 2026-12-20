@@ -80,26 +80,46 @@ export const MEDIA_MARKERS = [
 // spec (or add the helper here) — same rule as the media note above.
 export const AUDIO_MARKERS = ['readScopePeakOverWindow', 'ch1_last_sample'];
 
+// ── WHAT COUNTS AS 'render' ─────────────────────────────────────────────────
+// A spec that boots many WebGL faces under SwiftShader in one page: the
+// SCREEN on/off render sweep, the face parity sweep, and TOYBOX's full console.
+// SwiftShader renders on the CPU with several threads, so two of these on one
+// 4-worker shard fight for the same cores, and they slow far more than the
+// DOM specs around them when the runner is busy.
+//
+// Measured, e2e shard 2, CI runs 50596067038 (green) and 50606821916 (red):
+// face-screen-render-2 and face-toybox shared the shard in both. On the red
+// run ordinary tests were 1.07x-1.17x slower than on the green one, but the
+// three render-sweep batches took 1.5x-2.3x longer (246-291 s -> 378-640 s),
+// and batch 6 failed at its 630 s budget (7 subjects x 90 s).
+//
+// Markers are the two shared suite seams the sweep specs call, plus an
+// explicit token for a heavy spec with no shared seam (face-toybox names it in
+// a comment). Name the token in any new spec of this shape.
+export const RENDER_MARKERS = ['registerFaceScreenRenderTests', 'registerFacesParityTests', 'E2E_CONTENTION_RENDER'];
+
 /**
  * Scan a directory of Playwright specs and classify each into a contention
- * class: 'media' or 'audio' today; the shape leaves room for more.
+ * class: 'media', 'audio' or 'render'.
  *
- * A file joins ONE class. Where both match, 'media' wins: the fake capture
- * device / decoder-thread fight is the class that reddened a required lane
- * 3/3, its spread must stay stable, and a media spec's audio graph is spread
- * anyway by the media round-robin itself.
+ * A file joins ONE class, in that order of precedence. Where media and audio
+ * both match, 'media' wins: the fake capture device / decoder-thread fight is
+ * the class that reddened a required lane 3/3, its spread must stay stable,
+ * and a media spec's audio graph is spread anyway by the media round-robin
+ * itself. 'render' comes last so it never takes a spec out of either.
  *
  * @param {string} dir absolute path to the spec directory
- * @returns {Record<string, 'media' | 'audio'>} basename -> class
+ * @returns {Record<string, 'media' | 'audio' | 'render'>} basename -> class
  */
 export function scanContention(dir = join(ROOT, 'e2e/tests')) {
-  /** @type {Record<string, 'media' | 'audio'>} */
+  /** @type {Record<string, 'media' | 'audio' | 'render'>} */
   const out = {};
   for (const f of readdirSync(dir).sort()) {
     if (!f.endsWith('.spec.ts')) continue;
     const src = readFileSync(join(dir, f), 'utf8');
     if (MEDIA_MARKERS.some((m) => src.includes(m))) out[f] = 'media';
     else if (AUDIO_MARKERS.some((m) => src.includes(m))) out[f] = 'audio';
+    else if (RENDER_MARKERS.some((m) => src.includes(m))) out[f] = 'render';
   }
   return out;
 }
