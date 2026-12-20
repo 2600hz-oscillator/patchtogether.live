@@ -59,7 +59,7 @@ Full step-by-step, including the version-bump-gates-prod rule and rollback, is i
 
 ```sh
 # Web tier (no auth needed on /api/health):
-curl https://dev.patchtogether.live/api/health         # Clerk-env presence + INVITE_SECRET fingerprint
+curl https://dev.patchtogether.live/api/health         # version, status, INVITE_SECRET fingerprint
 
 # Relay tier:
 curl https://patchtogether-server-dev.fly.dev/health   # {ok, boot_id, persist}

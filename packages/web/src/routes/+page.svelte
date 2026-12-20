@@ -8,8 +8,9 @@
   // in the scoped style block: the two orb bands, the NEW RACK hero, and the
   // tile grid. Palette values come from house.css's .docs-root custom props.
   //
-  // Fully STATIC (prerender=true in +page.ts): reads NO auth state, so the
-  // header is a plain "sign in" link and there is nothing to glitch. Magenta
+  // Fully STATIC (prerender=true in +page.ts): reads NO auth state, and the
+  // header has no sign-in link (racks are shared by link; nobody signs in —
+  // owner direction 2026-12-19), so there is nothing to glitch. Magenta
   // appears ONLY inside the #8 logo PNG — every CSS color here is
   // black/blue/white.
   import '$lib/styles/house.css';
@@ -108,12 +109,6 @@
       freshScratch: true,
     },
     {
-      id: 'rackspaces',
-      label: 'my rackspaces',
-      href: '/dashboard',
-      blurb: 'your saved racks and shared multiplayer sessions.',
-    },
-    {
       id: 'modules',
       label: 'modules',
       href: '/docs/modules',
@@ -172,7 +167,6 @@
       <nav>
         <a href="/docs">docs</a>
         <a href="/docs/modules">modules</a>
-        <a class="signin" href="/sign-in" data-testid="header-signin">sign in</a>
         <!-- __APP_VERSION__ = the compile-time define from the ROOT package.json
              (vite.config.ts), NOT BUILD_INFO.version — that one is the deploy
              stamp (VITE_APP_VERSION env), which is unset outside the deploy

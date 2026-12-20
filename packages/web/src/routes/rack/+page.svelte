@@ -11,23 +11,6 @@
   import { evaluateRigRelaunch } from '$lib/graph/rig-relaunch-guard';
   import { nativeAvailable } from '$lib/platform/native';
 
-  // `homeAuth` is derived SERVER-SIDE in +layout.server.ts (the scratch
-  // canvas at `/rack` doesn't mount the client <ClerkProvider> — that would
-  // break SharedArrayBuffer / cross-origin isolation needed by the audio
-  // engine). We feed it to the header so a signed-in user sees their account
-  // instead of "Sign in". It is NOT passed as `currentUserId`: that would flip
-  // the canvas into multi-user layout mode, which `/rack` must not do.
-  let { data } = $props();
-  let headerAuth = $derived(
-    data?.homeAuth
-      ? {
-          isSignedIn: data.homeAuth.isSignedIn,
-          imageUrl: data.homeAuth.imageUrl,
-          initials: data.homeAuth.initials,
-        }
-      : null,
-  );
-
   // SCRATCH PERSISTENCE — the scratch canvas has no rackspace id and no relay,
   // so it never attached a durable sink and a refresh threw the whole patch
   // away. Give it a STABLE per-device id (localStorage) and mirror its Y.Doc
@@ -242,7 +225,6 @@
 
 {#key scratchId}
   <Canvas
-    {headerAuth}
     {audioGate}
     rackspaceId={scratchId}
     scratchSeeded={replicaEnabled ? seeded : undefined}

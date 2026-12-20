@@ -6,11 +6,8 @@
 //                       BETA_GATE_PUBLIC_PATHS).
 //   - ssr=true, csr=true → normal SvelteKit hydration.
 //
-// It reads NO auth state — no `homeAuth`, no Clerk. There is nothing
-// request-specific to bake, so prerendering can't freeze a stale signed-in/out
-// header: the header is a STATIC "Sign in" link → the login flow. A logged-in
-// user only ever sees it if they navigate back to `/` (owner-accepted); their
-// account chip lives on /rack and /dashboard, which are per-request.
+// It reads NO request state, and there is no login to read (removed in
+// v1.5.2). Nothing request-specific is baked into the prerendered page.
 export const prerender = true;
 export const ssr = true;
 export const csr = true;

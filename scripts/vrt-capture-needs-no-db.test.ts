@@ -27,10 +27,12 @@
 //  3. TRANSITIVE REACHABILITY, the real question: for the routes the capture
 //     visits, no server entry point (its `+page.server.ts` / `+layout.server.ts`
 //     chain, plus hooks.server.ts) can reach `$lib/server/db` through imports.
-//     A DIRECT-import check would be too weak and would have passed a route
-//     like /dashboard, which reaches the driver via $lib/server/rackspaces.
-//  4. POSITIVE CONTROL on that resolver: /dashboard and /api/health MUST come
-//     back reachable. A resolver that had quietly stopped following imports
+//     A DIRECT-import check would be too weak and would pass a route like
+//     /api/test/seed-rackspace, which reaches the driver only via
+//     $lib/server/rackspaces. (That example used to be /dashboard, removed with
+//     the login service in v1.5.2.)
+//  4. POSITIVE CONTROL on that resolver: /api/test/seed-rackspace and
+//     /api/health MUST come back reachable. A resolver that had quietly stopped following imports
 //     would report "no route touches the DB" for the whole app.
 //  5. The workflow side is anchored: vrt-update.yml's capture declares no
 //     postgres, no DATABASE_URL and no schema apply.
@@ -198,11 +200,16 @@ describe('serving the visited routes cannot reach Postgres', () => {
   });
 
   it('POSITIVE CONTROL: the resolver DOES find the DB from a DB-backed route', () => {
-    // /dashboard reaches it only TRANSITIVELY — +page.server.ts imports
+    // The seed route reaches it only TRANSITIVELY — its +server.ts imports
     // $lib/server/rackspaces, which imports ./db.js. A direct-import check would
     // call this route DB-free, which is exactly the false green this control
-    // exists to make impossible.
-    expect(reachesDb(join(ROUTES, 'dashboard/+page.server.ts'))).toBe(true);
+    // exists to make impossible. (/dashboard played this part until it was
+    // removed with the login service.)
+    const transitive = join(ROUTES, 'api/test/seed-rackspace/+server.ts');
+    expect(readFileSync(transitive, 'utf8'), 'the control must stay TRANSITIVE').not.toMatch(
+      /lib\/server\/db['"]/,
+    );
+    expect(reachesDb(transitive)).toBe(true);
     expect(reachesDb(join(ROUTES, 'api/health/+server.ts'))).toBe(true);
   });
 
@@ -212,9 +219,13 @@ describe('serving the visited routes cannot reach Postgres', () => {
 
   it('no server entry point on a visited route can reach $lib/server/db', () => {
     const entries = visited.flatMap((p) => serverEntryPoints(p).map((f) => [p, f] as const));
-    // The root +layout.server.ts is on every chain; if this list were empty the
-    // assertion below would be vacuous.
-    expect(entries.length).toBeGreaterThan(0);
+    // ⚠ This list may now be EMPTY, and that is a true result, not a blind
+    // scan: the root +layout.server.ts (which only read login state) was
+    // removed in v1.5.2, so the visited routes have no server entry point at
+    // all. What keeps this from being vacuous is no longer a count here but
+    // the two controls on the instrument: `reachesDb` finds the DB where there
+    // is one (above), and `serverEntryPoints` finds entry points, ancestors
+    // included, where they exist (the negative-controls block below).
     const offenders = entries
       .filter(([, f]) => reachesDb(f))
       .map(([p, f]) => `${p} → ${f.slice(ROOT.length + 1)}`);
@@ -281,10 +292,18 @@ describe('negative controls: the scanners can actually fail', () => {
   });
 
   it('serverEntryPoints() walks ancestors, not just the leaf directory', () => {
-    // /rack has NO server files of its own (+page.ts sets ssr = false); the
-    // root +layout.server.ts is the only thing on its chain, and a scan that
-    // looked only at the leaf would return an empty list and prove nothing.
-    const entries = serverEntryPoints('/rack');
-    expect(entries.some((f) => f.endsWith(join('routes', '+layout.server.ts')))).toBe(true);
+    // A path BELOW a directory that has a server file must report that
+    // ancestor's file; a scan that looked only at the leaf directory would
+    // return an empty list and prove nothing. (The root +layout.server.ts used
+    // to be the ancestor here; it was removed with the login service, so the
+    // control now uses a real nested path instead.)
+    const below = serverEntryPoints('/api/health/anything-below');
+    expect(below.some((f) => f.endsWith(join('api', 'health', '+server.ts')))).toBe(true);
+    // And the leaf itself is found.
+    expect(
+      serverEntryPoints('/api/health').some((f) => f.endsWith(join('api', 'health', '+server.ts'))),
+    ).toBe(true);
+    // /rack has no server files anywhere on its chain now.
+    expect(serverEntryPoints('/rack')).toEqual([]);
   });
 });

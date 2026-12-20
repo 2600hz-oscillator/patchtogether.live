@@ -1,5 +1,14 @@
 # Integration: Clerk (authentication)
 
+> **Removed from the web app in v1.5.2 (2026-12-19).** Nobody signs in: racks are
+> shared by link. The web app no longer has a Clerk handler, the `/dashboard`,
+> `/sign-in` and `/sign-up` pages, or the user-scoped API routes, and it reads
+> neither Clerk key. What is left: the `svelte-clerk` and `@clerk/testing` lines
+> in `packages/web/package.json` (unused; kept so the WebGL attestation hash did
+> not move, to be dropped with the next dependency update), the retired relay in
+> `packages/server`, and the Clerk keys still set on the Cloudflare projects and
+> in the Clerk dashboard. The rest of this page is history.
+
 **What it is:** Clerk provides authentication and identity (session JWTs).
 **Dashboard:** <https://dashboard.clerk.com>.
 
