@@ -474,8 +474,8 @@ tasks:
     # The scaffolder tests drive scaffold()/undo() against a throwaway FIXTURE
     # TREE (NEW_MODULE_REPO_ROOT), so this lane leaves the working copy clean.
     # It did NOT used to: undo() was a line short of byte-exact and every run
-    # appended blank lines to modules-card-map.test.ts. Kept single-fork so
-    # scripts tests don't race on shared temp state.
+    # appended blank lines to modules-card-map.test.ts. Kept to one file at a
+    # time (`maxWorkers: 1`) so scripts tests don't race on shared temp state.
     #
     # NOTE: config file is NOT named vitest.config.ts on purpose — per-package
     # `vitest run` would auto-discover it and shadow the package's own config,

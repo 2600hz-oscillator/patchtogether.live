@@ -441,7 +441,9 @@ export default defineConfig({
       // superseding the 2026-08-25 ruling, and the demoted scenes return to
       // coverage in the same change.
       //
-      // THE BAR, mechanically (playwright-core `server/utils/comparators.js`):
+      // THE BAR, mechanically (playwright-core's image comparator —
+      // `utils.getComparator` in `lib/coreBundle.js` as of 1.66.1; it was
+      // `lib/server/utils/comparators.js` through 1.59.1):
       // `threshold` is passed straight to pixelmatch, whose per-pixel bar is
       // `35215 * threshold²` on the YIQ colour delta — t=0.01 → bar ≈ 3.52.
       // A gray/AA shift of ±2 LSB on all channels scores ≈ 2.02 → PASSES;

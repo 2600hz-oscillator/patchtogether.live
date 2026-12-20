@@ -152,8 +152,8 @@ scenario on it; the uniqueness guard only catches the symptom, after the fact.
 
 | Layer | Config | Key settings |
 | --- | --- | --- |
-| Unit (web) | `packages/web/vitest.config.ts` | node env, `$lib` alias, `pool=forks` + `singleFork` |
-| ART | `art/vitest.config.ts` | node env + `node-web-audio-api`, `pool=forks` + `singleFork` (OfflineAudioContext is not thread-safe) |
+| Unit (web) | `packages/web/vitest.config.ts` | node env, `$lib` alias, `pool=forks` + `maxWorkers=1` (one file at a time, a fresh fork per file) |
+| ART | `art/vitest.config.ts` | node env + `node-web-audio-api`, `pool=forks` + `maxWorkers=1` (OfflineAudioContext is not thread-safe) |
 | E2E | `e2e/playwright.config.ts` | chromium + audio-in + camera projects, WebGL-heavy partition, `retries=1` in CI |
 | VRT | `e2e/vrt/vrt.config.ts` | `workers=1` (GPU determinism), `retries=0`, per-platform baselines, `threshold=0.2`, `maxDiffRatio=0.05` |
 
