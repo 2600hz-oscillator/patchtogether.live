@@ -1242,6 +1242,14 @@ export const clipplayerDef: AudioModuleDef = {
       // SCENE REPEATS container (per-key writes land in a container created at
       // this deterministic load seam, same LWW-race hardening as auto/autoAssign).
       if (!d.sceneRepeats || typeof d.sceneRepeats !== 'object') d.sceneRepeats = {};
+      // VIDEO LOOKS containers (per-slot looks + their media pool) — per-key
+      // writes land in containers created at this seam, so two peers saving
+      // different scenes at once do not last-writer-win each other's whole
+      // map. A rack saved before the purple column existed gets both here,
+      // empty. (The save path makes them itself only when no engine has run
+      // yet — a look can be saved before sound is switched on.)
+      if (!d.videoLooks || typeof d.videoLooks !== 'object') d.videoLooks = {};
+      if (!d.videoMedia || typeof d.videoMedia !== 'object') d.videoMedia = {};
       // SONG (arranger v2) containers — same container-LWW hardening: create
       // song + song.notes + song.auto + song.arrangerAuto.tracks + arrangerAssign
       // at this deterministic load seam so the per-lane/per-key print commits
