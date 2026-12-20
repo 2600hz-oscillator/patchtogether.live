@@ -14,12 +14,33 @@
 // is then brought on through the launcher's own controls — the purple cell,
 // and the scene's play button — and LINES's own output is read back.
 //
+// Driven on the shipping surface: the default rack, LINES dropped into the
+// purple video area, the area framed with the `v` key, the pinned clip player
+// opened with the `c` key.
+//
 // DETERMINISTIC BY CONSTRUCTION (the DRS harness, _render-smoke.ts): the video
 // draw loop is paused and its clock pinned before boot, and this file steps
-// the engine a fixed number of frames itself (see `brightness` for why it
-// does not use the shared stepAndReadStats). LINES's only moving term is a
-// phase derived from that clock, so a frozen clock gives a bit-stable frame
-// and the mean brightness depends on THICKNESS alone.
+// the engine a fixed number of frames itself (see `readFrame` for why it does
+// not use the shared stepAndReadStats). LINES's only moving term is a phase
+// derived from that clock, so a frozen clock gives a bit-stable frame and the
+// mean brightness depends on THICKNESS alone.
+//
+// ⚠ THE INSTRUMENT HAS TO SEE A PICTURE BEFORE IT CAN SEE ONE CHANGE, and the
+// first two CI runs of this file did not (they read a mean of 0, and the first
+// of them let "thin lines are dark" pass on it). The video engine draws on
+// demand. A module is drawn in a step only when BOTH hold:
+//   1. it is WATCHED — something read its output in the last 1.5 s; and
+//   2. its card is not known to be OFF SCREEN (one IntersectionObserver over
+//      the canvas feeds that; an off-screen card is skipped even if watched).
+// The video area is below the fold of the default view, so (2) failed. The
+// test now frames the area the way a person would, with `v`, and three things
+// keep the instrument honest from here on:
+//   * `readFrame` reports how many of its frames LINES was actually DRAWN in
+//     (the engine's own per-module draw counter), and every read requires
+//     that to be all of them;
+//   * the dark picture has a floor as well as a ceiling, so "no picture"
+//     cannot pass as "dark";
+//   * the two settings are proven far apart before any look is saved.
 //
 // ⚠ THE WAIT AFTER A LAUNCH IS ON THE PICTURE, NOT ON A CLOCK. A launch writes
 // the look into the patch and the engine takes the new values on its own turn.
@@ -33,24 +54,33 @@
 
 import { test, expect, type Page } from './_fixtures';
 import type { Locator } from '@playwright/test';
-import { spawnPatch } from './_helpers';
+import { waitForMounted } from './_helpers';
 import { BOOT_MS, SLOW_BOOT_TEST_TIMEOUT_MS } from '../_helpers/boot-budget';
 import { installRenderSmokeHooks } from './_render-smoke';
 
-const CP = 'cp';
+const CLIP = 'pinned-clipplayer';
 const LINES = 'vl-lines';
-const OUT = 'vl-out';
 const STEPS = 4;
-/** Inside the purple video area (it starts at flow y 4320 and is 1080 tall). */
-const AREA_Y = 4320 + 620;
+/** Flow-space y of the video area's top edge (`COLUMN_BASELINE_Y`). */
+const AREA_TOP = 4320;
+/** Where LINES goes: inside the area, under the default row of outputs, and
+ *  well inside the screen once `v` has put the area's top-left corner at the
+ *  top-left of the canvas. */
+const LINES_POS = { x: 60, y: AREA_TOP + 400 };
 
 const THIN = 0.1;
 const THICK = 0.9;
 
 interface PageGlobals {
-  __patch: { nodes: Record<string, { params?: Record<string, number>; data?: Record<string, unknown> }> };
+  __patch: {
+    nodes: Record<
+      string,
+      { type?: string; params?: Record<string, number>; data?: Record<string, unknown> } | undefined
+    >;
+  };
   __ydoc: { transact: (fn: () => void) => void };
   __openDockFullView: (id: string) => void;
+  __ensureEngine: () => Promise<unknown>;
   __engine: () => {
     getDomain: (d: string) => {
       gl: WebGL2RenderingContext;
@@ -58,8 +88,9 @@ interface PageGlobals {
       currentFrameCount: () => number;
       outputTexture: (id: string) => WebGLTexture | null;
       res: { width: number; height: number };
+      pullStats: () => { framesDrawn: Record<string, number>; cardVisible: Record<string, boolean> };
     };
-  };
+  } | null;
 }
 
 /** Turn LINES's THICKNESS the way a mapped controller or a rack-mate would:
@@ -83,32 +114,44 @@ async function setThickness(page: Page, v: number): Promise<void> {
 const thickness = (page: Page) =>
   page.evaluate((id) => (globalThis as unknown as PageGlobals).__patch.nodes[id]?.params?.thickness ?? null, LINES);
 
+interface Frame {
+  /** Engine frames stepped. */
+  framesDelta: number;
+  /** How many of those frames LINES was actually drawn in. */
+  drawn: number;
+  /** What the engine has been told about LINES's card (undefined = not told). */
+  cardVisible: boolean | undefined;
+  fbComplete: boolean;
+  glErrors: number[];
+  /** Mean of (r+g+b)/3 over every pixel, 0..255. */
+  mean: number;
+}
+
 /**
- * Mean brightness (0..255) of the frame LINES draws right now.
+ * Step the paused engine and read LINES's output.
  *
- * ⚠ ONE EVALUATE: MARK, STEP, READ. The video engine draws on demand: a step
- * draws only what a recent watch mark reaches, `outputTexture()` is that mark,
- * and a mark lasts 1.5 s of wall clock. The shared `stepAndReadStats` takes
- * the mark AFTER its steps, so on its own it reads a frame the node was
- * skipped in — a black one — whenever the previous mark has run out, which
- * between two polls it has. Marking in a separate evaluate first (the
- * edgefader.spec.ts `readBands` way) leaves a gap a loaded runner can stretch
- * past the 1.5 s, and several reads here are single reads, not polls. So the
- * mark, the steps and the read happen in one synchronous turn of the page.
- *
- * The first CI run of this file read 0 for every setting. The floor on the
- * dark picture in the test is there so that can never pass again.
+ * ⚠ ONE EVALUATE: MARK, STEP, READ. `outputTexture()` is the watch mark and it
+ * lasts 1.5 s of wall clock. The shared `stepAndReadStats` takes it AFTER its
+ * steps, so on its own it reads a frame the module was skipped in whenever the
+ * previous mark has run out, which between two polls it has. Marking in a
+ * separate evaluate first leaves a gap a loaded runner can stretch past the
+ * 1.5 s, and several reads here are single reads, not polls. So the mark, the
+ * steps and the read happen in one synchronous turn of the page.
  */
-async function brightness(page: Page): Promise<number> {
-  const s = await page.evaluate(
+function readFrame(page: Page): Promise<Frame> {
+  return page.evaluate(
     ({ id, steps }) => {
-      const vid = (globalThis as unknown as PageGlobals).__engine().getDomain('video');
+      const eng = (globalThis as unknown as PageGlobals).__engine();
+      if (!eng) throw new Error('no engine');
+      const vid = eng.getDomain('video');
       const gl = vid.gl;
       while (gl.getError() !== gl.NO_ERROR) { /* drain what was there before */ }
       const tex = vid.outputTexture(id); // the watch mark
+      const drawnBefore = vid.pullStats().framesDrawn[id] ?? 0;
       const before = vid.currentFrameCount();
       for (let i = 0; i < steps; i++) vid.step();
       const framesDelta = vid.currentFrameCount() - before;
+      const stats = vid.pullStats();
       const glErrors: number[] = [];
       let e: number;
       while ((e = gl.getError()) !== gl.NO_ERROR) glErrors.push(e);
@@ -123,62 +166,132 @@ async function brightness(page: Page): Promise<number> {
       gl.deleteFramebuffer(fb);
       while (gl.getError() !== gl.NO_ERROR) { /* drain the readback */ }
       // Every pixel, not a stride: LINES is horizontal stripes, and a stride
-      // that lands on the same columns of every row is fine, but one that
-      // skips rows could fall in step with the stripes.
+      // that skips rows could fall in step with the stripes.
       let sum = 0;
       for (let i = 0; i < px.length; i += 4) sum += (px[i]! + px[i + 1]! + px[i + 2]!) / 3;
-      return { framesDelta, fbComplete, glErrors, mean: px.length ? sum / (px.length / 4) : 0 };
+      return {
+        framesDelta,
+        drawn: (stats.framesDrawn[id] ?? 0) - drawnBefore,
+        cardVisible: stats.cardVisible[id],
+        fbComplete,
+        glErrors,
+        mean: px.length ? sum / (px.length / 4) : 0,
+      };
     },
     { id: LINES, steps: STEPS },
   );
-  expect(s.fbComplete, 'the LINES output can be read').toBe(true);
-  expect(s.glErrors, 'no GL errors while drawing').toEqual([]);
-  expect(s.framesDelta, 'the engine drew exactly the frames this test asked for').toBe(STEPS);
-  return s.mean;
+}
+
+/** Mean brightness (0..255) of the frame LINES draws right now. Every read
+ *  first requires that LINES was really drawn in each frame it stepped: a
+ *  module the engine skipped hands back a stale or black frame, and a number
+ *  read off that would say nothing about the look. */
+async function brightness(page: Page): Promise<number> {
+  const f = await readFrame(page);
+  expect(f.fbComplete, 'the LINES output can be read').toBe(true);
+  expect(f.glErrors, 'no GL errors while drawing').toEqual([]);
+  expect(f.framesDelta, 'the engine stepped exactly the frames this test asked for').toBe(STEPS);
+  expect(
+    f.drawn,
+    `LINES was drawn in every one of those frames (the engine was told its card is ${
+      f.cardVisible === undefined ? 'of unknown visibility' : f.cardVisible ? 'on screen' : 'OFF SCREEN'
+    })`,
+  ).toBe(STEPS);
+  return f.mean;
 }
 
 const cell = (pane: Locator, scene: number): Locator => pane.getByTestId(`clipplayer-video-${scene}`);
 
+/** The module ids and types in the look stored on `scene`. */
+const storedLook = (page: Page, scene: number) =>
+  page.evaluate(
+    ({ id, scene }) => {
+      const w = globalThis as unknown as PageGlobals;
+      const looks = w.__patch.nodes[id]?.data?.videoLooks as
+        | Record<string, { modules: Record<string, { type: string }> } | undefined>
+        | undefined;
+      const look = looks?.[String(scene)];
+      if (!look) return null;
+      const plain = JSON.parse(JSON.stringify(look)) as { modules: Record<string, { type: string }> };
+      return { ids: Object.keys(plain.modules), types: Object.values(plain.modules).map((m) => m.type) };
+    },
+    { id: CLIP, scene },
+  );
+
 test.describe('video scene clips — the picture changes with the scene', () => {
   test('two scenes, two looks: launching each one changes what LINES draws', async ({ page, errorWatch }) => {
-    test.setTimeout(SLOW_BOOT_TEST_TIMEOUT_MS * 2);
+    test.setTimeout(SLOW_BOOT_TEST_TIMEOUT_MS * 3);
 
     await installRenderSmokeHooks(page);
-    // An empty rack, so the video area holds exactly what this test puts in it.
-    await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
-
-    // A clip player, and LINES → VIDEO OUT inside the video area. The output
-    // is there so LINES is certainly drawn; it is never part of a look.
-    await spawnPatch(
-      page,
-      [
-        { id: CP, type: 'clipplayer', position: { x: 100, y: 100 } },
-        { id: LINES, type: 'lines', position: { x: 100, y: AREA_Y }, domain: 'video' },
-        { id: OUT, type: 'videoOut', position: { x: 500, y: AREA_Y }, domain: 'video' },
-      ],
-      [
-        {
-          id: 'e-lines-out',
-          from: { nodeId: LINES, portId: 'out' },
-          to: { nodeId: OUT, portId: 'in' },
-          sourceType: 'video',
-          targetType: 'video',
-        },
-      ],
-    );
-    // The DOM can be mounted before the video module has its output texture.
+    await page.goto('/rack');
+    await expect(page.getByTestId('workflow-topbar')).toBeVisible({ timeout: BOOT_MS });
+    await page.locator('.svelte-flow__pane:visible').first().waitFor({ state: 'visible' });
     await page.waitForFunction(
-      (id) => !!(globalThis as unknown as PageGlobals).__engine().getDomain('video').outputTexture(id),
+      (id) => {
+        const w = globalThis as unknown as Partial<PageGlobals>;
+        return (
+          !!w.__patch?.nodes[id] &&
+          // The `v` key is live only on a rack that has its mixer.
+          !!w.__patch.nodes['pinned-mixmstrs'] &&
+          typeof w.__openDockFullView === 'function' &&
+          typeof w.__ensureEngine === 'function'
+        );
+      },
+      CLIP,
+      { timeout: BOOT_MS },
+    );
+    // Sound on: the same seam `spawnPatch` uses. It brings up the video engine
+    // too, and from here a launch is queued and the clip engine applies it.
+    await page.evaluate(() => (globalThis as unknown as PageGlobals).__ensureEngine());
+
+    // LINES, dropped into the purple video area.
+    await page.evaluate(
+      ({ id, pos }) => {
+        const w = globalThis as unknown as PageGlobals;
+        w.__ydoc.transact(() => {
+          (w.__patch.nodes as Record<string, unknown>)[id] = {
+            id,
+            type: 'lines',
+            domain: 'video',
+            position: pos,
+            params: {},
+          };
+        });
+      },
+      { id: LINES, pos: LINES_POS },
+    );
+    await waitForMounted(page, [LINES]);
+
+    // ── FRAME THE VIDEO AREA, as a person would: the `v` key. The area is
+    //    below the fold of the default view, and the engine does not draw a
+    //    module whose card is off screen. (A click on the top bar first, so
+    //    the key is not typed into whatever had focus.)
+    await page.locator('body').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('v');
+    await expect(
+      page.locator(`.svelte-flow__node[data-id="${LINES}"]`),
+      'after `v`, LINES is on screen',
+    ).toBeInViewport({ timeout: BOOT_MS });
+
+    // ── THE INSTRUMENT, STEP 1: LINES IS DRAWN. Until the engine has both its
+    //    output and the news that its card is on screen, a step skips it.
+    await page.waitForFunction(
+      (id) => !!(globalThis as unknown as PageGlobals).__engine()?.getDomain('video').outputTexture(id),
       LINES,
       { timeout: SLOW_BOOT_TEST_TIMEOUT_MS },
     );
+    await expect
+      .poll(async () => (await readFrame(page)).drawn, {
+        timeout: BOOT_MS,
+        message: 'LINES is drawn in every frame the test steps (it is watched and its card is on screen)',
+      })
+      .toBe(STEPS);
 
-    await page.evaluate((id) => (globalThis as unknown as PageGlobals).__openDockFullView(id), CP);
-    const pane = page.locator(`[data-testid="dock-fullview-pane"][data-pane-node="${CP}"]`);
+    await page.keyboard.press('c');
+    const pane = page.locator(`[data-testid="dock-fullview-pane"][data-pane-node="${CLIP}"]`);
     await expect(pane.getByTestId('clipplayer-face-grid')).toBeVisible({ timeout: BOOT_MS });
 
-    // ── THE INSTRUMENT FIRST: thickness alone moves the brightness, and by a
+    // ── THE INSTRUMENT, STEP 2: thickness alone moves the brightness, and by a
     //    wide margin. If this did not hold, nothing below would mean anything.
     //    (LINES starts at thickness 0.35, which draws a mean near 59, so the
     //    two bounds below are each on the far side of that from the other:
@@ -188,8 +301,7 @@ test.describe('video scene clips — the picture changes with the scene', () => 
     await expect.poll(() => brightness(page), { timeout: 20_000, message: 'thin lines are a dark picture' }).toBeLessThan(35);
     const dark = await brightness(page);
     // …and it IS a picture. Thin lines light about 6% of the frame (a mean
-    // near 16); a frame that was never drawn reads exactly 0 and would pass
-    // "dark" on its own.
+    // near 16); a frame that was never drawn reads exactly 0.
     expect(dark, 'thin lines are still lines, not a black frame').toBeGreaterThan(4);
     await setThickness(page, THICK);
     await expect.poll(() => brightness(page), { timeout: 20_000, message: 'thick lines are a bright picture' }).toBeGreaterThan(120);
@@ -202,11 +314,13 @@ test.describe('video scene clips — the picture changes with the scene', () => 
     await setThickness(page, THIN);
     await cell(pane, 0).dblclick();
     await expect(cell(pane, 0)).toHaveAttribute('data-state', 'active', { timeout: 20_000 });
-    await expect(cell(pane, 0)).toHaveAttribute('data-modules', '1'); // LINES; never the output
+    const look1 = await storedLook(page, 0);
+    expect(look1?.ids, 'the look on scene 1 holds LINES').toContain(LINES);
+    expect(look1?.types, 'a look never holds the video output').not.toContain('videoOut');
     // ── SCENE 2 = thick: right-click its cell → save video state. ──
     await setThickness(page, THICK);
     await cell(pane, 1).click({ button: 'right' });
-    await page.getByTestId(`clipplayer-video-menu-save-${CP}`).click();
+    await page.getByTestId(`clipplayer-video-menu-save-${CLIP}`).click();
     await expect(cell(pane, 1)).toHaveAttribute('data-state', 'active', { timeout: 20_000 });
     await expect(cell(pane, 0)).toHaveAttribute('data-state', 'look');
 
