@@ -88,7 +88,7 @@
     type ModuleBoxLike,
     type ViewportMetrics,
   } from '$lib/graph/channel-columns';
-  import { setVideoLookPositionSource } from '$lib/graph/video-looks-store';
+  import { setVideoLookPositionSource, videoLookFileRefs } from '$lib/graph/video-looks-store';
   import { setControlColor, setNodeLocked, setNodeParam } from '$lib/graph/mutate';
   import { snapPositionToGrid, findFreeRackSlot, RACK_UNIT, type RackRect } from '$lib/ui/rack-grid';
   import { resolveControlColor } from '$lib/graph/control-color';
@@ -132,6 +132,7 @@
     buildPerformanceZip,
     describeSkippedMedia,
     parsePerformanceZip,
+    MAX_VIDEO_BYTES,
     type PerformanceMedia,
     type PerformanceZipBundle,
   } from '$lib/graph/performance-zip';
@@ -153,7 +154,8 @@
     listOccupied,
   } from '$lib/graph/preset-slot-store';
   import { resolveAllVideoExports } from '$lib/video/video-export-registry';
-  import { putVideoFileBlob } from '$lib/video/video-file-store';
+  import { getVideoFileHandle, putVideoFileBlob } from '$lib/video/video-file-store';
+  import { collectLookOnlyVideoMedia } from '$lib/graph/video-looks-export';
   import {
     exportBindings as exportMidiBindings,
     importBindings as importMidiBindings,
@@ -4224,6 +4226,18 @@
         slot,
       };
     });
+    // VIDEO LOOKS: a saved look can name a video file that no module holds
+    // right now (scene 2 plays clip B; scene 1's look still wants clip A back).
+    // Those bytes are only in this browser's file store, so they ride the
+    // bundle too, under the id the look names. The load side already seeds
+    // every 'video' entry by its id, so nothing changes there.
+    const lookMedia = await collectLookOnlyVideoMedia(
+      videoLookFileRefs(),
+      new Set(media.map((m) => m.handleId)),
+      async (id) => (await (await getVideoFileHandle(id))?.getFile()) ?? null,
+      MAX_VIDEO_BYTES,
+    );
+    media.push(...lookMedia.media);
     // TWOTRACKS reel tapes: worklet-owned PCM that can't ride the envelope.
     // Dump each reel out-of-band as 'audio' media keyed `<nodeId>:<reel>`.
     media.push(...(await collectTwotracksTapes()));
@@ -4236,6 +4250,14 @@
       const n = clipTakes.missing.length;
       error = `Saved, but ${n} recorded clip take${n === 1 ? "'s audio is" : "s' audio is"} not in this browser's media store and could not ride the bundle`;
       trace(`export performance: ${n} clip take(s) had no local media: ${clipTakes.missing.join(', ')}`);
+    }
+    if (lookMedia.missing.length > 0) {
+      // Said out loud for the same reason as the clip takes above: a rack that
+      // loads with a scene's video missing must not be a surprise.
+      const n = lookMedia.missing.length;
+      const said = `${n} video file${n === 1 ? '' : 's'} that only a saved video look uses ${n === 1 ? 'is' : 'are'} not in this browser and could not be saved with the rack`;
+      error = clipTakes.missing.length > 0 ? `${error}; ${said}` : `Saved, but ${said}`;
+      trace(`export performance: ${n} look-only video file(s) had no local bytes: ${lookMedia.missing.join(', ')}`);
     }
     return { bundle, media, savedAt: Date.now() };
   }

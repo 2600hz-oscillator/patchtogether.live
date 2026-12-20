@@ -44,12 +44,15 @@ import {
   applyLook,
   captureLook,
   coerceVideoLook,
+  collectHandleIds,
+  collectLookFileRefs,
   isVideoLookShape,
   lookCapturesType,
   lookStatus,
   plainClone,
   poolSubsetFor,
   unreferencedPoolKeys,
+  type LookFileRef,
   type LookNodeLike,
   type VideoLook,
   type VideoLookPool,
@@ -279,6 +282,67 @@ export function recallQueuedVideoLook(clipNodeId: string): boolean {
   const slot = readVideoQueued(clipData(clipNodeId));
   if (slot === null) return false;
   return recallVideoLook(clipNodeId, slot);
+}
+
+// ───────────────────────────── media a look still needs ─────────────────────────────
+
+/** Every clip player's saved looks. A rack normally has one; a second player
+ *  dropped on the canvas keeps its own looks, and they count too. */
+function allSavedLooks(): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const id of Object.keys(patch.nodes)) {
+    const n = patch.nodes[id];
+    if (!n || n.type !== 'clipplayer') continue;
+    const looks = (n.data as ClipPlayerData | undefined)?.videoLooks;
+    if (looks && typeof looks === 'object') out.push(looks);
+  }
+  return out;
+}
+
+/**
+ * Does any saved look still name the local video file `handleId`?
+ *
+ * ⚠ THIS IS WHAT STANDS BETWEEN A LOOK AND ITS FILE BEING DELETED. Picking a
+ * new file into a video module drops the old file's bytes from this browser's
+ * store so they do not pile up. With looks, "old" is not "unused": scene 1's
+ * look may want exactly that file back. The two places that drop a replaced
+ * file ask this first.
+ */
+export function videoFileHeldByLook(handleId: string): boolean {
+  if (!handleId) return false;
+  for (const looks of allSavedLooks()) {
+    if (collectHandleIds(looks).has(handleId)) return true;
+  }
+  return false;
+}
+
+/**
+ * May the bytes of a video file that was just REPLACED in a module be dropped
+ * from this browser's store? Only when the id really changed and no saved look
+ * still names the old one. The one question both drop sites ask
+ * (node-varispeed.svelte.ts, node-video-source.svelte.ts).
+ */
+export function mayDropReplacedVideoFile(
+  prevId: string | null | undefined,
+  nextId: string | null | undefined,
+): prevId is string {
+  if (!prevId || prevId === nextId) return false;
+  return !videoFileHeldByLook(prevId);
+}
+
+/** Every local video file the saved looks name, once each. What a rack export
+ *  walks to carry a file that only a look still uses. */
+export function videoLookFileRefs(): LookFileRef[] {
+  const seen = new Set<string>();
+  const out: LookFileRef[] = [];
+  for (const looks of allSavedLooks()) {
+    for (const ref of collectLookFileRefs(looks)) {
+      if (seen.has(ref.handleId)) continue;
+      seen.add(ref.handleId);
+      out.push(ref);
+    }
+  }
+  return out;
 }
 
 // ───────────────────────────── what a cell shows ─────────────────────────────

@@ -29,6 +29,7 @@ import {
   requestHandleReadPermission,
   type StoredFileHandle,
 } from '$lib/video/video-file-store';
+import { mayDropReplacedVideoFile } from '$lib/graph/video-looks-store';
 import { registerVideoExport, unregisterVideoExport } from '$lib/video/video-export-registry';
 import { nodeMedia } from './node-media-registry';
 import {
@@ -118,9 +119,12 @@ const registry = createNodeVideoSourceRegistry<HTMLElement>(
         // Drop a stale handle from THIS browser's IDB when the file genuinely
         // changes, so it does not leak. Only when the id actually moves — a
         // reload reuses the same id.
+        //
+        // ⚠ NOT WHEN A SAVED VIDEO LOOK STILL NAMES IT: another scene's look
+        // can want this exact file back, and the bytes live nowhere else.
         const prevId = (patch.nodes[nodeId]?.data as Partial<VideoboxData> | undefined)
           ?.fileMeta?.handleId;
-        if (prevId && prevId !== meta.handleId) void deleteVideoFileHandle(prevId);
+        if (mayDropReplacedVideoFile(prevId, meta.handleId)) void deleteVideoFileHandle(prevId);
         ydoc.transact(() => {
           const t = patch.nodes[nodeId];
           if (!t) return;

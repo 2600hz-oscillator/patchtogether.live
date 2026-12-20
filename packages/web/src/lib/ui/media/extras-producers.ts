@@ -250,6 +250,27 @@ interface PictureboxState {
   pushedImage?: boolean;
 }
 
+/**
+ * A cheap fingerprint of a long encoded image: its length plus a few short
+ * samples of its text.
+ *
+ * ⚠ LENGTH ALONE USED TO BE THE WHOLE FINGERPRINT, on the reasoning that two
+ * different pictures are never the same length. That held while the only way
+ * to change a picture was to drop a new file on the module. A VIDEO LOOK
+ * swaps one stored picture for another in a single write, and two pictures of
+ * the same size and similar content (two flat colour cards, two test
+ * patterns) DO encode to the same length — the swap then looked like "nothing
+ * changed" and the old picture stayed up. Sampling the text costs a few dozen
+ * characters and tells those apart.
+ */
+export function imageBytesDigest(bytes: string | null | undefined): string {
+  if (!bytes) return '0';
+  const n = bytes.length;
+  if (n <= 96) return `${n}.${bytes}`;
+  const take = (at: number): string => bytes.slice(at, at + 24);
+  return `${n}.${take(Math.floor(n * 0.25))}${take(Math.floor(n * 0.5))}${take(Math.floor(n * 0.75))}${bytes.slice(n - 24)}`;
+}
+
 const pictureboxProducer: ExtrasProducer = {
   type: 'picturebox',
   why:
@@ -264,12 +285,13 @@ const pictureboxProducer: ExtrasProducer = {
     const d = (node.data ?? {}) as PictureboxData;
     const assets = Array.isArray(d.assets) ? d.assets : [];
     const mimes = Array.isArray(d.assetMimes) ? d.assetMimes : [];
-    // Byte strings are large (base64 JPEGs), so digest LENGTHS rather than
-    // contents: a different image is a different length in every practical case
-    // and, more importantly, the MIME + name are included, so a re-encode of the
-    // same source at the same size still re-pushes when anything else moved.
-    const slot = assets.map((a, i) => `${a?.length ?? 0}/${mimes[i] ?? ''}`).join(',');
-    return `${d.imageBytes?.length ?? 0}:${d.imageMime ?? ''}:${d.imageName ?? ''}|${slot}`;
+    // Byte strings are large (base64 JPEGs), so they are DIGESTED rather than
+    // compared whole: length plus a few samples (see `imageBytesDigest` for why
+    // length alone is not enough once a look can swap pictures). The MIME +
+    // name are included, so a re-encode of the same source at the same size
+    // still re-pushes when anything else moved.
+    const slot = assets.map((a, i) => `${imageBytesDigest(a)}/${mimes[i] ?? ''}`).join(',');
+    return `${imageBytesDigest(d.imageBytes)}:${d.imageMime ?? ''}:${d.imageName ?? ''}|${slot}`;
   },
   async produce(ctx: ProduceCtx) {
     const extras = ctx.extras as PictureboxHandleExtras;
@@ -398,7 +420,7 @@ const toyboxProducer: ExtrasProducer = {
     if (!Array.isArray(layers)) return 'none';
     return (layers as ToyboxLayer[])
       .slice(0, LAYER_COUNT)
-      .map((l) => `${l?.kind ?? ''}:${l?.imageBytes?.length ?? 0}`)
+      .map((l) => `${l?.kind ?? ''}:${imageBytesDigest(l?.imageBytes)}`)
       .join(',');
   },
   async produce(ctx: ProduceCtx) {
