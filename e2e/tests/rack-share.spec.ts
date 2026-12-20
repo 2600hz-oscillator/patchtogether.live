@@ -24,8 +24,29 @@ interface Peer {
   page: Page;
 }
 
-async function open(browser: Browser, url: string): Promise<Peer> {
+/** Arms the provider's test seam for every page this context loads: the first
+ *  greeting that tab's provider would send is lost. */
+async function loseFirstGreeting(ctx: BrowserContext): Promise<void> {
+  await ctx.addInitScript(() => {
+    (window as unknown as { __rtcLoseFirstGreeting: boolean }).__rtcLoseFirstGreeting = true;
+  });
+}
+
+/** The seam's state and each link's re-greeting count, as this tab sees them. */
+const greetingState = (p: Peer): Promise<{ seamArmed: boolean; regreets: number }> =>
+  p.page.evaluate(() => {
+    const pr = (window as unknown as {
+      __provider: { loseNextGreeting: boolean; debugSnapshot(): { links: Array<{ regreets: number }> } };
+    }).__provider;
+    return {
+      seamArmed: pr.loseNextGreeting,
+      regreets: pr.debugSnapshot().links.reduce((n, l) => n + l.regreets, 0),
+    };
+  });
+
+async function open(browser: Browser, url: string, opts: { loseFirstGreeting?: boolean } = {}): Promise<Peer> {
   const ctx = await browser.newContext();
+  if (opts.loseFirstGreeting) await loseFirstGreeting(ctx);
   const page = await ctx.newPage();
   await page.goto(url);
   return { ctx, page };
@@ -101,8 +122,10 @@ async function replicaHolds(p: Peer, needle: string): Promise<boolean> {
   }, needle);
 }
 
-async function shareFromScratch(browser: Browser): Promise<{ owner: Peer; url: string }> {
-  const owner = await open(browser, '/rack?seed=none');
+async function shareFromScratch(
+  browser: Browser, opts: { loseFirstGreeting?: boolean } = {},
+): Promise<{ owner: Peer; url: string }> {
+  const owner = await open(browser, '/rack?seed=none', opts);
   await owner.page.getByTestId('workflow-file-trigger').click();
   await owner.page.getByTestId('workflow-file-share').click();
   await owner.page.waitForURL(/\/r\/[A-Za-z0-9_-]{8,}#[A-Za-z0-9_-]{16,}$/);
@@ -306,26 +329,62 @@ test.describe('@collab shared rack over WebRTC', () => {
       // The guest's opening messages on its first link go missing — the loss a
       // CI runner produced for real on PR #2450, from the other end. The guest
       // therefore never asks the owner for the rack. The owner still asks the
-      // guest what IT has, and the guest must take that as its cue to ask again.
-      const ctx = await browser.newContext();
-      await ctx.addInitScript(() => {
-        (window as unknown as { __rtcLoseFirstGreeting: boolean }).__rtcLoseFirstGreeting = true;
-      });
-      const guest: Peer = { ctx, page: await ctx.newPage() };
+      // guest what IT has, and the guest takes that as its cue to ask again.
+      // (When a runner also loses the OWNER's greeting for real, which happened
+      // on PR #2453, there is no cue; the next test pins that case on purpose.)
+      const guest = await open(browser, url, { loseFirstGreeting: true });
       peers.push(guest);
-      await guest.page.goto(url);
       await expect(badge(guest)).toHaveAttribute('data-role', 'collaborator', { timeout: SYNC_BUDGET_MS });
 
       await expectNode(guest, 'from-owner-early');
       // The control that this run exercised the loss at all: the seam fired.
-      expect(await guest.page.evaluate(() =>
-        (window as unknown as { __provider: { loseNextGreeting: boolean } }).__provider.loseNextGreeting)).toBe(false);
+      expect((await greetingState(guest)).seamArmed).toBe(false);
 
       // And nothing is left parked in either direction.
       await addNode(guest, 'from-guest-after-loss');
       await expectNode(owner, 'from-guest-after-loss');
       await addNode(owner, 'from-owner-after-loss');
       await expectNode(guest, 'from-owner-after-loss');
+      for (const p of [owner, guest]) {
+        expect(await p.page.evaluate(() =>
+          (window as unknown as { __provider: { debugSnapshot(): { parkedUpdates: boolean } } }).__provider.debugSnapshot().parkedUpdates)).toBe(false);
+      }
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  test('greetings lost at BOTH ends of a new link still end with both people on one rack', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      // Both tabs lose their first greeting, so neither end has a question to
+      // answer and neither holds the other's hello. Before the re-greeting
+      // timer existed this state was permanent: the transport snapshot from
+      // the PR #2453 run shows both links open, neither holding the other's
+      // hello, and the guest without the rack after 20 s.
+      const { owner, url } = await shareFromScratch(browser, { loseFirstGreeting: true });
+      peers.push(owner);
+      await addNode(owner, 'from-owner-before-silence');
+
+      const guest = await open(browser, url, { loseFirstGreeting: true });
+      peers.push(guest);
+      await expect(badge(guest)).toHaveAttribute('data-role', 'collaborator', { timeout: SYNC_BUDGET_MS });
+
+      await expectNode(guest, 'from-owner-before-silence');
+
+      // Controls. The loss happened at both ends (each seam fired)...
+      const [ownerState, guestState] = await Promise.all([greetingState(owner), greetingState(guest)]);
+      expect(ownerState.seamArmed, 'owner lost its first greeting').toBe(false);
+      expect(guestState.seamArmed, 'guest lost its first greeting').toBe(false);
+      // ...and the way back was the timer, not luck: with both greetings gone
+      // nothing else could have started the exchange.
+      expect(ownerState.regreets + guestState.regreets, 'someone greeted again').toBeGreaterThan(0);
+
+      // Nothing is left parked in either direction.
+      await addNode(guest, 'from-guest-after-silence');
+      await expectNode(owner, 'from-guest-after-silence');
+      await addNode(owner, 'from-owner-after-silence');
+      await expectNode(guest, 'from-owner-after-silence');
       for (const p of [owner, guest]) {
         expect(await p.page.evaluate(() =>
           (window as unknown as { __provider: { debugSnapshot(): { parkedUpdates: boolean } } }).__provider.debugSnapshot().parkedUpdates)).toBe(false);
