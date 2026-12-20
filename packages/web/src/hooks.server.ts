@@ -1,4 +1,5 @@
-// Server-side request middleware. Three handles composed in sequence:
+// Server-side request middleware. Two handles of our own composed in sequence
+// (after Sentry and the request-id/access-log handle):
 //
 //   1. Beta gate — basic-auth gate on the pre-release tiers (dev, autotest,
 //      PR previews). Off when BETA_GATE_PASS is unset (local dev), so
@@ -6,119 +7,29 @@
 //      on the live site's own hostnames whatever that variable says (see
 //      BETA_GATE_OPEN_HOSTS). /api/health (uptime monitors) and /docs/*
 //      (the in-app docs site, which is public on every tier) are exempt.
-//   2. Clerk auth — populates event.locals.auth with session info every
-//      request, lets +page.server.ts loaders use locals.auth.userId.
-//   3. COOP/COEP headers — required for SharedArrayBuffer (Faust may use
+//   2. COOP/COEP headers — required for SharedArrayBuffer (Faust may use
 //      it). COEP is `credentialless` (keeps cross-origin isolation for SAB
 //      while letting no-cors third-party media — e.g. ARCHIVIST's archive.org
 //      <video>/<audio>/<img> — actually load; see setCoopCoepHeaders below).
 //      In production, packages/web/_headers is the belt-and-suspender;
 //      hooks.server.ts handles dev + edge cases.
+//
+// There is no login handle. Racks are shared by link and nobody signs in
+// (owner direction 2026-12-18 / 2026-12-19): the Clerk handler, the
+// /dashboard, /sign-in and /sign-up pages and the user-scoped API routes were
+// removed together in v1.5.2.
 
 import type { Handle, HandleServerError } from '@sveltejs/kit';
 import { sequence } from '@sveltejs/kit/hooks';
-import { withClerkHandler } from 'svelte-clerk/server';
 import { env as privateEnv } from '$env/dynamic/private';
 import { env as publicEnv } from '$env/dynamic/public';
 import { sentryEnabled } from '$lib/observability/sentry-config';
 
-const clerkHandle = withClerkHandler();
-
-// We only run Clerk's middleware on routes that actually need auth state.
-// Hitting Clerk's API on every anonymous `/` page load runs the test-instance
-// rate limit into the ground (parallel Playwright workers all asking Clerk
-// "what's the auth status of this anonymous request?" at once → 429s).
-//
-// Auth-touched routes — dashboard (vestigial since login was dropped,
-// 2026-12-18; the shared rack at /r/[id] is anonymous and NOT in this list), all
-// /api/rackspaces endpoints (except /api/health, which is public), plus the
-// sign-in/sign-up pages so Clerk's components can talk to it — get the full
-// handler. Everything else (the public canvas at /, static assets, smoke
-// tests) bypasses it and runs as anonymous.
-const AUTH_PREFIXES = ['/dashboard', '/api/', '/sign-in', '/sign-up'];
-// Carve-outs from AUTH_PREFIXES — public API routes that should never trigger
-// the Clerk handler. /api/health is the canonical example: ops needs to be
-// able to probe it from anywhere, including environments where Clerk isn't
-// configured.
-const PUBLIC_API_PATHS = ['/api/health'];
-// Prefix carve-out: anything under /api/test/ is dev/test-only (handlers
-// gate themselves on env vars; see routes/api/test/seed-rackspace/+server.ts).
-// We skip Clerk on these so e2e specs running without a Clerk session don't
-// trip the rate-limit-on-anonymous path.
-const PUBLIC_API_PREFIXES = ['/api/test/'];
-
-function attachNoOpAuth(event: Parameters<Handle>[0]['event']): void {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  event.locals.auth = (() => ({
-    tokenType: 'session_token',
-    userId: null,
-    sessionId: null,
-    sessionClaims: null,
-    sessionStatus: 'signed-out',
-    actor: null,
-    orgId: null,
-    orgRole: null,
-    orgSlug: null,
-    orgPermissions: null,
-    factorVerificationAge: null,
-    getToken: async () => null,
-    has: () => false,
-    debug: () => ({}),
-  })) as any;
-}
-
-/** True iff the deploy has both Clerk env vars set (in Cloudflare Pages,
- *  via platform.env; in dev, via .env.local). False is a valid prod
- *  configuration today (we ship without auth until launch) — we just need
- *  to render auth-route requests as a clear 503 instead of a 500. */
-function clerkConfigured(): boolean {
-  return Boolean(privateEnv.CLERK_SECRET_KEY && publicEnv.PUBLIC_CLERK_PUBLISHABLE_KEY);
-}
-
-const conditionalClerk: Handle = async ({ event, resolve }) => {
-  const path = event.url.pathname;
-  const needsAuth =
-    AUTH_PREFIXES.some((p) => path === p || path.startsWith(p)) &&
-    !PUBLIC_API_PATHS.some((p) => path === p) &&
-    !PUBLIC_API_PREFIXES.some((p) => path.startsWith(p));
-  if (!needsAuth) {
-    attachNoOpAuth(event);
-    return resolve(event);
-  }
-  if (!clerkConfigured()) {
-    // Auth route hit on a deploy without Clerk env. Don't crash with a 500
-    // (that's what was happening before this guard) — return a clear,
-    // diagnosable 503 so ops sees "auth not configured" instead of an
-    // opaque internal error. Probe /api/health to confirm env shape.
-    console.warn(
-      `[auth] ${path} requested but Clerk env missing ` +
-        `(CLERK_SECRET_KEY=${!!privateEnv.CLERK_SECRET_KEY}, ` +
-        `PUBLIC_CLERK_PUBLISHABLE_KEY=${!!publicEnv.PUBLIC_CLERK_PUBLISHABLE_KEY})`,
-    );
-    return new Response(
-      'Auth not configured for this environment. ' +
-        'Probe /api/health for details. This is expected on the prod project ' +
-        'until launch; on autotest/dev/PR-preview it indicates a Cloudflare ' +
-        'Variables-and-Secrets gap (likely the Preview scope).\n',
-      {
-        status: 503,
-        headers: {
-          'content-type': 'text/plain; charset=utf-8',
-          'cache-control': 'no-store',
-        },
-      },
-    );
-  }
-  return clerkHandle({ event, resolve });
-};
-
 // COOP/COEP enable SharedArrayBuffer for Faust's WASM thread, but they also
-// block third-party resources without CORP headers — including Clerk's
-// Turnstile widget on /sign-in/sso-callback. Auth routes don't need SAB,
-// so we scope these headers to routes that DO: the scratch canvas at `/rack`
-// and the rack canvas at `/r/`. Everything else (the prerendered landing at
-// `/`, sign-in/up, dashboard, docs, api) gets no isolation headers and can
-// load Clerk's widgets.
+// block third-party resources without CORP headers. So we scope these headers
+// to the routes that need SAB: the scratch canvas at `/rack` and the rack
+// canvas at `/r/`. Everything else (the prerendered landing at `/`, docs, api)
+// gets no isolation headers.
 //
 // NOTE (landing-page overhaul): isolation is enforced GLOBALLY by
 // packages/web/_headers `/*` (prod / CF Pages) and vite.config.ts
@@ -377,11 +288,10 @@ export const handleError: HandleServerError = async ({ error, event }) => {
 };
 
 // Sentry runs FIRST so its try/catch wraps every other handle (it sees errors
-// that beta-gate / Clerk / COOP-COEP throw before SvelteKit's handleError does).
+// that beta-gate / COOP-COEP throw before SvelteKit's handleError does).
 export const handle = sequence(
   sentryServerHandle,
   requestIdAndLog,
   betaGate,
-  conditionalClerk,
   setCoopCoepHeaders,
 );

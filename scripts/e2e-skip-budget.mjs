@@ -521,15 +521,6 @@ export const SKIP_BUDGET = [
       + 'local preview it skips by design on every audited run.',
   },
   {
-    specs: ['login-smoke.spec.ts'],
-    reason: /E2E_CLERK_TEST_EMAIL/,
-    lanes: ['e2e'],
-    homeLane: 'e2e',
-    why:
-      'Real Clerk sign-in needs the dev-instance test credentials, which are not wired into the sharded '
-      + 'lane today. The skip names both env vars so arming the guard is a secrets change, not a code hunt.',
-  },
-  {
     specs: ['cv-buddy-face.spec.ts'],
     reason: /multichannel output device|E2E_ES9_HARDWARE=1/,
     lanes: ['e2e'],

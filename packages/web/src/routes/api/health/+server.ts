@@ -1,10 +1,9 @@
-// Public health probe — never trips the Clerk handler (carve-out in
-// hooks.server.ts) so it works in every environment, including the prod
-// project that ships without Clerk env until launch.
+// Public health probe. It works in every environment and on every tier (the
+// beta gate carves it out in hooks.server.ts).
 //
-// Reports presence-only of Clerk env vars; never returns key values. Useful
-// for: smoke tests asserting the deploy is sane, ops verifying which Pages
-// project has which env scope set, and humans diagnosing auth-route 503s.
+// It reports presence only, never a value. It no longer has an `auth` field or
+// the two login-key flags: the login service was removed in v1.5.2 and nothing
+// in the repository read them.
 //
 // Also reports a NON-SECRET fingerprint of INVITE_SECRET (length + a short
 // SHA-256 prefix, NEVER the value). The deploy-time anon-handshake smoke
@@ -16,7 +15,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { env as privateEnv } from '$env/dynamic/private';
-import { env as publicEnv } from '$env/dynamic/public';
 import { probeHocuspocus, probeDatabase, skippedDatabaseProbe } from './probe';
 import { sql } from '$lib/server/db';
 
@@ -51,8 +49,6 @@ export const GET: RequestHandler = async ({ url }) => {
   // that wants the real read asks for it, on a cadence measured in tens of
   // minutes (scripts/live-smoke-alert.sh does exactly this).
   const deep = url.searchParams.get('deep') === '1';
-  const hasSecret = Boolean(privateEnv.CLERK_SECRET_KEY);
-  const hasPublishable = Boolean(publicEnv.PUBLIC_CLERK_PUBLISHABLE_KEY);
   const inviteSecretFingerprint = await fingerprint(privateEnv.INVITE_SECRET);
 
   // Build-time vars (baked by Vite; CF Pages dashboard env is runtime-only and
@@ -116,7 +112,6 @@ export const GET: RequestHandler = async ({ url }) => {
           ? 'degraded'
           : 'healthy',
     version: buildEnv.VITE_APP_VERSION ?? 'unknown',
-    auth: hasSecret && hasPublishable ? 'configured' : 'missing',
     // REAL read result (was presence-only 'configured'): 'ok' = reachable +
     // schema current; 'degraded' = reachable but unmigrated (no `racks` table);
     // 'error' = unreachable; 'missing' = no DATABASE_URL. Full probe in
@@ -134,8 +129,6 @@ export const GET: RequestHandler = async ({ url }) => {
             ? 'ok'
             : 'degraded',
     env: {
-      CLERK_SECRET_KEY: hasSecret,
-      PUBLIC_CLERK_PUBLISHABLE_KEY: hasPublishable,
       INVITE_SECRET: Boolean(privateEnv.INVITE_SECRET),
     },
     // Non-secret fingerprint of INVITE_SECRET for drift detection (see header).
