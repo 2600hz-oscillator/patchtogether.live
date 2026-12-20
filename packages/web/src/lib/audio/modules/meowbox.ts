@@ -73,7 +73,7 @@ export function meowboxBaseFreqHz(pitchVolts: number, pitchSemis = 0): number {
 
 export const meowboxDef: AudioModuleDef = {
   type: 'meowbox',
-  palette: { top: 'Audio modules', sub: 'VCOs' },
+  palette: { top: 'Audio modules', sub: 'Full voices' },
   domain: 'audio',
   label: 'meowbox',
   category: 'sources',

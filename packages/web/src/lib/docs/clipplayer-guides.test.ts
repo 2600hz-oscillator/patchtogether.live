@@ -4,6 +4,7 @@ import ClipplayerDocs from './ClipplayerDocs.svelte';
 import Push2Docs from './Push2Docs.svelte';
 import Push2PadGuide from './Push2PadGuide.svelte';
 import LaunchpadDocs from './LaunchpadDocs.svelte';
+import { clipplayerDef } from '$lib/audio/modules/clipplayer';
 
 describe('Clip Player guide ownership and navigation', () => {
   it('resolves every controller cross-link to a canonical guide section', () => {
@@ -34,5 +35,22 @@ describe('Clip Player guide ownership and navigation', () => {
     expect(page).toContain('id="song-mode"');
     expect(page).toContain('.ptperf.zip');
     expect(page).toContain('not time-stretched');
+  });
+
+  // The tab names come from the def, not from a list typed here: rename or add
+  // a tab on the face and this goes red until the guide names it.
+  it('names every tab the face declares, and the source choice as it is painted', () => {
+    const page = render(ClipplayerDocs).body;
+    const lower = page.toLowerCase();
+    const labels = (clipplayerDef.face?.pages ?? []).map(p => p.label);
+    expect(labels.length).toBeGreaterThan(1);
+    for (const label of labels) {
+      expect(lower, `the guide never names the "${label}" tab`).toContain(`<strong>${label.toLowerCase()}</strong>`);
+    }
+    expect(page).toContain('NOTES / AUDIO TAKE');
+    // Controls the four-page face painted and the five-tab face does not.
+    for (const gone of ['LANE / SLOT', 'RECORD AUDIO', 'REPLACE TAKE…', 'SES / ARR', '● SONG', 'NOTES / RECORDED']) {
+      expect(page, `the guide still names "${gone}"`).not.toContain(gone);
+    }
   });
 });

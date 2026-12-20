@@ -5,6 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
+  resolveSynesthesiaHotkeyTarget,
   COLUMN_COUNT,
   COLUMN_W,
   SHELL_COLUMN_W,
@@ -1101,5 +1102,36 @@ describe('reconcileSendOrder (send membership heal)', () => {
     ]);
     expect(reconcileSendOrder(['r'], 1, nodes)).toEqual(['r', 't']);
     expect(reconcileSendOrder(['r', 's'], 2, nodes)).toEqual(['s']);
+  });
+});
+
+describe('resolveSynesthesiaHotkeyTarget — what `s` opens', () => {
+  it('prefers the seeded default over any other synesthesia', () => {
+    expect(
+      resolveSynesthesiaHotkeyTarget([
+        { id: 'aaa', type: 'synesthesia' },
+        { id: DEFAULT_SYNESTHESIA_ID, type: 'synesthesia' },
+      ]),
+    ).toBe(DEFAULT_SYNESTHESIA_ID);
+  });
+
+  // A loaded rack carries its own instance under another id; the seed respects
+  // it and never adds the default. The key still has to find it.
+  it('falls back to the lowest-id synesthesia, whatever order the list is in', () => {
+    const a = { id: 'syn-b', type: 'synesthesia' };
+    const b = { id: 'syn-a', type: 'synesthesia' };
+    expect(resolveSynesthesiaHotkeyTarget([a, b])).toBe('syn-a');
+    expect(resolveSynesthesiaHotkeyTarget([b, a])).toBe('syn-a');
+  });
+
+  it('is null when the rack has none, so the key does nothing rather than respawn a deleted module', () => {
+    expect(resolveSynesthesiaHotkeyTarget([])).toBeNull();
+    expect(resolveSynesthesiaHotkeyTarget([{ id: 'x', type: 'analogVco' }])).toBeNull();
+  });
+
+  // The default id alone is not enough: a node of another type that somehow
+  // holds it must not be opened as "the synesthesia".
+  it('goes by type, not by id', () => {
+    expect(resolveSynesthesiaHotkeyTarget([{ id: DEFAULT_SYNESTHESIA_ID, type: 'analogVco' }])).toBeNull();
   });
 });

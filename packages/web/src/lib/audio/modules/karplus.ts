@@ -43,7 +43,7 @@ const loadedContexts = new WeakSet<BaseAudioContext>();
 
 export const karplusDef: AudioModuleDef = {
   type: 'karplus',
-  palette: { top: 'Audio modules', sub: 'VCOs' },
+  palette: { top: 'Audio modules', sub: 'Full voices' },
   domain: 'audio',
   label: 'karplus',
   category: 'sources',

@@ -8,24 +8,40 @@
 //
 // ── WHAT IS A CELL AND WHAT IS A BODY, AND WHY THE LINE FALLS THERE ─────────
 //
-// SIX declared control families resolve to PF-14 panel CELLS: the launch grid
-// (the hero), the piano roll, and the four eight-wide lane/scene rows. Each is
-// a picture-you-edit with a natural gesture and an honest operability probe —
-// kria's argument, and this module is the same shape one size up.
+// SIX declared control families resolve to PF-14 panel CELLS, and since the
+// five-tab design (owner-accepted 2026-12-19) each panel is also the home of
+// everything else on its tab:
 //
-// Everything in the two BODIES is what remains when those are taken out, and
-// none of it could be a cell for a reason the registry states rather than a
+//   · the launch grid (Play), with each lane's mute above it, its stop under
+//     it and stop-all in the corner;
+//   · the piano roll (Edit), with the clip bar, the clip tools and the take;
+//   · the automation arms (Audio Recorder), under the audio arms and LENGTH;
+//   · the scene repeats (Arrange), under the timeline and above Print;
+//   · mono / poly and the clock rate (Setup), with the lane colours and the
+//     MONOME GRID and RESET buttons.
+//
+// The `fullViewBody` is what stays on screen on EVERY tab, and it is short on
+// purpose: play/stop, the arrangement record button, the tempo with − and +,
+// undo, redo, four lamps, and the prompt that offers an interrupted take back.
+// None of it could be a cell, for a reason the registry states rather than a
 // preference:
 //
 //   · the TRANSPORT and the tempo nudge write TIMELORDE'S params — a param on
 //     ANOTHER NODE, which no `face.order` key can address (the electraControl
 //     addressability argument, verbatim);
-//   · the clip UNDO/REDO stack, the monome GRID bind and the arranger pop-out
-//     are one-shot gestures with no ParamDef and no family;
-//   · the two RECORDERS and the AUTOMATION status are `node.data` state whose
-//     surfaces are lamps and mode buttons, not a roster or a switch;
-//   · the per-lane MUTE/STOP deck is a second eight-wide row that belongs with
-//     the transport rather than with the launch grid's own rows.
+//   · the clip UNDO/REDO stack and the arrangement record button are gestures
+//     with no ParamDef and no family;
+//   · the four LAMPS are `node.data` state, and the per-frame engine reading
+//     behind the panels' own lamps (transport running, which lanes are writing
+//     automation, the track cap, the override) is taken once here and shared
+//     through `clipplayerDeckLive`.
+//
+// HISTORY: until 2026-12-19 this body also carried both recorders, the
+// per-lane MUTE/STOP deck, the monome GRID bind and the arranger pop-out above
+// every tab. The owner accepted the design that moved each of them onto its
+// own tab ("i accept all your proposals on that we can build it.") and named
+// the recorder tab ("make sure the audio recording tab is clearly labeled
+// Audio Recorder.").
 //
 // ── WHY A `tileBody` TOO ────────────────────────────────────────────────────
 //
@@ -38,9 +54,10 @@
 //
 // ⚠ AND IT CARRIES NOTHING ELSE. The tile mounts on every rack boot for every
 // clip player, so it does one pure projection of `node.data` and no engine
-// read, no rAF and no subscription — the #2314 rule. The rAF poll, the engine
-// reads and the pop-out all live in `fullViewBody`, which exists only while the
-// dock full view is open, exactly as the legacy card's did while it was open.
+// read, no rAF and no subscription — the #2314 rule. The rAF poll and the
+// engine reads live in `fullViewBody`, which exists only while the dock full
+// view is open, exactly as the legacy card's did while it was open. (The
+// arranger pop-out left it on 2026-12-19: FULL EDITOR is on the Arrange tab.)
 
 import type { ShellExtension } from '$lib/ui/workflow/shell-extensions';
 import ClipplayerDeckBody from './ClipplayerDeckBody.svelte';

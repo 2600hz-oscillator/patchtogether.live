@@ -1,8 +1,10 @@
 // Server-side request middleware. Three handles composed in sequence:
 //
-//   1. Beta gate — basic-auth gate while in beta. Off when BETA_GATE_PASS
-//      is unset (local dev), so contributors don't have to keep punching
-//      a credential prompt. /api/health (uptime monitors) and /docs/*
+//   1. Beta gate — basic-auth gate on the pre-release tiers (dev, autotest,
+//      PR previews). Off when BETA_GATE_PASS is unset (local dev), so
+//      contributors don't have to keep punching a credential prompt, and off
+//      on the live site's own hostnames whatever that variable says (see
+//      BETA_GATE_OPEN_HOSTS). /api/health (uptime monitors) and /docs/*
 //      (the in-app docs site, which is public on every tier) are exempt.
 //   2. Clerk auth — populates event.locals.auth with session info every
 //      request, lets +page.server.ts loaders use locals.auth.userId.
@@ -193,13 +195,41 @@ export function isBetaGatePublic(pathname: string): boolean {
   return BETA_GATE_PUBLIC_PREFIXES.some((p) => pathname.startsWith(p));
 }
 
-const betaGate: Handle = async ({ event, resolve }) => {
+// THE LIVE SITE IS PUBLIC. Owner direction, 2026-12-19, shipped in v1.5.0: no
+// password on patchtogether.live. Dev, autotest and PR previews keep theirs.
+//
+// Decided by the HOST the request came in on, and not by deleting
+// BETA_GATE_PASS from the prod project, for three reasons. It ships with the
+// code, so the release that opens the site is one commit and reverting it
+// closes the site again. The unit test covers it. And no deploy can bring the
+// prompt back by leaving, or restoring, a secret on the project.
+//
+// A request reaches a Cloudflare Pages project only on a hostname bound to
+// that project, so sending one of these names at another tier does not open
+// that tier: the request goes to prod.
+//
+// EXACT names only. The prod project's own `*.pages.dev` addresses are not
+// listed, so they stay gated for as long as its BETA_GATE_PASS is set.
+const BETA_GATE_OPEN_HOSTS: ReadonlySet<string> = new Set(['patchtogether.live', 'www.patchtogether.live']);
+
+export function isBetaGateOpenHost(hostname: string): boolean {
+  return BETA_GATE_OPEN_HOSTS.has(hostname.toLowerCase());
+}
+
+/** Does a request for `url` have to present the password? `pass` is the
+ *  tier's BETA_GATE_PASS. Pure, and the only place the answer is decided, so
+ *  the unit test exercises the decision the handle below acts on. */
+export function betaGateApplies(pass: string | undefined, url: URL): boolean {
+  // Gate disabled (local dev, or any deploy without the env set).
+  if (!pass) return false;
+  if (isBetaGateOpenHost(url.hostname)) return false;
+  return !isBetaGatePublic(url.pathname);
+}
+
+/** Exported for the unit test, which drives it with a real Request. */
+export const betaGate: Handle = async ({ event, resolve }) => {
   const pass = privateEnv.BETA_GATE_PASS;
-  if (!pass) {
-    // Gate disabled (local dev, or any deploy without the env set).
-    return resolve(event);
-  }
-  if (isBetaGatePublic(event.url.pathname)) {
+  if (!pass || !betaGateApplies(pass, event.url)) {
     return resolve(event);
   }
   const expectedUser = privateEnv.BETA_GATE_USER || BETA_GATE_USER_DEFAULT;

@@ -321,7 +321,7 @@ export function offersFullView(_tier: Tier): boolean {
  * repeating the type (the name row already identifies the module; "VCA / vca"
  * was redundant). Uses the def's own concise metadata, no new field: the
  * `category` role string ('modulation', 'effects', 'sources', 'utilities' …),
- * falling back to the palette sub-category ('Utility', 'VCOs', …). Returns
+ * falling back to the palette sub-category ('Utility', 'Full voices', …). Returns
  * undefined for a def with neither — the caller keeps its current fallback
  * (the type). The un-migrated placeholder is NOT routed through this: it keeps
  * showing the raw type. Pure.

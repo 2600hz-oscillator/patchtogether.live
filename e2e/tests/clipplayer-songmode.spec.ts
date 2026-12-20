@@ -4,10 +4,11 @@
 // songBeat advances and the engine records/plays. Asserts the SYNCED data
 // (node.data.arrangement / clipMode / playing) — the observable contract.
 //
-// On the default shell the deck (record/mode chips) and the launch grid live in
-// the DOCK FULL VIEW, and the arrangement timeline is the full-window ARRANGE
-// editor (`cliparrange-editor`) opened from the deck — the card's inline
-// `.song-tl` view died with the card; the pop-out is the one timeline surface.
+// On the default shell the header's record button and the launch grid live in
+// the DOCK FULL VIEW. The mode switches sit on the face's Arrange tab, and the
+// timeline these tests edit is the full-window ARRANGE editor
+// (`cliparrange-editor`), opened from that tab's FULL EDITOR button — the
+// card's inline `.song-tl` view died with the card.
 
 import { test, expect } from './_fixtures';
 import { type Page } from '@playwright/test';
@@ -67,7 +68,17 @@ async function openDock(page: Page) {
   return dock;
 }
 
+/** Open the face's Arrange tab: the arrangement controls (PLAYS FROM, the
+ *  record mode, the timeline and its FULL EDITOR button) left the header for
+ *  this tab in the five-tab face, and an unselected tab is `display:none`. */
+async function showArrangeTab(dock: import('@playwright/test').Locator) {
+  const tab = dock.getByTestId('faceplate-tab-arrange');
+  await tab.click();
+  await expect(tab, 'the arrange page opens').toHaveAttribute('aria-selected', 'true');
+}
+
 async function openArrange(page: Page, dock: import('@playwright/test').Locator) {
+  await showArrangeTab(dock);
   await dock.getByTestId('clipplayer-arrange-open-cp').scrollIntoViewIfNeeded();
   await dock.getByTestId('clipplayer-arrange-open-cp').click();
   const dialog = page.getByTestId('cliparrange-editor');
@@ -119,13 +130,16 @@ test.fixme('song mode: arming RECORD captures clip launches into the arrangement
 test.fixme('song mode: the SES/ARR button flips clipMode', { annotation: { type: 'fixme', description: 'FLAKE-PARK #1847 — nondeterministic on CI: 7 recovered-on-retry observations in the 96 h census to 2026-08-18; parked until root-caused' } }, async ({ page, rack }) => {
   await spawnPatch(page, [{ id: 'cp', type: 'clipplayer', position: { x: 80, y: 80 }, domain: 'audio' }]);
   const dock = await openDock(page);
-  const modeBtn = dock.getByTestId('clipplayer-mode-cp');
-  await expect(modeBtn).toHaveText('SES');
-  await modeBtn.click();
-  await expect(modeBtn).toHaveText('ARR');
+  // The one SES/ARR toggle is now the Arrange tab's two-button PLAYS FROM
+  // switch: press the mode you want, and read the mode off the switch.
+  await showArrangeTab(dock);
+  const plays = dock.getByTestId('clipplayer-plays-cp');
+  await expect(plays).toHaveAttribute('data-mode', 'session');
+  await dock.getByTestId('clipplayer-plays-arrangement-cp').click();
+  await expect(plays).toHaveAttribute('data-mode', 'arrangement');
   await expect.poll(async () => (await readData(page, 'cp')).clipMode).toBe('arrangement');
-  await modeBtn.click();
-  await expect(modeBtn).toHaveText('SES');
+  await dock.getByTestId('clipplayer-plays-session-cp').click();
+  await expect(plays).toHaveAttribute('data-mode', 'session');
 });
 
 // ⏸ FLAKE-PARK #1847 — parked with `test.fixme`; the body is UNCHANGED by the S2
@@ -224,7 +238,12 @@ test('song mode: OVERDUB keeps the take + merges new launches (vs REPLACE wiping
       (n.data as { recordMode?: string }).recordMode = 'overdub';
     });
   });
-  await expect(dock.getByTestId('clipplayer-recmode-cp')).toHaveText('OVR');
+  // The RPL/OVR toggle is now the Arrange tab's REPLACE / OVERDUB pair; the
+  // pressed one is the mode. Read off the attributes, so the launch grid this
+  // test clicks next stays the tab on screen.
+  await expect(dock.getByTestId('clipplayer-recmode-switch-cp')).toHaveAttribute('data-mode', 'overdub');
+  await expect(dock.getByTestId('clipplayer-recmode-overdub-cp')).toHaveAttribute('aria-pressed', 'true');
+  await expect(dock.getByTestId('clipplayer-recmode-replace-cp')).toHaveAttribute('aria-pressed', 'false');
 
   // Arm RECORD (overdub: does NOT clear), then launch lane 0 + lane 1 in time.
   await dock.getByTestId('clipplayer-record-cp').click();
@@ -264,7 +283,10 @@ test('song mode: REPLACE arming wipes the pre-seeded take (contrast control)', a
       } as never;
     });
   });
-  await expect(dock.getByTestId('clipplayer-recmode-cp')).toHaveText('RPL');
+  // RPL is now the pressed REPLACE button of the Arrange tab's record-mode pair.
+  await expect(dock.getByTestId('clipplayer-recmode-switch-cp')).toHaveAttribute('data-mode', 'replace');
+  await expect(dock.getByTestId('clipplayer-recmode-replace-cp')).toHaveAttribute('aria-pressed', 'true');
+  await expect(dock.getByTestId('clipplayer-recmode-overdub-cp')).toHaveAttribute('aria-pressed', 'false');
 
   await dock.getByTestId('clipplayer-record-cp').click();
   // The engine clears the log on the arm rising edge.

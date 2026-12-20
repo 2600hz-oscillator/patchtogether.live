@@ -54,6 +54,12 @@ name: Deploy
 # step after each gated deploy below asserts HTTP 401 at `/` and FAILS the deploy
 # if the gate is down — a safety net for exactly this class of regression.
 #
+# PROD IS THE EXCEPTION, ON PURPOSE. The live site has been public since v1.5.0
+# (owner direction, 2026-12-19): the gate lets its hostnames through in code
+# (BETA_GATE_OPEN_HOSTS in hooks.server.ts), and the prod job asserts the
+# OPPOSITE, HTTP 200 with no credentials (scripts/assert-site-open.sh). Dev,
+# autotest and PR previews are still gated and still assert 401.
+#
 # Why each deploy job is self-contained (no shared build artifact):
 # wrangler's `pages deploy` re-bundles _worker.js with esbuild, so it needs
 # both the .svelte-kit/ build output AND the project's node_modules visible
@@ -261,16 +267,14 @@ jobs:
           # ellipses (agent-authored messages routinely do). Sending a fixed SHA
           # string sidesteps it entirely.
           command: pages deploy .svelte-kit/cloudflare --project-name=patchtogether-live --branch=main --commit-message=deploy-${{ github.sha }}
-      # Post-deploy: assert the beta gate is UP (HTTP 401 at `/`, no creds).
-      # The gate lives in hooks.server.ts and is active ONLY while the
-      # BETA_GATE_PASS CF Pages secret is set. That var MUST be `secret_text`
-      # — a `plain_text` BETA_GATE_PASS is silently CLEARED by every
-      # `wrangler pages deploy` above, which once turned the gate off and left
-      # PROD serving 200 to the public with no auth. This step fails the deploy
-      # loudly if that happens again. (/ is gated; /api/health is exempt and
-      # would 200 even with the gate down, so we must probe `/`.)
-      - name: Verify beta gate is up (prod)
-        run: flox activate -- bash scripts/assert-beta-gate.sh https://www.patchtogether.live/
+      # Post-deploy: assert the live site is OPEN (HTTP 200 at /rack, no creds).
+      # Production has been public since v1.5.0 (owner direction, 2026-12-19):
+      # hooks.server.ts lets the live hostnames through whatever BETA_GATE_PASS
+      # says (BETA_GATE_OPEN_HOSTS). This is the mirror of the gate check the
+      # other tiers still run below, and it fails the deploy loudly if the live
+      # site ever answers a visitor with a password prompt again.
+      - name: Verify the live site is open (prod)
+        run: flox activate -- bash scripts/assert-site-open.sh https://www.patchtogether.live/
 
   # ---------------- PR previews: auto on PR events ----------------
 

@@ -189,7 +189,7 @@ export function toggleClipplayerLaneRecArm(
     if (active) return 'Wait for the current take to finish';
     if (!clip || (clip.kind !== 'note' && clip.kind !== 'audio')) return 'Choose an existing clip to record its audio layer';
     const take = readClipAudio(data, clipIndex(slot, lane));
-    if (take && take.mediaId !== replaceMediaId) return 'Use Replace take to replace this clip’s audio layer';
+    if (take && take.mediaId !== replaceMediaId) return 'This clip already has a take. Use REPLACE AND ARM on the Audio Recorder tab, or REPLACE on a Launchpad';
   }
   writeClipplayerData(nodeId, (d) => {
     // ⚠ MUTATE IN PLACE. `d` is a Y.Doc proxy; rebuilding the map and

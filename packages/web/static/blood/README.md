@@ -72,6 +72,10 @@ summary of it, not a second opinion.**
   **repository is public**, so the bytes above are publicly cloneable. ADR-007
   §"Consequences 2" states this plainly and leaves the keep-or-remove call to the
   owner. Nothing here was removed on the strength of an agent's reading.
+- ⚠ Since v1.5.0 (2026-12-19) the **live site is public** by owner direction,
+  so `patchtogether.live` serves the shareware set to any visitor; dev, autotest
+  and PR previews are still gated. ADR-007 §"Consequences 2" records that this
+  goes one step past the scope the owner's keep decision was asked about.
 - The **full game's** data is never shipped or auto-fetched — it is the
   user-supplied override only.
 - The **engine** (NBlood, GPL-2.0 + the Build engine under Ken Silverman's

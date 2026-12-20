@@ -15,7 +15,7 @@
 // Params:  stepDiv (1/4..1/32), octave, gateLength, quantize (launch snap),
 //          snh, and the clip-view DISPLAY-only pair restrictRange + rangeFloor
 //          (piano-roll pitch window; never touches playback/CV).
-// Per-lane clock RATE (1/8..4x, card dropdown → data.rate) scales each lane's
+// Per-lane clock RATE (1/8..4x, the RATE button on the Setup tab → data.rate) scales each lane's
 // step duration off the global STEP grid — see clip-clock.ts for the model +
 // phase rule (common origin at transport start / RESET).
 
@@ -231,13 +231,13 @@ export const clipplayerDef: AudioModuleDef = {
 
   docs: {
     explanation:
-      "Clip Player has eight lanes. One clip plays per lane, keeping its notes, automation and optional recorded audio together in the same slot. SESSION holds the launch grid and lane MUTE, STOP, AUDIO and AUTO controls; CHANNELS holds mono/poly, lane rate and the same automation arms; EDITOR keeps the note roll alongside the clip's waveform and NOTES / RECORDED choice; PLAYBACK holds shared timing and pitch settings. TIMELORDE supplies the clock. QNT queues launches to the longest playing clip boundary; NOW is immediate. Click a scene repeat count to cycle ∞ → 2 → 3 → 4 → 8 → ∞ and advance to the next content scene after that many passes. AUDIO waits for the selected existing clip to play, then captures the matching pre-MIXMSTRS input using that clip's own loop. Recording temporarily uses NOTES; saving attaches the take and selects RECORDED on the same clip without an extra launch. NOTES generates the clip's notes; RECORDED plays its attached take instead. Automation continues in either source. Keep the instrument cables connected: the recorded return replaces live monitoring in the same mixer channel. AUTO records assigned control movements into the playing clip. Experimental ARR captures clip launches; SONG prints the notes actually played. The illustrated guide at /docs/modules/clipplayer covers these workflows, controller links, local audio storage, recovery and current limits. The tables below describe the module ports and controls.",
+      "Clip Player has eight lanes. One clip plays in a lane at a time. A clip keeps its notes, its automation and its recorded audio take, if it has one, together in the same slot. The face has five tabs. Play has the launch grid, with a mute above each lane, a stop under it and stop-all in the corner. Edit has the selected clip's piano roll, and its take with the NOTES / AUDIO TAKE choice when it has one. Audio Recorder has each lane's audio arm and LENGTH, with the automation arms under them. Arrange has the recorded timeline, the scene chain and the Print section. Setup has each lane's colour, MONO or POLY and RATE, the MONOME GRID and RESET buttons, and STEP, QNT, S&H, OCT and GATE for all lanes. The row above the tabs stays on every tab. It has play and stop, the arrangement record button, the tempo with − and +, undo, redo and four lamps. TIMELORDE supplies the clock. With QNT on, a launch waits for the next loop boundary of the longest playing clip. NOW is immediate. On the Arrange tab, click a scene's count in the scene chain to cycle ∞ → 2 → 3 → 4 → 8 → ∞. A scene with a count moves on to the next scene with content after that many passes. An armed lane waits for its target clip to play, then records the matching MIXMSTRS channel input, taken before the fader, for that clip's own loop. The clip plays its notes while it records. Saving attaches the take to the same clip and selects AUDIO TAKE, without an extra launch. NOTES plays the clip's notes. AUDIO TAKE plays its attached take instead. Automation plays with either choice. Keep the instrument cables connected: the take plays back on the same mixer channel in place of the live input. The automation arm records the moves of assigned controls into the playing clip. The header's ● records clip launches into the arrangement, which is experimental. Print records the notes that actually sounded. The illustrated guide at /docs/modules/clipplayer covers these workflows, controller links, local audio storage, recovery and current limits. The tables below describe the module ports and controls.",
     inputs: {
       stop_all: "Stop-all trigger: a rising edge immediately stops every lane (a panic/stop button), in both session and arrangement modes.",
       reset: "Reset trigger: a rising edge snaps every ACTIVE lane back to step 1 and re-anchors all lanes to a shared phase origin (divided/multiplied lanes restart their counting together). Queued-but-not-started launches are untouched — they still drop in at the next loop boundary of the longest playing clip. Stopped lanes stay stopped; the arrangement's song position is not rewound (this is a clip-step reset, not a transport rewind).",
     },
     outputs: {
-      pitch1: "Lane 1's pitch output — with NOTES selected, the launched clip's notes become a poly chord cable (a mono pitch input receives just the root; a poly voice plays the whole chord), shifted by OCT. RECORDED suppresses clip-note generation while its attached audio plays; audio recording temporarily uses NOTES.",
+      pitch1: "Lane 1's pitch output — with NOTES selected, the launched clip's notes become a poly chord cable (a mono pitch input receives just the root; a poly voice plays the whole chord), shifted by OCT. AUDIO TAKE suppresses clip-note generation while its attached audio plays; audio recording temporarily uses NOTES.",
       pitch2: "Lane 2's pitch output (poly chord cable), from lane 2's launched clip.",
       pitch3: "Lane 3's pitch output (poly chord cable), from lane 3's launched clip.",
       pitch4: "Lane 4's pitch output (poly chord cable), from lane 4's launched clip.",
@@ -261,7 +261,7 @@ export const clipplayerDef: AudioModuleDef = {
       vel6: "Lane 6's velocity CV.",
       vel7: "Lane 7's velocity CV.",
       vel8: "Lane 8's velocity CV.",
-      audio1L: "Lane 1's recorded-audio output, LEFT leg. With RECORDED selected, the active clip's attached take loops through this stereo pair for its captured duration; the clip's original note loop still governs launches and automation. The pair also returns internally to channel 1 of the first available MIXMSTRS, replacing live input monitoring while ordinary instrument cables remain connected. Patching either of this lane's audio outputs anywhere replaces the internal stereo return (and the live-input replacement) so the take is never doubled; patch both legs for stereo. Leave both jacks unpatched to keep the automatic return. Silent while stopped, muted, using NOTES, or temporarily rendering notes for audio capture. Older standalone audio clips remain playable.",
+      audio1L: "Lane 1's recorded-audio output, LEFT leg. With AUDIO TAKE selected, the active clip's attached take loops through this stereo pair for its captured duration; the clip's original note loop still governs launches and automation. The pair also returns internally to channel 1 of the first available MIXMSTRS, replacing live input monitoring while ordinary instrument cables remain connected. Patching either of this lane's audio outputs anywhere replaces the internal stereo return (and the live-input replacement) so the take is never doubled; patch both legs for stereo. Leave both jacks unpatched to keep the automatic return. Silent while stopped, muted, using NOTES, or temporarily rendering notes for audio capture. Older standalone audio clips remain playable.",
       audio1R: "Lane 1's recorded-audio output, RIGHT leg (see audio1L).",
       audio2L: "Lane 2's recorded-audio output, LEFT leg — the active clip's attached take, with an automatic return to MIXMSTRS channel 2 (see audio1L).",
       audio2R: "Lane 2's recorded-audio output, RIGHT leg (see audio1L).",
@@ -279,25 +279,25 @@ export const clipplayerDef: AudioModuleDef = {
       audio8R: "Lane 8's recorded-audio output, RIGHT leg (see audio1L).",
     },
     controls: {
-      stepDiv: "STEP — how many steps fall per TIMELORDE beat (1/4, 1/8, 1/16, 1/32), i.e. the playback resolution of the clips.",
-      octave: "OCT — transposes every lane's pitch output up or down by whole octaves (-2..+2).",
-      gateLength: "GATE — how much of each step the per-note gate stays high, from short staccato stabs to near-legato (held/tied notes and explicit durations from hardware note recording keep their own lengths).",
-      quantize: "QNT — launch quantization: on, a clip you launch waits and drops in cleanly at the next loop boundary of the LONGEST currently-playing clip (the shared reference bar — the Deluge model), so mixed-length clips stay phase-locked; off, it launches immediately. A launch fires immediately only when NOTHING is playing yet (there is no reference loop to line up to) or with a per-lane NOW override — a launch into an idle lane is otherwise queued to that reference boundary, not fired at once.",
-      snh: "S&H — one global sample-and-hold toggle for all 8 lanes' pitch outputs: on (default), on a rest the gate closes but each lane's pitch HOLDS its last note (latched to the gate edge); off, rests reset pitch to 0 (the legacy continuous behavior).",
-      restrictRange: "RESTRICT RANGE (clip-view display only) — off (default) the piano-roll note editor shows the WHOLE editable pitch range at once; on, it shows a compact 3-octave window (its lowest octave set by the FLOOR control) so a tall grid stays scannable. Affects the editor view ONLY — never the played notes, pitch CV, or anything a clip emits.",
-      rangeFloor: "RANGE FLOOR (clip-view display only) — the LOWEST octave shown when RESTRICT RANGE is on: the 3-octave editor window runs from this octave's C upward, clamped so it never scrolls past the editable range's top or bottom. Display only; does not transpose or gate anything.",
+      stepDiv: "STEP, on the Setup tab under TIMING · ALL LANES. How many steps fall per TIMELORDE beat (1/4, 1/8, 1/16, 1/32). This is the playback resolution of the clips.",
+      octave: "OCT, on the Setup tab under VOICE · ALL LANES. Transposes every lane's pitch output up or down by whole octaves (-2..+2).",
+      gateLength: "GATE, on the Setup tab under VOICE · ALL LANES. How much of each step the per-note gate stays high, from short staccato stabs to near-legato. Held or tied notes, and notes recorded from hardware with their own durations, keep their own lengths.",
+      quantize: "QNT, on the Setup tab under TIMING · ALL LANES. Launch quantization. On: a clip you launch waits and drops in at the next loop boundary of the LONGEST playing clip (the shared reference bar, the Deluge model), so clips of mixed lengths stay phase-locked. Off: it launches at once. With QNT on, a launch still fires at once when nothing is playing yet, because there is no reference loop to line up to, or when NOW is on. A launch into an idle lane is otherwise queued to that reference boundary.",
+      snh: "S&H, on the Setup tab under VOICE · ALL LANES. One sample-and-hold switch for all 8 lanes' pitch outputs. On (the default): on a rest the gate closes but each lane's pitch HOLDS its last note, latched to the gate edge. Off: a rest resets pitch to 0, which is the older continuous behavior.",
+      restrictRange: "RNGLIM, under RANGE on the Edit tab. Restricts the pitch range the note editor shows, and nothing else. Off (the default), the piano roll shows the WHOLE editable pitch range at once. On, it shows a compact 3-octave window, with its lowest octave set by RNGFLR, so a tall grid stays easy to scan. It changes the editor view ONLY. It never changes the played notes, the pitch CV or anything a clip emits.",
+      rangeFloor: "RNGFLR, under RANGE on the Edit tab. The LOWEST octave shown when RNGLIM is on. The 3-octave editor window runs from this octave's C upward, and is clamped so it never scrolls past the top or bottom of the editable range. Display only. It does not transpose or gate anything.",
       "clipplayer-mono-{n}":
-        "Lane {n}'s mono/poly toggle — switches that lane between MONO (one note per column, replace-on-add) and POLY (a chord: multiple notes stacked in one column, played out the lane's poly pitch output up to the poly cable's voice width).",
+        "Lane {n}'s MONO / POLY button, in the VOICES row on the Setup tab. MONO keeps one note per step: adding a note replaces the one already there. POLY stacks notes into a chord on one step. The chord plays from the lane's poly pitch output, up to the poly cable's voice width.",
       "clipplayer-rate-{n}":
-        "Lane {n}'s clock-rate control (the per-lane dropdown under each channel column) — divides or multiplies the lane's step rate off the global STEP grid: 1/8, 1/4 and 1/2 advance the lane every 8th/4th/2nd base step; 2x and 4x advance it 2×/4× per base step (exact, since the tempo comes from TIMELORDE); 1 (the default) runs on the STEP grid. All lanes count from a shared phase origin (transport start or RST), so divided lanes stay locked to the others. Exposed on the faceplate AND the Launchpad deck's per-lane RATE row (tap to cycle up); the monome grid has no rate surface.",
+        "Lane {n}'s RATE button, in the RATE row on the Setup tab. Click to cycle up. Shift-click or right-click to cycle down. It divides or multiplies the lane's step rate off the global STEP grid. 1/8, 1/4 and 1/2 advance the lane every 8th, 4th or 2nd base step. 2x and 4x advance it 2 or 4 times per base step, which is exact because the tempo comes from TIMELORDE. 1 is the default and runs on the STEP grid. All lanes count from a shared phase origin (transport start or RESET), so divided lanes stay locked to the others. The Launchpad deck has the same control on its per-lane RATE row (tap to cycle up). The monome grid has no rate control.",
       "clipplayer-pad-{n}":
-        "A clip slot in the launch grid (one cell of the visible 8 lanes × 8 slots). Click to launch that lane's clip (with QNT on it quantizes to the longest playing clip's next loop boundary; immediately when nothing's playing yet or via NOW), click the playing pad to stop the lane, and double-click to edit it. Recording attaches audio to the same slot: A and a purple border indicate a saved take, while its note editor remains available alongside the waveform and NOTES / RECORDED controls. N marks a clip without attached audio; a teal dot marks recorded automation. RIGHT-CLICK a pad for the CLIP menu: NOTE PROBABILITY sets the clip default inherited by notes without their own; PITCH PROBABILITY and SKIP EVERY apply to every note; COPY, PASTE and CLEAR act on the whole clip, including notes, automation and attached audio. The screen, Push and Launchpad share this clipboard. On an empty pad only PASTE is available. Legacy standalone audio clips open their waveform and support COPY, PASTE and CLEAR; note-only commands do not apply to those legacy clips.",
+        "A pad in the launch grid on the Play tab. The grid shows 8 lanes across and 8 slots down. Click a pad to launch that lane's clip. With QNT on it waits for the longest playing clip's next loop boundary. It starts at once when nothing is playing yet, when NOW is on, or on a shift-click. Click the playing pad to stop the lane. Double-click a pad to open it on the Edit tab. A click also selects the clip: the line under the grid names it, and that lane's audio recorder aims at it. Recording attaches audio to the same slot. A and a purple border mark a saved take. Its notes stay editable on the Edit tab, with the waveform and the NOTES / AUDIO TAKE choice under them. N marks a clip with no take. A teal dot marks recorded automation. RIGHT-CLICK a pad for the CLIP menu: NOTE PROBABILITY sets the clip default inherited by notes without their own; PITCH PROBABILITY and SKIP EVERY apply to every note; COPY, PASTE and CLEAR act on the whole clip, including notes, automation and attached audio. The screen, Push and Launchpad share this clipboard. On an empty pad only PASTE is available. Legacy standalone audio clips open their waveform and support COPY, PASTE and CLEAR; note-only commands do not apply to those legacy clips.",
       "clipplayer-cell-{n}":
-        "A note cell in the piano-roll editor (rows are scale degrees/pitches, columns are steps). Click to add or select a note; click the selected note again to erase it. Shift-click a later cell on the same pitch row to tie the span into one held gate, shown as a solid bar. Alt-click or use VEL to cycle velocity; right-click a note for its menu. The menu's top level is three SUBMENUS that expand into their option lists — NOTE PROBABILITY (a 0–100% firing chance), PITCH PROBABILITY (an off–100% pitch-instability amount in 40 increments) and SKIP EVERY (a 1–8 count-divider that plays the note only on every Nth loop of the clip) — followed by three actions on the CLIP you are editing: COPY and PASTE, which use the same typed clipboard as the Launchpad and Push 2 (so a clip copied on the faceplate pastes on the hardware and vice versa; a paste replaces the target's notes, recorded automation AND attached audio, and a whole-SCENE buffer will not paste onto a single clip), and CLEAR, which DELETES the whole clip and its layers — the same undoable operation as the launch grid's right-click CLEAR, and distinct from the editor's ⌫, which empties notes and automation but keeps the clip and its audio. NOTE PROBABILITY and SKIP EVERY stack and decide WHETHER the note fires: it sounds only when it's that loop's turn AND it wins its probability roll. PITCH PROBABILITY decides WHAT PITCH it fires at — off (the default) plays exactly the note you drew, and turning it up lets the note wander to nearby SCALE DEGREES of the clip's key, from occasional ornaments through melodic variation to out-of-key reharmonisation at the top, with octaves favoured over equally-distant dissonances. The cell colour codes firing probability and loop skips — white = always fires, a dimmer purple/orange as probability drops, RED (dimmer the higher N) for a play-every note, and the AVERAGE of the two when a note is both probabilistic and play-every. Pitch probability deliberately does NOT add a third colour to that blend (it would be unreadable at cell size): a note whose pitch can wander gets a DASHED border instead, and its exact amount is in the cell's tooltip and the menu's checkmark. The cells make up the clip you're editing for the selected lane+slot.",
+        "A note cell in the piano-roll editor on the Edit tab (rows are scale degrees/pitches, columns are steps). Click to add or select a note; click the selected note again to erase it. Shift-click a later cell on the same pitch row to tie the span into one held gate, shown as a solid bar. Alt-click or use VEL to cycle velocity; right-click a note for its menu. The menu's top level is three SUBMENUS that expand into their option lists — NOTE PROBABILITY (a 0–100% firing chance), PITCH PROBABILITY (an off–100% pitch-instability amount in 40 increments) and SKIP EVERY (a 1–8 count-divider that plays the note only on every Nth loop of the clip) — followed by three actions on the CLIP you are editing: COPY and PASTE, which use the same typed clipboard as the Launchpad and Push 2 (so a clip copied on the faceplate pastes on the hardware and vice versa; a paste replaces the target's notes, recorded automation AND attached audio, and a whole-SCENE buffer will not paste onto a single clip), and CLEAR, which DELETES the whole clip and its layers — the same undoable operation as the launch grid's right-click CLEAR, and distinct from the editor's EMPTY CLIP button, which empties notes and automation but keeps the clip and its audio. NOTE PROBABILITY and SKIP EVERY stack and decide WHETHER the note fires: it sounds only when it's that loop's turn AND it wins its probability roll. PITCH PROBABILITY decides WHAT PITCH it fires at — off (the default) plays exactly the note you drew, and turning it up lets the note wander to nearby SCALE DEGREES of the clip's key, from occasional ornaments through melodic variation to out-of-key reharmonisation at the top, with octaves favoured over equally-distant dissonances. The cell colour codes firing probability and loop skips — white = always fires, a dimmer purple/orange as probability drops, RED (dimmer the higher N) for a play-every note, and the AVERAGE of the two when a note is both probabilistic and play-every. Pitch probability deliberately does NOT add a third colour to that blend (it would be unreadable at cell size): a note whose pitch can wander gets a DASHED border instead, and its exact amount is in the cell's tooltip and the menu's checkmark. The cells make up the clip you're editing for the selected lane+slot.",
       "clipplayer-auto-arm-{n}":
-        "Lane {n}'s ◉ automation arm (CLIP RECORD, CONTINUOUS OVERDUB) — the teal AUTO button above the Session lane, also available next to RATE in Channels, and distinct from the experimental red ● arranger record. While lane {n} is armed and a note clip plays in it, the recorder punches in cleanly at THAT clip's own next loop start; then just MOVE any control of a MODULE assigned to lane {n} (screen / MIDI / Electra gestures and supported active CV-bridge movements count; human touches take precedence): it records WHILE you hold it, and every OTHER track keeps playing back so the automation loops audibly/visibly. Recording lands in the clip PLAYING in the lane (each clip carries its own envelopes). Automation playback and recording continue with either NOTES or RECORDED selected; the original note loop sets their timing. Release a control and it reverts to playback next loop. It overdubs EVERY loop until you click the ◉ again — a MANUAL STOP (no auto punch-out); stopping mid-loop keeps the untouched tail. Touching a control on an UNASSIGNED module records nothing — right-click the module → \"Assign to automation lane\" first. A 🟡🟡🔴🔴 countdown flashes this ◉ (and the recording clip's grid cell + Launchpad pad) on the last four beats before the clip's wrap. Per-lane single-writer: the arming client records this lane (another collaborator can record a DIFFERENT lane at the same time); peers still play back. On a Launchpad, SHIFT + the top-row button of the lane's column toggles the same arm (lane 8 = HOLD SHIFT + the pad directly below SHIFT).",
+        "Lane {n}'s ◉ automation arm, in the AUTO row of the Automation recorder card on the Audio Recorder tab. It is a different recorder from the red audio arm above it and from the header's ● arrangement record button. While lane {n} is armed and a note clip plays in it, the recorder punches in at that clip's own next loop start. Then move any control of a module assigned to lane {n}. Screen, MIDI and Electra gestures count, and so do supported active CV-bridge movements. A human touch takes precedence. It records while you hold the control, and every other track keeps playing back, so you hear and see the automation loop. Recording lands in the clip playing in the lane. Each clip carries its own envelopes. Automation plays and records with either NOTES or AUDIO TAKE selected. The original note loop sets its timing. Release a control and it goes back to playback on the next loop. It overdubs every loop until you click the ◉ again. There is no automatic punch out. Stopping mid-loop keeps the untouched tail. Touching a control on an unassigned module records nothing. Right-click the module and choose \"Assign to automation lane\" first. Three lamps under the arms report the state: how many modules are ASSIGNED, WRITING while a lane records, and FULL when the clip already automates its maximum number of controls. RESUME turns automation playback back on after a grabbed control has overridden it. The AUTO lamp in the header shows how many lanes are armed and opens this tab. On a Launchpad, the recording clip's pad flashes yellow, then red, over the last four beats before the clip wraps. One client records a lane at a time. The client that armed it records it, another collaborator can record a DIFFERENT lane at the same time, and peers still play back. On a Launchpad, SHIFT + the top-row button of the lane's column toggles the same arm (lane 8 = HOLD SHIFT + the pad directly below SHIFT).",
       "clipplayer-scene-repeat-{n}":
-        "Scene {n}'s repeat count — the \"×N\" beside that scene's row. By default a launched scene loops forever (∞); CLICK to cycle the count ∞ → 2 → 3 → 4 → 8 → ∞, and after N passes of the scene's LONGEST clip the player auto-launches the next content scene down, skipping empty rows, through the normal quantized launch path. While the scene is actively counting the faceplate shows live progress \"p/N\" (pass p of N). The count is also settable on a Launchpad — HOLD GRID + HOLD the scene's launch button, then tap pad k in the orange repeat-count view (pad 64 = back to infinite) — and it is CONTENT: a whole-scene COPY/PASTE carries it with the scene. Manual always wins: launching another scene resets the count fresh, launching an individual clip outside the scene cancels the countdown, and stopping every scene lane cancels it too, while MUTING lanes never alters it.",
+        "Scene {n}'s repeat count, in the SCENE CHAIN card on the Arrange tab. By default a launched scene loops forever (∞). Click the count to cycle ∞ → 2 → 3 → 4 → 8 → ∞. After N passes of the scene's LONGEST clip the player launches the next scene with content below it, skipping empty rows, through the normal quantized launch path. While the scene is counting, the button shows live progress \"p/N\" (pass p of N). On the Play tab, a scene with a count shows it as a small badge on its launch button. The count can also be set on a Launchpad: HOLD GRID + HOLD the scene's launch button, then tap pad k in the orange repeat-count view (pad 64 = back to infinite). The count is CONTENT: a whole-scene COPY/PASTE carries it with the scene. A manual launch always wins. Launching another scene starts its count fresh. Launching an individual clip outside the scene cancels the countdown, and so does stopping every scene lane. MUTING lanes never changes it.",
     },
   },
 
@@ -322,12 +322,13 @@ export const clipplayerDef: AudioModuleDef = {
   //   `clipplayer-clear-auto`     CLR AUTO, rendered only inside the editor and
   //                               only when the open clip carries automation.
   //
-  // NOTHING IS LOST FROM THE SURFACE. All four still paint — the first three as
-  // `StatusLed` lamps in the module's `fullViewBody` (caption static, the
-  // measurement on `aria-label`/`title`, per the 2026-08-17/19 readout rulings)
-  // and CLR AUTO as the same button in the note editor. What they stop being is
-  // CELLS, because a cell that no probe can reach is a cell nothing can prove
-  // is alive.
+  // NOTHING IS LOST FROM THE SURFACE. All four still paint — the first three in
+  // the AUTOMATION card of the Audio Recorder tab (`ClipplayerArmPanel`: the
+  // assigned lamp, the cap badge, and RESUME, which is the override control;
+  // caption static, the measurement on `aria-label`/`title`, per the
+  // 2026-08-17/19 readout rulings) and CLR AUTO as the same button in the note
+  // editor on the Edit tab. What they stop being is CELLS, because a cell that
+  // no probe can reach is a cell nothing can prove is alive.
   //
   // ⚠ `clipplayer-scene-repeat` SURVIVED ONLY BECAUSE THE PROSE WAS RE-READ.
   // Its doc blob above described a "read-only ×N" whose count is set on a
@@ -357,9 +358,10 @@ export const clipplayerDef: AudioModuleDef = {
   //
   // THE LADDER, read back as a sentence: at every lane tier you get the global
   // playback settings (STEP, QNT, S&H) and a live strip saying which of the
-  // eight lanes are sounding; one Expand away you get the launcher itself — the
-  // 8×8 grid at its real size, the note editor, the four per-lane rows, the
-  // scene repeats, the transport, both recorders and the performance deck.
+  // eight lanes are sounding; one Expand away you get the launcher itself on
+  // five tabs (the launch grid, the clip editor, the audio and automation
+  // recorders, the arranger, the setup page) under a header that carries the
+  // transport, the arrangement record button, the tempo, undo and four lamps.
   //
   // ⚠ THE LANE-TIER CHANGE IS OWNER-APPROVED (2026-08-31, owner-decisions item
   // 10): `clipplayer` leaves `NON_SHELL_LANE_TYPES` and the 336 px launcher (up
@@ -382,8 +384,10 @@ export const clipplayerDef: AudioModuleDef = {
   // rack would draw the same picture, while the only useful glance here ("is
   // anything playing HERE") is per-node. The `tileBody` strip is that glance.
   //
-  // ⚠ FOUR PAGES AND A TAB RAIL, ON THE OWNER'S EXPLICIT INSTRUCTION — AND
-  // THERE IS NO `face.hero`, WHICH IS THE SAME DECISION SAID TWICE.
+  // ⚠ PAGES AND A TAB RAIL, ON THE OWNER'S EXPLICIT INSTRUCTION — AND THERE IS
+  // NO `face.hero`, WHICH IS THE SAME DECISION SAID TWICE. (The instruction
+  // below is why the face is tabbed. How many pages there are, and what is on
+  // each, is the 2026-12-19 design described at the end of this block.)
   //
   // This face shipped (#2326) with the launch grid promoted to `hero.cell` and
   // all four bands stacked in one scrolling column, on the reasoning that a
@@ -404,7 +408,7 @@ export const clipplayerDef: AudioModuleDef = {
   // paints it ABOVE `.dock-pages` — outside every tab panel — so a hero grid
   // stays on screen on the editor tab no matter what the rail says. The hero
   // slot is for the module's picture AT REST; a launcher whose picture is one of
-  // two views does not have one. Nothing is lost: `session` is the FIRST page
+  // two views does not have one. Nothing is lost: `play` is the FIRST page
   // and therefore the default tab, so a freshly opened faceplate still paints
   // the 8×8 grid at its real size, and "a launcher whose faceplate paints seven
   // knobs and no pads is not a launcher" is still refused.
@@ -418,25 +422,43 @@ export const clipplayerDef: AudioModuleDef = {
   // selected cells are stepDiv / quantize / snh / octave / gateLength /
   // restrictRange before and after. `clipplayer-face-model.test.ts` pins both.
   //
-  // The four pages are the module's own four ideas — the session, the channel
-  // strip, the editor, the global playback settings — and they are NOT padded to
-  // reach `DOCK_TAB_MIN_BANDS` (7). Padding is the failure mode the owner ruled
-  // on for `ruttetra`; the opt-in exists precisely so a face with honest pages
-  // can still be a view switcher when its MODULE is one.
+  // FIVE PAGES SINCE 2026-12-19. The face had four (session, channels, editor,
+  // playback) until the owner accepted the five-tab design that day: "i accept
+  // all your proposals on that we can build it." The five are play, edit, audio
+  // recorder, arrange and setup. The third tab's label is the owner's own
+  // wording: "make sure the audio recording tab is clearly labeled Audio
+  // Recorder." The pages are NOT padded to reach `DOCK_TAB_MIN_BANDS` (7).
+  // Padding is the failure mode the owner ruled on for `ruttetra`; the opt-in
+  // exists precisely so a face with honest pages can still be a view switcher
+  // when its MODULE is one.
   //
-  // The transport, both recorders, the clip-undo stack, the per-lane MUTE/STOP
-  // deck, the monome GRID bind, the arranger pop-out and the automation status
-  // lamps are the extension's `fullViewBody`; the lane strip and the panic stop
-  // are its `tileBody`. See $lib/ui/modules/clipplayer/shell-extension.ts.
+  // WHAT THE SAME DESIGN MOVED OUT OF THE HEADER. The extension's
+  // `fullViewBody` used to carry both recorders, the per-lane MUTE/STOP deck,
+  // the monome GRID bind, the arranger pop-out and the automation lamps above
+  // every tab. It is now a short header: play/stop, the arrangement record
+  // button, the tempo with − and +, undo, redo and four lamps (the drive word
+  // SESSION / ARRANGE / PRINT, ARR REC, AUDIO n, AUTO n). Each thing that left
+  // it sits in the panel of the tab it belongs to: mute, stop and stop-all on
+  // Play; the audio arms, LENGTH and the automation arms and lamps on Audio
+  // Recorder; the timeline, FULL EDITOR and Print on Arrange; MONOME GRID and
+  // RESET on Setup. The lane strip and the panic stop are still the
+  // extension's `tileBody`. See $lib/ui/modules/clipplayer/shell-extension.ts.
   face: {
     title: 'clip player',
     hint: 'eight lanes of clips, launched onto a shared musical boundary and locked to TIMELORDE',
     glyph: 'none',
     extension: 'clipplayer',
-    // OWNER-INSTRUCTED (2026-09-04) — see the block above. The rail IS the
-    // module's own GRID / CLIP / ARR / CTRL strip, and it is what makes the
-    // grid and the editor mutually exclusive.
+    // OWNER-INSTRUCTED (2026-09-04) — see the block above. The rail is the
+    // module's view switcher, and it is what makes the grid and the editor
+    // mutually exclusive. It began as the card's GRID / CLIP / ARR / CTRL
+    // strip; since 2026-12-19 its tabs are play / edit / audio recorder /
+    // arrange / setup.
     tabbed: true,
+    // Five tabs in ONE row that fits the faceplate, and no shell caption under
+    // each panel (the tab already names what is on it). Both are per-face
+    // opt-ins; every other face keeps the default rail and its captions.
+    tabRail: 'fit',
+    panelCaptions: false,
     order: [
       // Ranks 1-7 are the PARAMS, and they are the lane budget: with no hero,
       // `laneOrder` is this list unfiltered, and these seven are what a 192 px
@@ -459,66 +481,80 @@ export const clipplayerDef: AudioModuleDef = {
       'clipplayer-scene-repeat-{n}',
       'clipplayer-cell-{n}',
     ],
+    // FIVE TABS, ONE JOB EACH (owner-accepted design, 2026-12-19). The header
+    // above them (transport, record, tempo, undo) stays on every tab.
+    //
+    // The first page is the default tab: a freshly opened faceplate shows PLAY.
+    // Each of the six declared control families lands on exactly one page:
+    // pads on Play, note cells on Edit, automation arm on Audio Recorder, scene
+    // repeats on Arrange, mono and rate on Setup.
     pages: [
       {
-        // ⚠ FIRST PAGE = THE DEFAULT TAB, and on a railed face that is a
-        // behavioural statement, not an ordering preference: this is the view a
-        // freshly opened faceplate shows, and it is GRID, exactly as the legacy
-        // card's `cardView` starts at 'grid'.
-        //
-        // THE SCENE REPEATS SHARE THIS BAND WITH THE GRID because a row of the
-        // grid IS a scene. (The mechanical half of that argument — that the
-        // grid was promoted into the hero and `heroFacePlan` drops a band the
-        // hero emptied — retired with the hero; the design half is what is
-        // left, and it was always the stronger one.)
-        id: 'session',
-        label: 'session',
+        id: 'play',
+        label: 'play',
         hint:
           'the launch grid — columns are the eight instrument lanes, rows are the eight clip ' +
           'slots, and a row is a SCENE. Click a pad to launch it, click the playing pad to stop ' +
-          'the lane, double-click to open it in the EDITOR page (which replaces this one, the way ' +
-          'the card always did); give a scene a finite repeat count and it hands over to the next ' +
-          'scene with content after that many passes of its longest clip.',
-        // Grid first (its first pad row must stay inside the 1280×720 dock pane —
-        // clipplayer-grid-stability.spec.ts), scene repeats clustered BELOW it.
-        controls: ['clipplayer-pad-{n}', 'clipplayer-scene-repeat-{n}'],
-        clusters: [{ label: 'scenes', controls: ['clipplayer-scene-repeat-{n}'] }],
+          'the lane, double-click to open it on the EDIT tab. Mute sits above the grid and stop ' +
+          'sits under it, with stop-all in the corner.',
+        // The grid's first pad row must stay inside the 1280×720 dock pane
+        // (clipplayer-grid-stability.spec.ts).
+        controls: ['clipplayer-pad-{n}'],
       },
       {
-        id: 'channels',
-        label: 'channels',
+        id: 'edit',
+        label: 'edit',
         hint:
-          'per lane, and all eight at once because the reason to look is to compare them: ' +
-          'MONO replaces the note under a new one where POLY stacks a chord, the RATE ' +
-          'divides or multiplies that lane off the STEP grid for polyrhythms, and the arm ' +
-          'records knob moves into whatever clip is playing there.',
+          'the selected clip: its note piano roll, and its recorded audio take when it has ' +
+          'one. NOTES / AUDIO TAKE picks which of the two the clip plays. Range controls change ' +
+          'only what the note editor shows; they never change playback.',
+        controls: ['clipplayer-cell-{n}', 'restrictRange', 'rangeFloor'],
+        clusters: [{ label: 'range', controls: ['restrictRange', 'rangeFloor'] }],
+      },
+      {
+        id: 'rec',
+        label: 'audio recorder',
+        hint:
+          'records a lane’s mixer channel into a clip: arm a lane, and capture starts at that ' +
+          'clip’s next loop. LENGTH picks one loop or until you stop. The automation recorder ' +
+          'underneath records knob moves into the playing clip instead.',
+        controls: ['clipplayer-auto-arm-{n}'],
+      },
+      {
+        id: 'arrange',
+        label: 'arrange',
+        hint:
+          'the arranger: a timeline of the clips you launched, recorded with the header’s ' +
+          'record button. PLAYS FROM picks whether the session grid or this timeline drives ' +
+          'playback. The scene chain gives a scene a repeat count, after which it hands over ' +
+          'to the next scene with content.',
+        controls: ['clipplayer-scene-repeat-{n}'],
+      },
+      {
+        id: 'setup',
+        label: 'setup',
+        hint:
+          'set once, then leave alone. Per lane: colour, MONO (a new note replaces the old) or ' +
+          'POLY (notes stack), and the RATE that divides or multiplies that lane off the STEP ' +
+          'grid. For every lane: STEP sets steps per TIMELORDE beat, QUANTIZE holds a launch ' +
+          'until the longest playing clip wraps, S&H holds each pitch through a rest.',
         controls: [
           'clipplayer-mono-{n}',
           'clipplayer-rate-{n}',
-          'clipplayer-auto-arm-{n}',
+          'stepDiv',
+          'quantize',
+          'snh',
+          'octave',
+          'gateLength',
         ],
-      },
-      {
-        id: 'editor',
-        label: 'editor',
-        hint:
-          'the selected clip: its note piano roll alongside any recorded waveform. NOTES / ' +
-          'RECORDED selects its playback source; confirmed replacement changes only the audio layer. Range controls change only the ' +
-          'note editor display; they never change playback. Return with the SESSION tab.',
-        controls: ['clipplayer-cell-{n}', 'restrictRange', 'rangeFloor'],
-        clusters: [{ label: 'pitch window', controls: ['restrictRange', 'rangeFloor'] }],
-      },
-      {
-        id: 'playback',
-        label: 'playback',
-        hint:
-          'global to every lane. STEP sets how many steps fall per TIMELORDE beat; QNT holds ' +
-          'a launch until the longest playing clip wraps; S&H holds each pitch through a rest ' +
-          'instead of resetting it.',
-        controls: ['stepDiv', 'quantize', 'snh', 'octave', 'gateLength'],
+        // Un-clustered cells render first and each cluster takes its own row, so
+        // the colour / voices panel sits on top and the rate panel under it.
+        // With both left un-clustered they sat side by side and made this one
+        // tab twice as wide as the other four.
         clusters: [
-          { label: 'grid', controls: ['stepDiv', 'quantize'] },
-          { label: 'voice', controls: ['snh', 'octave', 'gateLength'] },
+          { label: 'clock rate · devices', controls: ['clipplayer-rate-{n}'] },
+          { label: 'timing · all lanes', controls: ['stepDiv', 'quantize'] },
+          { label: 'voice · all lanes', controls: ['snh', 'octave', 'gateLength'] },
         ],
       },
     ],
@@ -699,7 +735,7 @@ export const clipplayerDef: AudioModuleDef = {
     resetSilence.start();
     resetSilence.connect(resetGain);
     const resetCounter = createEdgeCounter({ ctx, analyser: resetAnalyser });
-    // Card RST button intent (synced counter on node.data — see ClipPlayerData.
+    // The face's RESET button intent (synced counter on node.data — see ClipPlayerData.
     // resetNonce). null = "not yet seen": the first tick ADOPTS the current
     // value without firing, so loading a saved patch never replays a reset.
     let lastResetNonce: number | null = null;

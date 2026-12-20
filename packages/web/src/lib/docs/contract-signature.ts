@@ -147,6 +147,14 @@ export const FACE_FIELDS_NOT_IN_LOCK: Readonly<
     why: "Which cells paint no CAPTION at the dock. It removes TEXT and nothing else — `aria-label`, the annotate menu's title and MIDI-learn's address all still carry the param's `label`, so no consumer of the contract can observe it. Declared per param rather than per face because it encodes REDUNDANCY against a section heading, which only the module knows (owner, 2026-08-17: mixmstrs' `1LO…8LO` go, tidyVco's `A`/`D`/`S`/`R` stay).",
     coveredBy: 'module-face-lint (every id is a declared param, ranked in `order`, no duplicates) + face-readout-source.test.ts + VRT face-<type>-dock, where a missing caption is exactly a pixel change.',
   },
+  tabRail: {
+    why: "Which layout the dock tab rail uses ('fit' = tabs share the faceplate's width in one row, with label-sized padding). It lays out a rail dockTabPlan already decided to paint; no port, param, control or saved value changes, and a regression is a pixel change.",
+    coveredBy: 'dock-tabs-model.test.ts (dockTabRailFit both directions, the rail source anchors, the unmoved default rules) + module-face-lint FACE_LAYOUT_OPT_INS (named adopters both directions; refused on a face with no rail) + e2e dock-fitted-tab-rail.spec.ts + VRT face-<type>-dock.',
+  },
+  panelCaptions: {
+    why: "Whether the shell paints a panel cell's registry label under the panel. Like bareCells it removes painted text only: the label moves to the cell's aria-label, and no port, param or control changes.",
+    coveredBy: 'dock-faceplate-model.test.ts (panelCaptionPlan: never unnamed, never named twice) + module-face-lint FACE_LAYOUT_OPT_INS (named adopters; refused on a face with no panel cell; the one caption site) + e2e dock-fitted-tab-rail.spec.ts + VRT face-<type>-dock.',
+  },
   rear: {
     why: 'Rear-card port grouping/clusters/audio-rate ticks. Every PORT it arranges is already a pinned `in`/`out` line; this is the arrangement.',
     coveredBy: 'rear-card-model units + VRT rear-<type>.',

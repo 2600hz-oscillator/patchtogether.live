@@ -65,10 +65,10 @@ const TEST_BUDGET_MS =
   LIVE_METER_MS +
   PROJECT_MS +
   COMMIT_MS +
-  6 * STATE_MS +
+  7 * STATE_MS +
   2 * AUDIBLE_MS +
   4 * ZIP_MS +
-  12 * UI_MS;
+  13 * UI_MS;
 
 const TL = 'tl1';
 const OSC = 'osc1';
@@ -137,11 +137,19 @@ async function openLauncher(page: Page): Promise<void> {
     .getByTestId('dock-full-view')
     .locator(`[data-testid="module-shell"][data-shell-tier="dock"][data-shell-node="${CP}"]`);
   await expect(dockShell).toBeVisible({ timeout: UI_MS });
+  await showTab(page, 'play');
+}
+
+/** Select one page of the launcher's railed face. The launch grid is on
+ *  `play`; the per-lane record strip left it for `rec` (the Audio Recorder
+ *  tab) in the five-tab face, and an unselected page is `display:none`.
+ *  `aria-selected` is the state the page swap commits. */
+async function showTab(page: Page, id: 'play' | 'rec' | 'edit'): Promise<void> {
   const tab = page
     .locator(`[data-testid="dock-fullview-pane"][data-pane-node="${CP}"]`)
-    .getByTestId('faceplate-tab-session');
+    .getByTestId(`faceplate-tab-${id}`);
   await tab.click({ timeout: UI_MS });
-  await expect(tab, 'the session page opens').toHaveAttribute('aria-selected', 'true', {
+  await expect(tab, `the ${id} page opens`).toHaveAttribute('aria-selected', 'true', {
     timeout: STATE_MS,
   });
 }
@@ -255,6 +263,8 @@ test('a recorded clip survives export → fresh context + wiped OPFS → load, A
   const targetPad = page.getByTestId(`clipplayer-pad-${TARGET_INDEX}`);
   await targetPad.scrollIntoViewIfNeeded({ timeout: UI_MS });
   await targetPad.click({ timeout: UI_MS });
+  // The lane's record arm is on the Audio Recorder tab.
+  await showTab(page, 'rec');
   const recArm = page.getByTestId('clipplayer-rec-arm-0');
   await recArm.click({ timeout: UI_MS });
   await expect(recArm).toHaveAttribute('aria-pressed', 'true', { timeout: STATE_MS });

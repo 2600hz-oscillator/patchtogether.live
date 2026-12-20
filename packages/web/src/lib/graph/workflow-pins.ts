@@ -132,6 +132,57 @@ export const ALL_WORKFLOW_PINNED: readonly PinnedSpawnSpec[] = [
   ...WORKFLOW_PINNED_SURFACES,
 ] as const;
 
+/**
+ * `s` — opens the rack's SYNESTHESIA as a dock full-view pane (owner
+ * 2026-12-19: "make it so S pops our global synesthesia control"). It is not
+ * in WORKFLOW_PINNED_MODULES because synesthesia is not pinned; the target is
+ * resolved per keystroke by `resolveSynesthesiaHotkeyTarget` (channel-columns).
+ */
+export const SYNESTHESIA_HOTKEY = 's';
+
+/**
+ * `k` — the DEFAULT WIRING KEY: a picture, over the rack, of how a new rack is
+ * wired (owner 2026-12-19: "lets have a 'k' hotkey to open "default wiring
+ * key""). `t` — the TUTORIAL card (same message: "also 't' for a tutorial
+ * that also opens as an overlay"). Neither opens a module, so neither is a
+ * pinned spec; both are owned by `ui/workflow/help-overlay.svelte.ts`.
+ */
+export const WIRING_KEY_HOTKEY = 'k';
+export const TUTORIAL_HOTKEY = 't';
+
+/** One line of the topbar's "Global Hotkeys" hint. */
+export interface GlobalHotkeyHint {
+  key: string;
+  label: string;
+}
+
+const pinnedKeyFor = (type: string): string => {
+  const spec = WORKFLOW_PINNED_MODULES.find((s) => s.type === type);
+  if (!spec) throw new Error(`no pinned hotkey for ${type}`);
+  return spec.key;
+};
+
+/**
+ * What the topbar advertises. The first three are the owner's words and order
+ * (2026-12-19): "[c] - clip editor [m] - mixer [s] - synesthesia". The KEYS
+ * are read from the bindings themselves, so a rebind cannot leave the hint
+ * lying. `e` (electra control) is a live hotkey the owner did not list — left
+ * off the hint on purpose, not forgotten.
+ *
+ * ⚠ `k` and `t` ARE LISTED ON A RECOMMENDATION, NOT A RULING. The owner's
+ * wording for the hint did not include them. The design page proposed adding
+ * them and the owner's reply to that page was "that looks great, keep building"
+ * — about the page as a whole, not this line. Dropping the last two entries
+ * is the whole undo.
+ */
+export const GLOBAL_HOTKEY_HINTS: readonly GlobalHotkeyHint[] = [
+  { key: pinnedKeyFor('clipplayer'), label: 'clip editor' },
+  { key: pinnedKeyFor('mixmstrs'), label: 'mixer' },
+  { key: SYNESTHESIA_HOTKEY, label: 'synesthesia' },
+  { key: WIRING_KEY_HOTKEY, label: 'wiring key' },
+  { key: TUTORIAL_HOTKEY, label: 'tutorial' },
+];
+
 /** Lowercase key → pinned spec (the M/E/C drawer toggles). */
 export const DRAWER_KEY_TO_PINNED: ReadonlyMap<string, PinnedModuleSpec> = new Map(
   WORKFLOW_PINNED_MODULES.map((s) => [s.key, s]),

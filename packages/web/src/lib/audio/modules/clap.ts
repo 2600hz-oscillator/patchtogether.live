@@ -38,7 +38,7 @@ const loadedContexts = new WeakSet<BaseAudioContext>();
 
 export const clapDef: AudioModuleDef = {
   type: 'clap',
-  palette: { top: 'Audio modules', sub: 'VCOs' },
+  palette: { top: 'Audio modules', sub: 'Full voices' },
   domain: 'audio',
   label: 'clap',
   category: 'sources',

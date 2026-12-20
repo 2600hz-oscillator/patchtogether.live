@@ -35,23 +35,22 @@
     CLIP_LANES,
     CLIP_SLOTS,
     laneOf,
+    readClip,
     slotOf,
     type ClipPlayerData,
   } from '$lib/audio/modules/clip-types';
   import {
     clipplayerLaneViews,
     clipplayerPadViews,
+    clipplayerSceneViews,
     type ClipplayerMenuAt,
   } from './clipplayer-face-model';
   import {
     ensureClipplayerClip,
     launchClipplayerPad,
     launchClipplayerScene,
-    setClipplayerLaneColor,
-    toggleClipplayerLaneRecArm,
-    toggleClipplayerLaneRecMode,
-    toggleClipplayerLaneArm,
     setClipplayerAudioTarget,
+    stopAllClipplayerLanes,
     toggleClipplayerLaneMute,
     stopClipplayerLane,
   } from './clipplayer-face-actions';
@@ -62,9 +61,8 @@
     clipplayerSetNowSticky,
   } from './clipplayer-face-selection.svelte';
   import { requestFaceTab } from '$lib/ui/workflow/face-tab-request.svelte';
-  import { nodeClipRecorder } from '../node-clip-recorder-registry.svelte';
   import ClipplayerClipMenu from './ClipplayerClipMenu.svelte';
-  import ClipplayerAudioPanel from './ClipplayerAudioPanel.svelte';
+  import './_clipplayer-face.css';
 
   interface Props {
     nodeId: string;
@@ -82,20 +80,10 @@
   }));
 
   let pads = $derived(clipplayerPadViews(live.d));
-  /** THE RECORDER'S REFUSALS, one per lane, read off the registry the same
-   *  way the samsloop and recorderbox faces read theirs
-   *  (`nodeSamsloop.isRecording`, `nodeRecorder.view`). Reactive through the
-   *  registry's own `#version`.
-   *
-   *  ⚠ THE REGISTRY HANDS BACK THE SAME FROZEN ARRAY until a sentence is
-   *  raised or retired, and that is what keeps this cheap: a refused idle lane
-   *  re-raises its refusal every 50 ms pump, and a `$derived` whose value is
-   *  `===` its last does not invalidate its readers — so `lanes` below
-   *  re-projects when a refusal CHANGES, not fifty times a second. The model
-   *  applies the staleness rule (`laneRecRefusal`); this surface only hands
-   *  the array in, which keeps that file store-free. */
-  let recRefusals = $derived(nodeClipRecorder.laneRefusals(nodeId));
-  let lanes = $derived(clipplayerLaneViews(live.d, undefined, recRefusals));
+  let lanes = $derived(clipplayerLaneViews(live.d));
+  /** Each scene's repeat count, for the small badge on its launch button. The
+   *  count is SET on the Arrange tab (the scene chain); here you only see it. */
+  let scenes = $derived(clipplayerSceneViews(live.d));
   /** Pads indexed by `[slot][lane]` for the row-major render. */
   let rows = $derived(
     Array.from({ length: CLIP_SLOTS }, (_, slot) =>
@@ -104,7 +92,29 @@
   );
 
   let menu = $state<ClipplayerMenuAt | null>(null);
-  let recordMessage = $state('');
+
+  /** THE SELECTED CLIP, for the one line under the grid that names it and says
+   *  what it holds. Clicking a pad selects it; the line is how you see which
+   *  clip EDIT opens without the two dropdowns that used to repeat the click. */
+  let selected = $derived.by(() => {
+    const index = clipplayerSelectedClip(nodeId);
+    const pad = pads.find((p) => p.index === index);
+    const lane = laneOf(index);
+    const slot = slotOf(index);
+    const holds = !pad || (!pad.hasClip && !pad.hasAudio)
+      ? 'empty'
+      : pad.hasAudio
+        ? readClip(live.d, index)?.kind === 'audio'
+          ? 'audio take'
+          : 'notes + audio take'
+        : 'notes';
+    return {
+      lane,
+      slot,
+      color: lanes[lane]?.color ?? '#3a3f47',
+      holds: pad?.hasAuto ? `${holds} · automation` : holds,
+    };
+  });
 
   /** STICKY NOW — while on, a plain pad click launches IMMEDIATELY, ignoring
    *  QNT, exactly as a shift-click does.
@@ -122,10 +132,22 @@
    *  content, and must not reach a collaborator's screen. */
   let nowSticky = $derived(clipplayerNowSticky(nodeId));
 
-  // Single-click launches; double-click opens the editor instead. The card's
-  // 220 ms debounce, verbatim — without it every double-click also fires a
-  // launch on its way to the editor.
-  let clickTimer: ReturnType<typeof setTimeout> | null = null;
+  // Single-click launches; double-click opens the editor instead. A click
+  // waits 220 ms before it launches, so a double-click can cancel it; without
+  // the wait every double-click also fires a launch on its way to the editor.
+  //
+  // ⚠ ONE TIMER PER PAD, NOT ONE FOR THE GRID. It used to be a single timer,
+  // so a click on a second pad inside those 220 ms cancelled the first pad's
+  // launch and only the second clip started: two pads hit together lost one.
+  // A double-click is two clicks on the SAME pad, so that is all a pad's timer
+  // has to answer to.
+  const clickTimers = new Map<number, ReturnType<typeof setTimeout>>();
+  function cancelPadClick(index: number) {
+    const t = clickTimers.get(index);
+    if (t === undefined) return;
+    clearTimeout(t);
+    clickTimers.delete(index);
+  }
   function onPadClick(index: number, ev: MouseEvent) {
     const now = ev.shiftKey || nowSticky;
     // CLAUSE 2 — a plain click also aims this lane's RECORD button at this pad.
@@ -134,11 +156,14 @@
     // neither creates a clip nor navigates away from the grid.
     clipplayerInspectClip(nodeId, index);
     setClipplayerAudioTarget(nodeId, laneOf(index), slotOf(index));
-    if (clickTimer) clearTimeout(clickTimer);
-    clickTimer = setTimeout(() => {
-      clickTimer = null;
-      launchClipplayerPad(nodeId, index, now);
-    }, 220);
+    cancelPadClick(index);
+    clickTimers.set(
+      index,
+      setTimeout(() => {
+        clickTimers.delete(index);
+        launchClipplayerPad(nodeId, index, now);
+      }, 220),
+    );
   }
   /**
    * DOUBLE-CLICK = OPEN THIS CLIP IN THE EDITOR, and "open" means NAVIGATE —
@@ -159,16 +184,14 @@
    * grid rather than to a blank plate.
    */
   function onPadDblClick(index: number) {
-    if (clickTimer) {
-      clearTimeout(clickTimer);
-      clickTimer = null;
-    }
+    cancelPadClick(index);
     ensureClipplayerClip(nodeId, index);
     clipplayerInspectClip(nodeId, index);
-    requestFaceTab(nodeId, 'editor');
+    requestFaceTab(nodeId, 'edit');
   }
   $effect(() => () => {
-    if (clickTimer) clearTimeout(clickTimer);
+    for (const t of clickTimers.values()) clearTimeout(t);
+    clickTimers.clear();
   });
 
   function openPadMenu(e: MouseEvent, idx: number) {
@@ -179,113 +202,64 @@
 </script>
 
 <div class="launch" data-testid="clipplayer-face-grid">
-  <!-- CHANNEL HEADER — one COLOUR swatch per lane. It is the only writer in the
-       app of `node.data.laneColor`, which the shell reads live to paint the
-       already-shipped mixmstrs face's channel accents: dropping it would freeze
-       every channel accent in the rack at its default with no gate able to see
-       it. So it is on the hero, not in a body. -->
-  <div class="head" role="row">
-    <span class="row-label mute-label">MUTE</span>
-    <span class="row-label stop-label">STOP</span>
-    <span class="row-label audio-label">AUDIO</span>
-    <span class="row-label auto-label">AUTO</span>
-    {#each lanes as l (l.lane)}
-      <span class="head-cell" style={`--lane-color:${l.color}`}>
-        <span class="lane-number">{l.lane + 1}</span>
-        <button class="lane-action" class:on={l.muted} aria-label={`channel ${l.lane + 1} mute`}
-          aria-pressed={l.muted} title={`Mute channel ${l.lane + 1}; the clip keeps advancing`}
-          data-testid={`clipplayer-mute-${l.lane}`} onclick={() => toggleClipplayerLaneMute(nodeId, l.lane)}>M</button>
-        <button class="lane-action" aria-label={`channel ${l.lane + 1} stop`} title={`Queue stop for channel ${l.lane + 1}`}
-          data-testid={`clipplayer-stop-${l.lane}`} onclick={() => stopClipplayerLane(nodeId, l.lane)}>■</button>
-        <input
-          class="lane-color"
-          type="color"
-          value={l.color}
-          title={`Channel ${l.lane + 1} clip colour — tints its whole column, its Launchpad pads and every mixmstrs channel accent bound to this lane`}
-          aria-label={`channel ${l.lane + 1} colour`}
-          data-lane={l.lane}
-          data-testid={`clipplayer-color-${l.lane}`}
-          oninput={(e) => setClipplayerLaneColor(nodeId, l.lane, e.currentTarget.value)}
-        />
-        <!-- ⚠ THE RECORD CONTROLS SIT IN THE LANE'S OWN HEADER, DIRECTLY OVER
-             ITS COLUMN, and both halves of that are owner rulings. The control
-             must be "reachable from the launcher view, adjacent to the lane,
-             never buried in a tab" — so it is here rather than on the
-             `channels` band. And lane N's controls must read as ONE UNIT
-             ("lane 1 should always be for all things lane 1") — so the arm and
-             its mode stack vertically inside one lane cell, instead of forming
-             two eight-wide rows of like controls. That row-of-eight shape is
-             exactly what the owner rejected on the mixer. -->
-        <span class="rec-strip">
-          <!-- ⚠ A REFUSED ARM SAYS SO ON THE BUTTON (owner, 2026-09-09: armed
-               lane 1, started the transport, "it just stays red and keeps
-               playing"). The recorder's six refusals all went to console.warn
-               and to a registry field no surface read, so the toggle sat red
-               with nothing to show for it. Now: `refused` paints AMBER (not the
-               armed red, not the recording blink), the sentence is the tooltip
-               AND part of the accessible name so a screen reader hears it, and
-               `data-rec-refusal` carries it for tests. The toggle stays
-               `aria-pressed` — it IS still on; what changed is that the player
-               can now see it is not being honoured, and why.
-               The resting glyph is a CSS dot (`::before`), not a font `●`, so
-               its size is the same on every capture host. -->
-          <button
-            class="rec-arm"
-            class:on={l.recArmed}
-            class:live={l.recPhase === 'recording' || l.recPhase === 'stopping'}
-            class:refused={l.recRefusal !== null}
-            aria-pressed={l.recArmed}
-            title={l.recRefusal !== null
-              ? `NOT recording — ${l.recRefusal}. Tap to disarm.`
-              : `Record into channel ${l.lane + 1}'s SELECTED clip — ${
-                  l.recMode === 'endless'
-                    ? 'ENDLESS: tap again to finish at the current loop end; stopping transport keeps only completed whole loops'
-                    : 'CLIP: records exactly one loop, then stops'
-                }. Can be armed while stopped — recording starts when the transport plays.`}
-            aria-label={`channel ${l.lane + 1} audio record${
-              l.recRefusal !== null ? ` — refused: ${l.recRefusal}` : ''
-            }`}
-            data-lane={l.lane}
-            data-rec-phase={l.recPhase}
-            data-rec-refusal={l.recRefusal ?? undefined}
-            data-testid={`clipplayer-rec-arm-${l.lane}`}
-            onclick={() => { recordMessage = toggleClipplayerLaneRecArm(nodeId, l.lane) ?? ''; }}
-          ></button>
-          <button
-            class="rec-mode"
-            class:endless={l.recMode === 'endless'}
-            title={`Channel ${l.lane + 1} record length — CLIP records exactly one loop; ENDLESS records whole loops until you tap record again or the transport stops`}
-            aria-label={`channel ${l.lane + 1} record mode ${l.recMode === 'endless' ? 'endless' : 'clip'}`}
-            data-lane={l.lane}
-            data-rec-mode={l.recMode}
-            data-testid={`clipplayer-rec-mode-${l.lane}`}
-            disabled={l.recArmed || l.recPhase !== 'idle'}
-            onclick={() => toggleClipplayerLaneRecMode(nodeId, l.lane)}
-            >{l.recMode === 'endless' ? '\u221e' : '1'}</button
-          >
-        </span>
-        <button class="auto-arm" class:on={l.armed} aria-pressed={l.armed}
-          aria-label={`channel ${l.lane + 1} automation record arm`}
-          title={`AUTO — record assigned control movements into lane ${l.lane + 1}'s playing note clip`}
-          data-testid={`clipplayer-session-auto-arm-${l.lane}`}
-          onclick={() => toggleClipplayerLaneArm(nodeId, l.lane)}>◉</button>
-      </span>
-    {/each}
-  </div>
-
-  <div class="grid" role="grid" aria-label="clip launch grid">
+  <!-- ONE GRID, top to bottom: lane chips, mute, the eight scene rows, stop.
+       The left column holds what acts on a whole ROW (NOW, the scene launch,
+       stop-all); the eight columns are the eight lanes. Recording arms and the
+       colour picker used to sit in a six-row header here; they are on the
+       Audio Recorder and Setup tabs now, and the header's lamp strip shows
+       what is armed from this tab. -->
+  <div class="cpf-grid pads" role="grid" aria-label="clip launch grid">
+    <div class="line" role="row">
+      <span role="presentation"></span>
+      {#each lanes as l (l.lane)}
+        <span
+          class="cpf-chip"
+          role="columnheader"
+          style={`--lane-color:${l.color}`}
+          aria-label={`channel ${l.lane + 1}`}
+          data-testid={`clipplayer-lane-chip-${l.lane}`}>{l.lane + 1}</span
+        >
+      {/each}
+    </div>
+    <div class="line" role="row">
+      <button
+        class="cpf-cell now"
+        class:on={nowSticky}
+        aria-pressed={nowSticky}
+        title={nowSticky
+          ? 'NOW on — launches drop immediately (ignore QNT). Yours only, not shared.'
+          : 'NOW off — launches follow QNT (shift-click a pad for a one-off immediate launch)'}
+        data-testid={`clipplayer-now-${nodeId}`}
+        onclick={() => clipplayerSetNowSticky(nodeId, !nowSticky)}>NOW</button
+      >
+      {#each lanes as l (l.lane)}
+        <button
+          class="cpf-cell"
+          class:on={l.muted}
+          aria-label={`channel ${l.lane + 1} mute`}
+          aria-pressed={l.muted}
+          title={`Mute channel ${l.lane + 1}; the clip keeps advancing`}
+          data-testid={`clipplayer-mute-${l.lane}`}
+          onclick={() => toggleClipplayerLaneMute(nodeId, l.lane)}>M</button
+        >
+      {/each}
+    </div>
     {#each rows as row, slot (slot)}
-      <div class="grid-row" role="row">
-        <!-- SCENE LAUNCH — fire this slot across every content lane. ABSOLUTELY
-             POSITIONED outside the row's flex so the fixed-integer pad geometry
-             never shifts (VRT determinism). -->
+      {@const repeat = scenes[slot]}
+      <div class="line grid-row" role="row">
+        <!-- SCENE LAUNCH — fire this slot across every lane that has content.
+             A scene with a repeat count shows it as a small badge. -->
         <button
           class="scene-launch"
-          title={`Launch scene ${slot + 1} (this slot across all channels)${nowSticky ? ' — NOW' : ''}`}
+          title={`Launch scene ${slot + 1} (this slot across all channels)${nowSticky ? ' — NOW' : ''}${
+            repeat && repeat.count > 0 ? ` — moves on after ${repeat.count} passes (set on the Arrange tab)` : ''
+          }`}
           aria-label={`launch scene ${slot + 1}`}
           data-slot={slot}
+          data-repeat={repeat?.count ?? 0}
           data-testid={`clipplayer-scene-launch-${slot}`}
-          onclick={(e) => launchClipplayerScene(nodeId, slot, e.shiftKey || nowSticky)}>▶</button
+          onclick={(e) => launchClipplayerScene(nodeId, slot, e.shiftKey || nowSticky)}
+          >▶{#if repeat && repeat.count > 0}<small aria-hidden="true">{repeat.label}</small>{/if}</button
         >
         {#each row as pad (pad.index)}
           <button
@@ -315,22 +289,42 @@
         {/each}
       </div>
     {/each}
+    <!-- STOP sits under the grid, with stop-all in its corner. -->
+    <div class="line" role="row">
+      <button
+        class="cpf-cell stopall"
+        title="Stop all lanes"
+        aria-label="stop all lanes"
+        data-testid={`clipplayer-stopall-${nodeId}`}
+        onclick={() => stopAllClipplayerLanes(nodeId)}>■ ALL</button
+      >
+      {#each lanes as l (l.lane)}
+        <button
+          class="cpf-cell"
+          aria-label={`channel ${l.lane + 1} stop`}
+          title={`Queue stop for channel ${l.lane + 1}`}
+          data-testid={`clipplayer-stop-${l.lane}`}
+          onclick={() => stopClipplayerLane(nodeId, l.lane)}>■</button
+        >
+      {/each}
+    </div>
   </div>
 
-  <div class="foot">
+  <!-- THE SELECTED CLIP, in one line, with the way into the editor. -->
+  <!-- `data-selected-clip`, NOT `data-clip`: that one is a pad's, and the clip
+       menu and several specs find a pad by it. -->
+  <div class="selbar" data-testid={`clipplayer-selected-${nodeId}`} data-selected-clip={clipplayerSelectedClip(nodeId)}>
+    <span class="dot" style={`background:${selected.color}`} aria-hidden="true"></span>
+    <span class="where">L{selected.lane + 1}·S{selected.slot + 1}</span>
+    <em>{selected.holds}</em>
+    <span class="cpf-sp"></span>
     <button
-      class="now"
-      class:on={nowSticky}
-      aria-pressed={nowSticky}
-      title={nowSticky
-        ? 'NOW on — launches drop immediately (ignore QNT)'
-        : 'NOW off — launches follow QNT (shift-click a pad for a one-off immediate launch)'}
-      data-testid={`clipplayer-now-${nodeId}`}
-      onclick={() => clipplayerSetNowSticky(nodeId, !nowSticky)}>NOW</button
+      class="cpf-btn"
+      title="Open this clip on the Edit tab (double-clicking a pad does the same)"
+      data-testid={`clipplayer-edit-open-${nodeId}`}
+      onclick={() => requestFaceTab(nodeId, 'edit')}>EDIT ▸</button
     >
   </div>
-  {#if recordMessage}<div class="record-message" role="status">{recordMessage}</div>{/if}
-  <ClipplayerAudioPanel {nodeId} />
 </div>
 
 <ClipplayerClipMenu {nodeId} at={menu} onclose={() => (menu = null)} />
@@ -338,164 +332,79 @@
 <style>
   .launch {
     display: grid;
-    gap: 4px;
+    gap: 6px;
     justify-items: start;
   }
-  /* The header aligns to the pad columns below: same 28 px track, same 3 px gap,
-     and the same 14 px left inset the scene column occupies. */
-  .head {
-    position: relative;
-    display: grid;
-    grid-template-columns: repeat(8, 28px);
-    gap: 3px;
-    margin-left: 38px;
+  /* The rows are real elements (for the grid's row roles) that take no box of
+     their own, so every button sits directly on the shared lane grid. */
+  .line {
+    display: contents;
   }
-  .row-label { position:absolute; left:-38px; width:35px; font:8px monospace; color:#bbc5d1; }
-  .mute-label { top:16px; }
-  .stop-label { top:36px; }
-  .audio-label { top:70px; }
-  .auto-label { top:88px; color:#72d7ce; }
-  .head-cell {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    width: 28px;
-  }
-  .lane-number { height:10px; font:8px monospace; text-align:center; color:#bac1cb; }
-  .lane-action { width:28px; height:18px; padding:0; font-size:9px; color:#bbc2cd; border:1px solid rgb(255 255 255 / .16); border-radius:2px; background:rgb(255 255 255 / .04); cursor:pointer; }
-  .lane-action.on { background:#976825; color:#fff; }
-  .auto-arm { width:28px; height:18px; padding:0; border:1px solid rgb(255 255 255 / .16); border-radius:2px; background:rgb(255 255 255 / .04); color:#72d7ce; cursor:pointer; }
-  .auto-arm.on { background:#286c67; border-color:#72d7ce; color:#fff; }
-  .clip-kind { position:absolute; top:2px; left:3px; color:#eee; font:8px monospace; }
-  .pad.selected { box-shadow:inset 0 0 0 1px #eee; }
-  .record-message { max-width:400px; color:#ffb6c8; font-size:11px; }
-  .lane-color {
-    display: block;
-    width: 28px;
-    height: 12px;
-    padding: 0;
-    border: 1px solid rgb(255 255 255 / 0.16);
-    border-radius: 2px;
-    background: var(--lane-color);
-    cursor: pointer;
-  }
-  /* Chrome/Safari draw their own swatch chrome inside the control; strip it so
-     the row reads as eight flat colour chips. */
-  .lane-color::-webkit-color-swatch-wrapper {
-    padding: 0;
-  }
-  /* THE PER-LANE RECORD STRIP — arm over mode, inside the lane's own header
-     cell, so one lane's controls are one visual unit sitting on its column. */
-  .rec-strip {
-    display: flex;
-    gap: 1px;
-    width: 28px;
-    margin-top: 0;
-  }
-  .rec-arm,
-  .rec-mode {
-    padding: 0;
-    height: 16px;
-    border: 1px solid rgb(255 255 255 / 0.16);
-    border-radius: 2px;
-    background: rgb(255 255 255 / 0.04);
-    color: rgb(255 255 255 / 0.55);
-    font-size: 9px;
-    line-height: 1;
-    cursor: pointer;
-  }
-  /* THE RECORD GLYPH — a dim record-red ● at rest, so the control reads as
-     RECORD the way its sibling reads `1` / `∞`. The owner could not tell what
-     the empty 10 px button was (2026-09-09); its meaning lived only in the
-     hover title. Drawn as a pseudo-element dot rather than a font glyph so it
-     is the same 5 px on every capture host, and INSIDE the existing 10 px
-     footprint — the strip's geometry is VRT-pinned and unchanged. */
-  .rec-arm {
-    flex: 1 1 auto;
-    display: grid;
-    place-items: center;
-    color: rgb(226 83 108 / 0.55);
-  }
-  .rec-arm::before {
-    content: '';
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: currentColor;
-  }
-  .rec-mode {
-    flex: 0 0 10px;
-    font-variant-numeric: tabular-nums;
-  }
-  /* ARMED is a steady red; RECORDING pulses. ⚠ A DIFFERENT RED FROM THE
-     AUTOMATION ARM (`ClipplayerArmPanel` uses hsl(0 62% 38%)) on purpose — two
-     recorders that look identical and are not is the exact confusion the
-     separate fields exist to prevent. */
-  .rec-arm.on {
-    background: #c0304a;
-    border-color: #e2536c;
-    color: #fff;
-  }
-  .rec-arm.live {
-    background: #ff3b30;
-    border-color: #fff;
-    color: #fff;
-    animation: clipplayer-pad-blink 0.5s steps(2, end) infinite;
-  }
-  /* REFUSED — armed, asked, not accepted. AMBER, a third colour on purpose:
-     the armed red says "will record when it plays", the blinking red says
-     "recording", and neither is true here. Declared LAST so it wins over `.on`
-     (a refused lane is always armed) and over `.live` (it never is — the model
-     only paints a refusal on an idle lane — but the cascade should not have to
-     know that). No animation: a steady warning, not an activity light. */
-  .rec-arm.refused {
-    background: #b8730f;
-    border-color: #ffb547;
-    color: #1a1200;
-    animation: none;
-  }
-  .rec-mode.endless {
-    color: #fff;
-    border-color: rgb(255 255 255 / 0.4);
-  }
-  .lane-color::-webkit-color-swatch {
-    border: none;
-    border-radius: 1px;
-  }
-
-  .grid {
-    display: grid;
-    gap: 3px;
-  }
-  /* `position: relative` + an ABSOLUTE scene column is what keeps the pad row a
-     pure 8×28 px track — the card's rule, carried over. */
-  .grid-row {
-    position: relative;
-    display: grid;
-    grid-template-columns: repeat(8, 28px);
-    gap: 3px;
-    margin-left: 38px;
+  .now,
+  .stopall {
+    font-size: 8px;
+    letter-spacing: 0.04em;
   }
   .scene-launch {
-    position: absolute;
-    right: 100%;
-    top: 0;
-    bottom: 0;
-    width: 12px;
-    display: grid;
-    place-items: center;
+    appearance: none;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
     padding: 0;
-    font-size: 8px;
+    font: 600 9px var(--mono);
     line-height: 1;
-    color: rgb(255 255 255 / 0.42);
-    background: rgb(255 255 255 / 0.04);
-    border: 1px solid rgb(255 255 255 / 0.08);
-    border-radius: 2px;
+    color: #c9cfd8;
+    background: #23272d;
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
     cursor: pointer;
   }
   .scene-launch:hover {
+    border-color: #566070;
     color: #fff;
-    background: rgb(255 255 255 / 0.12);
+  }
+  .scene-launch small {
+    font-size: 7.5px;
+    color: #ffb347;
+  }
+  .clip-kind {
+    position: absolute;
+    top: 2px;
+    left: 3px;
+    color: #eee;
+    font: 8px monospace;
+    pointer-events: none;
+  }
+  .pad.selected {
+    box-shadow: inset 0 0 0 1px #eee;
+  }
+  .selbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 4px 4px 4px 7px;
+    background: var(--module-bg-deep);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    font: 600 10px var(--mono);
+    color: #c9cfd8;
+  }
+  .selbar .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    flex: none;
+  }
+  .selbar em {
+    font-style: normal;
+    color: var(--ink-faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .pad {
@@ -572,30 +481,6 @@
       opacity: 0.7;
     }
   }
-  .foot {
-    display: flex;
-    margin-left: 38px;
-  }
-  .now {
-    height: 16px;
-    padding: 0 8px;
-    font-size: 9px;
-    letter-spacing: 0.06em;
-    color: rgb(255 255 255 / 0.42);
-    background: rgb(255 255 255 / 0.05);
-    border: 1px solid rgb(255 255 255 / 0.1);
-    border-radius: 2px;
-    cursor: pointer;
-  }
-  .now:hover {
-    color: #fff;
-  }
-  .now.on {
-    color: #fff;
-    border-color: var(--domain, #4dd6c1);
-    background: color-mix(in srgb, var(--domain, #4dd6c1) 26%, transparent);
-  }
-
   .auto-dot {
     position: absolute;
     right: 2px;

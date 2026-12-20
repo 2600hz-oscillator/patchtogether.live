@@ -35,7 +35,7 @@ const PARAM_PREFIX = '/DRUMMERGIRL';
 
 export const drummergirlDef: AudioModuleDef = {
   type: 'drummergirl',
-  palette: { top: 'Audio modules', sub: 'VCOs' },
+  palette: { top: 'Audio modules', sub: 'Full voices' },
   domain: 'audio',
   label: 'drummergirl',
   category: 'sources',

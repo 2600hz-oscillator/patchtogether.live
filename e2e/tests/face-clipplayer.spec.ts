@@ -375,7 +375,7 @@ test.describe('CLIP PLAYER faceplate', () => {
     // …and the double-click NAVIGATED, so the grid is no longer on screen — the
     // owner's contract (the dedicated leg below is what proves it). Come back
     // before right-clicking a pad, exactly as the card's GRID button does.
-    await showPage(page, CP, 'session');
+    await showPage(page, CP, 'play');
 
     // The menu is PORTALED to <body>, so it is located on the page and not
     // inside the dock subtree.
@@ -420,7 +420,7 @@ test.describe('CLIP PLAYER faceplate', () => {
     // ⚠ COUNTED BEFORE ANY NAVIGATION, AND THAT IS DELIBERATE. A railed face
     // HIDES its inactive bands, it never unmounts them (`dockBandVisible`'s own
     // rule, so `faces-parity` cannot read a tab flip as forty lost controls) —
-    // so all four rows are in the DOM on the session page and `toHaveCount`
+    // so all four rows are in the DOM on the play page and `toHaveCount`
     // sees them. If a band ever starts unmounting, this is where it goes red.
     for (const prefix of [
       'clipplayer-mono-',
@@ -435,44 +435,56 @@ test.describe('CLIP PLAYER faceplate', () => {
     }
 
     // Grid in view without scrolling (CI run 35551681650: a row pushed below
-    // the pane clicked the status bar), scenes below it, shell no wider than
-    // the grid, footer wraps.
-    const layout = await dock.evaluate((el) => {
+    // the pane clicked the status bar), the selected-clip line below it, shell
+    // no wider than the grid, footer wraps.
+    //
+    // ⚠ TWO THINGS THIS BLOCK MEASURED LEFT THE PLAY TAB in the five-tab face.
+    // The scene repeat row is the Arrange tab's scene chain now (measured
+    // further down, once that tab is open), and the inspector footer was the
+    // audio take panel, which is on the Edit tab and only when the clip holds
+    // a take. What sits under the grid is the selected-clip line, so the
+    // footer measurements are taken on that.
+    const layout = await dock.evaluate((el, cp) => {
       const rect = (node: Element) => {
         const r = node.getBoundingClientRect();
         return { x: r.x, right: r.right, y: r.y, bottom: r.bottom, width: r.width };
       };
       const q = (selector: string) => rect(el.querySelector<HTMLElement>(selector)!);
-      const footer = el.querySelector<HTMLElement>('[data-testid="clipplayer-audio-panel"]')!;
+      const footer = el.querySelector<HTMLElement>(`[data-testid="clipplayer-selected-${cp}"]`)!;
       const pane = el.closest<HTMLElement>('[data-testid="dock-fullview-pane"]')!;
       return {
         scenes: q('[data-testid="clipplayer-face-scene-row"]'),
         mute: q('[data-testid="clipplayer-mute-0"]'),
         first: q('[data-testid="clipplayer-pad-0"]'),
         last: q('[data-testid="clipplayer-pad-448"]'),
+        // Lane 8, slot 8: the pad in the grid's bottom-right corner.
+        corner: q('[data-testid="clipplayer-pad-455"]'),
         shell: rect(el),
-        footer: q('[data-testid="clipplayer-audio-panel"]'),
+        footer: rect(footer),
         footerClient: footer.clientWidth,
         footerScroll: footer.scrollWidth,
         pane: rect(pane),
         paneScrollTop: pane.scrollTop,
         viewportH: window.innerHeight,
       };
-    });
+    }, CP);
     await test.info().attach('session-layout', { body: JSON.stringify(layout), contentType: 'application/json' });
     expect(layout.paneScrollTop, 'measured before anything scrolled the pane').toBe(0);
     expect(layout.first.y, 'the first pad row starts inside the dock pane without scrolling').toBeGreaterThanOrEqual(layout.pane.y);
     expect(layout.first.bottom, 'the first pad row is fully visible in the pane, in the viewport').toBeLessThanOrEqual(Math.min(layout.pane.bottom, layout.viewportH));
     expect(layout.mute.y, 'the lane strip sits above the grid, where it always has').toBeLessThan(layout.first.y);
-    expect(layout.scenes.y, 'scene repeats sit BELOW the grid cell').toBeGreaterThanOrEqual(layout.last.bottom);
+    expect(layout.scenes.width, 'the scene repeats are no longer on the Play tab').toBe(0);
+    expect(layout.footer.width, 'the selected-clip line is on the Play tab').toBeGreaterThan(0);
+    expect(layout.footer.y, 'the selected-clip line sits BELOW the grid').toBeGreaterThanOrEqual(layout.corner.bottom);
     const gridWidth = layout.last.right - layout.first.x;
     expect(layout.shell.width, 'the shell is sized to the grid and its controls').toBeLessThan(gridWidth * 1.6);
-    expect(layout.footer.right, 'the inspector fits inside the shell').toBeLessThanOrEqual(layout.shell.right);
+    expect(layout.footer.right, 'the selected-clip line fits inside the shell').toBeLessThanOrEqual(layout.shell.right);
     expect(layout.footerScroll, 'footer text wraps without horizontal clipping').toBeLessThanOrEqual(layout.footerClient + 1);
 
-    // …but DRIVING one needs its page open: three of the four rows are on the
-    // `channels` band, which the rail hides while the launcher is showing.
-    await showPage(page, CP, 'channels');
+    // …but DRIVING one needs its page open, and the four rows are on three
+    // tabs now: voices and rate on `setup`, the automation arm on `rec`, the
+    // scene repeats on `arrange`. The rail hides each while another shows.
+    await showPage(page, CP, 'setup');
 
     // MONO on lane 3 — POLY is the default, so the flip is observable.
     await dock.getByTestId('clipplayer-mono-3').click();
@@ -492,7 +504,9 @@ test.describe('CLIP PLAYER faceplate', () => {
       })
       .toBe(4);
 
-    // ARM on lane 6 — a single-KEY write into `automation.lanes`.
+    // ARM on lane 6 — a single-KEY write into `automation.lanes`. The arm row
+    // is on the Audio Recorder tab.
+    await showPage(page, CP, 'rec');
     await dock.getByTestId('clipplayer-auto-arm-6').click();
     await expect
       .poll(async () => {
@@ -502,8 +516,16 @@ test.describe('CLIP PLAYER faceplate', () => {
       .toContain('6');
 
     // SCENE REPEAT on scene 2 — ∞ → 2, the first step of the card's own cycle.
-    // Back on `session`, where the scenes sit above the lane controls.
-    await showPage(page, CP, 'session');
+    // On `arrange`, where the scene chain is — and where the layout block above
+    // left its scene-row measurement: the row is on screen and inside the shell.
+    await showPage(page, CP, 'arrange');
+    const sceneRow = dock.getByTestId('clipplayer-face-scene-row');
+    await expect(sceneRow, 'the scene repeats are on the Arrange tab').toBeVisible();
+    const sceneFit = await dock.evaluate((el) => {
+      const row = el.querySelector<HTMLElement>('[data-testid="clipplayer-face-scene-row"]')!;
+      return { rowRight: row.getBoundingClientRect().right, shellRight: el.getBoundingClientRect().right };
+    });
+    expect(sceneFit.rowRight, 'the scene chain fits inside the shell').toBeLessThanOrEqual(sceneFit.shellRight);
     await dock.getByTestId('clipplayer-scene-repeat-2').click();
     await expect
       .poll(async () => {
@@ -532,7 +554,7 @@ test.describe('CLIP PLAYER faceplate', () => {
     // through the RAIL rather than through a pad double-click is the point of
     // this leg's subject: the tab is a second way in, it performs no
     // `ensureClip`, and the roll must still draw an empty slot without writing.
-    await showPage(page, CP, 'editor');
+    await showPage(page, CP, 'edit');
     await expect(editor, 'the editor band paints once its page is open').toBeVisible();
     // ⚠ AND IT HAS WRITTEN NOTHING. A band that committed a clip for being
     // rendered would put a Y.Doc write in every rack boot and in every VRT
@@ -562,8 +584,15 @@ test.describe('CLIP PLAYER faceplate', () => {
   // Three families left the def in this promotion. "Not a cell" must not mean
   // "gone", and `face-resting-text-source` declares body markup its own blind
   // spot — so the lamps are asserted here, along with the property that makes
-  // them legal: the measurement is on the accessible name, never in a text node.
-  test('the automation readouts are StatusLed lamps, and paint no derived value', async ({ page }) => {
+  // them legal: the sentence is on the accessible name, never in a text node.
+  //
+  // ⚠ RE-HOMED BY THE FIVE-TAB FACE (owner-accepted, 2026-12-19). The lamps
+  // left the header deck for the Audio Recorder tab, MAX reads "Full", the REC
+  // countdown became the steady "Writing" lamp, and ASSIGNED now paints its
+  // COUNT ("0 assigned"). That count is the one painted measurement; this leg
+  // used to assert there were none. The per-lane breakdown is still spoken
+  // only. RESET moved to the Setup tab's devices card.
+  test('the automation readouts are lamps on the Audio Recorder tab, and only the assigned count is painted', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(String(e)));
 
@@ -574,31 +603,38 @@ test.describe('CLIP PLAYER faceplate', () => {
     const dock = await openDock(page, CP);
     const deck = dock.getByTestId('clipplayer-face-deck');
     await expect(deck).toBeVisible();
+    await showPage(page, CP, 'rec');
+    const recorder = dock.getByTestId('clipplayer-face-recorder');
 
     for (const [testid, caption] of [
-      [`clipplayer-auto-assigned-${CP}`, 'ASSIGNED'],
-      [`clipplayer-auto-cap-${CP}`, 'MAX'],
+      [`clipplayer-auto-assigned-${CP}`, '0 assigned'],
+      [`clipplayer-auto-writing-${CP}`, 'Writing'],
+      [`clipplayer-auto-cap-${CP}`, 'Full'],
     ] as const) {
-      const lamp = deck.getByTestId(testid);
+      const lamp = recorder.getByTestId(testid);
       await expect(lamp, `${caption} is a lamp`).toBeVisible();
-      // Dark on a fresh player: nothing assigned, no cap hit.
+      await expect(lamp).toHaveAttribute('role', 'img');
+      // Dark on a fresh player: nothing assigned, nothing writing, no cap hit.
       await expect(lamp).toHaveAttribute('data-lit', '0');
-      // ⚠ THE CAPTION IS STATIC AND THE MEASUREMENT IS NOT PAINTED. The lamp's
-      // visible text is the caption alone; the sentence lives on aria-label.
-      await expect(lamp).toHaveText(caption);
+      // ⚠ THE CAPTION IS ALL THAT IS PAINTED. The lamp's visible text is the
+      // caption alone (for ASSIGNED, the caption carries the count); the
+      // sentence lives on aria-label.
+      await expect(lamp).toHaveText(caption, { ignoreCase: true });
       const label = (await lamp.getAttribute('aria-label')) ?? '';
       expect(label.length, `${caption} announces its measurement`).toBeGreaterThan(caption.length);
     }
 
-    // The OVERRIDE dot kept its click and is disabled while nothing is
-    // suspended — a lamp that is also a button is still a lamp.
-    const override = deck.getByTestId(`clipplayer-auto-override-${CP}`);
+    // The OVERRIDE control (RESUME) kept its click and is disabled while
+    // nothing is suspended.
+    const override = recorder.getByTestId(`clipplayer-auto-override-${CP}`);
     await expect(override).toBeVisible();
     await expect(override).toBeDisabled();
 
-    // RST keeps its MIDI-assign wrapper on the face: right-click opens the
-    // assign menu rather than the node's own context menu.
-    await expect(deck.getByTestId('clipplayer-reset')).toBeVisible();
+    // RESET keeps its MIDI-assign wrapper on the face: right-click opens the
+    // assign menu rather than the node's own context menu. It is in the Setup
+    // tab's devices card now, not in the deck.
+    await showPage(page, CP, 'setup');
+    await expect(dock.getByTestId('clipplayer-face-devices').getByTestId('clipplayer-reset')).toBeVisible();
 
     // The crash-recovery prompt is ABSENT at rest — which is also what keeps
     // every dock VRT baseline unmoved by the leg below.
@@ -799,13 +835,13 @@ test.describe('CLIP PLAYER faceplate', () => {
     // precisely what "we do not see the grid" (and, at rest, the editor) means
     // for a screen reader as well as for the eye. Reached through the rail here
     // because the SUBJECT of this leg is the pad double-click that follows.
-    await showPage(page, CP, 'editor');
+    await showPage(page, CP, 'edit');
     const head = editor.getByRole('group');
     await expect(head, 'a fresh player binds the editor to clip 0').toHaveAttribute(
       'aria-label',
       /^channel 1 slot 1,/,
     );
-    await showPage(page, CP, 'session');
+    await showPage(page, CP, 'play');
 
     // PAD A — lane 1 slot 3 (flat key 2, the stride-invariant lane): bind, edit.
     // ⚠ THE DOUBLE-CLICK IS ALSO THE NAVIGATION now, so no `showPage` here: if
@@ -827,7 +863,7 @@ test.describe('CLIP PLAYER faceplate', () => {
     const keyB = String(padKey(2, 1)); // lane index 2, slot index 1 → 129
     // Back to the launcher first — the editor page is showing, so the grid is
     // not (the card's GRID button, in the face's vocabulary).
-    await showPage(page, CP, 'session');
+    await showPage(page, CP, 'play');
     await grid.getByTestId(`clipplayer-pad-${keyB}`).dblclick();
     await expect(head, 'the editor binds to pad B, off lane 1').toHaveAttribute(
       'aria-label',
@@ -926,11 +962,11 @@ test.describe('CLIP PLAYER faceplate', () => {
 
     await setTransport(page, 1);
     await grid.getByTestId('clipplayer-pad-0').click();
-    // …and NOW open the editor. The launch is a `session` gesture and the
-    // playhead is an `editor` observation; on a railed face those are two
+    // …and NOW open the editor. The launch is a `play` gesture and the
+    // playhead is an `edit` observation; on a railed face those are two
     // pages, so the leg performs the navigation a player would rather than
     // reading a band that is off screen.
-    await showPage(page, CP, 'editor');
+    await showPage(page, CP, 'edit');
     await expect
       .poll(async () => await playheadCells.count(), {
         message: 'POSITIVE CONTROL: the running clip paints a playhead column',
@@ -1034,8 +1070,8 @@ test.describe('CLIP PLAYER faceplate', () => {
     // ── (4) …AND THE GRID IS GONE. The half the owner actually reported. ──
     await expect(grid, '"at which point, we do not see the grid"').toBeHidden();
 
-    // ── (5) THE WAY BACK. The card's GRID button; the face's SESSION tab. ──
-    await showPage(page, CP, 'session');
+    // ── (5) THE WAY BACK. The card's GRID button; the face's PLAY tab. ────
+    await showPage(page, CP, 'play');
     await expect(grid, 'the launcher comes back').toBeVisible();
     await expect(editor, 'and the clip viewer goes away again').toBeHidden();
 
@@ -1116,10 +1152,13 @@ test.describe('CLIP PLAYER faceplate', () => {
       });
     }, CP);
     const dock = await openDock(page, CP);
-    await showPage(page, CP, 'session');
     const grid = dock.getByTestId('clipplayer-face-grid');
-    const arm = grid.getByTestId('clipplayer-rec-arm-0');
     await expect(grid.getByTestId('clipplayer-pad-0')).toHaveAttribute('data-state', 'loaded');
+    // The per-lane record strip left the launch grid for the Audio Recorder
+    // tab, so every arm gesture below is made there.
+    await showPage(page, CP, 'rec');
+    const recorder = dock.getByTestId('clipplayer-face-recorder');
+    const arm = recorder.getByTestId('clipplayer-rec-arm-0');
     await expect(arm).toHaveAttribute('aria-pressed', 'false');
     const glyph = await arm.evaluate(el => {
       const s = getComputedStyle(el, '::before');
@@ -1130,10 +1169,11 @@ test.describe('CLIP PLAYER faceplate', () => {
     expect(parseFloat(glyph.width)).toBeGreaterThan(0);
 
     // No source clip: reject on the surface before creating a recording intent.
-    const emptyArm = grid.getByTestId('clipplayer-rec-arm-1');
+    const emptyArm = recorder.getByTestId('clipplayer-rec-arm-1');
     await emptyArm.click();
     await expect(emptyArm).toHaveAttribute('aria-pressed', 'false');
-    await expect(grid.locator('.record-message')).toContainText('Choose an existing clip');
+    // The grid's `.record-message` is the recorder tab's one status line now.
+    await expect(recorder.getByTestId('clipplayer-record-status')).toContainText('Choose an existing clip');
 
     // In one browser turn, perform the real arm gesture then simulate a peer
     // attaching a take before the registry processes the frozen request.
@@ -1171,13 +1211,16 @@ test.describe('CLIP PLAYER faceplate', () => {
     }, CP);
 
     // The note clip remains. Re-arm while stopped, then launch that same clip.
-    await grid.getByTestId('clipplayer-rec-mode-0').click();
-    await expect(grid.getByTestId('clipplayer-rec-mode-0')).toHaveAttribute('data-rec-mode', 'endless');
+    await recorder.getByTestId('clipplayer-rec-mode-0').click();
+    await expect(recorder.getByTestId('clipplayer-rec-mode-0')).toHaveAttribute('data-rec-mode', 'endless');
     await arm.click();
     await expect(arm).toHaveAttribute('aria-pressed', 'true');
     await expect(arm).not.toHaveAttribute('data-rec-refusal');
     await expect(arm).toHaveAttribute('aria-label', 'channel 1 audio record');
+    // The pad is on the Play tab; come back to the recorder to watch the arm.
+    await showPage(page, CP, 'play');
     await grid.getByTestId('clipplayer-pad-0').click();
+    await showPage(page, CP, 'rec');
     await setTransport(page, 1);
     await expect(arm, 'the existing note clip is accepted for audio capture').toHaveAttribute('data-rec-phase', 'recording');
     await expect(arm).not.toHaveClass(/\brefused\b/);

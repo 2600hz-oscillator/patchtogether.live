@@ -1014,6 +1014,40 @@ export interface ModuleFace {
    */
   tabbed?: true;
   /**
+   * Ask for the FITTED tab rail: the rail's tabs sit in ONE row and share the
+   * faceplate's width, with only as much padding as the labels need.
+   *
+   * The default rail gives every tab generous padding, so a face with a few
+   * long labels gets a rail wider than its own controls, and the rail then
+   * sets the width of the whole faceplate (the limiter `_dock-faceplate.css`
+   * records under #1794). A fitted rail is as narrow as its labels allow and
+   * stretches to whatever the controls need, so the controls decide the width.
+   *
+   * It changes the rail's LAYOUT only. Whether the face has a rail at all is
+   * still `dockTabPlan`'s answer (the band threshold, or `tabbed`): on a face
+   * with no rail this field does nothing, and face-lint refuses it there.
+   *
+   * Opt-in per face, and every adopter is named, with who accepted it, in
+   * `FACE_LAYOUT_OPT_INS` (`module-face-lint.test.ts`). A face that does not
+   * declare it renders exactly the rail it always has.
+   */
+  tabRail?: 'fit';
+  /**
+   * `false` = this face's PANEL cells paint no caption under them.
+   *
+   * The shell paints each panel cell's registry label ("the launch grid",
+   * "scene repeats") as a small caption under the panel. A face whose tabs and
+   * panels carry their own headings says the same thing twice. Declaring
+   * `false` removes the painted caption; the label still names the cell for
+   * assistive tech (`role="group"` + `aria-label` on the cell).
+   *
+   * Panel cells only: selector, import and entry cells keep their captions,
+   * which are those controls' only names. It can only REMOVE resting text.
+   * Face-lint refuses it on a face with no panel cell, and every adopter is
+   * named in `FACE_LAYOUT_OPT_INS` (`module-face-lint.test.ts`).
+   */
+  panelCaptions?: false;
+  /**
    * Allow node.data.hideControls to hide control bands while keeping the
    * module's picture. SCREEN ON/OFF separately controls picture visibility.
    *

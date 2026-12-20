@@ -702,6 +702,7 @@
           {presenceUser}
           {audioGate}
           rackspaceId={data.rackspace.id}
+          sharedRoom
         />
       {/key}
     </div>

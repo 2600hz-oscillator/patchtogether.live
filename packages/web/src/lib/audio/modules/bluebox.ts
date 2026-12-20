@@ -104,12 +104,14 @@ const loadedContexts = new WeakSet<BaseAudioContext>();
 
 export const blueboxDef: AudioModuleDef = {
   type: 'bluebox',
-  palette: { top: 'Audio modules', sub: 'VCOs' },
+  palette: { top: 'Audio modules', sub: 'Modular / complex' },
   domain: 'audio',
   label: 'bluebox',
-  // BLUEBOX is a sound source (12 audio-rate gate ins → 1 audio out), so
-  // it lives in the "VCOs" sub-bucket alongside the other gate-triggered
-  // pitched voices (drummergirl, meowbox, dx7).
+  // BLUEBOX is a sound source (12 audio-rate gate ins → 1 audio out). It is
+  // filed under "Modular / complex", not "Full voices": its twelve gates are
+  // twelve buttons, not one note input, so dropping it in a lane does not make
+  // a voice the clip player can play. (Placed on a recommendation; see
+  // SUB_ORDER in ui/module-categories.ts.)
   category: 'sources',
 
   inputs: BLUEBOX_BUTTON_NAMES.map((name) => ({

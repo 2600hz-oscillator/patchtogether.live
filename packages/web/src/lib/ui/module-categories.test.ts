@@ -26,6 +26,9 @@ import {
   MODULE_CATEGORIES,
   TOP_ORDER,
   SUB_ORDER,
+  FULL_VOICES,
+  MODULAR_COMPLEX,
+  subSlug,
   categorize,
   categorizeDef,
   groupDefs,
@@ -109,16 +112,16 @@ describe('categorize() / categorizeDef()', () => {
       categorizeDef({
         type: 'analogVco',
         label: 'Analog VCO',
-        palette: { top: 'Audio modules', sub: 'VCOs' },
+        palette: { top: 'Audio modules', sub: MODULAR_COMPLEX },
       }),
-    ).toEqual({ top: 'Audio modules', sub: 'VCOs' });
+    ).toEqual({ top: 'Audio modules', sub: MODULAR_COMPLEX });
   });
 });
 
 describe('groupDefs()', () => {
   it('returns top buckets in canonical order and drops empty ones', () => {
     const defs = [
-      { type: 'analogVco', label: 'Analog VCO', palette: { top: 'Audio modules', sub: 'VCOs' } },
+      { type: 'analogVco', label: 'Analog VCO', palette: { top: 'Audio modules', sub: MODULAR_COMPLEX } },
       { type: 'scope', label: 'Scope', palette: { top: 'Hybrid', sub: 'Hybrid' } },
       { type: 'lines', label: 'LINES', palette: { top: 'Video modules', sub: 'Sources' } },
     ];
@@ -129,20 +132,28 @@ describe('groupDefs()', () => {
   it('groups same-top defs by sub-category in canonical order', () => {
     const defs = [
       { type: 'reverb', label: 'Reverb', palette: { top: 'Audio modules', sub: 'Effects' } },
-      { type: 'analogVco', label: 'Analog VCO', palette: { top: 'Audio modules', sub: 'VCOs' } },
+      { type: 'analogVco', label: 'Analog VCO', palette: { top: 'Audio modules', sub: MODULAR_COMPLEX } },
       { type: 'mixer', label: 'Mixer', palette: { top: 'Audio modules', sub: 'Mixing' } },
+      { type: 'kickdrum', label: 'Kick drum', palette: { top: 'Audio modules', sub: FULL_VOICES } },
       { type: 'vca', label: 'VCA', palette: { top: 'Audio modules', sub: 'Utility' } },
     ];
     const audio = groupDefs(defs).find((g) => g.top === 'Audio modules');
     expect(audio).toBeDefined();
-    expect(audio!.subs.map((s) => s.name)).toEqual(['VCOs', 'Utility', 'Effects', 'Mixing']);
+    // Full voices first: it is the group a newcomer wants.
+    expect(audio!.subs.map((s) => s.name)).toEqual([
+      FULL_VOICES,
+      MODULAR_COMPLEX,
+      'Utility',
+      'Effects',
+      'Mixing',
+    ]);
   });
 
   it('places MIDI bridge modules under the MIDI top bucket', () => {
     const defs = [
       { type: 'midiCvBuddy', label: 'MIDI-CV-BUDDY', palette: { top: 'MIDI', sub: 'MIDI' } },
       { type: 'midiclock', label: 'MIDICLOCK', palette: { top: 'MIDI', sub: 'MIDI' } },
-      { type: 'analogVco', label: 'Analog VCO', palette: { top: 'Audio modules', sub: 'VCOs' } },
+      { type: 'analogVco', label: 'Analog VCO', palette: { top: 'Audio modules', sub: MODULAR_COMPLEX } },
     ];
     const out = groupDefs(defs);
     const midi = out.find((g) => g.top === 'MIDI');
@@ -166,5 +177,59 @@ describe('groupDefs()', () => {
     expect(out).toHaveLength(1);
     expect(out[0]?.top).toBe('Uncategorized');
     expect(out[0]?.subs[0]?.defs.map((d) => d.type)).toEqual(['totallyNew']);
+  });
+});
+
+describe('full voices and modular / complex (the old VCOs group, split)', () => {
+  interface PortLike {
+    id: string;
+    type: string;
+  }
+  interface VoiceDef extends RegDef {
+    inputs?: readonly PortLike[];
+    outputs?: readonly PortLike[];
+  }
+  const audioDefs = listModuleDefs() as unknown as VoiceDef[];
+  const inGroup = (name: string) =>
+    audioDefs.filter((d) => d.palette?.top === 'Audio modules' && d.palette.sub === name);
+
+  it('nothing is left in a group called VCOs', () => {
+    expect(allRegisteredDefs().filter((d) => d.palette?.sub === 'VCOs').map((d) => d.type)).toEqual([]);
+    expect(SUB_ORDER['Audio modules']).not.toContain('VCOs');
+  });
+
+  it('both groups have modules in them', () => {
+    expect(inGroup(FULL_VOICES).length).toBeGreaterThan(0);
+    expect(inGroup(MODULAR_COMPLEX).length).toBeGreaterThan(0);
+  });
+
+  // The part of the owner's rule a def can show: a full voice can be told
+  // when to play and it makes sound. "Told when to play" is a gate input, or
+  // the many-notes-at-once input that carries its gates with it. Whether a
+  // module shapes its own note is a judgement made by reading each one, and
+  // this cannot see it.
+  const playable = (d: VoiceDef) =>
+    (d.inputs ?? []).some((p) => p.type === 'gate' || p.type === 'polyPitchGate');
+
+  it('every full voice can be told when to play and has an audio output', () => {
+    const bad = inGroup(FULL_VOICES)
+      .filter((d) => !playable(d) || !(d.outputs ?? []).some((p) => p.type === 'audio'))
+      .map((d) => d.type);
+    expect(bad, `in Full voices but cannot be played from a lane: ${bad.join(', ')}`).toEqual([]);
+  });
+
+  it('a module that cannot be told when to play is never called a full voice', () => {
+    const noGate = audioDefs
+      .filter((d) => d.palette?.sub === FULL_VOICES || d.palette?.sub === MODULAR_COMPLEX)
+      .filter((d) => !playable(d));
+    expect(noGate.length, 'the registry has sound sources with no gate input').toBeGreaterThan(0);
+    for (const d of noGate) expect(d.palette?.sub, d.type).toBe(MODULAR_COMPLEX);
+  });
+
+  it('group names make clean test ids', () => {
+    expect(subSlug(FULL_VOICES)).toBe('full-voices');
+    expect(subSlug(MODULAR_COMPLEX)).toBe('modular-complex');
+    expect(subSlug('Utility')).toBe('utility');
+    expect(subSlug('I/O')).toBe('i-o');
   });
 });

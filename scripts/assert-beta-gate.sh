@@ -24,9 +24,10 @@
 #   guard still fires. Callers pass the tier ORIGIN (…/); the script appends the
 #   gated path.
 #
-# Only call this for tiers that ARE gated (prod / dev / autotest / PR-preview).
+# Only call this for tiers that ARE gated (dev / autotest / PR-preview).
 # Do NOT call it on a tier where the gate is legitimately off, or it will
-# (correctly) fail.
+# (correctly) fail. PROD is such a tier since v1.5.0: the live site is public,
+# and its deploys assert the opposite with scripts/assert-site-open.sh.
 #
 # Retries to ride out CF deploy + DNS propagation: ~10 attempts, 6s apart
 # (~60s window). It fails ONLY after the full window with a CONFIRMED non-401

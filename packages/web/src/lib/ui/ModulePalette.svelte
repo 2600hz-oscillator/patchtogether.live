@@ -4,7 +4,7 @@
   //
   // Layout:
   //  - When the search box is EMPTY, render a 2-level nested menu:
-  //      Audio modules ▸ (VCOs / Utility / Effects / Mixing / End of chain)
+  //      Audio modules ▸ (Full voices / Modular / complex / Utility / Effects / …)
   //      Video modules ▸ (Sources / Processors / Utilities)
   //      Hybrid        ▸ (flat list — SCOPE + viz-VCOs + meta tools)
   //    Click a top-level row to expand its sub-categories; click a sub-
@@ -17,7 +17,7 @@
   import { listVideoModuleDefs } from '$lib/video/module-registry';
   import { listMetaModuleDefs } from '$lib/meta/module-registry';
   import { patch } from '$lib/graph/store';
-  import { groupDefs, TOP_ORDER, type TopCategory } from '$lib/ui/module-categories';
+  import { groupDefs, subSlug, TOP_ORDER, type TopCategory } from '$lib/ui/module-categories';
   import { canAddModule } from '$lib/doom/doom-gating';
 
   interface Props {
@@ -261,7 +261,7 @@
                   class="sub-row"
                   class:expanded={subExpanded}
                   onclick={() => toggleSub(sub.name)}
-                  data-testid="palette-sub-{sub.name.toLowerCase().replace(/\s+/g, '-')}"
+                  data-testid="palette-sub-{subSlug(sub.name)}"
                   aria-expanded={subExpanded}
                 >
                   <span class="caret">{subExpanded ? '▾' : '▸'}</span>

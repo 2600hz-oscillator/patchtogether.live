@@ -145,13 +145,14 @@ const paneFor = (page: Page, id: string) =>
   page.locator(`[data-testid="dock-fullview-pane"][data-pane-node="${id}"]`);
 
 /**
- * Open the CLIP PLAYER pane's `playback` page — where `snh` lives.
+ * Open the CLIP PLAYER pane's `setup` page — where `snh` lives (it was the
+ * `playback` page before the five-tab face; the helper keeps its name).
  *
  * ⚠ WHY THIS EXISTS. This file uses `control-snh` as its "a real control in the
  * clip pane is live" witness, and the clip player's face became TAB RAILED on
  * 2026-09-04 (owner P0 — the launch grid and the piano roll are two VIEWS, so a
  * double-clicked pad REPLACES the grid; `face.tabbed` is what hides a band).
- * `snh` is on the fourth of the four pages, so the witness is in the DOM and
+ * `snh` is on the last of the five pages, so the witness is in the DOM and
  * out of view until its page is asked for.
  *
  * The tab click is not scaffolding around the assertion, it is part of it: a
@@ -159,9 +160,9 @@ const paneFor = (page: Page, id: string) =>
  * confusingly on the control.
  */
 async function openClipPlaybackPage(page: Page, id: string): Promise<void> {
-  const tab = paneFor(page, id).getByTestId('faceplate-tab-playback');
+  const tab = paneFor(page, id).getByTestId('faceplate-tab-setup');
   await tab.click();
-  await expect(tab, 'the clip pane switches to its playback page').toHaveAttribute(
+  await expect(tab, 'the clip pane switches to its setup page').toHaveAttribute(
     'aria-selected',
     'true',
   );

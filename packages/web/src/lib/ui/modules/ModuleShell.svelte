@@ -62,6 +62,7 @@
     bandHeaderPlan,
     facePageHeader,
     heroFacePlan,
+    panelCaptionPlan,
     type FaceplateDefLike,
   } from '$lib/ui/workflow/dock-faceplate-model';
   import { isAnnotating } from '$lib/ui/annotate-mode.svelte';
@@ -1388,15 +1389,23 @@
              a 280px panel selected into a 46px lane knob column is an
              authoring bug, and the lint says so by name. -->
         {@const Panel = cell.component}
+        <!-- THE PANEL'S NAME (`panelCaptionPlan`): the painted caption under
+             it, as always, unless the face declares `panelCaptions: false`.
+             Then no caption is painted and the same label names the cell for
+             assistive tech instead. Both attributes are absent (not empty) on
+             every face that does not declare it, so their markup is unchanged. -->
+        {@const naming = panelCaptionPlan(def as FaceplateDefLike | undefined, cell.label, faceplateView)}
         <div
           class="kcol ms-cell-panel"
           data-cell-kind={ctl.kind}
           data-cell-control="panel"
           data-cell-key={ctl.key}
+          role={naming.ariaLabel ? 'group' : undefined}
+          aria-label={naming.ariaLabel ?? undefined}
           style={`--panel-min-w:${cell.minWidth}px${ka ? `;--ka:${ka}` : ''}`}
         >
           <Panel nodeId={id} />
-          {#if faceplateView}<span class="cell-cap">{cell.label}</span>{/if}
+          {#if naming.caption}<span class="cell-cap">{naming.caption}</span>{/if}
         </div>
       {:else}
         <!-- NO registered cell spec → an explicitly INERT cell. Both gates

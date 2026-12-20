@@ -259,7 +259,7 @@ test('clip editor menus inside the dock full-view pane stay fully in view (owner
     await tab.click();
     await expect(tab, `the ${id} page opens`).toHaveAttribute('aria-selected', 'true');
   };
-  await showPage('editor');
+  await showPage('edit');
   const roll = pane.locator('[data-testid="clipplayer-pianoroll"]');
   await expect(roll).toBeVisible();
   // The probability menu only opens on a cell that HOLDS a note — toggle one
@@ -279,9 +279,9 @@ test('clip editor menus inside the dock full-view pane stay fully in view (owner
   await page.getByRole('button', { name: 'close clip menu' }).click();
   await expect(probMenu).toBeHidden();
 
-  // Clip-probability menu from a pad on the SESSION grid — back through the
+  // Clip-probability menu from a pad on the PLAY grid — back through the
   // rail, which is the face's version of the card's GRID button.
-  await showPage('session');
+  await showPage('play');
   const pad = pane.locator('[data-testid="clipplayer-pad-0"]');
   await expect(pad).toBeVisible();
   await pad.scrollIntoViewIfNeeded();

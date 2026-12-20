@@ -9,7 +9,17 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { patch, ydoc } from '$lib/graph/store';
 import type { ModuleNode } from '$lib/graph/types';
-import { writeArrange, xToBeat, commitMove } from './clipplayer-arrange-edit';
+import {
+  writeArrange,
+  xToBeat,
+  commitMove,
+  dragPreviewBeat,
+  nextBlockSlot,
+  nudgeArrangeLength,
+  nudgedLengthBeats,
+  removeBlock,
+  stepBlockSlot,
+} from './clipplayer-arrange-edit';
 import { setBlockSlot, type ArrangeData } from '$lib/audio/modules/clip-arrange';
 
 const NID = 'cp-arrange-edit-test';
@@ -142,5 +152,99 @@ describe('writeArrange (in-place Y safety)', () => {
 
   it('no-ops cleanly for a missing node', () => {
     expect(() => writeArrange('nope', (a) => a)).not.toThrow();
+  });
+});
+
+
+// The gestures the full-window editor and the Arrange tab's inline timeline
+// share. Each is written once; these pin what each one means.
+describe('the shared block and length edits', () => {
+  const two: ArrangeData = {
+    events: [
+      { beat: 0, lane: 0, slot: 1 },
+      { beat: 4, lane: 0, slot: 7 },
+      { beat: 0, lane: 2, slot: 0 },
+    ],
+    lengthBeats: 8,
+    loop: true,
+  };
+
+  it('nextBlockSlot wraps at both ends of the eight slots', () => {
+    expect(nextBlockSlot(1, 1)).toBe(2);
+    expect(nextBlockSlot(7, 1)).toBe(0);
+    expect(nextBlockSlot(0, -1)).toBe(7);
+    expect(nextBlockSlot(3, -1)).toBe(2);
+  });
+
+  it('stepBlockSlot changes only the block it is pointed at', () => {
+    seed(two);
+    stepBlockSlot(NID, 0, 4, 1); // 7 → wraps to 0
+    stepBlockSlot(NID, 2, 0, -1); // 0 → wraps to 7
+    const a = readArrangement();
+    expect(a.events.find((e) => e.lane === 0 && e.beat === 4)?.slot).toBe(0);
+    expect(a.events.find((e) => e.lane === 2)?.slot).toBe(7);
+    expect(a.events.find((e) => e.lane === 0 && e.beat === 0)?.slot).toBe(1);
+  });
+
+  it('stepBlockSlot writes nothing when no block starts there', () => {
+    seed(two);
+    let updates = 0;
+    const h = () => { updates += 1; };
+    ydoc.on('update', h);
+    stepBlockSlot(NID, 0, 2, 1); // no launch at beat 2
+    stepBlockSlot(NID, 5, 0, 1); // empty lane
+    stepBlockSlot('nope', 0, 0, 1); // no such node
+    ydoc.off('update', h);
+    expect(updates).toBe(0);
+    expect(readArrangement().events.map((e) => e.slot)).toEqual([1, 7, 0]);
+  });
+
+  it('removeBlock deletes exactly one launch', () => {
+    seed(two);
+    removeBlock(NID, 0, 4);
+    const a = readArrangement();
+    expect(a.events).toHaveLength(2);
+    expect(a.events.some((e) => e.lane === 0 && e.beat === 4)).toBe(false);
+    expect(a.lengthBeats).toBe(8);
+  });
+
+  it('the loop grows and shrinks by whole bars and never below one bar', () => {
+    expect(nudgedLengthBeats(8, 1)).toBe(12);
+    expect(nudgedLengthBeats(8, -1)).toBe(4);
+    expect(nudgedLengthBeats(4, -1)).toBe(4);
+    seed(two);
+    nudgeArrangeLength(NID, 1);
+    expect(readArrangement().lengthBeats).toBe(12);
+    nudgeArrangeLength(NID, -1);
+    nudgeArrangeLength(NID, -1);
+    nudgeArrangeLength(NID, -1);
+    expect(readArrangement().lengthBeats).toBe(4);
+  });
+
+  it('nudging an open-length arrangement starts from the length it plays at', () => {
+    // Open (0): last launch at beat 9 → plays as 3 bars (12 beats).
+    seed({ events: [{ beat: 9, lane: 0, slot: 0 }], lengthBeats: 0, loop: true });
+    nudgeArrangeLength(NID, 1);
+    expect(readArrangement().lengthBeats).toBe(16);
+  });
+
+  it('a dragged block moves by how far the pointer moved, snapped', () => {
+    // Grabbed 1.5 beats into a block that starts at 8; pointer now at 5.2.
+    const at = (pointerBeat: number, snapTo: number) =>
+      dragPreviewBeat({ startBeat: 8, grabBeat: 9.5, pointerBeat, snapTo, lengthBeats: 16 });
+    expect(at(9.5, 4)).toBe(8); // has not moved
+    expect(at(5.2, 4)).toBe(4); // 8 + (5.2 − 9.5) = 3.7 → bar-snaps to 4
+    expect(at(5.2, 1)).toBe(4); // 3.7 → beat-snaps to 4
+    expect(at(4.4, 1)).toBe(3); // 2.9 → 3
+  });
+
+  it('a dragged block stays inside the loop', () => {
+    const at = (pointerBeat: number, snapTo: number) =>
+      dragPreviewBeat({ startBeat: 8, grabBeat: 8, pointerBeat, snapTo, lengthBeats: 16 });
+    expect(at(-50, 4)).toBe(0);
+    expect(at(999, 4)).toBe(12); // the last bar, not the loop's end
+    expect(at(999, 1)).toBe(15); // the last beat
+    // A loop that is not a whole number of snaps still keeps the start inside it.
+    expect(dragPreviewBeat({ startBeat: 0, grabBeat: 0, pointerBeat: 99, snapTo: 4, lengthBeats: 6 })).toBe(4);
   });
 });

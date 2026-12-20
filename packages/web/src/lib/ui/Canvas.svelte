@@ -84,6 +84,7 @@
     videoAreaViewport,
     fitLanesViewport,
     spawnRevealViewport,
+    resolveSynesthesiaHotkeyTarget,
     type ModuleBoxLike,
     type ViewportMetrics,
   } from '$lib/graph/channel-columns';
@@ -369,6 +370,8 @@
   // first dock zone — $lib/ui/dock). None of it is conditional: there is one
   // rack shell, so the fork that used to gate every branch here is gone.
   import WorkflowTopbar from '$lib/ui/workflow/WorkflowTopbar.svelte';
+  import HelpOverlays from '$lib/ui/help/HelpOverlays.svelte';
+  import { handleHelpKey } from '$lib/ui/help/help-overlay.svelte';
   import {
     resolveWorkflowTimelorde,
     hasExternalClock as hasWorkflowExternalClock,
@@ -429,6 +432,7 @@
     WORKFLOW_PIN_SPAWN_ORIGIN,
     WORKFLOW_DEFAULT_WIRE_LATCH,
     DRAWER_KEY_TO_PINNED,
+    SYNESTHESIA_HOTKEY,
     planPinnedSpawns,
     planPinnedIdentityRepairs,
     planDefaultWires,
@@ -528,6 +532,13 @@
     // the provider sync instead) → their ensure behavior is unchanged. Canvas
     // otherwise mounts immediately regardless — only the ensures wait.
     scratchSeeded?: boolean;
+    // True on /r/[id], a rack reached by a share link. Said outright by the
+    // route because `provider` cannot say it in time: the route creates its
+    // provider in an effect, so Canvas MOUNTS with `provider === null` there,
+    // and anything that asks "is this a shared room?" once, at mount, gets the
+    // wrong answer. (The tutorial's open-once-on-your-own-rack rule asked
+    // exactly that, and opened for guests. workflow-help-overlays.spec.ts.)
+    sharedRoom?: boolean;
   }
   let {
     currentUserId,
@@ -537,6 +548,7 @@
     headerAuth = null,
     rackspaceId = undefined,
     scratchSeeded = undefined,
+    sharedRoom = false,
   }: Props = $props();
 
   /** `?seed=none` — A TEST-ONLY EMPTY RACK. Suppresses the four one-shot
@@ -2214,6 +2226,12 @@
     function onDockKey(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTypingTarget(e.target)) return;
+      // K (wiring key), T (tutorial), and Esc / the arrows while one of them is
+      // up. First, so Esc closes an open overlay before it closes the dock.
+      if (handleHelpKey(e)) {
+        e.preventDefault();
+        return;
+      }
       if (e.key === 'Escape') {
         // ONE bottom occupant (dock unification): pinned XOR full-view — ESC
         // closes whichever is open. The full-view closes AS A WHOLE (both
@@ -2249,6 +2267,17 @@
           e.preventDefault();
           dockStore.toggleFullViewFlipped();
         }
+        return;
+      }
+      if (e.key.toLowerCase() === SYNESTHESIA_HOTKEY) {
+        // S = the rack's SYNESTHESIA as a full-view PANE (owner 2026-12-19),
+        // the same surface `c` gives the clip player, so the two can sit side
+        // by side. Synesthesia is a deletable default, not a pinned singleton:
+        // resolve it now, and do nothing when the rack has none.
+        const target = resolveSynesthesiaHotkeyTarget(snapshot.nodes);
+        if (!target) return;
+        e.preventDefault();
+        dockStore.toggleFullView(target);
         return;
       }
       const spec = DRAWER_KEY_TO_PINNED.get(e.key.toLowerCase());
@@ -9262,6 +9291,8 @@
   // rendered `[data-testid="app-version"]` text equals `v<package version>`.
   const appVersion = __APP_VERSION__;
 </script>
+
+<HelpOverlays shared={sharedRoom || !!provider} patchBayOpen={!!dropModal} />
 
 <div class="root" data-testid="canvas-root">
   <!-- THE topbar: the File.. menu. There is no second one — the old

@@ -80,9 +80,9 @@
 import type { DockFaceBand } from './curated-face';
 import type { ShellView } from './module-shell-model';
 
-/** The slice of a def this model reads: the per-face tab opt-in. */
+/** The slice of a def this model reads: the per-face tab opt-ins. */
 export interface TabDefLike {
-  face?: { tabbed?: boolean };
+  face?: { tabbed?: boolean; tabRail?: 'fit' };
 }
 
 /** Does this def force the rail on? ONE authority, read by all three consumers
@@ -173,4 +173,25 @@ export function dockBandVisible(
 ): boolean {
   if (!tabs) return true;
   return bandId === activeDockTab(tabs, active);
+}
+
+/**
+ * Does this face get the FITTED rail (`face.tabRail: 'fit'`)? Pure.
+ *
+ * ⚠ IT TAKES THE TAB ROSTER, NOT JUST THE DEF, for the reason this file exists:
+ * one authority. `tabs` is `dockTabPlan`'s answer, so "fitted" can only ever be
+ * true of a rail that is actually painted. A def that declares the field but is
+ * not railed here (the pinned drawer, or a face under the threshold with no
+ * `tabbed`) answers false, and the caller renders exactly what it did before.
+ *
+ * What "fitted" means is CSS (`.tabrail[data-rail='fit']` in `_dock-faceplate.css`): tabs
+ * keep only the padding their labels need and grow to share the faceplate's
+ * width, in one row. The rail still scrolls sideways if a pane is squeezed
+ * narrower than the labels themselves; a label is never clipped or wrapped.
+ */
+export function dockTabRailFit(
+  tabs: readonly DockTab[] | null | undefined,
+  def?: TabDefLike,
+): boolean {
+  return !!tabs && tabs.length > 0 && def?.face?.tabRail === 'fit';
 }
