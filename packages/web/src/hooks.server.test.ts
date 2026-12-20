@@ -10,11 +10,6 @@ vi.mock('$env/dynamic/private', () => ({ env: {} }));
 // PUBLIC_SENTRY_DSN is deliberately ABSENT here — this is the no-op gating
 // case the whole Sentry wiring is built around (local/CI/prod-pre-DSN).
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
-// withClerkHandler reads from process.env synchronously and bombs out at
-// import time when its expected vars are missing. Stub the whole module.
-vi.mock('svelte-clerk/server', () => ({
-  withClerkHandler: () => async (_args: unknown) => new Response(''),
-}));
 // Spy on the server-side Sentry module so we can assert it is NEVER touched
 // when the DSN is unset. If the gate regressed, ensureSentryServer would be
 // imported + called and this mock would record it.

@@ -70,8 +70,7 @@
 <ul>
   <li>
     <strong>PR open / push</strong> → preview at
-    <code>pr-N.patchtogether-live-autotest.pages.dev</code>. Inherits the autotest Clerk env so
-    auth round-trips work.
+    <code>pr-N.patchtogether-live-autotest.pages.dev</code>.
   </li>
   <li>
     <strong>merge to main</strong> → autotest + dev fan-out, in parallel. Both stay in sync.

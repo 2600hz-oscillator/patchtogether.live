@@ -19,8 +19,6 @@
   // to `_dock-faceplate.css`, beside the rule it actually documented.
   import { onMount } from 'svelte';
   import { skinStore } from '$lib/ui/skins/skin-store.svelte';
-  import { ClerkProvider } from 'svelte-clerk';
-  import { page } from '$app/state';
   import { ydoc, patch, bindRackspace } from '$lib/graph/store';
   import { attachProvider } from '$lib/multiplayer/provider';
   import { createSharedClock } from '$lib/audio/shared-clock.svelte';
@@ -50,7 +48,7 @@
   import { readBotSession } from '$lib/bot/session-lock';
   import { testHooksEnabled } from '$lib/dev/test-hooks';
 
-  let { data, children } = $props();
+  let { children } = $props();
 
   // Apply the user's saved skin (localStorage["pt.skin"]) on EVERY route.
   // The skin-store singleton reads + applies it to <html> in its constructor,
@@ -443,24 +441,6 @@
     };
   }
 
-  // Clerk's JS bundle is loaded cross-origin from clerk.accounts.dev. The
-  // canvas routes are cross-origin isolated for SAB (Faust prereq). We keep
-  // ClerkProvider scoped to the auth routes (which carry NO isolation headers)
-  // so Clerk's widgets/CDN load unconditionally, leaving the public canvas at
-  // `/` free to use SharedArrayBuffer. (The canvas COEP is now `credentialless`
-  // rather than `require-corp`, which would also let a no-cors CDN bundle load,
-  // but auth simply doesn't need to run on the isolated canvas routes.) Same
-  // prefix list hooks.server.ts uses to scope the server handle.
-  const AUTH_PREFIXES = ['/dashboard', '/sign-in', '/sign-up'];
-  let isAuthRoute = $derived(
-    AUTH_PREFIXES.some((p) => page.url.pathname === p || page.url.pathname.startsWith(p)),
-  );
 </script>
 
-{#if isAuthRoute}
-  <ClerkProvider {...data}>
-    {@render children()}
-  </ClerkProvider>
-{:else}
-  {@render children()}
-{/if}
+{@render children()}

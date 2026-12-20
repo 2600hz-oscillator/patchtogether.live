@@ -505,17 +505,6 @@
     provider?: CollabProvider | null;
     presenceUser?: PresenceUser | null;
     audioGate?: import('$lib/audio/audio-gate.svelte').AudioGate;
-    // Server-derived auth state for the header on routes that DON'T mount
-    // the client <ClerkProvider> (the public `/` canvas keeps SAB / cross-
-    // origin isolation, which Clerk's client scripts break). Drives the
-    // header account/avatar vs. "Sign in" WITHOUT flipping the canvas into
-    // multi-user mode — that's `currentUserId`'s job and stays undefined on
-    // `/`. See lib/server/home-auth.ts + routes/+layout.server.ts.
-    headerAuth?: {
-      isSignedIn: boolean;
-      imageUrl: string | null;
-      initials: string | null;
-    } | null;
     // DOCKING P2.5a: the localStorage key scope for this rack's dock state
     // (`pt.dock.v2:${rackspaceId}`). /r/[id] passes the rackspace id; the
     // scratch canvases fall back to 'scratch'.
@@ -545,7 +534,6 @@
     provider = null,
     presenceUser = null,
     audioGate,
-    headerAuth = null,
     rackspaceId = undefined,
     scratchSeeded = undefined,
     sharedRoom = false,
@@ -599,12 +587,6 @@
    *  like the pitch, persists the RENDERED frame under the preview so the tile
    *  never flashes at the un-lifted slot). */
   let wcolStackAnchorY = $derived(shellStackAnchorY());
-
-  // The header shows "Sign in" only when we're confident the user is signed
-  // out. On the public `/` canvas (no client ClerkProvider) that signal is
-  // server-derived via `headerAuth`; on `/r/[id]` (provider mounted) it's
-  // `currentUserId`. Either being signed-in suppresses the link.
-  let headerSignedIn = $derived(Boolean(currentUserId) || headerAuth?.isSignedIn === true);
 
   // Whether the LOCAL user owns the rackspace. `presenceUser.isRackOwner` is
   // published by r/[id]/+page.svelte (authed owner only; anon members never).
@@ -3806,17 +3788,11 @@
 
   // ---------------- File → New rack ----------------
   //
-  // Create a FRESH rack of the CURRENT kind (mode preserved), reusing the two
-  // existing create paths rather than a parallel system:
-  //   - SIGNED IN  → POST /api/rackspaces {mode} (the dashboard's create call)
-  //                  → navigate to the new /r/{id}. A brand-new doc id keeps it
-  //                    collab-safe (a fresh Y.Doc, never a fork of this one).
-  //   - LOGGED OUT → mint a fresh anonymous scratch id for this mode
-  //                  (resetLocalScratchId) and reload the scratch route so the
-  //                    replica rehydrates an EMPTY doc. The workflow shell's
-  //                    pinned singletons re-spawn on mount either way.
-  // If the signed-in create fails (offline / rack cap), we fall through to a
-  // scratch rack rather than dead-ending the button.
+  // Create a FRESH rack: mint a fresh anonymous scratch id
+  // (resetLocalScratchId) and reload the scratch route so the replica
+  // rehydrates an EMPTY doc. The workflow shell's pinned singletons re-spawn on
+  // mount. (There used to be a second path for a signed-in user, which created
+  // a saved rackspace on the server; it went with the login service in v1.5.2.)
   let newRackBusy = $state(false);
   async function newRack() {
     if (newRackBusy) return;
@@ -3828,24 +3804,6 @@
       // new rack — reloaded OR navigated — comes up unmapped, and the fresh
       // mount's `notifyPatchLoaded` regenerates the Electra preset from empty.
       replaceMidiBindings([]);
-      if (headerSignedIn) {
-        try {
-          const res = await fetch('/api/rackspaces', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ name: 'Untitled rackspace' }),
-          });
-          if (res.ok) {
-            const { rackspace } = (await res.json()) as { rackspace: { id: string } };
-            await goto(`/r/${rackspace.id}`);
-            return;
-          }
-          // Non-OK (cap reached / auth lapsed) → fall through to a scratch rack.
-        } catch {
-          /* network error → fall through to a scratch rack. */
-        }
-      }
-      // Logged-out (or the persisted create failed): a fresh scratch rack.
       // Reset the per-device id, then either hard-reload the scratch route
       // (already here → the derived id won't re-read localStorage, so reload
       // rebinds to the new empty doc) or navigate to it.
@@ -9321,8 +9279,6 @@
     onClearSlot={clearSlot}
     onSaveSet={saveSet}
     onLoadSet={loadSet}
-    signedIn={headerSignedIn}
-    {headerAuth}
     timelordeNode={workflowTimelordeNode}
     midiclockNode={workflowMidiclockNode}
     audioInNode={workflowAudioInNode}

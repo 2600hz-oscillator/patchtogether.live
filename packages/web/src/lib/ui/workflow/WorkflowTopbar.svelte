@@ -5,8 +5,9 @@
   // passed in as a prop — the 5-slot preset-bar store (quicksave/quickload),
   // the portable performance .ptperf(.zip) export/import, the raw-JSON
   // envelope export/import, the SkinSwitcher theme picker, the AspectToggle
-  // output-aspect pill, Canvas.clearPatch, and the existing sign-in/account
-  // link. Desktop Exit uses the shared native capability seam.
+  // output-aspect pill and Canvas.clearPatch. (There was a sign-in / account
+  // link here; it went when racks became share-by-link with no login.)
+  // Desktop Exit uses the shared native capability seam.
   //
   // TOPBAR PARITY. This is now the ONLY topbar — the second shell's
   // full-width bar (5-slot preset strip + actions cluster) was deleted with
@@ -103,9 +104,6 @@
     onSaveSet: () => void | Promise<void>;
     /** File → Load set: restore all five slots + the MIDI map from a `.set`. */
     onLoadSet: () => void | Promise<void>;
-    /** Header account state. */
-    signedIn: boolean;
-    headerAuth?: { isSignedIn: boolean; imageUrl: string | null; initials: string | null } | null;
     // ---- P2 surface plumbing (snapshot-derived by Canvas) ----
     /** THE rack timelorde (pinned, or an imported patch's canvas one). */
     timelordeNode?: ModuleNode | null;
@@ -160,8 +158,6 @@
     onClearSlot,
     onSaveSet,
     onLoadSet,
-    signedIn,
-    headerAuth = null,
     timelordeNode = null,
     midiclockNode = null,
     audioInNode = null,
@@ -291,7 +287,7 @@
       onclick={toggleFile}
       aria-haspopup="menu"
       aria-expanded={fileOpen}
-      title="File — quicksave/quickload, performance, raw JSON, theme, sign in"
+      title="File — quicksave/quickload, performance, raw JSON, theme"
     >File..</button>
 
     {#if fileOpen}
@@ -531,21 +527,9 @@
           </span>
         </div>
 
-        <div class="divider"></div>
-
-        <!-- Sign in / account — the existing link/flow. -->
-        {#if signedIn}
-          <a class="row link" role="menuitem" href="/dashboard" data-testid="workflow-file-account">
-            {#if headerAuth?.imageUrl}
-              <img class="account-avatar" src={headerAuth.imageUrl} alt="Account" />
-            {:else}
-              <span class="account-avatar account-avatar-fallback">{headerAuth?.initials ?? '\u{1F464}'}</span>
-            {/if}
-            Your dashboard
-          </a>
-        {:else}
-          <a class="row link" role="menuitem" href="/dashboard" data-testid="workflow-file-signin">Sign in</a>
-        {/if}
+        <!-- No sign-in / account row: racks are shared by link and nobody
+             signs in (owner direction 2026-12-19). The login service and its
+             pages are gone too. -->
 
         <!-- DANGER ZONE, visually separated. Clear is the one
              DESTRUCTIVE action in this menu, so it deliberately does NOT sit
@@ -862,19 +846,6 @@
   .row.danger:hover:not(:disabled) {
     background: #3a1c20;
     color: #ffc4c4;
-  }
-  .account-avatar {
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    object-fit: cover;
-  }
-  .account-avatar-fallback {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: #2a2f3a;
-    font-size: 0.65rem;
   }
   .placeholders {
     display: flex;
