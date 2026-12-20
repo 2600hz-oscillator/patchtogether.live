@@ -13,6 +13,6 @@
   "devDependencies": {
     "@grame/faustwasm": "^0.7.0",
     "vitest": "^5.1.2",
-    "node-web-audio-api": "^1.0.0"
+    "node-web-audio-api": "^2.3.0"
   }
 }
