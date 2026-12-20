@@ -600,10 +600,11 @@
    *  never flashes at the un-lifted slot). */
   let wcolStackAnchorY = $derived(shellStackAnchorY());
 
-  // The header shows "Sign in" only when we're confident the user is signed
-  // out. On the public `/` canvas (no client ClerkProvider) that signal is
-  // server-derived via `headerAuth`; on `/r/[id]` (provider mounted) it's
-  // `currentUserId`. Either being signed-in suppresses the link.
+  // Whether this visitor has a signed-in session. On the public `/rack`
+  // canvas (no client ClerkProvider) that signal is server-derived via
+  // `headerAuth`; on `/r/[id]` it's `currentUserId`. The header no longer
+  // shows a sign-in or account link (owner direction 2026-12-19); the one
+  // remaining reader is New rack, below.
   let headerSignedIn = $derived(Boolean(currentUserId) || headerAuth?.isSignedIn === true);
 
   // Whether the LOCAL user owns the rackspace. `presenceUser.isRackOwner` is
@@ -9321,8 +9322,6 @@
     onClearSlot={clearSlot}
     onSaveSet={saveSet}
     onLoadSet={loadSet}
-    signedIn={headerSignedIn}
-    {headerAuth}
     timelordeNode={workflowTimelordeNode}
     midiclockNode={workflowMidiclockNode}
     audioInNode={workflowAudioInNode}
