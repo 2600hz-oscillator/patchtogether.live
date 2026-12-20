@@ -485,21 +485,63 @@ chromakey param spillSuppress 0..1 linear default=0.5
 chromakey param threshold 0..1 linear default=0.5
 clap meta domain=audio
 clap in accent_in cv
+clap in air_cv cv param=air cvScale=linear
+clap in attack_cv cv param=attack cvScale=linear
+clap in body_cv cv param=body cvScale=linear
+clap in build_cv cv param=build cvScale=linear
+clap in burst_decay_cv cv param=burst_decay cvScale=log
+clap in ceiling_cv cv param=ceiling cvScale=linear
+clap in choke_in gate edge=gate
+clap in color_cv cv param=color cvScale=linear
+clap in crush_cv cv param=crush cvScale=linear
+clap in drive_cv cv param=drive cvScale=linear
+clap in glue_cv cv param=glue cvScale=linear
+clap in level_cv cv param=level cvScale=linear
+clap in loose_cv cv param=loose cvScale=linear
+clap in low_cut_cv cv param=low_cut cvScale=log
+clap in pulses_cv cv param=pulses cvScale=discrete
+clap in room_early_cv cv param=room_early cvScale=linear
+clap in room_gate_cv cv param=room_gate cvScale=linear
+clap in room_tone_cv cv param=room_tone cvScale=linear
+clap in snap_cv cv param=snap cvScale=linear
 clap in spread_cv cv
+clap in stereo_cv cv param=stereo cvScale=linear
+clap in sustain_cv cv param=sustain cvScale=linear
 clap in tail_cv cv
+clap in tilt_cv cv param=tilt cvScale=linear
 clap in tone_cv cv
 clap in trigger_in gate edge=trigger
+clap in width_cv cv param=width cvScale=linear
 clap out audio_out audio
+clap out stereo_l audio
+clap out stereo_r audio
+clap param air 0..1 linear default=0
+clap param attack -1..1 linear default=0
+clap param body 0..1 linear default=0
+clap param build -1..1 linear default=0
+clap param burst_decay 0.25..4 log default=1
+clap param ceiling 0..1 linear default=0
 clap param color 0..1 linear default=0.15
+clap param crush 0..1 linear default=0
 clap param drive 0..1 linear default=0.2
+clap param glue 0..1 linear default=0
 clap param level -24..12 linear default=0 unit=dB
+clap param loose 0..1 linear default=0
+clap param low_cut 20..1000 log default=20 unit=Hz
 clap param pulses 2..5 discrete default=3
+clap param room_early 0..1 linear default=0
+clap param room_gate 0..1 linear default=0
+clap param room_tone -1..1 linear default=0
 clap param snap 0..1 linear default=0.5
 clap param spread 4..25 log default=10 unit=ms
+clap param stereo 0..1 linear default=0.5
 clap param strike 0..1 discrete default=0
+clap param sustain -1..1 linear default=0
 clap param tail 30..800 log default=150 unit=ms
+clap param tilt -1..1 linear default=0
 clap param tone 400..3000 log default=1000 unit=Hz
 clap param width 0..1 linear default=0.5
+clap stereo stereo_l+stereo_r
 clap family clap-hero kind=cell prefix=clap-hero
 clipplayer meta domain=audio exposesSequence
 clipplayer in reset gate edge=trigger

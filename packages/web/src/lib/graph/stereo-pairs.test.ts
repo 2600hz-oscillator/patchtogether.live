@@ -106,6 +106,7 @@ audioOut input:L+R:token
 beads input:in_l+in_r output:out_l+out_r
 blood output:audio_l+audio_r:token
 charlottesEchos input:L+R output:L+R
+clap output:stereo_l+stereo_r
 clipplayer output:audio1L+audio1R:token output:audio2L+audio2R:token output:audio3L+audio3R:token output:audio4L+audio4R:token output:audio5L+audio5R:token output:audio6L+audio6R:token output:audio7L+audio7R:token output:audio8L+audio8R:token
 clouds input:in_l+in_r output:out_l+out_r
 cloudseed input:in_l+in_r output:out_l+out_r
