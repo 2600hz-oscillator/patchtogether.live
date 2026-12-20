@@ -37,12 +37,10 @@
     "hls.js": "^1.7.5",
     "mediabunny": "^1.66.8",
     "milkdrop-preset-converter": "^0.1.2",
-    "svelte-clerk": "^1.1.6",
     "y-indexeddb": "^9.0.12",
     "yjs": "^13.6.33"
   },
   "devDependencies": {
-    "@clerk/testing": "^2.0.25",
     "@sveltejs/adapter-cloudflare": "^7.2.10",
     "@sveltejs/kit": "^2.70.4",
     "@sveltejs/vite-plugin-svelte": "^6.0.0",
