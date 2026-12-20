@@ -37,6 +37,14 @@ that `autotest.patchtogether.live` and every other open preview are using.
 
 Notes:
 
+- **Prod is public; every other tier asks for a password.** Since v1.5.0 the
+  beta gate lets the live hostnames through in code (`BETA_GATE_OPEN_HOSTS` in
+  `packages/web/src/hooks.server.ts`), and both prod deploy paths end by
+  asserting the app answers HTTP 200 with no credentials
+  (`scripts/assert-site-open.sh`). Dev, autotest and PR previews are gated by
+  their project's `BETA_GATE_PASS` and assert HTTP 401
+  (`scripts/assert-beta-gate.sh`). The prod project's own `*.pages.dev`
+  addresses are not the live site and stay gated while its secret is set.
 - **Routine merges deploy autotest+dev; nightly ships prod.** The daily workflow
   selects the latest fully-green `main` SHA. A version bump still ships prod
   immediately through `deploy.yml`.
