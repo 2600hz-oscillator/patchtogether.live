@@ -95,6 +95,8 @@ import {
 } from './clip-types';
 import { clipDivIndex, laneStepDur, RATE_DEFAULT_INDEX } from './clip-clock';
 import { nextLaunchBoundary, referenceClocks, type PlayingLaneClock } from './clip-launch-quantize';
+import { readVideoQueued, videoQueuedImmediate } from './clip-video';
+import { recallVideoLook } from '$lib/graph/video-looks-store';
 import {
   readSceneLaunch,
   anchorSceneRepeatTrack,
@@ -291,7 +293,7 @@ export const clipplayerDef: AudioModuleDef = {
       "clipplayer-rate-{n}":
         "Lane {n}'s RATE button, in the RATE row on the Setup tab. Click to cycle up. Shift-click or right-click to cycle down. It divides or multiplies the lane's step rate off the global STEP grid. 1/8, 1/4 and 1/2 advance the lane every 8th, 4th or 2nd base step. 2x and 4x advance it 2 or 4 times per base step, which is exact because the tempo comes from TIMELORDE. 1 is the default and runs on the STEP grid. All lanes count from a shared phase origin (transport start or RESET), so divided lanes stay locked to the others. The Launchpad deck has the same control on its per-lane RATE row (tap to cycle up). The monome grid has no rate control.",
       "clipplayer-pad-{n}":
-        "A pad in the launch grid on the Play tab. The grid shows 8 lanes across and 8 slots down. Click a pad to launch that lane's clip. With QNT on it waits for the longest playing clip's next loop boundary. It starts at once when nothing is playing yet, when NOW is on, or on a shift-click. Click the playing pad to stop the lane. Double-click a pad to open it on the Edit tab. A click also selects the clip: the line under the grid names it, and that lane's audio recorder aims at it. Recording attaches audio to the same slot. A and a purple border mark a saved take. Its notes stay editable on the Edit tab, with the waveform and the NOTES / AUDIO TAKE choice under them. N marks a clip with no take. A teal dot marks recorded automation. RIGHT-CLICK a pad for the CLIP menu: NOTE PROBABILITY sets the clip default inherited by notes without their own; PITCH PROBABILITY and SKIP EVERY apply to every note; COPY, PASTE and CLEAR act on the whole clip, including notes, automation and attached audio. The screen, Push and Launchpad share this clipboard. On an empty pad only PASTE is available. Legacy standalone audio clips open their waveform and support COPY, PASTE and CLEAR; note-only commands do not apply to those legacy clips.",
+        "A pad in the launch grid on the Play tab. The grid shows 8 lanes across and 8 slots down. Click a pad to launch that lane's clip. With QNT on it waits for the longest playing clip's next loop boundary. It starts at once when nothing is playing yet, when NOW is on, or on a shift-click. Click the playing pad to stop the lane. Double-click a pad to open it on the Edit tab. A click also selects the clip: the line under the grid names it, and that lane's audio recorder aims at it. Recording attaches audio to the same slot. A and a purple border mark a saved take. Its notes stay editable on the Edit tab, with the waveform and the NOTES / AUDIO TAKE choice under them. N marks a clip with no take. A teal dot marks recorded automation. RIGHT-CLICK a pad for the CLIP menu: NOTE PROBABILITY sets the clip default inherited by notes without their own; PITCH PROBABILITY and SKIP EVERY apply to every note; COPY, PASTE and CLEAR act on the whole clip, including notes, automation and attached audio. The screen, Push and Launchpad share this clipboard. On an empty pad only PASTE is available. Legacy standalone audio clips open their waveform and support COPY, PASTE and CLEAR; note-only commands do not apply to those legacy clips. The purple VID column on the right holds one video clip per scene. A video clip saves how every module in the purple video area is set: every knob, every setting and which media is loaded. Double-click an empty video clip to save the video area into it; you stay on this tab. Click a video clip to bring its look on at the next bar line, or at once with NOW or a shift-click. Launching a scene brings its video clip on with the music. A scene with no video clip leaves the picture as it is. RIGHT-CLICK a video clip for SAVE VIDEO STATE, COPY, PASTE and CLEAR, so you can copy one scene's look to the next scene, change it and save it again. An orange dot means the video area was changed after the look was saved. A red ! means a module the look uses is gone.",
       "clipplayer-cell-{n}":
         "A note cell in the piano-roll editor on the Edit tab (rows are scale degrees/pitches, columns are steps). Click to add or select a note; click the selected note again to erase it. Shift-click a later cell on the same pitch row to tie the span into one held gate, shown as a solid bar. Alt-click or use VEL to cycle velocity; right-click a note for its menu. The menu's top level is three SUBMENUS that expand into their option lists — NOTE PROBABILITY (a 0–100% firing chance), PITCH PROBABILITY (an off–100% pitch-instability amount in 40 increments) and SKIP EVERY (a 1–8 count-divider that plays the note only on every Nth loop of the clip) — followed by three actions on the CLIP you are editing: COPY and PASTE, which use the same typed clipboard as the Launchpad and Push 2 (so a clip copied on the faceplate pastes on the hardware and vice versa; a paste replaces the target's notes, recorded automation AND attached audio, and a whole-SCENE buffer will not paste onto a single clip), and CLEAR, which DELETES the whole clip and its layers — the same undoable operation as the launch grid's right-click CLEAR, and distinct from the editor's EMPTY CLIP button, which empties notes and automation but keeps the clip and its audio. NOTE PROBABILITY and SKIP EVERY stack and decide WHETHER the note fires: it sounds only when it's that loop's turn AND it wins its probability roll. PITCH PROBABILITY decides WHAT PITCH it fires at — off (the default) plays exactly the note you drew, and turning it up lets the note wander to nearby SCALE DEGREES of the clip's key, from occasional ornaments through melodic variation to out-of-key reharmonisation at the top, with octaves favoured over equally-distant dissonances. The cell colour codes firing probability and loop skips — white = always fires, a dimmer purple/orange as probability drops, RED (dimmer the higher N) for a play-every note, and the AVERAGE of the two when a note is both probabilistic and play-every. Pitch probability deliberately does NOT add a third colour to that blend (it would be unreadable at cell size): a note whose pitch can wander gets a DASHED border instead, and its exact amount is in the cell's tooltip and the menu's checkmark. The cells make up the clip you're editing for the selected lane+slot.",
       "clipplayer-auto-arm-{n}":
@@ -1184,6 +1186,14 @@ export const clipplayerDef: AudioModuleDef = {
     // manual interference (marker change / deviation), transport stop, and
     // expiry — manual launches must never be delayed by a stale floor.
     let advanceFloorUntil: number | null = null;
+    // VIDEO LOOK launch (the purple column). `data.videoQueued` is the synced
+    // request ("bring the look on row S on"); these two are THIS browser's
+    // latch for it: which request it has seen, and the ctx time it means to
+    // apply it at. Per-browser runtime state, never synced — every browser
+    // works out the same musical moment from the same synced clips, and a
+    // look applied twice is harmless (see video-looks.ts, rule 2).
+    let lookSwitchSlot: number | null = null;
+    let lookSwitchAt: number | null = null;
     /** The global STEP grid in steps-per-beat (frozen into a repeat unit at
      *  anchor time). */
     function stepsPerBeat(): number {
@@ -2620,6 +2630,64 @@ export const clipplayerDef: AudioModuleDef = {
           // the main clip-emit loop below no-ops because every ln.active is null
           // (reset on entering SONG mode).
           scheduleSongPlayback(nowAt);
+        }
+
+        // ── VIDEO LOOK launch ──
+        // A queued look comes on at the SAME moment a queued clip would: the
+        // next wrap of the longest playing clip. It is immediate when there is
+        // no bar to wait for — the transport is stopped, this is not session
+        // mode, nothing is playing, QNT is off — or when NOW was held.
+        //
+        // ⚠ THE MOMENT IS FROZEN ONCE IT IS NEAR. Far out it is re-read every
+        // tick, so a tempo change moves it. Inside the scheduling window it
+        // must not be re-read: a scene launch switches its lanes there, and
+        // from then on "the next wrap of the longest playing clip" names the
+        // wrap AFTER the one this look belongs to — the look would chase a
+        // bar line that keeps moving away.
+        //
+        // A scene AUTO-ADVANCE writes its request early (see `advanceFloorUntil`),
+        // so while that floor is ahead it IS the moment, QNT on or off.
+        //
+        // The look is applied when the audio clock REACHES the moment, not
+        // when the moment enters the lookahead: a picture cannot be scheduled
+        // ahead the way a note can, so applying it early would show it early.
+        {
+          const lookSlot = readVideoQueued(d0);
+          if (lookSlot === null) {
+            lookSwitchSlot = null;
+            lookSwitchAt = null;
+          } else {
+            if (lookSwitchSlot !== lookSlot) {
+              lookSwitchSlot = lookSlot;
+              lookSwitchAt = null;
+            }
+            const now = ctx.currentTime;
+            let fire = !running || mode !== 'session' || videoQueuedImmediate(d0);
+            if (!fire) {
+              if (advanceFloorUntil !== null && advanceFloorUntil > now) {
+                lookSwitchAt = advanceFloorUntil;
+              } else if (
+                lookSwitchAt === null ||
+                (quantize && lookSwitchAt - now > LOOKAHEAD_S + 0.05)
+              ) {
+                if (quantize) {
+                  const baseStepDur =
+                    60 / transportBpm() / (STEP_DIV_SPB[readParam('stepDiv', 2)] ?? 4);
+                  lookSwitchAt =
+                    launchBoundary ??
+                    nextLaunchBoundary(collectPlayingClocks(d0, baseStepDur), now);
+                }
+                // Still null = QNT off, or nothing is playing: no bar to wait for.
+                if (lookSwitchAt === null) fire = true;
+              }
+              if (lookSwitchAt !== null && now >= lookSwitchAt) fire = true;
+            }
+            if (fire) {
+              recallVideoLook(nodeId, lookSlot);
+              lookSwitchSlot = null;
+              lookSwitchAt = null;
+            }
+          }
         }
 
         // Publish each lane's audio-time playhead (render state — NOT synced;

@@ -88,6 +88,7 @@
     type ModuleBoxLike,
     type ViewportMetrics,
   } from '$lib/graph/channel-columns';
+  import { setVideoLookPositionSource } from '$lib/graph/video-looks-store';
   import { setControlColor, setNodeLocked, setNodeParam } from '$lib/graph/mutate';
   import { snapPositionToGrid, findFreeRackSlot, RACK_UNIT, type RackRect } from '$lib/ui/rack-grid';
   import { resolveControlColor } from '$lib/graph/control-color';
@@ -6016,6 +6017,15 @@
     if (!n) return null;
     return getNodePosition(ydoc, currentUserId, nodeId, { x: n.position.x, y: n.position.y });
   }
+
+  // VIDEO LOOKS: "which modules are in the purple video area" is decided by
+  // where each module sits ON THIS SCREEN at the moment somebody saves a look,
+  // so the look model asks the canvas (which knows about per-person layouts)
+  // instead of reading `node.position` on its own.
+  onMount(() => {
+    setVideoLookPositionSource(currentNodePosition);
+    return () => setVideoLookPositionSource(null);
+  });
 
   /** Write a node's position through the SAME dual-path as handleNodeDragStop:
    *  per-user layout map in multiplayer, shared node.position single-user. */
