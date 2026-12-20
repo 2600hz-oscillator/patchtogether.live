@@ -89,6 +89,7 @@ import NumpadKeymapPanel from '$lib/ui/modules/numpadPlus/NumpadKeymapPanel.svel
 import CloudsRingPanel from '$lib/ui/modules/CloudsRingPanel.svelte';
 import CofefveEchoTrainPanel from '$lib/ui/modules/CofefveEchoTrainPanel.svelte';
 import KickdrumHeroPanel from '$lib/ui/modules/KickdrumHeroPanel.svelte';
+import CymbalHeroPanel from '$lib/ui/modules/CymbalHeroPanel.svelte';
 import MacrooscillatorHeroPanel from '$lib/ui/modules/MacrooscillatorHeroPanel.svelte';
 import MarblesLoopPanel from '$lib/ui/modules/MarblesLoopPanel.svelte';
 import PentemelodicaVoicesPanel from '$lib/ui/modules/PentemelodicaVoicesPanel.svelte';
@@ -1829,6 +1830,40 @@ const SHELL_CELLS: Record<string, Record<string, ShellCell>> = {
       kind: 'action',
       label: 'strike',
       title: 'Audition: hit the drum once (identical to a trigger_in rising edge)',
+      onFire: (nodeId) => { fireManualStrike(nodeId); },
+      probe: { effect: { kind: 'audition', seam: 'manual-strike' } },
+    },
+  },
+  cymbal: {
+    // THE PICTURE: how the closed hat, the open hat and the crash fade after a
+    // hit, on one time axis, promoted into the hero slot (`face.hero.cell`).
+    // A panel and not a glyph for the kickdrum reason: it is a picture of the
+    // PATCH, computed from the live knobs through the worklet core's own laws
+    // (cymbal-face-model), so it shows what the voice will do before anything
+    // has struck it.
+    'cymbal-hero-{n}': {
+      kind: 'panel',
+      label: 'decay',
+      component: CymbalHeroPanel,
+      minWidth: 380,
+      // A `text` probe on a DIFFERENT element: the plot window is private view
+      // state in the component, so there is no node.data key to watch. The
+      // button drives the axis labels, which a dead button cannot change.
+      probe: {
+        testid: 'cymbal-graph-window',
+        action: 'click',
+        effect: { kind: 'text', testid: 'cymbal-graph-axis', expect: 'changed' },
+      },
+    },
+    // THE AUDITION. An unpatched cymbal is silent, so without this the dock
+    // offers twenty-one controls over a voice you cannot hear. It fires the
+    // host-side source on the module's general trigger input, so it plays
+    // whichever articulation the VOICE switch selects. Not a param: it writes
+    // nothing to the graph.
+    'cymbal-strike-{n}': {
+      kind: 'action',
+      label: 'strike',
+      title: 'Audition: play the selected sound once (the same as a trigger at TRIG)',
       onFire: (nodeId) => { fireManualStrike(nodeId); },
       probe: { effect: { kind: 'audition', seam: 'manual-strike' } },
     },

@@ -35,6 +35,7 @@ export const FACES = [
   // batch 1
   { type: 'tidyVco', pages: 5 },
   { type: 'kickdrum', pages: 5 },
+  { type: 'cymbal', pages: 5 },
   { type: 'adsr', pages: 1 },
   // PHASES rests on its untriggered horizontal SVG envelope. The shared
   // audio freeze pins the real playhead; edited states live in vrt-phases.

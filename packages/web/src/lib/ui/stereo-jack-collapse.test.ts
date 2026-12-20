@@ -255,6 +255,7 @@ clouds input:in_l+in_r=IN output:out_l+out_r=OUT
 cloudseed input:in_l+in_r=IN output:out_l+out_r=OUT
 cofefve input:inL+inR=IN output:outL+outR=OUT
 cube output:L+R=OUT
+cymbal output:audio_l+audio_r=AUDIO
 doom output:audio_l+audio_r=AUDIO
 es9 output:spdif_l+spdif_r=SPDIF
 foxy output:out_l+out_r=OUT

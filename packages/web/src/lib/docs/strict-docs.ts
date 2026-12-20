@@ -451,6 +451,11 @@ export const STRICT_DOCS: ReadonlySet<string> = new Set<string>([
   // drumroll (head modal bank / body noise / shared re-excitable wire bed /
   // crack, hard-switch drive, M/S width + two-hand pan). Ships documented.
   'snaredrum',
+  // CYMBAL (2026-12-19): closed hat, open hat and crash from one resonant
+  // metal model (six-oscillator cluster + noise through a three-band resonant
+  // bank, two bodies so closed chokes open and the crash rings over both).
+  // Ships documented.
+  'cymbal',
   // TOM DRUM (2026-07-11): the analog-modeled tom voice (membrane + 1.593×
   // overtone on one bend law, breath noise, warm drive — 808→909→Simmons
   // spectrum, frequency-compensated decay). Ships documented.
