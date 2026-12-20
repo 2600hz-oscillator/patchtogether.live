@@ -445,7 +445,9 @@
   } from '$lib/graph/workflow-pins';
   import DropPatchModal from '$lib/ui/patch-drop/DropPatchModal.svelte';
   import { pickDropTarget, type DropRect } from '$lib/ui/patch-drop/drop-target';
-  import { buildDropPlan, dropEdgeKey, type DropDefLike, type DropEdge } from '$lib/ui/patch-drop/drop-plan';
+  import { buildDropPlan,
+    startDirection, dropEdgeKey, type DropDefLike,
+    type DropDirection, type DropEdge } from '$lib/ui/patch-drop/drop-plan';
   import { removePatchNodeBridging, mutateNode } from '$lib/graph/mutate';
   import { planDeleteBridge } from '$lib/graph/delete-bridge';
   import DetachedDisplay from '$lib/ui/modules/DetachedDisplay.svelte';
@@ -5747,8 +5749,21 @@
     return false;
   }
 
+  /** Which way the patch bay opens for this drop — see `startDirection`
+   *  (drop-plan.ts) for the owner ruling. Decided ONCE, when the bay opens: a
+   *  commit changes the graph, and a start direction that re-derived from it
+   *  could turn the bay around under the user mid-session. */
+  function dropStartDirection(droppedId: string, ontoId: string): DropDirection {
+    const a = dropDefOf(droppedId);
+    const b = dropDefOf(ontoId);
+    if (!a || !b) return 'downstream';
+    return startDirection({ nodeId: droppedId, def: a }, { nodeId: ontoId, def: b }, 'downstream', {
+      adoption: liveAdoption(),
+    });
+  }
+
   /** The open drop-patch modal, or null. */
-  let patchDrop = $state<{ droppedId: string; ontoId: string } | null>(null);
+  let patchDrop = $state<{ droppedId: string; ontoId: string; direction: DropDirection } | null>(null);
 
   /** ⚠ THE ONE DEFINITION OF "the drop modal is open" — the fully RESOLVED
    *  subject, or null. Everything that renders the modal, and everything that
@@ -5773,7 +5788,7 @@
     const droppedDef = dropDefOf(s.droppedId);
     const ontoDef = dropDefOf(s.ontoId);
     if (!droppedDef || !ontoDef) return null;
-    return { droppedId: s.droppedId, ontoId: s.ontoId, droppedDef, ontoDef };
+    return { droppedId: s.droppedId, ontoId: s.ontoId, direction: s.direction, droppedDef, ontoDef };
   });
 
   /** Defs `findRepair` may search when a row is refused. The LIVE registry, so
@@ -5869,7 +5884,11 @@
       // short-circuit, so without a real position change xyflow's internal
       // store would keep the card at the drop point.
       writeMovedPositions([{ ...n, position: { x: cardDrop.restoreTo.x, y: cardDrop.restoreTo.y } }]);
-      patchDrop = { droppedId: cardDrop.droppedId, ontoId: cardDrop.ontoId };
+      patchDrop = {
+        droppedId: cardDrop.droppedId,
+        ontoId: cardDrop.ontoId,
+        direction: dropStartDirection(cardDrop.droppedId, cardDrop.ontoId),
+      };
       return;
     }
 
@@ -9488,7 +9507,7 @@
               label: patchDropLabel(dropModal.ontoId),
             }}
             adoption={liveAdoption()}
-            direction="downstream"
+            direction={dropModal.direction}
             live
             repairCandidates={patchDropRepairCandidates}
             committed={patchDropCommitted}

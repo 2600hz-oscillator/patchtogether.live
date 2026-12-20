@@ -11,9 +11,14 @@ import { colorizerDef } from '$lib/video/modules/colorizer';
 import { colourofmagicDef } from '$lib/video/modules/colourofmagic';
 import { edgesDef } from '$lib/video/modules/edges';
 import { peakstateDef } from '$lib/video/modules/peakstate';
+import { linesDef } from '$lib/video/modules/lines';
+import { videoOutDef } from '$lib/video/modules/video-out';
+import { synesthesiaDef } from '$lib/audio/modules/synesthesia';
+import { analogVcoDef } from '$lib/audio/modules/analog-vco';
 import {
   buildDropPlan,
   invertDirection,
+  startDirection,
   findRepair,
   videoPortsOf,
   dropRefusal,
@@ -28,6 +33,10 @@ const colorizer = colorizerDef as unknown as DropDefLike;
 const com = colourofmagicDef as unknown as DropDefLike;
 const edges = edgesDef as unknown as DropDefLike;
 const peakstate = peakstateDef as unknown as DropDefLike;
+const lines = linesDef as unknown as DropDefLike;
+const videoOut = videoOutDef as unknown as DropDefLike;
+const synesthesia = synesthesiaDef as unknown as DropDefLike;
+const analogVco = analogVcoDef as unknown as DropDefLike;
 
 const A = (def: DropDefLike, nodeId = 'a') => ({ nodeId, def });
 const B = (def: DropDefLike, nodeId = 'b') => ({ nodeId, def });
@@ -274,5 +283,46 @@ describe('direction symmetry — the property the shipped cascade lacks', () => 
     const back = buildDropPlan(A(com, 'com'), B(camera, 'cam'), 'upstream');
     expect(back.from.nodeId).toBe('com');
     expect(back.carriable.length).toBeGreaterThan(0);
+  });
+});
+
+describe('startDirection — the bay opens the way that can patch (owner, 2026-12-20)', () => {
+  const fits = (dropped: DropDefLike, onto: DropDefLike, dir: 'downstream' | 'upstream') =>
+    buildDropPlan(A(dropped), B(onto), dir).census.offeredInputs > 0;
+
+  it('tutorial step 11: lines dropped on output1 opens as lines ▶ output1', () => {
+    // The case a newcomer got stuck on. Check the premise as well as the
+    // answer: the default way really fits nothing and the other way fits.
+    expect(fits(lines, videoOut, 'downstream'), 'output1 ▶ lines fits nothing').toBe(false);
+    expect(fits(lines, videoOut, 'upstream'), 'lines ▶ output1 fits').toBe(true);
+    const dir = startDirection(A(lines), B(videoOut));
+    expect(dir).toBe('upstream');
+    const plan = buildDropPlan(A(lines), B(videoOut), dir);
+    expect(`${plan.from.def.type} ▶ ${plan.into.def.type}`).toBe('lines ▶ videoOut');
+  });
+
+  it('keeps the default when the default fits (output1 dropped on lines)', () => {
+    expect(fits(videoOut, lines, 'downstream')).toBe(true);
+    expect(startDirection(A(videoOut), B(lines))).toBe('downstream');
+  });
+
+  it('keeps the default when BOTH ways fit (tutorial step 12: lines on synesthesia)', () => {
+    expect(fits(lines, synesthesia, 'downstream'), 'synesthesia ▶ lines fits').toBe(true);
+    expect(fits(lines, synesthesia, 'upstream'), 'lines ▶ synesthesia fits').toBe(true);
+    expect(startDirection(A(lines), B(synesthesia))).toBe('downstream');
+  });
+
+  it("keeps the default when NEITHER way fits (the bay does not open, but the answer is still the caller's)", () => {
+    expect(fits(videoOut, analogVco, 'downstream')).toBe(false);
+    expect(fits(videoOut, analogVco, 'upstream')).toBe(false);
+    expect(startDirection(A(videoOut), B(analogVco))).toBe('downstream');
+    expect(startDirection(A(videoOut), B(analogVco), 'upstream')).toBe('upstream');
+  });
+
+  it('is symmetric in the preferred direction', () => {
+    // Preferring upstream for output1-on-lines: upstream is lines ▶ output1's
+    // mirror (output1 ▶ lines), which fits nothing, so it turns to downstream.
+    expect(fits(videoOut, lines, 'upstream')).toBe(false);
+    expect(startDirection(A(videoOut), B(lines), 'upstream')).toBe('downstream');
   });
 });

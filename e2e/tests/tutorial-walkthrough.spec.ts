@@ -383,10 +383,17 @@ test('a newcomer can follow the tutorial from an empty rack to a beat that moves
   // ── 11. drop: patch by dropping, and turn the direction around ──────────
   await readSlide(page, 'drop');
   await dropOnto(page, lines, SCREEN);
-  // "It says output1 ▶ lines, which is backwards."
-  expect(await flow(page)).toMatch(/output1\s*▶\s*lines/i);
-  // "Press Tab to turn it around."
+  // "The top line shows which way the signal goes: lines ▶ output1." The bay
+  // opens that way by itself: the default way (output1 ▶ lines) fits nothing,
+  // and it opened there until a newcomer got stuck on it (owner, 2026-12-20).
+  expect(await flow(page)).toMatch(/lines\s*▶\s*output1/i);
+  // "If it ever points the wrong way, press Tab to flip it." Both ways to flip
+  // are checked, and both are undone, so the patch below is made the right way.
   await page.keyboard.press('Tab');
+  await expect.poll(() => flow(page)).toMatch(/output1\s*▶\s*lines/i);
+  const flipButton = page.getByTestId('drop-tab-hint');
+  await expect(flipButton, 'the flip button names what it will do').toContainText(/lines\s*▶\s*output1/i);
+  await flipButton.click();
   await expect.poll(() => flow(page)).toMatch(/lines\s*▶\s*output1/i);
   // "Click OUT on the left, click IN on the right, then press patch."
   const out = page.getByTestId('drop-out').first();
@@ -403,7 +410,8 @@ test('a newcomer can follow the tutorial from an empty rack to a beat that moves
   // ── 12. bass: the kick moves the lines ──────────────────────────────────
   await readSlide(page, 'bass');
   await dropOnto(page, lines, SYN);
-  // "This time the direction is already right: synesthesia ▶ lines."
+  // "The top line says synesthesia ▶ lines." Both ways fit here, so this is
+  // the default rule, not the start-the-way-that-fits one.
   expect(await flow(page)).toMatch(/synesthesia\s*▶\s*lines/i);
   // "On the left pick A_BAND1_ENV_FAST. … On the right pick AMP, then press patch."
   await page.getByTestId('drop-out').filter({ hasText: 'A_BAND1_ENV_FAST' }).first().click();
