@@ -64,22 +64,25 @@ test.describe('AI smoke check', () => {
     }
   });
 
-  // Regression: PR-2 preview shipped without any sign-in entry on the public
-  // canvas, so users had no way to reach /sign-in or /dashboard. ClerkProvider
-  // is intentionally not mounted on `/` (COEP would block its CDN), so the
-  // entry must be a plain link, not a Clerk component. This test runs against
-  // the live autotest env once main is deployed, catching regressions where a
-  // refactor removes the entry point or a layout change hides it.
-  test('auth: landing page exposes a sign-in entry point @smoke', async ({ page, rack }) => {
+  // Racks are shared by link and nobody signs in (owner direction 2026-12-19),
+  // so the File menu carries no sign-in or account row. This test used to
+  // assert the OPPOSITE (an early preview shipped with no way to reach
+  // /sign-in). It stays a live smoke, run against autotest once main is
+  // deployed, so a sign-in entry that comes back is seen on the real build.
+  test('auth: the File menu offers no sign-in or account link @smoke', async ({ page, rack }) => {
     await openFileMenu(page);
-    const link = page.getByTestId('workflow-file-signin');
-    await expect(link, 'sign-in link missing on landing page').toBeVisible();
+    const menu = page.getByTestId('workflow-file-menu');
+    // The menu really is open and populated — otherwise the absences below
+    // would pass on an empty menu.
+    await expect(page.getByTestId('workflow-file-clear'), 'File menu did not open').toBeVisible();
 
-    // Must point at an auth-handled route. /dashboard is the canonical
-    // entry — it redirects to /sign-in?redirect_url=/dashboard when signed
-    // out, and renders the dashboard when signed in.
-    const href = await link.getAttribute('href');
-    expect(href, `sign-in link href: ${href}`).toMatch(/^\/(dashboard|sign-in)/);
+    // By test id AND by where a link goes, so a renamed link still fails.
+    await expect(page.getByTestId('workflow-file-signin')).toHaveCount(0);
+    await expect(page.getByTestId('workflow-file-account')).toHaveCount(0);
+    await expect(
+      menu.locator('a[href^="/dashboard"], a[href^="/sign-in"], a[href^="/sign-up"]'),
+      'the File menu links to a login page',
+    ).toHaveCount(0);
   });
 
   test('canvas: the voice demo creates 5 Svelte Flow nodes @smoke', async ({ page, rack }) => {

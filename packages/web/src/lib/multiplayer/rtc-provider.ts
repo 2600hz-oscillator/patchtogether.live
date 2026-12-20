@@ -46,6 +46,11 @@ const SYNC_STEP1 = 0;
 const HIGH_WATER = 1024 * 1024;
 const LOW_WATER = 256 * 1024;
 
+/** How long an open link may go without the peer's hello before we greet
+ *  again, attempt by attempt. A healthy link gets the hello within a round
+ *  trip, so none of these fire on one. */
+const REGREET_AFTER_MS = [1_000, 2_000, 4_000, 8_000];
+
 export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:stun.l.google.com:19302' },
@@ -80,6 +85,9 @@ interface Link {
   remoteSet: boolean;
   /** We have received this peer's full state at least once. */
   synced: boolean;
+  /** Greetings re-sent because the peer's hello had not arrived. Specs read it. */
+  regreets: number;
+  regreetTimer: ReturnType<typeof setTimeout> | null;
   dead: boolean;
 }
 
@@ -194,8 +202,9 @@ export class RtcProvider {
    * TEST SEAM. When true, the next greeting this provider would send on a
    * newly opened link is silently lost — what a GitHub runner did for real on
    * PR #2450 (the answering side's first messages never reached the dialer).
-   * The app never sets it. A spec arms it for a tab that has not loaded yet
-   * through `window.__rtcLoseFirstGreeting`.
+   * It is one-shot: a later greeting on the same link goes out. The app never
+   * sets it. A spec arms it for a tab that has not loaded yet through
+   * `window.__rtcLoseFirstGreeting`.
    */
   loseNextGreeting = (globalThis as { __rtcLoseFirstGreeting?: boolean }).__rtcLoseFirstGreeting === true;
 
@@ -419,7 +428,7 @@ export class RtcProvider {
     const link: Link = {
       id, pc, channel: null, open: false, initiate, clientId: null,
       reassembler: new Reassembler(), queue: [], pendingCandidates: [],
-      remoteSet: false, synced: false, dead: false,
+      remoteSet: false, synced: false, regreets: 0, regreetTimer: null, dead: false,
     };
     this.links.set(id, link);
     pc.onicecandidate = (ev) => {
@@ -444,6 +453,7 @@ export class RtcProvider {
       this.retryCount.delete(link.id);
       this.log(link.id, 'channel open');
       this.greet(link);
+      this.armRegreet(link);
       this.emit('peers', { connected: this.connectedPeers });
     };
     channel.onclose = () => { if (!link.dead) this.linkFailed(link); };
@@ -530,6 +540,7 @@ export class RtcProvider {
     this.links.delete(id);
     const t = this.retryTimers.get(id);
     if (t) { clearTimeout(t); this.retryTimers.delete(id); }
+    if (link.regreetTimer) { clearTimeout(link.regreetTimer); link.regreetTimer = null; }
     try { link.channel?.close(); } catch { /* closed */ }
     try { link.pc.close(); } catch { /* closed */ }
     if (link.open) this.emit('peers', { connected: this.connectedPeers });
@@ -590,6 +601,37 @@ export class RtcProvider {
     this.sendAwareness(link, [...this.awareness.getStates().keys()]);
   }
 
+  /**
+   * Greet again while the peer's hello has not arrived.
+   *
+   * The first messages on a new link can go missing in EITHER direction (see
+   * the note in `onPeerMessage`). When only one end's greeting is lost, the
+   * other end's question is the cue to ask again. When both are lost nobody
+   * has a question to answer and the link sits open and useless: each side
+   * shows the other as connected, and the newcomer never gets the rack. A CI
+   * runner produced exactly that on PR #2453 (both ends open, neither holding
+   * the other's hello). So the cue cannot be the only way back: an open link
+   * that still has no hello asks again on a timer, a few times.
+   *
+   * The test is the hello and not "has anything arrived": cursor and edit
+   * traffic flows on a link in that state and would hide it. It is not "has
+   * the full state arrived" either: that can take seconds for a large rack,
+   * and asking again would make the peer send all of it again. The hello is
+   * one small frame at the head of every greeting. Greeting is idempotent.
+   */
+  private armRegreet(link: Link): void {
+    const wait = REGREET_AFTER_MS[link.regreets];
+    if (wait === undefined) return;
+    link.regreetTimer = setTimeout(() => {
+      link.regreetTimer = null;
+      if (this.destroyed || link.dead || link.clientId !== null) return;
+      link.regreets += 1;
+      this.log(link.id, 'no hello yet, greeting again');
+      this.greet(link);
+      this.armRegreet(link);
+    }, wait);
+  }
+
   private sendAwareness(link: Link, clients: number[]): void {
     // Observers are receivers only.
     if (this.me?.role !== 'collaborator' || clients.length === 0) return;
@@ -623,7 +665,9 @@ export class RtcProvider {
         // and every later edit from the dialer parked behind them. Greeting
         // again is idempotent. It cannot loop: the peer's answer to our
         // question is ordered ahead of any question it re-asks, so by the time
-        // that arrives `link.synced` is already true.
+        // that arrives `link.synced` is already true. This cue needs the
+        // peer's question to arrive; `armRegreet` covers the case where it
+        // does not either.
         if (subtype === SYNC_STEP1 && !link.synced) this.greet(link);
         if (handled === syncProtocol.messageYjsSyncStep2) {
           link.synced = true;
@@ -659,7 +703,7 @@ export class RtcProvider {
       parkedDeletes: !!store?.pendingDs,
       links: [...this.links.values()].map((l) => ({
         id: l.id, initiate: l.initiate, open: l.open, dead: l.dead, synced: l.synced,
-        clientId: l.clientId, queued: l.queue.length,
+        clientId: l.clientId, queued: l.queue.length, regreets: l.regreets,
         pc: l.pc.connectionState, ice: l.pc.iceConnectionState, signaling: l.pc.signalingState,
         channel: l.channel?.readyState ?? null, buffered: l.channel?.bufferedAmount ?? null,
       })),

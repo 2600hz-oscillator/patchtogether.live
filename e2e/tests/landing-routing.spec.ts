@@ -138,16 +138,19 @@ test.describe('landing routing', () => {
     // client-only render. (A csr-only page would ship an empty shell.) The
     // tile labels are lowercase in the markup — CSS uppercases them for display.
     expect(html).toContain('new rack');
-    expect(html).toContain('sign in');
+    // No login any more: the prerendered page carries no sign-in link at all.
+    expect(html).not.toContain('sign in');
+    expect(html).not.toContain('/sign-in');
+    expect(html).not.toContain('/dashboard');
     // ONE rack tile now — the second one existed only to select the other
     // shell. Asserted as an ABSENCE so this cannot quietly pass if it returns.
     expect(html).not.toContain('new workflow rack');
 
     // The landing reads NO auth state: none of the canvas's per-request header
     // chip markers (the signed-in `account-link` / signed-out `signin-link`)
-    // appear here — the header is a plain static "sign in" link.
+    // appear here, and neither does a static sign-in link.
     expect(html).not.toContain('account-link');
     expect(html).not.toContain('signin-link');
-    await expect(page.getByTestId('header-signin')).toHaveAttribute('href', '/sign-in');
+    await expect(page.getByTestId('header-signin')).toHaveCount(0);
   });
 });
