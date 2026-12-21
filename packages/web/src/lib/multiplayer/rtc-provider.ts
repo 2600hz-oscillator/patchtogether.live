@@ -27,7 +27,8 @@ import * as awarenessProtocol from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import {
-  deriveLinkSecrets, fragment, planLinks, queuePosition, randomToken, Reassembler,
+  backoffDelay, deriveLinkSecrets, fragment, linksToAsk, noLongerHeard, planLinks, presenceToPassOn,
+  queuePosition, randomToken, Reassembler,
   type LinkSecrets, type Member, type Role,
 } from './rtc-wire';
 
@@ -39,8 +40,14 @@ const MSG_HELLO = 2;
 const MSG_AWARENESS_QUERY = 3;
 /** Opaque application datagrams (DOOM lockstep). Never relayed. */
 const MSG_APP = 4;
+/** Which publishers this peer hears directly (rtc-wire.ts, "Passing presence
+ *  on"). Older builds ignore it, and are sent everything as before. */
+const MSG_HEARS = 5;
+/** More than any room can hold; a longer list is not from an honest peer. */
+const MAX_HEARS = 64;
 
 const SYNC_STEP1 = 0;
+const SYNC_STEP2 = 1;
 
 /** Hold sends while this much is already queued in the channel. */
 const HIGH_WATER = 1024 * 1024;
@@ -50,6 +57,26 @@ const LOW_WATER = 256 * 1024;
  *  again, attempt by attempt. A healthy link gets the hello within a round
  *  trip, so none of these fire on one. */
 const REGREET_AFTER_MS = [1_000, 2_000, 4_000, 8_000];
+
+/** Rendezvous socket retries: from 250 ms, doubling, up to a minute. A tab
+ *  that comes back online retries at once instead of waiting it out. */
+const SOCKET_RETRY_BASE_MS = 250;
+const SOCKET_RETRY_CAP_MS = 60_000;
+/** Peer link redials: from 500 ms, doubling, up to five minutes. With no TURN
+ *  relay some pairs never connect; they should not keep the rendezvous
+ *  service busy every few seconds forever. A roster change, or the socket
+ *  coming back, dials a missing link at once whatever this says. */
+const REDIAL_BASE_MS = 500;
+const REDIAL_CAP_MS = 300_000;
+
+/** A tab without the rack asks one link for it (see linksToAsk). If that
+ *  peer then sends nothing at all for this long, it is not going to answer
+ *  (its tab hung, or the link died without saying so): ask every link, as
+ *  this did before it asked one at a time. A peer that is sending is alive
+ *  and answers, or a lost question is asked again by the greeting logic;
+ *  after ASK_PATIENCE waits it is everyone's turn regardless. */
+const ASK_FALLBACK_MS = 6_000;
+const ASK_PATIENCE = 5;
 
 export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.cloudflare.com:3478' },
@@ -83,8 +110,19 @@ interface Link {
   queue: Uint8Array[];
   pendingCandidates: RTCIceCandidateInit[];
   remoteSet: boolean;
+  /** We have asked this peer what we lack (sent it our state vector). */
+  asked: boolean;
+  /** performance.now() of the last frame received on this link. */
+  lastFrameAt: number;
   /** We have received this peer's full state at least once. */
   synced: boolean;
+  /** Bytes of sync answers received on this link. Specs read it. */
+  answerBytes: number;
+  /** The publishers this peer last said it hears directly; null if it never
+   *  said (an older build), and then it is sent everything. */
+  hears: Set<number> | null;
+  /** Other publishers' presence states passed on to this peer. Specs read it. */
+  passedOn: number;
   /** Greetings re-sent because the peer's hello had not arrived. Specs read it. */
   regreets: number;
   regreetTimer: ReturnType<typeof setTimeout> | null;
@@ -118,6 +156,10 @@ export class RtcProvider {
   private destroyed = false;
   private rejected = false;
   private offline = false;
+  private askTimer: ReturnType<typeof setTimeout> | null = null;
+  private askWaits = 0;
+  /** Times this tab gave up on asking one link and asked them all. Specs read it. */
+  private askedEveryone = 0;
   private signalChain: Promise<void> = Promise.resolve();
 
   constructor(opts: RtcProviderOptions) {
@@ -126,6 +168,7 @@ export class RtcProvider {
     this.awareness = new awarenessProtocol.Awareness(opts.document);
     this.document.on('update', this.onDocUpdate);
     this.awareness.on('update', this.onAwarenessUpdate);
+    globalThis.addEventListener?.('online', this.onOnline);
     void this.start();
   }
 
@@ -226,6 +269,8 @@ export class RtcProvider {
     this.retryTimers.clear();
     if (this.wsTimer) { clearTimeout(this.wsTimer); this.wsTimer = null; }
     if (this.keepalive) { clearInterval(this.keepalive); this.keepalive = null; }
+    if (this.askTimer) { clearTimeout(this.askTimer); this.askTimer = null; }
+    this.askWaits = 0;
     const ws = this.ws;
     this.ws = null;
     try { ws?.close(1000, 'disconnect'); } catch { /* already closed */ }
@@ -240,12 +285,14 @@ export class RtcProvider {
     this.destroyed = true;
     this.document.off('update', this.onDocUpdate);
     this.awareness.off('update', this.onAwarenessUpdate);
+    globalThis.removeEventListener?.('online', this.onOnline);
     awarenessProtocol.removeAwarenessStates(this.awareness, [this.document.clientID], 'destroy');
     for (const id of [...this.links.keys()]) this.dropLink(id);
     for (const t of this.retryTimers.values()) clearTimeout(t);
     this.retryTimers.clear();
     if (this.wsTimer) clearTimeout(this.wsTimer);
     if (this.keepalive) clearInterval(this.keepalive);
+    if (this.askTimer) clearTimeout(this.askTimer);
     const ws = this.ws;
     this.ws = null;
     try { ws?.close(1000, 'destroy'); } catch { /* already closed */ }
@@ -313,12 +360,21 @@ export class RtcProvider {
 
   private scheduleReconnect(): void {
     if (this.destroyed || this.rejected || this.offline || this.wsTimer) return;
-    const delay = Math.min(8000, 250 * 2 ** this.wsBackoff++);
+    const delay = backoffDelay(this.wsBackoff++, SOCKET_RETRY_BASE_MS, SOCKET_RETRY_CAP_MS);
     this.wsTimer = setTimeout(() => {
       this.wsTimer = null;
       if (!this.destroyed && !this.rejected && !this.offline && !this.ws) this.openSocket();
     }, delay);
   }
+
+  /** The browser has a network again: do not sit out a long retry wait. */
+  private onOnline = (): void => {
+    if (this.destroyed || this.rejected || this.offline || this.ws || !this.wsTimer) return;
+    clearTimeout(this.wsTimer);
+    this.wsTimer = null;
+    this.wsBackoff = 0;
+    this.openSocket();
+  };
 
   private async onSignalMessage(msg: Record<string, unknown>): Promise<void> {
     switch (msg.t) {
@@ -428,7 +484,9 @@ export class RtcProvider {
     const link: Link = {
       id, pc, channel: null, open: false, initiate, clientId: null,
       reassembler: new Reassembler(), queue: [], pendingCandidates: [],
-      remoteSet: false, synced: false, regreets: 0, regreetTimer: null, dead: false,
+      remoteSet: false, asked: false, lastFrameAt: 0, synced: false, answerBytes: 0, hears: null,
+      passedOn: 0,
+      regreets: 0, regreetTimer: null, dead: false,
     };
     this.links.set(id, link);
     pc.onicecandidate = (ev) => {
@@ -460,6 +518,7 @@ export class RtcProvider {
     channel.onbufferedamountlow = () => this.flush(link);
     channel.onmessage = (ev) => {
       if (link.dead) return;
+      link.lastFrameAt = performance.now();
       let whole: Uint8Array | null;
       try { whole = link.reassembler.push(new Uint8Array(ev.data as ArrayBuffer)); }
       catch (e) { console.error('[rtc] dropping link:', e); this.linkFailed(link); return; }
@@ -544,6 +603,12 @@ export class RtcProvider {
     try { link.channel?.close(); } catch { /* closed */ }
     try { link.pc.close(); } catch { /* closed */ }
     if (link.open) this.emit('peers', { connected: this.connectedPeers });
+    if (this.destroyed || this.offline) return;
+    // We no longer hear this peer directly: say so, so the others pass its
+    // presence on to us again.
+    if (link.clientId !== null) this.announceHears();
+    // It was the link we were waiting on for the rack: ask the next one.
+    if (link.asked && !link.synced) this.askPending();
   }
 
   private linkFailed(link: Link): void {
@@ -555,7 +620,7 @@ export class RtcProvider {
     if (!wasInitiator || this.destroyed) return;
     const n = this.retryCount.get(id) ?? 0;
     this.retryCount.set(id, n + 1);
-    const delay = Math.min(15_000, 500 * 2 ** n);
+    const delay = backoffDelay(n, REDIAL_BASE_MS, REDIAL_CAP_MS);
     this.retryTimers.set(id, setTimeout(() => {
       this.retryTimers.delete(id);
       if (this.destroyed || !this.me) return;
@@ -581,24 +646,90 @@ export class RtcProvider {
     }
   }
 
-  /** (Re)introduce ourselves on a link: who we are, and what we lack. */
+  /** (Re)introduce ourselves on a link: who we are, whom we hear, and what
+   *  we lack. Asking what we lack may wait for another link (askPending). */
   private greet(link: Link): void {
     if (this.loseNextGreeting) { this.loseNextGreeting = false; this.log(link.id, 'greeting lost (test)'); return; }
     const hello = encoding.createEncoder();
     encoding.writeVarUint(hello, MSG_HELLO);
     encoding.writeVarUint(hello, this.document.clientID);
     this.sendTo(link, encoding.toUint8Array(hello));
+    this.sendHears(link);
 
-    const step1 = encoding.createEncoder();
-    encoding.writeVarUint(step1, MSG_SYNC);
-    syncProtocol.writeSyncStep1(step1, this.document);
-    this.sendTo(link, encoding.toUint8Array(step1));
+    // Asked before and still no answer: the question may be what was lost.
+    if (link.asked && !link.synced) this.ask(link);
 
     const query = encoding.createEncoder();
     encoding.writeVarUint(query, MSG_AWARENESS_QUERY);
     this.sendTo(link, encoding.toUint8Array(query));
 
     this.sendAwareness(link, [...this.awareness.getStates().keys()]);
+    this.askPending();
+  }
+
+  /** What is accepted from this link's peer: a collaborator's writes. */
+  private isSource(link: Link): boolean {
+    return this.roleOf(link.id) === 'collaborator';
+  }
+
+  /** Send our state vector on a link: "send me what I lack". */
+  private ask(link: Link): void {
+    const step1 = encoding.createEncoder();
+    encoding.writeVarUint(step1, MSG_SYNC);
+    syncProtocol.writeSyncStep1(step1, this.document);
+    this.sendTo(link, encoding.toUint8Array(step1));
+    link.asked = true;
+    if (!this._synced) this.armAskFallback();
+  }
+
+  /** Ask whichever links should be asked now (rtc-wire.ts, "Asking for the rack"). */
+  private askPending(): void {
+    if (this.destroyed) return;
+    const links = [...this.links.values()].filter((l) => !l.dead);
+    const state = links.map((l) => ({ link: l, open: l.open, source: this.isSource(l), asked: l.asked, synced: l.synced }));
+    for (const { link } of linksToAsk(state, this._synced)) this.ask(link);
+  }
+
+  /** The one link asked has gone silent: ask them all. */
+  private armAskFallback(): void {
+    if (this.askTimer) return;
+    this.askTimer = setTimeout(() => {
+      this.askTimer = null;
+      if (this.destroyed || this._synced) return;
+      const now = performance.now();
+      const waiting = [...this.links.values()].filter((l) => !l.dead && l.open && l.asked && !l.synced);
+      // Still sending (a large rack arrives frame by frame): keep waiting.
+      if (this.askWaits < ASK_PATIENCE && waiting.some((l) => now - l.lastFrameAt < ASK_FALLBACK_MS)) {
+        this.askWaits += 1;
+        this.armAskFallback();
+        return;
+      }
+      this.log('no answer; asking every link');
+      this.askedEveryone += 1;
+      for (const l of this.links.values()) {
+        if (!l.dead && l.open && !l.asked && this.isSource(l)) this.ask(l);
+      }
+    }, ASK_FALLBACK_MS);
+  }
+
+  /** The Yjs clients this tab hears directly: linked peers whose hello arrived. */
+  private heardDirectly(): number[] {
+    const out: number[] = [];
+    for (const l of this.links.values()) if (l.open && !l.dead && l.clientId !== null) out.push(l.clientId);
+    return out;
+  }
+
+  private sendHears(link: Link): void {
+    const e = encoding.createEncoder();
+    encoding.writeVarUint(e, MSG_HEARS);
+    const heard = this.heardDirectly();
+    encoding.writeVarUint(e, heard.length);
+    for (const c of heard) encoding.writeVarUint(e, c);
+    this.sendTo(link, encoding.toUint8Array(e));
+  }
+
+  private announceHears(): void {
+    for (const link of this.links.values()) if (link.open && !link.dead) this.sendHears(link);
   }
 
   /**
@@ -646,13 +777,33 @@ export class RtcProvider {
     const kind = decoding.readVarUint(d);
     const senderWrites = this.roleOf(link.id) === 'collaborator';
     switch (kind) {
-      case MSG_HELLO:
-        link.clientId = decoding.readVarUint(d);
+      case MSG_HELLO: {
+        const clientId = decoding.readVarUint(d);
+        if (link.clientId === clientId) return;
+        link.clientId = clientId;
+        // We hear this peer directly now; the others can stop passing its
+        // presence on to us.
+        this.announceHears();
         return;
+      }
+      case MSG_HEARS: {
+        const n = decoding.readVarUint(d);
+        if (n > MAX_HEARS) return;
+        const heard = new Set<number>();
+        for (let i = 0; i < n; i++) heard.add(decoding.readVarUint(d));
+        const lost = noLongerHeard(link.hears, heard);
+        link.hears = heard;
+        // Whatever it stopped hearing directly, it hears from us from now on;
+        // send the latest so it is not stale until the next change.
+        const known = lost.filter((c) => this.awareness.meta.has(c));
+        this.sendAwareness(link, known);
+        return;
+      }
       case MSG_SYNC: {
         // Peek the sync sub-type without consuming it.
         const subtype = decoding.readVarUint(decoding.createDecoder(message.subarray(d.pos)));
         if (subtype !== SYNC_STEP1 && !senderWrites) return; // view-only, enforced here
+        if (subtype === SYNC_STEP2) link.answerBytes += message.length;
         const reply = encoding.createEncoder();
         encoding.writeVarUint(reply, MSG_SYNC);
         const handled = syncProtocol.readSyncMessage(d, reply, this.document, link);
@@ -672,6 +823,9 @@ export class RtcProvider {
         if (handled === syncProtocol.messageYjsSyncStep2) {
           link.synced = true;
           this.markSynced();
+          // We hold the rack now: ask the links that were waiting, with a
+          // state vector that makes their answers small.
+          this.askPending();
         }
         return;
       }
@@ -698,11 +852,13 @@ export class RtcProvider {
       me: this.me,
       members: this.members,
       synced: this._synced,
+      askedEveryone: this.askedEveryone,
       socket: this.ws?.readyState ?? null,
       parkedUpdates: !!store?.pendingStructs,
       parkedDeletes: !!store?.pendingDs,
       links: [...this.links.values()].map((l) => ({
-        id: l.id, initiate: l.initiate, open: l.open, dead: l.dead, synced: l.synced,
+        id: l.id, initiate: l.initiate, open: l.open, dead: l.dead, asked: l.asked, synced: l.synced,
+        answerBytes: l.answerBytes, hears: l.hears ? [...l.hears] : null, passedOn: l.passedOn,
         clientId: l.clientId, queued: l.queue.length, regreets: l.regreets,
         pc: l.pc.connectionState, ice: l.pc.iceConnectionState, signaling: l.pc.signalingState,
         channel: l.channel?.readyState ?? null, buffered: l.channel?.bufferedAmount ?? null,
@@ -728,6 +884,14 @@ export class RtcProvider {
     origin: unknown,
   ): void => {
     const clients = [...added, ...updated, ...removed];
-    for (const link of this.links.values()) if (link !== origin) this.sendAwareness(link, clients);
+    // Our own changes go to every link. Someone else's go only to links that
+    // do not hear that publisher directly (rtc-wire.ts, "Passing presence on").
+    const self = this.awareness.clientID;
+    for (const link of this.links.values()) {
+      if (link === origin) continue;
+      const send = presenceToPassOn(clients, self, link.hears);
+      if (this.me?.role === 'collaborator') link.passedOn += send.filter((c) => c !== self).length;
+      this.sendAwareness(link, send);
+    }
   };
 }

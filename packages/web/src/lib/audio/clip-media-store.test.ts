@@ -9,8 +9,8 @@
 //      referenced one survives, and the in-flight guard that keeps the take
 //      being recorded RIGHT NOW from being collected mid-take.
 
-import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { useFakeIndexedDB } from '../__fixtures__/fake-indexeddb';
 import { installFakeOpfs, type InstalledOpfs } from './__fixtures__/opfs-fake';
 import {
   CLIP_MEDIA_DIR,
@@ -42,6 +42,8 @@ import {
 import { ClipMediaDrain } from './clip-media-drain';
 
 // Harness
+
+useFakeIndexedDB();
 
 let opfs: InstalledOpfs;
 let restoreWriter: ReturnType<typeof setClipMediaWriterFactory>;
