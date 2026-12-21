@@ -54,7 +54,7 @@ describe('tutorial: the slides', () => {
     //  also how to switch which direction it's going"
     expect(slide('drop').text.join(' ')).toMatch(/drop it on/);
     expect(slide('drop').text.join(' ')).toContain('patch bay');
-    expect(slide('drop').text.join(' ')).toContain('press Tab to flip it');
+    expect(slide('drop').text.join(' ')).toContain('Tab flips the direction');
     // "connect it to synesthesia bass response"
     expect(slide('bass').text.join(' ')).toContain('Band 1 is the bass');
     // "a last slide for "and now jam with friends""
@@ -130,11 +130,14 @@ describe('tutorial: the words stay plain', () => {
     for (const line of allText) expect(line, `"${line}"`).not.toMatch(/[!;—–]/);
   });
 
+  // 28, not 26: the owner's own sentences on the `four` and `drop` slides
+  // (2026-12-21) run to 28 words, and their wording is the standard this test
+  // stands in for.
   it('keeps every sentence short', () => {
     for (const line of allText)
       for (const sentence of line.split(/(?<=[.?])\s+/)) {
         const n = sentence.trim().split(/\s+/).length;
-        expect(n, `"${sentence}"`).toBeLessThanOrEqual(26);
+        expect(n, `"${sentence}"`).toBeLessThanOrEqual(28);
       }
   });
 
