@@ -4,9 +4,9 @@
 //   - subscribers all receive the same reference on the same tick
 //   - the bus only attaches one Y.Doc 'update' listener per bus instance
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as Y from 'yjs';
-import { syncedStore, getYjsDoc } from '@syncedstore/core';
+import { syncedStore, getYjsDoc, getYjsValue } from '@syncedstore/core';
 import {
   buildPatchSnapshot,
   createSnapshotBus,
@@ -606,4 +606,291 @@ describe('buildPatchSnapshot memo: adoptsUpstreamFrom edges are copy-on-write, n
     const second = buildPatchSnapshot(patch as never, resolveNone, memoFrom(first, { nodes: ['a'] }));
     expect(second.edges[0]).toBe(first.edges[0]);
   });
+});
+
+// ───────────────────── The in-place patch (performance review finding 3) ─────────────────────
+//
+// A knob drag commits once per animation frame. The bus used to walk every node
+// and edge through the SyncedStore proxy and re-sort on each commit; now, when
+// every dirty id is an in-place change to an entry both builds hold, it copies
+// the previous arrays and rebuilds only the dirty slots. The output must be the
+// SAME as the walk's — entry for entry, and by identity — which these pin.
+describe('snapshot bus: the in-place patch gives exactly the walk', () => {
+  // A failed assertion must not leave Object.entries wrapped for the next test.
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** Count walks of the live maps: `Object.entries(patch.nodes | patch.edges)`. */
+  function countWalks(patch: ReturnType<typeof freshPatch>['patch']) {
+    const nodesMap = getYjsDoc(patch).getMap('nodes');
+    const edgesMap = getYjsDoc(patch).getMap('edges');
+    const real = Object.entries;
+    let walks = 0;
+    let inside = false;
+    const spy = vi.spyOn(Object, 'entries').mockImplementation((o: object) => {
+      // A proxy over the root map — compare by the Y type behind it. Guarded:
+      // the lookup itself may enumerate.
+      if (!inside) {
+        inside = true;
+        try {
+          const y = getYjsValue(o as never);
+          if (y === nodesMap || y === edgesMap) walks++;
+        } finally {
+          inside = false;
+        }
+      }
+      return real(o as never);
+    });
+    return { walks: () => walks, restore: () => spy.mockRestore() };
+  }
+
+  it('a param write does NOT walk the live maps, and reuses every other entry', () => {
+    const { patch, ydoc } = freshPatch();
+    for (const id of ['a', 'b', 'c']) addNode(patch, id);
+    addEdge(patch, 'e1', 'a', 'b');
+    const bus = createSnapshotBus({ patch: patch as never, ydoc });
+    const before = bus.current();
+    const counter = countWalks(patch);
+    ydoc.transact(() => {
+      patch.nodes['b']!.params['freq'] = 0.25;
+    });
+    const after = bus.current();
+    counter.restore();
+    expect(counter.walks(), 'no walk of nodes or edges').toBe(0);
+    expect(after.nodes.map((n) => n.id)).toEqual(['a', 'b', 'c']);
+    expect(after.nodes[1]!.params['freq']).toBe(0.25);
+    expect(after.nodes[0]).toBe(before.nodes[0]);
+    expect(after.nodes[2]).toBe(before.nodes[2]);
+    expect(after.edges[0]).toBe(before.edges[0]);
+    // Fresh wrapper arrays every emit, as before.
+    expect(after.nodes).not.toBe(before.nodes);
+    expect(after.edges).not.toBe(before.edges);
+    bus.dispose();
+  });
+
+  it('NEGATIVE CONTROL — an add DOES walk (the counter can see a walk)', () => {
+    const { patch, ydoc } = freshPatch();
+    addNode(patch, 'a');
+    const bus = createSnapshotBus({ patch: patch as never, ydoc });
+    bus.current();
+    const counter = countWalks(patch);
+    addNode(patch, 'b');
+    bus.current();
+    counter.restore();
+    expect(counter.walks()).toBeGreaterThan(0);
+    expect(bus.current().nodes.map((n) => n.id)).toEqual(['a', 'b']);
+    bus.dispose();
+  });
+
+  it('a consumer sorting or pushing the array it was handed cannot corrupt the next build', () => {
+    const { patch, ydoc } = freshPatch();
+    for (const id of ['a', 'b', 'c']) addNode(patch, id);
+    const bus = createSnapshotBus({ patch: patch as never, ydoc });
+    const handed = bus.current().nodes as ModuleNode[];
+    handed.reverse();
+    handed.push({ ...handed[0]!, id: 'ghost' });
+    ydoc.transact(() => {
+      patch.nodes['a']!.params['p'] = 1;
+    });
+    expect(bus.current().nodes.map((n) => n.id)).toEqual(['a', 'b', 'c']);
+    bus.dispose();
+  });
+
+  it('an entry whose id disagrees with its key keeps the walk, and stays right', () => {
+    // The patch finds a dirty KEY by entry ID, so a rack holding such an entry
+    // walks on every build — even when the write is to a DIFFERENT node.
+    const { patch, ydoc } = freshPatch();
+    addNode(patch, 'a');
+    patch.nodes['key-k'] = { id: 'not-k', type: 'analogVco', domain: 'audio', position: { x: 0, y: 0 }, params: {} };
+    const bus = createSnapshotBus({ patch: patch as never, ydoc });
+    bus.current();
+    const counter = countWalks(patch);
+    ydoc.transact(() => {
+      patch.nodes['a']!.params['p'] = 0.5;
+    });
+    const snap = bus.current();
+    counter.restore();
+    expect(counter.walks(), 'a mismatched key anywhere forces the walk').toBeGreaterThan(0);
+    expect(snap).toEqual(buildPatchSnapshot(patch as never));
+    bus.dispose();
+  });
+
+  it('an in-place write of a node\'s id field walks and re-sorts', () => {
+    const { patch, ydoc } = freshPatch();
+    for (const id of ['a', 'k', 'm']) addNode(patch, id);
+    const bus = createSnapshotBus({ patch: patch as never, ydoc });
+    bus.current();
+    ydoc.transact(() => {
+      patch.nodes['k']!.id = 'zz';
+    });
+    expect(bus.current().nodes.map((n) => n.id)).toEqual(['a', 'm', 'zz']);
+    expect(bus.current()).toEqual(buildPatchSnapshot(patch as never));
+    bus.dispose();
+  });
+
+  it('a pass-through retyped IN PLACE drops its derived cable type (found by the test below)', () => {
+    // SCALER.out adopts `cv` from an LFO upstream. Retyping the SCALER node in
+    // place (cables left on) means its `out` no longer adopts, so the cable's
+    // type must fall back to the stored `audio`. The resolver's copy carrying
+    // `cv` used to be reused forever, by the walk as much as by the patch.
+    const defs: Record<string, unknown> = {
+      scaler: { inputs: [{ id: 'in', type: 'audio', accepts: ['cv'] }], outputs: [{ id: 'out', type: 'audio', adoptsUpstreamFrom: 'in' }] },
+      lfo: { inputs: [], outputs: [{ id: 'phase0', type: 'cv' }] },
+      lines: { inputs: [{ id: 'orient', type: 'cv' }], outputs: [] },
+    };
+    const resolveDef = (t: string) => defs[t] as never;
+    const { patch, ydoc } = freshPatch();
+    addNode(patch, 'lfo', 'lfo');
+    addNode(patch, 'sc', 'scaler');
+    addNode(patch, 'ln', 'lines');
+    patch.edges['up'] = { id: 'up', source: { nodeId: 'lfo', portId: 'phase0' }, target: { nodeId: 'sc', portId: 'in' }, sourceType: 'cv', targetType: 'audio' };
+    patch.edges['down'] = { id: 'down', source: { nodeId: 'sc', portId: 'out' }, target: { nodeId: 'ln', portId: 'orient' }, sourceType: 'audio', targetType: 'cv' };
+    const bus = createSnapshotBus({ patch: patch as never, ydoc, resolveDef });
+    expect(bus.current().edges.find((e) => e.id === 'down')!.sourceType).toBe('cv');
+    ydoc.transact(() => {
+      patch.nodes['sc']!.type = 'analogVco';
+    });
+    expect(bus.current().edges.find((e) => e.id === 'down')!.sourceType).toBe('audio');
+    expect(bus.current()).toEqual(buildPatchSnapshot(patch as never, resolveDef));
+    bus.dispose();
+  });
+
+  /** Deterministic PRNG so a failure replays exactly. */
+  function mulberry32(seed: number): () => number {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  for (const seed of [1, 2, 3, 4, 5]) {
+    it(`random edit sequence (seed ${seed}): content AND reuse identical to the walk`, () => {
+      const rand = mulberry32(seed);
+      const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)]!;
+      const { patch, ydoc } = freshPatch();
+      // The pass-through fixtures (SCALER's `out` adopts `in`), so retypes and
+      // re-patches move resolved cable types and the copy-on-write path runs.
+      const DEFS: Record<string, unknown> = {
+        scaler: {
+          inputs: [{ id: 'in', type: 'audio', accepts: ['cv', 'pitch', 'gate'] }],
+          outputs: [{ id: 'out', type: 'audio', adoptsUpstreamFrom: 'in' }],
+        },
+        lfo: { inputs: [], outputs: [{ id: 'phase0', type: 'cv' }] },
+        lines: { inputs: [{ id: 'orient', type: 'cv' }], outputs: [{ id: 'out', type: 'mono-video' }] },
+        analogVco: { inputs: [], outputs: [{ id: 'out', type: 'audio' }] },
+      };
+      const resolveDef = (t: string) => DEFS[t] as never;
+      const TYPES = ['analogVco', 'scaler', 'lfo', 'lines'];
+      // [source type, port, target type, port, declared sourceType, targetType]
+      const PORTS: [string, string, string, string, 'cv' | 'audio', 'cv' | 'audio'][] = [
+        ['lfo', 'phase0', 'scaler', 'in', 'cv', 'audio'],
+        ['scaler', 'out', 'lines', 'orient', 'audio', 'cv'],
+        ['scaler', 'out', 'scaler', 'in', 'audio', 'audio'],
+        ['analogVco', 'out', 'scaler', 'in', 'audio', 'audio'],
+      ];
+      let serial = 0;
+      const spawn = (type: string, valid = true): void => {
+        const id = `n${String(serial++).padStart(3, '0')}`;
+        patch.nodes[id] = {
+          id,
+          ...(valid ? { type } : {}),
+          domain: type === 'lines' ? 'video' : 'audio',
+          position: { x: 0, y: 0 },
+          params: { a: rand() },
+          data: { k: 1 },
+        } as never;
+      };
+      for (let i = 0; i < 12; i++) spawn(TYPES[i % TYPES.length]!);
+      const bus = createSnapshotBus({ patch: patch as never, ydoc, resolveDef });
+
+      // A reference memo fed by the SAME observeDeep rule the bus uses.
+      const dirty = { nodes: new Set<string>(), edges: new Set<string>() };
+      const collect = (which: 'nodes' | 'edges') => (events: Array<Y.YEvent<Y.AbstractType<unknown>>>) => {
+        for (const ev of events) {
+          if (ev.path.length === 0) for (const key of ev.changes.keys.keys()) dirty[which].add(key);
+          else dirty[which].add(String(ev.path[0]));
+        }
+      };
+      ydoc.getMap('nodes').observeDeep(collect('nodes'));
+      ydoc.getMap('edges').observeDeep(collect('edges'));
+      let prev = bus.current();
+      const counter = countWalks(patch);
+
+      const ids = () => Object.keys(patch.nodes);
+      const ops: Array<() => void> = [
+        // weighted toward the knob-drag shape
+        () => { const id = pick(ids()); if (patch.nodes[id]?.params) patch.nodes[id]!.params['a'] = rand(); },
+        () => { const id = pick(ids()); if (patch.nodes[id]?.params) patch.nodes[id]!.params['a'] = rand(); },
+        () => { const id = pick(ids()); if (patch.nodes[id]?.params) patch.nodes[id]!.params[`p${serial % 3}`] = rand(); },
+        () => { const id = pick(ids()); const d = patch.nodes[id]?.data as Record<string, unknown> | undefined; if (d) d.k = rand(); },
+        () => { const id = pick(ids()); if (patch.nodes[id]?.position) patch.nodes[id]!.position.x = rand(); },
+        () => spawn(pick(TYPES)),
+        () => spawn(pick(TYPES), false), // half-applied: no type
+        () => { const id = pick(ids()); const n = patch.nodes[id]; if (n && !n.type) n.type = pick(TYPES); },
+        () => { const id = pick(ids()); if (patch.nodes[id] && rand() < 0.5) delete patch.nodes[id]; },
+        () => { const id = pick(ids()); if (patch.nodes[id]) patch.nodes[id] = { id, type: pick(TYPES), domain: 'audio', position: { x: 1, y: 1 }, params: {} } as never; },
+        () => { const id = pick(ids()); if (patch.nodes[id]?.type) patch.nodes[id]!.type = pick(TYPES); },
+        () => {
+          const [st, sp, tt, tp, sType, tType] = pick(PORTS);
+          const src = ids().filter((k) => patch.nodes[k]?.type === st);
+          const dst = ids().filter((k) => patch.nodes[k]?.type === tt);
+          if (!src.length || !dst.length) return;
+          const id = `e${String(serial++).padStart(3, '0')}`;
+          patch.edges[id] = { id, source: { nodeId: pick(src), portId: sp }, target: { nodeId: pick(dst), portId: tp }, sourceType: sType, targetType: tType };
+        },
+        () => { const ek = Object.keys(patch.edges); if (ek.length) delete patch.edges[pick(ek)]; },
+      ];
+
+      let patched = 0;
+      let adopted = 0;
+      for (let step = 0; step < 300; step++) {
+        dirty.nodes = new Set();
+        dirty.edges = new Set();
+        const n = 1 + Math.floor(rand() * 3);
+        const walksBefore = counter.walks();
+        ydoc.transact(() => {
+          for (let k = 0; k < n; k++) pick(ops)();
+        });
+        if (counter.walks() === walksBefore) patched++;
+        const snap = bus.current();
+        // CONTENT: the same as a from-scratch build.
+        expect(snap, `step ${step}`).toEqual(buildPatchSnapshot(patch as never, resolveDef));
+        if (snap.edges.some((e, i) => e.sourceType !== (patch.edges[e.id]?.sourceType ?? 'audio') && i >= 0)) adopted++;
+        // A transaction that changed nothing emits nothing: no new build.
+        if (snap === prev) continue;
+        // REUSE: the same identity decisions as the walk with the same memo.
+        const ref = buildPatchSnapshot(patch as never, resolveDef, {
+          prevNodesById: new Map(prev.nodes.map((x) => [x.id, x])),
+          prevEdgesById: new Map(prev.edges.map((x) => [x.id, x])),
+          dirtyNodeIds: dirty.nodes,
+          dirtyEdgeIds: dirty.edges,
+          fullRebuild: false,
+        });
+        expect(snap.nodes.length).toBe(ref.nodes.length);
+        const prevN = new Set<unknown>(prev.nodes);
+        const prevE = new Set<unknown>(prev.edges);
+        snap.nodes.forEach((x, i) => {
+          expect(prevN.has(x), `step ${step} node ${x.id} reuse`).toBe(prevN.has(ref.nodes[i]));
+          if (prevN.has(x)) expect(x).toBe(ref.nodes[i]);
+        });
+        snap.edges.forEach((x, i) => {
+          expect(prevE.has(x), `step ${step} edge ${x.id} reuse`).toBe(prevE.has(ref.edges[i]));
+          if (prevE.has(x)) expect(x).toBe(ref.edges[i]);
+        });
+        prev = snap;
+      }
+      counter.restore();
+      // The sequence must exercise the patch path (a transaction with no walk)
+      // as well as the walk, or the equality above proves nothing about it.
+      expect(patched, 'transactions served by the in-place patch').toBeGreaterThan(50);
+      expect(300 - patched, 'transactions that walked').toBeGreaterThan(20);
+      expect(adopted, 'snapshots carrying a re-typed pass-through cable').toBeGreaterThan(0);
+      bus.dispose();
+    });
+  }
 });

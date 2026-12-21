@@ -46,7 +46,7 @@
 import type { AudioDomainNodeHandle } from '$lib/audio/engine';
 import type { AudioModuleDef } from '$lib/audio/module-registry';
 import { patch as livePatch } from '$lib/graph/store';
-import { isInputPortConnected } from './transport-helpers';
+import { liveInputConnected } from '$lib/graph/live-graph-index';
 import { getSchedulerClock } from '$lib/audio/scheduler-clock';
 import { createPlayheadTracker } from './playhead-tracker';
 import {
@@ -457,7 +457,7 @@ export const moog960Def: AudioModuleDef = {
       return MODE_PARAMS.map((p) => readParam(p.id, 0));
     }
     function isClockConnected(): boolean {
-      return isInputPortConnected(Object.values(livePatch.edges), nodeId, 'clock');
+      return liveInputConnected(nodeId, 'clock');
     }
 
     function emitClockPulse(atTime: number): void {

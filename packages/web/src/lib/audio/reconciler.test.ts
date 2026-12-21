@@ -307,13 +307,14 @@ describe('reconciler — determinism (B3)', () => {
 // Step 5 used to run `appliedNodes.set(id, snapshotNode(node))` for EVERY
 // node on EVERY pass, where snapshotNode JSON round-trips node.data — so a
 // toybox holding base64 image layers was deep-cloned per param write on ANY
-// module (the rank-1 amplifier of the CC-storm cascade). The reconciler now
-// keeps the existing clone unless the node is NEW or its data IDENTITY
-// changed (the snapshot leaks the live SyncedStore proxy, whose identity is
-// stable per node). These tests pin: (a) param-only writes trigger ZERO data
-// re-serialization, (b) diff semantics survive — repeated writes to the same
-// param still emit one setParam each, and (c) a wholesale data replacement
-// re-clones so a later structural read of prev stays coherent.
+// module (the rank-1 amplifier of the CC-storm cascade). It then kept one
+// clone per node, re-made only on a data replacement — and nothing ever read
+// it, so it now keeps NO copy of data at all (2026-12-19 performance review,
+// finding 11). These tests pin: (a) param-only writes trigger ZERO data
+// serialization, (b) diff semantics survive — repeated writes to the same
+// param still emit one setParam each, and (c) neither an add nor a wholesale
+// data replacement serializes data, while removeNode still gets a coherent
+// node.
 describe('reconciler — a node whose factory THROWS must not abort the pass', () => {
   // ⚠ WHY THIS MATTERS BEYOND ONE MODULE. `engine.addNode` throws on an
   // unknown/removed module type. Unguarded, that one throw aborted the WHOLE
@@ -534,22 +535,49 @@ describe('reconciler — no per-pass data deep-clone (CC-storm hardening)', () =
     expect(countDataSerializations(spy, marker)).toBe(0);
   });
 
-  it('a wholesale node.data replacement DOES re-clone (identity change)', async () => {
-    const marker = 'cc-storm-replaced-marker';
+  /** Record what JSON.stringify RETURNED, at call time. (Re-stringifying the
+   *  argument later, as `countDataSerializations` does, reads a replaced data
+   *  proxy as `{}` — it cannot see a clone of data that has since changed.) */
+  function recordStringify(): { outputs: string[]; restore: () => void } {
+    const real = JSON.stringify;
+    const outputs: string[] = [];
+    const spy = vi.spyOn(JSON, 'stringify').mockImplementation(((...args: Parameters<typeof JSON.stringify>) => {
+      const out = real(...args);
+      if (typeof out === 'string') outputs.push(out);
+      return out;
+    }) as typeof JSON.stringify);
+    return { outputs, restore: () => spy.mockRestore() };
+  }
+
+  it('node.data is NEVER cloned: not on add, not on a wholesale replacement (finding 11)', async () => {
+    // The reconciler used to keep a JSON deep copy of every node's data that
+    // nothing read — a second copy of every sample and picture in the rack,
+    // made on every load. It now keeps none, so nothing serializes the data on
+    // the add pass or on a replacement (which used to re-clone).
+    const marker = 'never-cloned-marker';
+    const rec = recordStringify();
     A.ydoc.transact(() => {
-      A.patch.nodes['tb'] = { ...n('tb'), data: { blob: 'original' } };
+      A.patch.nodes['tb'] = { ...n('tb'), data: { blob: marker } };
     });
     await flushMicrotasks();
     await handleA.reconcile();
-
-    const spy = vi.spyOn(JSON, 'stringify');
     A.ydoc.transact(() => {
-      A.patch.nodes['tb']!.data = { blob: marker };
+      A.patch.nodes['tb']!.data = { blob: `${marker}-replaced` };
     });
     await flushMicrotasks();
     await handleA.reconcile();
+    rec.restore();
+    // The node DID materialize — the zero below is not an empty pass.
+    expect(recA.ops).toContain('addNode tb');
+    expect(rec.outputs.filter((o) => o.includes(marker))).toEqual([]);
+  });
 
-    expect(countDataSerializations(spy, marker)).toBeGreaterThanOrEqual(1);
+  it('NEGATIVE CONTROL — the recorder sees a serialization of the marker when one happens', () => {
+    // Without this, a recorder that never matched would pass the test above.
+    const rec = recordStringify();
+    JSON.stringify({ blob: 'control-marker' });
+    rec.restore();
+    expect(rec.outputs.filter((o) => o.includes('control-marker'))).toHaveLength(1);
   });
 
   it('remove after param-only writes still hands removeNode a coherent node', async () => {
@@ -884,5 +912,135 @@ describe('source notification follows engine readiness', () => {
       bus.dispose();
       ydoc.destroy();
     }
+  });
+});
+
+// ── step 5 skips an entry it already diffed (performance review finding 3) ──
+//
+// The snapshot bus hands back the SAME entry object for every node a commit did
+// not touch, and entries are never mutated. Step 5 used to sort and compare the
+// params of every node on every pass anyway — on a knob drag, the whole rack per
+// frame. It now skips an entry it already diffed. The fake bus below counts how
+// often each entry's params are ENUMERATED, which is the work being skipped.
+describe('reconciler — step 5 diffs only entries it has not seen', () => {
+  type Snap = { nodes: ModuleNode[]; edges: Edge[] };
+
+  function fakeBus(first: Snap) {
+    let current = first;
+    const listeners = new Set<(s: Snap) => void>();
+    return {
+      current: () => current,
+      subscribe(fn: (s: Snap) => void) {
+        listeners.add(fn);
+        fn(current);
+        return () => listeners.delete(fn);
+      },
+      rebind() {},
+      dispose() {},
+      emit(next: Snap) {
+        current = next;
+        for (const fn of listeners) fn(next);
+      },
+    };
+  }
+
+  const enumerations = new Map<string, number>();
+  /** An entry whose params count `Object.keys` calls. */
+  function entry(id: string, params: Record<string, number>): ModuleNode {
+    const counted = new Proxy(params, {
+      ownKeys(t) {
+        enumerations.set(id, (enumerations.get(id) ?? 0) + 1);
+        return Reflect.ownKeys(t);
+      },
+    });
+    return Object.freeze({ ...n(id), params: counted });
+  }
+
+  async function settle(handle: ReturnType<typeof attachReconciler>): Promise<void> {
+    await flushMicrotasks();
+    await handle.reconcile();
+  }
+
+  beforeEach(() => enumerations.clear());
+
+  it('a commit touching ONE node enumerates only that node; the diff is unchanged', async () => {
+    const a = entry('a', { x: 1 });
+    const b = entry('b', { x: 1 });
+    const c = entry('c', { x: 1 });
+    const bus = fakeBus({ nodes: [a, b, c], edges: [] });
+    const { pe, rec } = makePatchEngine();
+    const handle = attachReconciler(pe, { bus: bus as never });
+    await settle(handle);
+    // Second pass, nothing changed: nothing enumerated in step 5.
+    await settle(handle);
+    enumerations.clear();
+    rec.ops.length = 0;
+
+    bus.emit({ nodes: [a, entry('b', { x: 2 }), c], edges: [] });
+    await settle(handle);
+
+    expect(rec.ops).toEqual(['setParam b.x=2']);
+    expect(enumerations.get('a') ?? 0, 'untouched a').toBe(0);
+    expect(enumerations.get('c') ?? 0, 'untouched c').toBe(0);
+    expect(enumerations.get('b') ?? 0, 'the touched node is diffed').toBeGreaterThan(0);
+    handle.dispose();
+  });
+
+  it('NEGATIVE CONTROL — fresh entries every pass are all diffed, and still emit only real changes', async () => {
+    const bus = fakeBus({ nodes: [entry('a', { x: 1 }), entry('b', { x: 1 })], edges: [] });
+    const { pe, rec } = makePatchEngine();
+    const handle = attachReconciler(pe, { bus: bus as never });
+    await settle(handle);
+    enumerations.clear();
+    rec.ops.length = 0;
+
+    bus.emit({ nodes: [entry('a', { x: 1 }), entry('b', { x: 3 })], edges: [] });
+    await settle(handle);
+
+    expect(rec.ops).toEqual(['setParam b.x=3']);
+    expect(enumerations.get('a') ?? 0).toBeGreaterThan(0);
+    expect(enumerations.get('b') ?? 0).toBeGreaterThan(0);
+    handle.dispose();
+  });
+
+  it('a node removed and re-added with the SAME entry comes back, and its next change still lands', async () => {
+    const a = entry('a', { x: 1 });
+    const bus = fakeBus({ nodes: [a], edges: [] });
+    const { pe, rec } = makePatchEngine();
+    const handle = attachReconciler(pe, { bus: bus as never });
+    await settle(handle);
+    bus.emit({ nodes: [], edges: [] });
+    await settle(handle);
+    rec.ops.length = 0;
+
+    bus.emit({ nodes: [a], edges: [] });
+    await settle(handle);
+    bus.emit({ nodes: [entry('a', { x: 5 })], edges: [] });
+    await settle(handle);
+    expect(rec.ops).toEqual(['addNode a', 'setParam a.x=5']);
+    handle.dispose();
+  });
+
+  it('a param write through the REAL bus still reaches the engine after a run of skipped passes', async () => {
+    const P = freshPatch();
+    const bus = createSnapshotBus({ patch: P.patch as never, ydoc: P.ydoc });
+    const { pe, rec } = makePatchEngine();
+    const handle = attachReconciler(pe, { bus });
+    P.ydoc.transact(() => {
+      for (const id of ['a', 'b', 'c']) P.patch.nodes[id] = n(id);
+    });
+    await settle(handle);
+    for (let i = 0; i < 5; i++) {
+      P.ydoc.transact(() => { P.patch.nodes['a']!.params['f'] = i; });
+      await settle(handle);
+    }
+    P.ydoc.transact(() => { P.patch.nodes['c']!.params['g'] = 7; });
+    await settle(handle);
+    expect(rec.ops.filter((o) => o.startsWith('setParam'))).toEqual([
+      'setParam a.f=0', 'setParam a.f=1', 'setParam a.f=2', 'setParam a.f=3', 'setParam a.f=4',
+      'setParam c.g=7',
+    ]);
+    handle.dispose();
+    bus.dispose();
   });
 });

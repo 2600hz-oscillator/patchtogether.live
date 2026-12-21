@@ -14,6 +14,7 @@ import type { ModuleNode } from '$lib/graph/types';
 import type { PatchEngine } from '$lib/audio/engine';
 import type { VideoEngine } from '$lib/video/engine';
 import { patch } from '$lib/graph/store';
+import { liveSourceOf } from '$lib/graph/live-graph-index';
 import { FRAME_PRODUCERS, NODE_FRAME_PRODUCER_TYPES } from './frame-producers';
 import {
   createNodeFrameProducerRegistry,
@@ -32,17 +33,12 @@ export { NODE_FRAME_PRODUCER_TYPES };
  *
  *  ⚠ READ FROM THE STORE ON EVERY CALL, never from a captured value. These run
  *  once per frame for the life of the NODE and outlive every surface; a cached
- *  edge map would freeze at whatever was patched when the node appeared. */
+ *  edge map would freeze at whatever was patched when the node appeared. The
+ *  live graph index is not that: it is dropped on every edge change and on a
+ *  rackspace swap, and saves the per-frame walk of the whole edge proxy. */
 const graph: FrameGraph = {
   findSource(targetNodeId, targetPortId) {
-    for (const eid of Object.keys(patch.edges)) {
-      const e = patch.edges[eid];
-      if (!e) continue;
-      if (e.target?.nodeId === targetNodeId && e.target?.portId === targetPortId) {
-        return { nodeId: e.source.nodeId, portId: e.source.portId };
-      }
-    }
-    return null;
+    return liveSourceOf(targetNodeId, targetPortId);
   },
   node(nodeId) {
     return patch.nodes[nodeId] as ModuleNode | undefined;

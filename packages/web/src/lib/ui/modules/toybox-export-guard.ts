@@ -39,7 +39,7 @@ export interface ExpectedLayerVideo {
 }
 
 /** The one place the two filename spellings are reconciled. `videoMeta.name` is
- *  what `setLayerVideoName` writes today; `videoName` is the flat key older
+ *  what `setLayerVideoFile` writes today; `videoName` is the flat key older
  *  preset blobs (and the import path's manifests) carry. A layer that has
  *  either has had a file picked for it. */
 export function layerVideoName(layer: Record<string, unknown> | undefined): string | null {

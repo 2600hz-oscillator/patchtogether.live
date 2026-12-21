@@ -81,7 +81,7 @@
 import type { AudioDomainNodeHandle } from '$lib/audio/engine';
 import type { AudioModuleDef } from '$lib/audio/module-registry';
 import { patch as livePatch } from '$lib/graph/store';
-import { isInputPortConnected } from './transport-helpers';
+import { liveInputConnected } from '$lib/graph/live-graph-index';
 import workletUrl from '@patchtogether.live/dsp/dist/wavesculpt-engine.js?url';
 import {
   framesToPlain,
@@ -1733,20 +1733,19 @@ export const wavesculptDef: AudioModuleDef = {
       const chordMode = (live.chord_mode ?? 0) >= 0.5;
       const chordQuality = chordQualityFromKnob(live.chord_quality ?? 0);
 
-      // Patched-state detection. isInputPortConnected walks edges once
-      // per call — N=4 voices × 2 ports per tick is trivially cheap.
-      const edges = Object.values(livePatch.edges);
+      // Patched-state detection, indexed (live-graph-index): this runs every
+      // ENV_TICK_MS (8 ms), so it must not walk the edge proxy each time.
       const gatePatched: boolean[] = [
-        isInputPortConnected(edges, node.id, 'gate1'),
-        isInputPortConnected(edges, node.id, 'gate2'),
-        isInputPortConnected(edges, node.id, 'gate3'),
-        isInputPortConnected(edges, node.id, 'gate4'),
+        liveInputConnected(node.id, 'gate1'),
+        liveInputConnected(node.id, 'gate2'),
+        liveInputConnected(node.id, 'gate3'),
+        liveInputConnected(node.id, 'gate4'),
       ];
       const pitchPatched: boolean[] = [
-        isInputPortConnected(edges, node.id, 'pitch_cv1'),
-        isInputPortConnected(edges, node.id, 'pitch_cv2'),
-        isInputPortConnected(edges, node.id, 'pitch_cv3'),
-        isInputPortConnected(edges, node.id, 'pitch_cv4'),
+        liveInputConnected(node.id, 'pitch_cv1'),
+        liveInputConnected(node.id, 'pitch_cv2'),
+        liveInputConnected(node.id, 'pitch_cv3'),
+        liveInputConnected(node.id, 'pitch_cv4'),
       ];
       const { gateRoute, pitchRoute } = effectiveVoiceRouting(
         unison,
