@@ -32,11 +32,13 @@
 //   * every Yjs transaction that moves lane 1, a look's knob or the look that
 //     is on is logged with its time, the animation-frame count and whether it
 //     was a look recall;
-//   * a MutationObserver logs every value LINES's THICKNESS control SHOWS on
-//     its faceplate (`aria-valuenow`, the number the fader draws).
+//   * a MutationObserver logs every value LINES's THICKNESS control and
+//     BACKDRAFT's ZOOM control SHOW on their faceplates (`aria-valuenow`, the
+//     number the fader draws). LINES's faceplate is open for the first play,
+//     BACKDRAFT's for the second.
 // The test then waits for an end state that holds still (scene 3, or the
-// transport stopped) and reads the logs. The picture and BACKDRAFT's control
-// are read in those still states.
+// transport stopped) and reads the logs. The picture is read in a still
+// state.
 //
 // ⚠ THE TIMING CLAIM. A look must land with its scene, not a tick or a frame
 // after it. The engine switches the lane and writes the look in the SAME
@@ -68,7 +70,9 @@ const LOOK_A = { thickness: 0.1, zoom: 0.6 };
 const LOOK_B = { thickness: 0.9, zoom: 1.4 };
 const TWEAK = { thickness: 0.5, zoom: 1.0 };
 
-/** 120 bpm (TIMELORDE's default) → one beat = 0.5 s. */
+/** TIMELORDE's default tempo, which the rack boots at (checked below). */
+const BPM = 120;
+const SEC_PER_BEAT = 60 / BPM;
 const SCENE_BEATS = 8;
 
 interface StoredNode {
@@ -99,6 +103,8 @@ interface LogRow {
 interface FaceRow {
   t: number;
   frame: number;
+  /** Which control: `thickness` (LINES) or `zoom` (BACKDRAFT). */
+  control: 'thickness' | 'zoom';
   value: number;
 }
 interface Rec {
@@ -166,14 +172,17 @@ const rec = (page: Page) =>
     return JSON.parse(JSON.stringify({ log: r.log, face: r.face, frame: r.frame })) as Rec;
   });
 
-/** Wait `n` animation frames (bounded), so "nothing changed" is asked after
- *  the page has had frames in which to change it. */
-async function waitFrames(page: Page, n: number): Promise<void> {
-  const start = await page.evaluate(() => (globalThis as unknown as PageGlobals).__arrRec!.frame);
+/** Wait until a faceplate control has SHOWN `value` (in the recorder's face
+ *  log, from entry `from` on). The log is filled by the MutationObserver, so
+ *  this is a wait on the control itself, not on a clock. */
+async function waitShown(page: Page, control: FaceRow['control'], value: number, from: number): Promise<void> {
   await page.waitForFunction(
-    (want) => (globalThis as unknown as PageGlobals).__arrRec!.frame >= want,
-    start + n,
-    { timeout: BOOT_MS },
+    ({ control, value, from }) =>
+      (globalThis as unknown as PageGlobals).__arrRec!.face
+        .slice(from)
+        .some((f) => f.control === control && Math.abs(f.value - value) < 1e-3),
+    { control, value, from },
+    { timeout: SLOW_BOOT_TEST_TIMEOUT_MS },
   );
 }
 
@@ -220,13 +229,19 @@ async function installRecorders(page: Page): Promise<void> {
         if (r.log.length < 2000) r.log.push(row);
       });
 
-      // The faceplate: whatever pane LINES is open in, now or later.
+      // The faceplates, in whichever pane they are open, now or later.
       new MutationObserver((records) => {
         for (const m of records) {
           const el = m.target as Element;
-          if (el.getAttribute('data-testid') !== 'control-thickness') continue;
-          if (!el.closest(`[data-pane-node="${lines}"]`)) continue;
-          r.face.push({ t: performance.now(), frame: r.frame, value: Number(el.getAttribute('aria-valuenow')) });
+          const id = el.getAttribute('data-testid');
+          const control =
+            id === 'control-thickness' && el.closest(`[data-pane-node="${lines}"]`)
+              ? 'thickness'
+              : id === 'control-zoom' && el.closest(`[data-pane-node="${bd}"]`)
+                ? 'zoom'
+                : null;
+          if (!control) continue;
+          r.face.push({ t: performance.now(), frame: r.frame, control, value: Number(el.getAttribute('aria-valuenow')) });
         }
       }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['aria-valuenow'] });
     },
@@ -280,6 +295,12 @@ async function closePane(page: Page, id: string): Promise<void> {
   await pane.getByTestId('faceplate-close').click();
   await expect(pane).toHaveCount(0);
 }
+/** The values `control` showed, in order, with repeats folded. */
+const shownValues = (face: FaceRow[], control: FaceRow['control']) =>
+  face
+    .filter((f) => f.control === control)
+    .map((f) => f.value)
+    .filter((v, i, a) => i === 0 || Math.abs(v - a[i - 1]!) > 1e-6);
 const linesControl = (pane: Locator) => pane.locator('[data-testid="control-thickness"]:visible').first();
 const faceValue = async (slider: Locator): Promise<number> => Number(await slider.getAttribute('aria-valuenow'));
 
@@ -336,6 +357,8 @@ test.describe('arrange playback changes the video looks', () => {
     await waitForMounted(page, [LINES, BACKDRAFT]);
     // The transport runs on a fresh rack: that is what the arrangement plays on.
     expect(await engineRead(page, 'transportRunning'), 'the transport is running').toBe(1);
+    const bpm = await page.evaluate(() => (globalThis as unknown as PageGlobals).__patch.nodes['pinned-timelorde']?.params?.bpm);
+    expect(bpm ?? BPM, 'TIMELORDE is at its default tempo').toBe(BPM);
 
     // ── FRAME THE VIDEO AREA with `v`: the engine does not draw a module whose
     //    card is off screen.
@@ -439,7 +462,9 @@ test.describe('arrange playback changes the video looks', () => {
       CLIP,
       { timeout: SLOW_BOOT_TEST_TIMEOUT_MS },
     );
-    await waitFrames(page, 20);
+    // Scene 3 brings no look, so the last thing to wait for is LINES's control
+    // showing look B (written 8 beats earlier).
+    await waitShown(page, 'thickness', LOOK_B.thickness, 0);
     const run1 = await rec(page);
 
     // What lane 1 did: scene 1, 2, 3, in that order.
@@ -468,12 +493,12 @@ test.describe('arrange playback changes the video looks', () => {
     }
 
     // LINES's own control showed each look in turn: A, then B.
-    const shown1 = run1.face.map((f) => f.value).filter((v, i, a) => i === 0 || Math.abs(v - a[i - 1]!) > 1e-6);
+    const shown1 = shownValues(run1.face, 'thickness');
     expect(shown1.length, `the THICKNESS control showed: ${shown1.join(', ')}`).toBe(2);
     expect(shown1[0]).toBeCloseTo(LOOK_A.thickness, 3);
     expect(shown1[1]).toBeCloseTo(LOOK_B.thickness, 3);
     for (const [k, want] of [[0, LOOK_A.thickness], [1, LOOK_B.thickness]] as const) {
-      const f = run1.face.find((x) => Math.abs(x.value - want) < 1e-3)!;
+      const f = run1.face.find((x) => x.control === 'thickness' && Math.abs(x.value - want) < 1e-3)!;
       const r = pairs1[k]!.recall;
       test.info().annotations.push({
         type: 'timing',
@@ -487,29 +512,42 @@ test.describe('arrange playback changes the video looks', () => {
     await expect(cell(clip, 1)).toHaveAttribute('data-state', 'active');
     await expect(cell(clip, 1)).not.toHaveAttribute('data-changed', '1');
     await expect(cell(clip, 2)).toHaveAttribute('data-state', 'empty');
+    expect(await stored(page)).toEqual({ thickness: LOOK_B.thickness, zoom: LOOK_B.zoom });
     await closePane(page, LINES);
+    // …and the picture: the tweak is gone, LINES draws look B.
+    expect(Math.abs((await picture(page)) - bright), `the picture is look B's (${bright.toFixed(1)})`).toBeLessThan(2);
+
+    // BACKDRAFT's faceplate opens for the rest of the test: its ZOOM control
+    // shows look B now, and is what the second play is read from.
     const bdPane = await openPane(page, BACKDRAFT);
     await bdPane.getByTestId('faceplate-tab-feedback').click();
     const zoom = bdPane.locator('[data-testid="control-zoom"]:visible').first();
     await expect(zoom).toBeVisible({ timeout: BOOT_MS });
     expect(await faceValue(zoom), 'BACKDRAFT\'s ZOOM control shows look B').toBeCloseTo(LOOK_B.zoom, 3);
-    await closePane(page, BACKDRAFT);
-    // …and the picture: the tweak is gone, LINES draws look B.
-    expect(Math.abs((await picture(page)) - bright), `the picture is look B's (${bright.toFixed(1)})`).toBeLessThan(2);
 
     // ════════════════ STOP ════════════════
     // The header's transport button. The arrangement holds where it is, and so
     // does the picture: nothing stops or blanks the video.
-    const linesPane2 = await openPane(page, LINES);
     const transport = clip.getByTestId(`clipplayer-transport-${CLIP}`);
     await transport.click();
     await expect.poll(() => engineRead(page, 'transportRunning'), { timeout: BOOT_MS }).toBe(0);
     const stopMark = (await rec(page)).log.length;
-    await waitFrames(page, 30);
+    const stopBeat = await engineRead(page, 'songBeat');
+    // The clip engine reacts to a stop on its next tick (every 25 ms). Two
+    // beats on the audio clock leave it about forty of them to do something
+    // it should not.
+    const stopAudioT = await page.evaluate(() => (globalThis as unknown as PageGlobals).__engine!()!.getDomain('audio').ctx!.currentTime);
+    await page.waitForFunction(
+      (until) => (globalThis as unknown as PageGlobals).__engine!()!.getDomain('audio').ctx!.currentTime >= until,
+      stopAudioT + 2 * SEC_PER_BEAT,
+      { timeout: SLOW_BOOT_TEST_TIMEOUT_MS },
+    );
     const stopped = await rec(page);
     expect(stopped.log.slice(stopMark).filter((r) => r.recall), 'stopped: no look comes on').toEqual([]);
+    expect(await engineRead(page, 'songBeat'), 'stopped: the arrangement holds where it is').toBe(stopBeat);
+    expect(await engineRead(page, 'activeLane:0'), 'stopped: still in scene 3').toBe(2);
     expect(await stored(page)).toEqual({ thickness: LOOK_B.thickness, zoom: LOOK_B.zoom });
-    expect(await faceValue(linesControl(linesPane2))).toBeCloseTo(LOOK_B.thickness, 3);
+    expect(await faceValue(zoom)).toBeCloseTo(LOOK_B.zoom, 3);
     await expect(cell(clip, 1)).toHaveAttribute('data-state', 'active');
 
     // ════════════════ START AGAIN ════════════════
@@ -526,22 +564,26 @@ test.describe('arrange playback changes the video looks', () => {
       { id: CLIP, mark: stopMark },
       { timeout: SLOW_BOOT_TEST_TIMEOUT_MS },
     );
-    await waitFrames(page, 20);
+    // BACKDRAFT's control went to look A's zoom and back; wait for it to show B.
+    await waitShown(page, 'zoom', LOOK_A.zoom, faceMark);
+    await waitShown(page, 'zoom', LOOK_B.zoom, faceMark);
     const run2 = await rec(page);
     const after = run2.log.slice(stopMark);
     const pairs2 = recallsWithSwitch(after);
     annotateTiming('after start again', pairs2);
     expect(pairs2.map((p) => p.recall.look), 'from the top: look A, then look B').toEqual([0, 1]);
     expect(pairs2[0]!.recall.songBeat, 'look A at the top of the arrangement').toBeLessThan(0.5);
+    expect(near(pairs2[0]!.recall.zoom, LOOK_A.zoom) && near(pairs2[1]!.recall.zoom, LOOK_B.zoom)).toBe(true);
     for (const { recall, sw } of pairs2) {
       expect(sw).not.toBeNull();
       expect(recall.frame, `look ${recall.look! + 1} lands in the frame its scene starts in`).toBe(sw!.frame);
     }
-    const shown2 = run2.face.slice(faceMark).map((f) => f.value).filter((v, i, a) => i === 0 || Math.abs(v - a[i - 1]!) > 1e-6);
-    expect(shown2.length, `the THICKNESS control showed: ${shown2.join(', ')}`).toBe(2);
-    expect(shown2[0]).toBeCloseTo(LOOK_A.thickness, 3);
-    expect(shown2[1]).toBeCloseTo(LOOK_B.thickness, 3);
-    expect(await faceValue(linesControl(linesPane2))).toBeCloseTo(LOOK_B.thickness, 3);
-    await closePane(page, LINES);
+    // BACKDRAFT's own control showed each look in turn: A, then B.
+    const shown2 = shownValues(run2.face.slice(faceMark), 'zoom');
+    expect(shown2.length, `the ZOOM control showed: ${shown2.join(', ')}`).toBe(2);
+    expect(shown2[0]).toBeCloseTo(LOOK_A.zoom, 3);
+    expect(shown2[1]).toBeCloseTo(LOOK_B.zoom, 3);
+    expect(await faceValue(zoom)).toBeCloseTo(LOOK_B.zoom, 3);
+    expect(await stored(page)).toEqual({ thickness: LOOK_B.thickness, zoom: LOOK_B.zoom });
   });
 });
