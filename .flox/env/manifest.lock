@@ -23,10 +23,6 @@
         "pkg-path": "faust2",
         "version": "2.85.5"
       },
-      "flyctl": {
-        "pkg-path": "flyctl",
-        "pkg-group": "flyctl"
-      },
       "gh": {
         "pkg-path": "gh",
         "pkg-group": "tools"
@@ -44,8 +40,8 @@
         "pkg-group": "tools",
         "version": "22.24.0"
       },
-      "postgresql": {
-        "pkg-path": "postgresql",
+      "postgresql_17": {
+        "pkg-path": "postgresql_17",
         "pkg-group": "tools"
       }
     },
@@ -67,93 +63,6 @@
     }
   },
   "packages": [
-    {
-      "attr_path": "flyctl",
-      "broken": false,
-      "derivation": "/nix/store/gaklzf25mqad9n7sh6s37zp1jc0vr9dm-flyctl-0.5.19.drv",
-      "description": "Command line tools for fly.io services",
-      "install_id": "flyctl",
-      "license": "Apache-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884",
-      "name": "flyctl-0.5.19",
-      "pname": "flyctl",
-      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
-      "rev_count": 1139489,
-      "rev_date": "2026-12-09T18:26:48Z",
-      "scrape_date": "2026-12-12T05:50:39.286643Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "0.5.19",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/10jx6za61ch664zi13nyhyshsv2q7d3z-flyctl-0.5.19"
-      },
-      "system": "aarch64-darwin",
-      "group": "flyctl",
-      "priority": 5
-    },
-    {
-      "attr_path": "flyctl",
-      "broken": false,
-      "derivation": "/nix/store/5bcyv05v93isb4k0cjaarnkfdxyhgdhj-flyctl-0.5.19.drv",
-      "description": "Command line tools for fly.io services",
-      "install_id": "flyctl",
-      "license": "Apache-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884",
-      "name": "flyctl-0.5.19",
-      "pname": "flyctl",
-      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
-      "rev_count": 1139489,
-      "rev_date": "2026-12-09T18:26:48Z",
-      "scrape_date": "2026-12-12T06:18:08.675679Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "0.5.19",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/npw5fkdqswg0qj5pss5gjnajx19h7dk2-flyctl-0.5.19"
-      },
-      "system": "aarch64-linux",
-      "group": "flyctl",
-      "priority": 5
-    },
-    {
-      "attr_path": "flyctl",
-      "broken": false,
-      "derivation": "/nix/store/dkkrb9a3p5i9mcnnv8hdqf24q470smgr-flyctl-0.5.19.drv",
-      "description": "Command line tools for fly.io services",
-      "install_id": "flyctl",
-      "license": "Apache-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884",
-      "name": "flyctl-0.5.19",
-      "pname": "flyctl",
-      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
-      "rev_count": 1139489,
-      "rev_date": "2026-12-09T18:26:48Z",
-      "scrape_date": "2026-12-12T06:48:24.045425Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "0.5.19",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/5mrzxlrchn1g4ja5lh6qj9yzlqaglc2s-flyctl-0.5.19"
-      },
-      "system": "x86_64-linux",
-      "group": "flyctl",
-      "priority": 5
-    },
     {
       "attr_path": "alsa-lib",
       "broken": false,
@@ -679,122 +588,119 @@
       "priority": 5
     },
     {
-      "attr_path": "postgresql",
+      "attr_path": "postgresql_17",
       "broken": false,
-      "derivation": "/nix/store/gv8s2640c6gaj3m84l4b292z7l10mp82-postgresql-18.7.drv",
+      "derivation": "/nix/store/84z70vc743ig6kzj7cbgwzxai3jh43kj-postgresql-17.12.drv",
       "description": "Powerful, open source object-relational database system",
-      "install_id": "postgresql",
+      "install_id": "postgresql_17",
       "license": "PostgreSQL",
       "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
-      "name": "postgresql-18.7",
-      "pname": "postgresql",
+      "name": "postgresql-17.12",
+      "pname": "postgresql_17",
       "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
       "rev_count": 1143916,
       "rev_date": "2026-12-16T22:32:21Z",
-      "scrape_date": "2026-12-18T05:53:25.828168Z",
+      "scrape_date": "2026-12-18T05:53:25.829775Z",
       "stabilities": [
         "staging",
         "unstable"
       ],
       "unfree": false,
-      "version": "18.7",
+      "version": "17.12",
       "outputs_to_install": [
         "man",
-        "out",
         "out"
       ],
       "outputs": {
-        "dev": "/nix/store/hj1r3nyckqg65f5h348m3sd72rpz4g1n-postgresql-18.7-dev",
-        "doc": "/nix/store/k9l61lfikq3a8634lb3niqva3hkfzd1p-postgresql-18.7-doc",
-        "jit": "/nix/store/gv7ca3p99cz1f5f6l9d1ga068ybdd5m6-postgresql-18.7-jit",
-        "lib": "/nix/store/gvp4551gwjc6mixr16f1s2fas7w532ss-postgresql-18.7-lib",
-        "man": "/nix/store/j8zgi6lv3ilwm8ly1vqk78wcl137dgcy-postgresql-18.7-man",
-        "out": "/nix/store/mcdcsl87xrwj6hdvqb1fgrzhaan1vh40-postgresql-18.7",
-        "plperl": "/nix/store/b6l3kzrbvvawj56rbi230q4ihzpgjy36-postgresql-18.7-plperl",
-        "plpython3": "/nix/store/s3z891yxl6xq2xldfgf5hmj7s6z2nffb-postgresql-18.7-plpython3",
-        "pltcl": "/nix/store/7f9dq4wq9hvd0fcl5gnarcxwpjimlrsh-postgresql-18.7-pltcl"
+        "dev": "/nix/store/mkihxpw8vw17v36vlck4pnnifwwzpi5g-postgresql-17.12-dev",
+        "doc": "/nix/store/nfs2s0fycf3ndfsagssrh0akd5ah7ylh-postgresql-17.12-doc",
+        "jit": "/nix/store/4arkpyb44fs8sc5hp9l7xjsxyy0099dd-postgresql-17.12-jit",
+        "lib": "/nix/store/mz64dddvijrwpvhg5vcqj546lq841m46-postgresql-17.12-lib",
+        "man": "/nix/store/7v5kwkh5p31mrlss52csll7qfg1jmkdq-postgresql-17.12-man",
+        "out": "/nix/store/8k937lhhr07pnma6vk6xc8p225m3x6ds-postgresql-17.12",
+        "plperl": "/nix/store/x56j1fpbj44rz476ylayv9q75h71mgdy-postgresql-17.12-plperl",
+        "plpython3": "/nix/store/2lbfm8z4zrc52k5wr1i3bzk6gncffbff-postgresql-17.12-plpython3",
+        "pltcl": "/nix/store/pfc19msw0j0mq9pv7y1hl3zv1sr1g37v-postgresql-17.12-pltcl"
       },
       "system": "aarch64-darwin",
       "group": "tools",
       "priority": 5
     },
     {
-      "attr_path": "postgresql",
+      "attr_path": "postgresql_17",
       "broken": false,
-      "derivation": "/nix/store/1mix31v9svqhzghs1q377a33nvbmyxp6-postgresql-18.7.drv",
+      "derivation": "/nix/store/2b5h5d2hklrps6cqdg8fy2fgrvgdp3qg-postgresql-17.12.drv",
       "description": "Powerful, open source object-relational database system",
-      "install_id": "postgresql",
+      "install_id": "postgresql_17",
       "license": "PostgreSQL",
       "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
-      "name": "postgresql-18.7",
-      "pname": "postgresql",
+      "name": "postgresql-17.12",
+      "pname": "postgresql_17",
       "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
       "rev_count": 1143916,
       "rev_date": "2026-12-16T22:32:21Z",
-      "scrape_date": "2026-12-18T06:23:53.988501Z",
+      "scrape_date": "2026-12-18T06:23:53.990229Z",
       "stabilities": [
         "staging",
         "unstable"
       ],
       "unfree": false,
-      "version": "18.7",
+      "version": "17.12",
       "outputs_to_install": [
         "man",
-        "out",
         "out"
       ],
       "outputs": {
-        "debug": "/nix/store/qhw7i1pk3mr4j86md8ij4h4vq3fv4pmq-postgresql-18.7-debug",
-        "dev": "/nix/store/j4x8y1l1w4px6zzf8n00bwq9dqbyi9fg-postgresql-18.7-dev",
-        "doc": "/nix/store/yk1dvys2cfb4yvj7kfy34jrg4dvcf8h2-postgresql-18.7-doc",
-        "jit": "/nix/store/mc04y5g8hfc6g41r6s1j7g8g1plmgasb-postgresql-18.7-jit",
-        "lib": "/nix/store/bsn111jhdp3afiljbq6g1mqaz6r1vf60-postgresql-18.7-lib",
-        "man": "/nix/store/8px7aksql3qwaz8dgd3ik465z522923z-postgresql-18.7-man",
-        "out": "/nix/store/irc9nhmmb3m5axnl6ifyg2bah29dgdad-postgresql-18.7",
-        "plperl": "/nix/store/mdvkn25mp0piqw08wx87mvx5vg7sh623-postgresql-18.7-plperl",
-        "plpython3": "/nix/store/7xvx9hyzydc50maxrwwpwcinn6af9p9g-postgresql-18.7-plpython3",
-        "pltcl": "/nix/store/ylb9sk0qwz04gqx3c1pgca0njhv76kbw-postgresql-18.7-pltcl"
+        "debug": "/nix/store/6lh8a7g5xrnhd091a0vq6clkcz22qka8-postgresql-17.12-debug",
+        "dev": "/nix/store/j2b6fw7jlav6rhk4f3y5fy4aq82pgg2z-postgresql-17.12-dev",
+        "doc": "/nix/store/1wpd1drpr2z47rpsg67ramrq2hfygrd9-postgresql-17.12-doc",
+        "jit": "/nix/store/z083c0f4sqyqx9mgkwn961icbab0h95k-postgresql-17.12-jit",
+        "lib": "/nix/store/am1f39nhk33j5chh9c26kd8k3hzwajfa-postgresql-17.12-lib",
+        "man": "/nix/store/hpr28agzfwpw7gwskp67jcymp4sy981j-postgresql-17.12-man",
+        "out": "/nix/store/pckh0n603hjwiy96444yxvsclxgi7jgw-postgresql-17.12",
+        "plperl": "/nix/store/24jszddbzqqzn6cv8vxf5h03igzy41g3-postgresql-17.12-plperl",
+        "plpython3": "/nix/store/hkx444046kbix3ii0d8dz6yxxayzvwnk-postgresql-17.12-plpython3",
+        "pltcl": "/nix/store/sq0j306lwbmk9snlwlpwl64nlws7hjl1-postgresql-17.12-pltcl"
       },
       "system": "aarch64-linux",
       "group": "tools",
       "priority": 5
     },
     {
-      "attr_path": "postgresql",
+      "attr_path": "postgresql_17",
       "broken": false,
-      "derivation": "/nix/store/10lnh8hkm43052437hc7azvmm3zkdyjj-postgresql-18.7.drv",
+      "derivation": "/nix/store/dm407v5dl42s78i31dmij5l576v2ivpx-postgresql-17.12.drv",
       "description": "Powerful, open source object-relational database system",
-      "install_id": "postgresql",
+      "install_id": "postgresql_17",
       "license": "PostgreSQL",
       "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
-      "name": "postgresql-18.7",
-      "pname": "postgresql",
+      "name": "postgresql-17.12",
+      "pname": "postgresql_17",
       "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
       "rev_count": 1143916,
       "rev_date": "2026-12-16T22:32:21Z",
-      "scrape_date": "2026-12-18T06:57:00.755851Z",
+      "scrape_date": "2026-12-18T06:57:00.757561Z",
       "stabilities": [
         "staging",
         "unstable"
       ],
       "unfree": false,
-      "version": "18.7",
+      "version": "17.12",
       "outputs_to_install": [
         "man",
-        "out",
         "out"
       ],
       "outputs": {
-        "debug": "/nix/store/mdq5iw7gga6yl49f00q0dgdljpqris86-postgresql-18.7-debug",
-        "dev": "/nix/store/frgy2ryb9c818jfdgi4syqxrw91k0xm5-postgresql-18.7-dev",
-        "doc": "/nix/store/499b45xps11l04syg95hs93h8iy11nig-postgresql-18.7-doc",
-        "jit": "/nix/store/8nx5dnmr2wahsrz8cskhmc5mz5wqkm9l-postgresql-18.7-jit",
-        "lib": "/nix/store/qwwfx4s7sxi9nf3l56ajjg33hfpwk5gk-postgresql-18.7-lib",
-        "man": "/nix/store/qq7l54rhsgv6nfap479jxnyjmf1jm4la-postgresql-18.7-man",
-        "out": "/nix/store/w2n1ajhc14rwazwabp5v6jhlbmpxgals-postgresql-18.7",
-        "plperl": "/nix/store/8rakpilfbvy7dkldb48a8rvsslammf24-postgresql-18.7-plperl",
-        "plpython3": "/nix/store/s8s1ppjk0674vhcmp2z2v60ylhm0hh15-postgresql-18.7-plpython3",
-        "pltcl": "/nix/store/27bmwr25a83vshaj1fk2k0h1ynbdn0xm-postgresql-18.7-pltcl"
+        "debug": "/nix/store/vkivdbgv0iiar41gq0qafwx15w4bs12s-postgresql-17.12-debug",
+        "dev": "/nix/store/5dg2fchdfnww0wxz57ndvgpr7494r3gw-postgresql-17.12-dev",
+        "doc": "/nix/store/a6lhr3p99ncvrjxlkqgfbxbgx1haz9k6-postgresql-17.12-doc",
+        "jit": "/nix/store/5f2igr7fvz37bgr2vgjacbrlhhn7nkaa-postgresql-17.12-jit",
+        "lib": "/nix/store/5fk769zmz60cxfdrz5h4rhrdv97nc57j-postgresql-17.12-lib",
+        "man": "/nix/store/d33kzpb28n7wjzd411924q6fn93p6gpk-postgresql-17.12-man",
+        "out": "/nix/store/zfa3fwa7v21vqrczp7mlyvh0nyc5nm1z-postgresql-17.12",
+        "plperl": "/nix/store/qa43hqc65h87b9y68zlfxbbv5cqgkl95-postgresql-17.12-plperl",
+        "plpython3": "/nix/store/f67a60khmk6hvh3i7an6dxkgqa70lm96-postgresql-17.12-plpython3",
+        "pltcl": "/nix/store/cjl2gzgdz7ncmhrcmq829w736rax3jr4-postgresql-17.12-pltcl"
       },
       "system": "x86_64-linux",
       "group": "tools",

@@ -11,15 +11,14 @@ schema-version = "1.11.0"
 #     run; emscripten with the DOOM build). No revision in today's catalog
 #     carries faust2 2.85.5 next to Node 22.24, so they cannot share a group
 #     with the tools below.
-#   - "tools" and "flyctl": everything else. Upgrade them with
-#     `flox upgrade tools flyctl`.
+#   - "tools": everything else. Upgrade it with `flox upgrade tools`.
 #
 # Never run a bare `flox upgrade`: it also re-resolves "toplevel", which moves
 # faust2 and emscripten to newer builds even with their versions pinned.
 #
 # x86_64-darwin (Intel Mac) is no longer in `systems`: the catalog stopped
-# building for it, and `flox upgrade` refuses to resolve while it is listed
-# (removed 2026-12-21).
+# building for it, and `flox upgrade` refuses to resolve while it is listed.
+# Removed 2026-12-21 with the owner's approval.
 
 # Runtime
 nodejs_22.pkg-path  = "nodejs_22"
@@ -39,19 +38,18 @@ go-task.pkg-path  = "go-task"
 go-task.pkg-group = "tools"
 
 # Git LFS for ART/VRT baselines
-git-lfs.pkg-path     = "git-lfs"
-git-lfs.pkg-group    = "tools"
-gh.pkg-path          = "gh"
-gh.pkg-group         = "tools"
-postgresql.pkg-path  = "postgresql"
-postgresql.pkg-group = "tools"
+git-lfs.pkg-path  = "git-lfs"
+git-lfs.pkg-group = "tools"
+gh.pkg-path      = "gh"
+gh.pkg-group     = "tools"
 
-# flyctl has its own group. Its newest catalog build (0.5.28) is not prebuilt
-# for aarch64-darwin (Nix tried to compile it here and failed), so the catalog
-# picks 0.5.19 from an older revision, and inside "tools" that held every
-# other tool back to that revision. Seen 2026-12-21.
-flyctl.pkg-path  = "flyctl"
-flyctl.pkg-group = "flyctl"
+# PostgreSQL client + server. CI's unit, e2e, collab, webgl-smoke and
+# behavioral-smoke jobs run `psql` from here (scripts/apply-db-schema.sh)
+# against a `postgres:17` container. Held on the 17 major on purpose: plain
+# `postgresql` is 18 now, and a local data folder made by 17 (the one
+# db/README.md sets up) will not start under 18.
+postgresql_17.pkg-path  = "postgresql_17"
+postgresql_17.pkg-group = "tools"
 
 # ALSA runtime — node-web-audio-api dlopens libasound.so.2 even for
 # OfflineAudioContext use. Linux only; macOS uses CoreAudio.
