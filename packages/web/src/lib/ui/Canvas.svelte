@@ -467,7 +467,8 @@
   import { page } from '$app/state';
   import { resetLocalScratchId } from '$lib/storage/local-scratch';
   import type { CollabProvider } from '$lib/multiplayer/provider';
-  import type { PresenceUser } from '$lib/multiplayer/presence';
+  import type { CursorPos, PresenceUser } from '$lib/multiplayer/presence';
+  import { createLatestThrottle, CURSOR_PUBLISH_INTERVAL_MS } from '$lib/multiplayer/presence';
   import { installSimulatedMidiDevice, installSimulatedNoteDevice } from '$lib/midi/midi-learn.svelte';
   import { installSimulatedTrails, type SimulatedTrails } from '$lib/midi/trails-device';
   import {
@@ -8544,7 +8545,8 @@
   //
   // Sets the local awareness state's `user` field once the provider attaches,
   // then forwards pointer-move events on the .flow region as `cursor` updates
-  // throttled to ~60Hz via requestAnimationFrame. Y.Awareness GCs disconnected
+  // at most CURSOR_PUBLISH_HZ times a second (presence.ts says why not at
+  // display refresh rate). Y.Awareness GCs disconnected
   // peers automatically (30s default); the provider's destroy() also
   // broadcasts a null state so peers see cursors disappear immediately.
   let flowEl = $state<HTMLDivElement | null>(null);
@@ -8629,29 +8631,15 @@
     if (!p || !root) return;
     const awareness = p.awareness;
     if (!awareness) return;
-    let pendingX = 0;
-    let pendingY = 0;
-    let hasPending = false;
-    let rafId: number | null = null;
-    const flush = () => {
-      rafId = null;
-      if (!hasPending) return;
-      hasPending = false;
-      awareness.setLocalStateField('cursor', { x: pendingX, y: pendingY });
-    };
+    const cursor = createLatestThrottle<CursorPos>(CURSOR_PUBLISH_INTERVAL_MS, (pos) =>
+      awareness.setLocalStateField('cursor', pos),
+    );
     const onMove = (e: PointerEvent) => {
       const rect = root.getBoundingClientRect();
-      pendingX = e.clientX - rect.left;
-      pendingY = e.clientY - rect.top;
-      hasPending = true;
-      if (rafId === null) rafId = requestAnimationFrame(flush);
+      cursor.push({ x: e.clientX - rect.left, y: e.clientY - rect.top });
     };
     const onLeave = () => {
-      hasPending = false;
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
+      cursor.cancel();
       const local = awareness.getLocalState();
       if (local && 'cursor' in (local as object)) {
         const next = { ...(local as Record<string, unknown>) };
@@ -8664,7 +8652,7 @@
     return () => {
       root.removeEventListener('pointermove', onMove);
       root.removeEventListener('pointerleave', onLeave);
-      if (rafId !== null) cancelAnimationFrame(rafId);
+      cursor.cancel();
     };
   });
 

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  deriveLinkSecrets, fragment, keyFromHash, planLinks, queuePosition, randomToken,
-  Reassembler, shouldLink, FRAME_PAYLOAD, type Member,
+  backoffDelay, deriveLinkSecrets, fragment, keyFromHash, linksToAsk, noLongerHeard, planLinks,
+  presenceToPassOn, queuePosition, randomToken, Reassembler, shouldLink, FRAME_PAYLOAD,
+  type AskState, type Member,
 } from './rtc-wire';
 
 const M = (seq: number, role: Member['role']): Member => ({ id: `peer-${seq}`, seq, role });
@@ -101,5 +102,165 @@ describe('link key', () => {
     expect(keyFromHash(`#x=1&k=${k}`)).toBe(k);
     expect(keyFromHash('')).toBeNull();
     expect(keyFromHash('#short')).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Passing presence on, over a whole room.
+//
+// A small model of what RtcProvider does with one presence change: the
+// publisher sends it on every link; a collaborator that receives it for the
+// first time passes it on to each other link whose peer does not hear the
+// publisher directly (presenceToPassOn); a repeat changes nothing and goes
+// nowhere (Y.Awareness emits no event for a clock it already has); observers
+// pass nothing on. Every peer's client id is its seq here.
+// ---------------------------------------------------------------------------
+
+function fullRoom(collaborators: number, observers: number): Member[] {
+  return [
+    ...Array.from({ length: collaborators }, (_, i) => M(i + 1, 'collaborator')),
+    ...Array.from({ length: observers }, (_, i) => M(collaborators + i + 1, 'observer')),
+  ];
+}
+
+/** Planned links, less the pairs in `broken` (no direct route, as without TURN). */
+function linksOf(roster: Member[], broken: Array<[number, number]> = []): Map<number, number[]> {
+  const isBroken = (a: number, b: number) => broken.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+  const out = new Map<number, number[]>();
+  for (const m of roster) {
+    out.set(m.seq, planLinks(m, roster).want
+      .map((w) => roster.find((r) => r.id === w.id)!.seq)
+      .filter((other) => !isBroken(m.seq, other)));
+  }
+  return out;
+}
+
+function spread(
+  roster: Member[], links: Map<number, number[]>, publisher: number,
+  announced: boolean,
+): { sends: number; copies: Map<number, number> } {
+  const role = new Map(roster.map((m) => [m.seq, m.role]));
+  // What each peer says it hears: everyone it links to (all hellos arrived).
+  const hears = (peer: number): Set<number> | null => (announced ? new Set(links.get(peer)) : null);
+  const copies = new Map<number, number>();
+  let sends = 0;
+  const queue: Array<{ to: number; from: number }> = [];
+  for (const to of links.get(publisher)!) { queue.push({ to, from: publisher }); sends++; }
+  while (queue.length > 0) {
+    const { to, from } = queue.shift()!;
+    const seen = copies.get(to) ?? 0;
+    copies.set(to, seen + 1);
+    if (seen > 0 || role.get(to) !== 'collaborator') continue;
+    for (const next of links.get(to)!) {
+      if (next === from) continue;
+      if (presenceToPassOn([publisher], to, hears(next)).length === 0) continue;
+      queue.push({ to: next, from: to });
+      sends++;
+    }
+  }
+  return { sends, copies };
+}
+
+describe('passing presence on', () => {
+  it('a full room: 57 sends for one cursor move before, 15 now, and everyone still gets it', () => {
+    const roster = fullRoom(4, 12);
+    const links = linksOf(roster);
+    const before = spread(roster, links, 1, false);
+    const after = spread(roster, links, 1, true);
+    expect(before.sends).toBe(57);
+    expect(after.sends).toBe(15);
+    for (const m of roster.slice(1)) {
+      expect(after.copies.get(m.seq), `peer ${m.seq}`).toBe(1);
+      // Before, each observer got the same change four times.
+      if (m.role === 'observer') expect(before.copies.get(m.seq)).toBe(4);
+    }
+  });
+
+  it('a pair that cannot connect still gets it, second-hand', () => {
+    const roster = fullRoom(4, 12);
+    // Collaborator 1 cannot reach observer 7 or collaborator 3.
+    const links = linksOf(roster, [[1, 7], [1, 3]]);
+    const after = spread(roster, links, 1, true);
+    for (const m of roster.slice(1)) expect(after.copies.get(m.seq), `peer ${m.seq}`).toBeGreaterThanOrEqual(1);
+    // Only the peers without a route of their own were sent it second-hand.
+    expect(after.sends).toBeLessThan(spread(roster, links, 1, false).sends);
+  });
+
+  it('a peer that never said what it hears (an older build) is sent everything, as before', () => {
+    expect(presenceToPassOn([1, 2, 3], 9, null)).toEqual([1, 2, 3]);
+  });
+
+  it("a tab's own change always goes, even to a peer that hears it", () => {
+    expect(presenceToPassOn([9, 2, 3], 9, new Set([9, 2]))).toEqual([9, 3]);
+  });
+
+  it('what a peer stopped hearing directly is what it needs from us at once', () => {
+    expect(noLongerHeard(null, new Set([1]))).toEqual([]);
+    expect(noLongerHeard(new Set([1, 2, 3]), new Set([2]))).toEqual([1, 3]);
+  });
+});
+
+describe('asking for the rack', () => {
+  const L = (over: Partial<AskState> & { id: string }) =>
+    ({ open: true, source: true, asked: false, synced: false, ...over });
+
+  it('without the rack: one link at a time', () => {
+    const links = [L({ id: 'a' }), L({ id: 'b' }), L({ id: 'c' })];
+    expect(linksToAsk(links, false).map((l) => l.id)).toEqual(['a']);
+    links[0].asked = true;
+    expect(linksToAsk(links, false)).toEqual([]);
+  });
+
+  it('once the first answer is in, the rest are asked together', () => {
+    const links = [L({ id: 'a', asked: true, synced: true }), L({ id: 'b' }), L({ id: 'c' })];
+    expect(linksToAsk(links, true).map((l) => l.id)).toEqual(['b', 'c']);
+  });
+
+  it('a link that closed while we waited does not hold the others back', () => {
+    // The provider drops a dead link from the list; what remains is asked.
+    const links = [L({ id: 'b' }), L({ id: 'c' })];
+    expect(linksToAsk(links, false).map((l) => l.id)).toEqual(['b']);
+  });
+
+  it('observers and links not yet open are never asked', () => {
+    const links = [L({ id: 'o', source: false }), L({ id: 'x', open: false }), L({ id: 'c' })];
+    expect(linksToAsk(links, false).map((l) => l.id)).toEqual(['c']);
+    expect(linksToAsk(links, true).map((l) => l.id)).toEqual(['c']);
+  });
+
+  it('with the rack, every new link is asked at once', () => {
+    const links = [L({ id: 'a', asked: true }), L({ id: 'b' })];
+    expect(linksToAsk(links, true).map((l) => l.id)).toEqual(['b']);
+  });
+});
+
+describe('retry waits', () => {
+  it('doubles from the base, never passes the cap, and never falls below half of either', () => {
+    for (const r of [0, 0.5, 0.999999]) {
+      const rnd = () => r;
+      expect(backoffDelay(0, 250, 60_000, rnd)).toBeGreaterThanOrEqual(125);
+      expect(backoffDelay(0, 250, 60_000, rnd)).toBeLessThanOrEqual(250);
+      expect(backoffDelay(3, 250, 60_000, rnd)).toBeGreaterThanOrEqual(1_000);
+      expect(backoffDelay(3, 250, 60_000, rnd)).toBeLessThanOrEqual(2_000);
+      for (const n of [9, 20, 1_000]) {
+        expect(backoffDelay(n, 250, 60_000, rnd)).toBeGreaterThanOrEqual(30_000);
+        expect(backoffDelay(n, 250, 60_000, rnd)).toBeLessThanOrEqual(60_000);
+      }
+    }
+  });
+
+  it('spreads tabs that failed together instead of bringing them back at once', () => {
+    let seed = 7;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const delays = Array.from({ length: 100 }, () => backoffDelay(10, 250, 60_000, rnd));
+    expect(new Set(delays).size).toBeGreaterThan(90);
+    expect(Math.max(...delays) - Math.min(...delays)).toBeGreaterThan(20_000);
+  });
+
+  it('a pair that never connects is retried a few times an hour, not every 15 s', () => {
+    // Redials from the provider: base 500 ms, cap 5 min. Steady state.
+    const atCap = backoffDelay(30, 500, 300_000, () => 0);
+    expect(atCap).toBe(150_000);
+    expect(3_600_000 / atCap).toBeLessThanOrEqual(24);
   });
 });

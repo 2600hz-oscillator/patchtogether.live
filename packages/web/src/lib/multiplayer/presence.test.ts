@@ -10,8 +10,12 @@ import {
   resolvePresenceUser,
   distinctPresentUsers,
   countDistinctPresentUsers,
+  createLatestThrottle,
+  CURSOR_PUBLISH_HZ,
+  CURSOR_PUBLISH_INTERVAL_MS,
   type RemotePresence,
   type PresenceUser,
+  type ThrottleClock,
 } from './presence';
 
 function presence(clientId: number, user: Partial<PresenceUser> & { id: string }): RemotePresence {
@@ -208,5 +212,86 @@ describe('presence', () => {
       ];
       expect(countDistinctPresentUsers(bad)).toBe(1);
     });
+  });
+});
+
+/** A clock the test moves by hand; timers fire as time passes them. */
+function fakeClock(): ThrottleClock & { advance(ms: number): void; pending(): number } {
+  let now = 0;
+  let nextId = 1;
+  const timers = new Map<number, { at: number; fn: () => void }>();
+  return {
+    now: () => now,
+    setTimeout(fn, ms) { const id = nextId++; timers.set(id, { at: now + ms, fn }); return id; },
+    clearTimeout(id) { timers.delete(id as number); },
+    advance(ms) {
+      const end = now + ms;
+      for (;;) {
+        let due: [number, { at: number; fn: () => void }] | null = null;
+        for (const t of timers) if (t[1].at <= end && (!due || t[1].at < due[1].at)) due = t;
+        if (!due) break;
+        timers.delete(due[0]);
+        now = due[1].at;
+        due[1].fn();
+      }
+      now = end;
+    },
+    pending: () => timers.size,
+  };
+}
+
+describe('cursor publishing rate', () => {
+  it(`a pointer moving at display rate is published at most ${CURSOR_PUBLISH_HZ} times a second`, () => {
+    for (const displayHz of [60, 120, 144]) {
+      const clock = fakeClock();
+      const published: number[] = [];
+      const t = createLatestThrottle<number>(CURSOR_PUBLISH_INTERVAL_MS, (v) => published.push(v), clock);
+      const frames = displayHz * 10;
+      for (let i = 0; i < frames; i++) { t.push(i); clock.advance(1000 / displayHz); }
+      clock.advance(1000);
+      // Ten seconds of motion: about 20 a second, never more.
+      expect(published.length, `${displayHz} Hz`).toBeLessThanOrEqual(CURSOR_PUBLISH_HZ * 10 + 1);
+      expect(published.length, `${displayHz} Hz`).toBeGreaterThanOrEqual(CURSOR_PUBLISH_HZ * 10 - 2);
+      // Where the pointer stopped is where the remote cursor ends up.
+      expect(published.at(-1)).toBe(frames - 1);
+    }
+  });
+
+  it('the first move after a pause goes out at once', () => {
+    const clock = fakeClock();
+    const published: string[] = [];
+    const t = createLatestThrottle<string>(50, (v) => published.push(v), clock);
+    t.push('a');
+    expect(published).toEqual(['a']);
+    clock.advance(500);
+    t.push('b');
+    expect(published).toEqual(['a', 'b']);
+  });
+
+  it('within one interval only the newest value is sent, at the end of it', () => {
+    const clock = fakeClock();
+    const published: string[] = [];
+    const t = createLatestThrottle<string>(50, (v) => published.push(v), clock);
+    t.push('a');
+    clock.advance(10); t.push('b');
+    clock.advance(10); t.push('c');
+    expect(published).toEqual(['a']);
+    clock.advance(29);
+    expect(published).toEqual(['a']);
+    clock.advance(1);
+    expect(published).toEqual(['a', 'c']);
+    expect(clock.pending()).toBe(0);
+  });
+
+  it('cancel drops what is waiting, so a cursor that left the canvas is not put back', () => {
+    const clock = fakeClock();
+    const published: string[] = [];
+    const t = createLatestThrottle<string>(50, (v) => published.push(v), clock);
+    t.push('a');
+    clock.advance(10); t.push('b');
+    t.cancel();
+    clock.advance(1000);
+    expect(published).toEqual(['a']);
+    expect(clock.pending()).toBe(0);
   });
 });

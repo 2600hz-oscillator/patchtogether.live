@@ -493,11 +493,10 @@
       allPresences = all;
     };
     refresh();
+    // `change` only: `update` adds unchanged keep-alives, which change no dot.
     awareness.on('change', refresh);
-    awareness.on('update', refresh);
     return () => {
       awareness.off('change', refresh);
-      awareness.off('update', refresh);
     };
   });
 
