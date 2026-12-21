@@ -132,6 +132,26 @@ test.describe('@collab rendezvous service', () => {
     expect((await sig.msgs(page, 'c')).some((m) => m.t === 'signal')).toBe(false);
   });
 
+  test('the keepalive is answered by the runtime, so it does not wake the room', async ({ page }) => {
+    // The room object's own code never sends a pong; only the auto-response
+    // it arms on the first keepalive can. So every pong here is one the room
+    // object was not woken for. (Negative control, 2026-12-20: against the
+    // Worker before this change, no pong ever arrives.)
+    const r = room('keepalive');
+    await sig.open(page, 'a', r);
+    const pongs = async () => (await sig.msgs(page, 'a')).filter((m) => m.t === 'pong').length;
+    await expect.poll(async () => {
+      await sig.send(page, 'a', { t: 'ping' });
+      return pongs();
+    }).toBeGreaterThan(0);
+    const before = await pongs();
+    for (let i = 0; i < 5; i++) await sig.send(page, 'a', { t: 'ping' });
+    await expect.poll(pongs).toBe(before + 5);
+    // The room still serves this socket as usual.
+    await sig.send(page, 'a', { t: 'stateless', payload: JSON.stringify({ type: 'clock-ping', id: 7 }) });
+    await expect.poll(async () => (await sig.msgs(page, 'a')).some((m) => m.t === 'stateless')).toBe(true);
+  });
+
   test('a peer id cannot be taken over without its secret; with it, the seat is kept', async ({ page }) => {
     const r = room('resume');
     const first = await sig.open(page, 'tab', r, AUTH_A, { id: 'peer-resume-0001', secret: 'secret-resume-0001' });
