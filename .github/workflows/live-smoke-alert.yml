@@ -79,7 +79,7 @@ jobs:
       BETA_GATE_PASS: ${{ secrets.DEV_BETA_GATE_PASS }}
       BETA_GATE_USER: beta
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The probe runs EXACTLY ONCE. (It used to run twice — once to set the
       # step's exit code, once to capture stdout — which burned two round trips
