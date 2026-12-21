@@ -94,7 +94,14 @@
 </div>
 
 <style>
-  .dock-zoom-frame {
+  /* ⚠ `overflow: hidden` IS ON THE REAL BOX ONLY, NEVER ON THE BARE FRAME.
+     A `display: contents` element has no box, so `overflow` does nothing on
+     it — but it still COMPUTES to `hidden`, and its bounding rect is 0×0. Any
+     code that asks "which ancestor clips this control?" by walking computed
+     styles then names the bare frame as a clipper of everything inside it.
+     `e2e/tests/camera-input.spec.ts` asks exactly that and went red on it.
+     A frame that draws no box must not claim to clip. */
+  .dock-zoom-frame:not(.bare) {
     position: relative;
     overflow: hidden;
   }
