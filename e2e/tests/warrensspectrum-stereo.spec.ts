@@ -48,6 +48,16 @@ const SRC = 'src';
  *  loop would be one protocol round trip per sample on the same main thread
  *  as the audio graph it is measuring. */
 async function installDiffProbe(page: import('@playwright/test').Page): Promise<void> {
+  // `spawnPatch` waits for the card to mount, not for the audio node: the
+  // factory first awaits `audioWorklet.addModule`, and until it resolves
+  // `getOutputNode` returns null. Wait on that state (as beads.spec.ts does)
+  // so the probe never races the worklet load.
+  await page.waitForFunction((sut) => {
+    const w = globalThis as unknown as {
+      __engine?: () => { getDomain(d: string): { getOutputNode(n: string, p: string): unknown } };
+    };
+    return !!w.__engine?.().getDomain('audio').getOutputNode(sut, 'out');
+  }, SUT);
   await page.evaluate((sut) => {
     const w = globalThis as unknown as {
       // `__engine()` is the PatchEngine (the cross-domain dispatcher);
