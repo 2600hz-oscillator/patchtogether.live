@@ -26,7 +26,8 @@ import {
   setLayerMaterialField,
   setLayerImage,
   setLayerShaderSource,
-  setLayerVideoName,
+  setLayerVideoFile,
+  clearLayerVideoHandle,
   setLayerVideoSource,
   setLayerSceneInputSource,
 } from './toybox-layers';
@@ -39,6 +40,7 @@ import {
   type ToyboxLayer,
 } from '$lib/video/toybox-content';
 import type { ModuleNode } from './types';
+import type { ToyboxLayerVideoFileMeta } from './toybox-layers';
 
 // Minimal manifest fixture: the real default content id (noise-fbm) + default
 // model id (spot) so the seed branches in setLayerKind resolve to real schemas.
@@ -302,16 +304,36 @@ describe('image / video input layer kinds (#39)', () => {
     expect(layers()[1]!.imageName).toBeNull();
   });
 
-  it('setLayerVideoName writes ONLY the filename (no bytes); replaces in place', () => {
+  it('setLayerVideoFile writes the filename + stored-file id (no bytes) and selects the file source, in place', () => {
     makeToybox();
     setLayerKind(TID, 2, 'video');
-    setLayerVideoName(TID, 2, 'clip.mp4');
+    setLayerVideoSource(TID, 2, 'camera');
+    setLayerVideoFile(TID, 2, 'clip.mp4', 'h-1');
     expect(layers()[2]!.videoMeta!.name).toBe('clip.mp4');
+    expect((layers()[2]!.videoMeta as ToyboxLayerVideoFileMeta).handleId).toBe('h-1');
+    expect(layers()[2]!.videoSource, 'a picked file selects the file source').toBe('file');
     // Second write mutates the now-synced videoMeta in place (no throw).
-    expect(() => setLayerVideoName(TID, 2, 'clip2.webm')).not.toThrow();
+    expect(() => setLayerVideoFile(TID, 2, 'clip2.webm', 'h-2')).not.toThrow();
     expect(layers()[2]!.videoMeta!.name).toBe('clip2.webm');
+    expect((layers()[2]!.videoMeta as ToyboxLayerVideoFileMeta).handleId).toBe('h-2');
+    // A file whose bytes were not stored must not keep the PREVIOUS file's id.
+    setLayerVideoFile(TID, 2, 'clip3.webm', null);
+    expect(layers()[2]!.videoMeta!.name).toBe('clip3.webm');
+    expect('handleId' in (layers()[2]!.videoMeta as object)).toBe(false);
     // No image bytes leaked onto a video layer.
     expect(layers()[2]!.imageBytes).toBeUndefined();
+  });
+
+  it('clearLayerVideoHandle drops the id only while the layer still names it', () => {
+    makeToybox();
+    setLayerKind(TID, 1, 'video');
+    setLayerVideoFile(TID, 1, 'a.webm', 'h-a');
+    // A late failure for an OLDER pick must not erase the newer file's id.
+    clearLayerVideoHandle(TID, 1, 'h-old');
+    expect((layers()[1]!.videoMeta as ToyboxLayerVideoFileMeta).handleId).toBe('h-a');
+    clearLayerVideoHandle(TID, 1, 'h-a');
+    expect('handleId' in (layers()[1]!.videoMeta as object)).toBe(false);
+    expect(layers()[1]!.videoMeta!.name, 'the name stays').toBe('a.webm');
   });
 });
 

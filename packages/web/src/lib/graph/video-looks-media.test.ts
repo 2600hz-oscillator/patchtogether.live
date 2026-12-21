@@ -1,6 +1,6 @@
 // MEDIA in looks, against the real store: a look keeps the video file it
-// names alive, a picture swaps with the scene, and the two places that drop a
-// replaced file both ask first.
+// names alive, a picture swaps with the scene, and every place that drops a
+// replaced file asks first.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -20,12 +20,16 @@ import {
   videoLookFileRefs,
 } from './video-looks-store';
 import { imageBytesDigest } from '$lib/ui/media/extras-producers';
+import { setLayerKind, setLayerVideoFile, setLayerVideoSource } from './toybox-layers';
+import { layerVideoWants } from '$lib/ui/media/node-toybox-layer-video-registry';
+import { makeDefaultLayers } from '$lib/video/toybox-content';
 
 const CLIP = 'media-clip';
 const VV = 'media-vv';
 const PB = 'media-pb';
+const TB = 'media-tb';
 const IN_Y = COLUMN_BASELINE_Y + 200;
-const OWN = [CLIP, VV, PB, 'media-clip-2'];
+const OWN = [CLIP, VV, PB, TB, 'media-clip-2'];
 
 type Meta = { name: string; size: number; duration: number; handleId: string };
 const meta = (h: string): Meta => ({ name: `${h}.mp4`, size: 10, duration: 1, handleId: h });
@@ -118,8 +122,8 @@ describe('a saved look keeps its video file', () => {
     expect(mayDropReplacedVideoFile('hA', 'hB')).toBe(false);
   });
 
-  it('BOTH places that drop a replaced file ask the guard, and there is no third', () => {
-    // A structural check, because the two call sites live inside engine-bound
+  it('EVERY place that drops a replaced file asks the guard, and there is no other', () => {
+    // A structural check, because the call sites live inside engine-bound
     // registries that a unit test cannot drive: every `deleteVideoFileHandle(`
     // call outside the file store itself must sit on a line that asks
     // `mayDropReplacedVideoFile` first.
@@ -144,9 +148,71 @@ describe('a saved look keeps its video file', () => {
     walk(root);
     expect(offenders, 'a file delete that does not ask whether a look still needs the file').toEqual([]);
     expect([...new Set(callers)].sort()).toEqual([
+      'ui/media/node-toybox-layer-video.svelte.ts',
       'ui/media/node-varispeed.svelte.ts',
       'ui/media/node-video-source.svelte.ts',
     ]);
+  });
+});
+
+describe('a TOYBOX video layer in a look', () => {
+  beforeEach(() => {
+    ydoc.transact(() => {
+      patch.nodes[TB] = {
+        id: TB, type: 'toybox', domain: 'video', position: { x: 700, y: IN_Y }, params: {},
+        data: { layers: makeDefaultLayers() },
+      } as unknown as ModuleNode;
+    });
+    setLayerKind(TB, 1, 'video');
+  });
+  const wanted = (): (string | null)[] => layerVideoWants(patch.nodes[TB]!.data).map((w) => w.handleId);
+
+  it('scene 1 plays file X on layer 2, scene 2 plays file Y: both are held, and each scene names its own', () => {
+    setLayerVideoFile(TB, 1, 'x.webm', 'tX');
+    saveVideoLook(CLIP, 0);
+    setLayerVideoFile(TB, 1, 'y.webm', 'tY');
+    saveVideoLook(CLIP, 1);
+
+    expect(videoFileHeldByLook('tX')).toBe(true);
+    expect(videoFileHeldByLook('tY')).toBe(true);
+    // A layer's file rides the rack .zip like a VIDEOBOX file does, by its name.
+    expect(videoLookFileRefs().filter((r) => r.nodeId === TB).map((r) => [r.handleId, r.name]).sort()).toEqual([
+      ['tX', 'x.webm'],
+      ['tY', 'y.webm'],
+    ]);
+    // Picking Y replaced X, and a look still wants X: X must not be dropped.
+    expect(mayDropReplacedVideoFile('tX', 'tY')).toBe(false);
+
+    // What the node-owned layer registry reads after each recall — the id it
+    // loads from this browser's store.
+    recallVideoLook(CLIP, 0);
+    expect(wanted()[1]).toBe('tX');
+    recallVideoLook(CLIP, 1);
+    expect(wanted()[1]).toBe('tY');
+    recallVideoLook(CLIP, 0);
+    expect(wanted()[1]).toBe('tX');
+  });
+
+  it('a look taken before the bytes were stored, and one with no file, put the layer back exactly', () => {
+    // A layer that names no stored file (an older rack, or a store that refused
+    // the bytes) …
+    setLayerVideoFile(TB, 1, 'old.webm', null);
+    saveVideoLook(CLIP, 0);
+    setLayerVideoFile(TB, 1, 'y.webm', 'tY');
+    saveVideoLook(CLIP, 1);
+    // … comes back WITHOUT the id the later pick wrote — not a mix of the two.
+    recallVideoLook(CLIP, 0);
+    expect(wanted()[1]).toBeNull();
+    expect((patch.nodes[TB]!.data as { layers: { videoMeta?: { name: string } }[] }).layers[1]!.videoMeta!.name).toBe('old.webm');
+    recallVideoLook(CLIP, 1);
+    expect(wanted()[1]).toBe('tY');
+    // A scene whose look has the layer on the camera wants no stored file.
+    setLayerVideoSource(TB, 1, 'camera');
+    saveVideoLook(CLIP, 2);
+    recallVideoLook(CLIP, 1);
+    expect(wanted()[1]).toBe('tY');
+    recallVideoLook(CLIP, 2);
+    expect(wanted()[1]).toBeNull();
   });
 });
 
