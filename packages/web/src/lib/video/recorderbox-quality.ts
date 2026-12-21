@@ -59,7 +59,8 @@
 //     have to drop the CanvasSource convenience for. VBR + a good codec gets the
 //     bulk of the size-at-quality win without that complexity.
 
-import { canEncodeVideo as mbCanEncodeVideo, type VideoCodec } from 'mediabunny';
+import type { VideoCodec } from 'mediabunny';
+import { loadMediabunny } from './recorderbox-mediabunny';
 
 /** The user-facing quality/size tier. `high` is the DEFAULT — it preserves the
  *  pre-existing ~14 Mbps H.264 behavior exactly (no silent regression). */
@@ -172,6 +173,12 @@ export type CanEncodeVideoFn = (
   opts: { width: number; height: number; bitrate: number },
 ) => Promise<boolean>;
 
+/** The real probe: Mediabunny's canEncodeVideo, loaded on first use (see
+ *  recorderbox-mediabunny.ts). A failed load rejects, which the loop below
+ *  treats like any probe failure. */
+const defaultCanEncodeVideo: CanEncodeVideoFn = async (codec, opts) =>
+  (await loadMediabunny()).canEncodeVideo(codec, opts);
+
 /**
  * Resolve the encode PROFILE for a tier at a given recording resolution.
  *
@@ -190,7 +197,7 @@ export async function pickEncodeProfile(
   quality: RecorderboxQuality,
   width: number,
   height: number,
-  canEncode: CanEncodeVideoFn = mbCanEncodeVideo as unknown as CanEncodeVideoFn,
+  canEncode: CanEncodeVideoFn = defaultCanEncodeVideo,
 ): Promise<EncodeProfile> {
   const tier = TIERS[coerceQuality(quality)];
   const h264Target = Math.round(BASELINE_H264_BITRATE * tier.videoBitrateFactor);

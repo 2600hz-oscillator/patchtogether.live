@@ -12,8 +12,14 @@
 // The `$state` record is the PUBLICATION half. The core pushes a status through
 // `onStatus` on every change; a surface reads `nodeHlsSource.view(id)` and
 // re-renders because that record is reactive. No surface polls.
+//
+// hls.js IS LOADED ON FIRST USE, not imported up front. A static import put the
+// whole library (about 160 KB gzip) in the canvas chunk that every first visit
+// to /rack downloads, for a rack that may never hold a streaming source. The
+// core awaits `player.load()` before its first HLS stream, so `supported()` and
+// `create()` below only ever run once `Hls` is set.
 
-import Hls from 'hls.js';
+import type HlsClass from 'hls.js';
 import type { ModuleNode } from '$lib/graph/types';
 import type { VideoEngine } from '$lib/video/engine';
 import type { PatchEngine } from '$lib/audio/engine';
@@ -33,6 +39,30 @@ import {
 
 /** Reactive published status per node. Written ONLY by the core's `onStatus`. */
 const statuses = $state<Record<string, HlsSourceStatus>>({});
+
+/** The hls.js class once loaded; null until the first HLS stream asks for it. */
+let Hls: typeof HlsClass | null = null;
+let hlsLoading: Promise<void> | null = null;
+
+/** Load hls.js once. A failed load is forgotten so the next stream retries. */
+function loadHls(): Promise<void> {
+  if (Hls) return Promise.resolve();
+  hlsLoading ??= import('hls.js').then(
+    (m) => {
+      Hls = m.default;
+    },
+    (e: unknown) => {
+      hlsLoading = null;
+      throw e;
+    },
+  );
+  return hlsLoading;
+}
+
+function loadedHls(): typeof HlsClass {
+  if (!Hls) throw new Error('hls.js used before player.load() resolved');
+  return Hls;
+}
 
 /** Adapt a `PatchEngine` to the narrow surface the controller needs. Returns
  *  null before the engine has booted, which the core treats as "retry". */
@@ -146,14 +176,16 @@ const registry = createNodeHlsSourceRegistry<HTMLElement>({
     },
   },
   player: {
-    supported: () => Hls.isSupported(),
+    load: loadHls,
+    supported: () => loadedHls().isSupported(),
     create: (nodeId, el, url, handlers) => {
-      const inst = new Hls({ enableWorker: true, lowLatencyMode: false });
+      const HlsCtor = loadedHls();
+      const inst = new HlsCtor({ enableWorker: true, lowLatencyMode: false });
       // `setNodeHls` destroys any PREVIOUS instance for this node, so a channel
       // swap replaces the demuxer instead of leaking a socket and a worker.
       setNodeHls(nodeId, inst);
-      inst.on(Hls.Events.MANIFEST_PARSED, () => handlers.onManifestParsed());
-      inst.on(Hls.Events.ERROR, (_e, d) => {
+      inst.on(HlsCtor.Events.MANIFEST_PARSED, () => handlers.onManifestParsed());
+      inst.on(HlsCtor.Events.ERROR, (_e, d) => {
         // Fatal errors (including COEP/CORS blocks on a misconfigured instance)
         // surface as unavailable; hls.js recovers from non-fatal ones itself.
         if (d?.fatal) handlers.onFatalError();

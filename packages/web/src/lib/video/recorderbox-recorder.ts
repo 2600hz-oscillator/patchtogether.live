@@ -38,6 +38,11 @@
 // This file is import-safe under node/jsdom (the unit tests import it): the
 // Mediabunny pipeline is only constructed inside start(), behind a runtime
 // feature check, and the probe is injectable so tests don't need real codecs.
+//
+// MEDIABUNNY IS LOADED ON FIRST USE (recorderbox-mediabunny.ts). Only its TYPES
+// are imported here. The probes and the start of each chunk load it; the
+// constructors below run after that. A static import put the whole library in
+// the /rack download for every visitor.
 
 import {
   opfsScratchPath,
@@ -57,35 +62,23 @@ import { CfrClock, planCfrEmit, DEFICIT_SLACK_FRAMES } from './recorderbox-cfr';
 import { AudioRingBuffer } from './recorderbox-audio-ring';
 import { chunkFileName } from './recorderbox-chunk-name';
 
-// Mediabunny is a real dependency (MPL-2.0). We import its high-level
-// canvas/audio sources + the fragmented-MP4 output. Type-only where possible
-// so node unit tests that never call start() don't pull the runtime in
-// eagerly — but the value imports are tree-shakeable and side-effect-free.
-import {
+// Mediabunny is a real dependency (MPL-2.0): its high-level canvas/audio
+// sources + the fragmented-MP4 output, the sample-accurate (lossless) audio path
+// (a backpressured AudioSampleSource fed worklet-captured planar f32 chunks
+// through AudioSample.add(), awaited per chunk = no dropped samples → no
+// silence-pad → no click; the MediaStreamAudioTrackSource fallback hard-drops
+// under encoder backpressure), and the remux-to-flat-MP4 pieces used on stop()
+// (read the fragmented OPFS scratch + re-mux it, codec COPY, into a standard
+// moov-based MP4 that NLEs like DaVinci Resolve will import). TYPES ONLY here;
+// the values come from recorderbox-mediabunny.ts once loaded.
+import type {
   Output,
-  Mp4OutputFormat,
-  StreamTarget,
   CanvasSource,
-  MediaStreamAudioTrackSource,
-  // Sample-accurate (lossless) audio path: a backpressured source we feed
-  // worklet-captured planar f32 chunks through AudioSample.add() (awaited per
-  // chunk = no dropped samples → no silence-pad → no click). The fallback
-  // MediaStreamAudioTrackSource (above) hard-drops under encoder backpressure.
   AudioSampleSource,
   AudioSample,
-  canEncodeVideo,
-  canEncodeAudio,
-  // Remux-to-flat-MP4 pieces (delivery step in stop()): read the fragmented OPFS
-  // scratch + re-mux it (codec COPY, no re-encode) into a standard moov-based
-  // MP4 that NLEs like DaVinci Resolve will import. All side-effect-free value
-  // imports, only constructed inside defaultRemuxToFlatMp4 (behind a runtime).
-  Input,
-  BlobSource,
-  Mp4InputFormat,
-  BufferTarget,
-  Conversion,
-  type VideoCodec,
+  VideoCodec,
 } from 'mediabunny';
+import { loadMediabunny, loadedMediabunny, mediabunny } from './recorderbox-mediabunny';
 
 // ── Defaults ──
 // These describe the HIGH tier (the historical default). The card now picks a
@@ -153,7 +146,7 @@ async function defaultCanEncodeVideo(
   // 1) Config support (Mediabunny → VideoEncoder.isConfigSupported).
   let configOk = false;
   try {
-    configOk = await canEncodeVideo(codec, opts);
+    configOk = await (await loadMediabunny()).canEncodeVideo(codec, opts);
   } catch {
     configOk = false;
   }
@@ -249,7 +242,7 @@ export async function probeEncoders(
   deps: ProbeDeps = {},
 ): Promise<EncoderSupport> {
   const cev = deps.canEncodeVideo ?? defaultCanEncodeVideo;
-  const cea = deps.canEncodeAudio ?? canEncodeAudio;
+  const cea = deps.canEncodeAudio ?? defaultCanEncodeAudio;
   const opfsFn = deps.hasOpfs ?? hasOpfs;
   let video = false;
   let audio = false;
@@ -265,6 +258,14 @@ export async function probeEncoders(
   }
   const opfs = !!opfsFn();
   return { video, audio, opfs, canRecord: video };
+}
+
+/** The DEFAULT AAC probe: Mediabunny's canEncodeAudio, loaded on first use. */
+async function defaultCanEncodeAudio(
+  codec: typeof AUDIO_CODEC,
+  opts: { numberOfChannels: number; sampleRate: number; bitrate: number },
+): Promise<boolean> {
+  return (await loadMediabunny()).canEncodeAudio(codec, opts);
 }
 
 /** State a live recorder exposes to the card for its indicator + timer. */
@@ -419,6 +420,7 @@ function defaultMakeAudioSampleSource(encodingConfig: {
   codec: typeof AUDIO_CODEC;
   bitrate: number;
 }): AudioSampleSourceLike {
+  const { AudioSampleSource } = mediabunny();
   return new AudioSampleSource(encodingConfig) as unknown as AudioSampleSourceLike;
 }
 
@@ -593,6 +595,10 @@ export class RecorderboxRecorder {
     when: Date,
     freshAudio = true,
   ): Promise<AudioSampleSourceLike | null> {
+    // Every Mediabunny constructor below needs the library. The card's probe or
+    // profile pick has normally loaded it already, and then this does not await
+    // at all, so the chunk is built in exactly the order it always was.
+    if (!loadedMediabunny()) await loadMediabunny();
     // Each chunk's scratch is a DISTINCT OPFS partial (so recovery can offer them
     // independently). The first chunk keeps the bare path (back-compat with the
     // single-chunk recovery flow); rolled chunks carry a -cNNN segment.
@@ -668,6 +674,7 @@ export class RecorderboxRecorder {
       }
     } else if (this.opts.audioTrack) {
       try {
+        const { MediaStreamAudioTrackSource } = mediabunny();
         const audioSource = new MediaStreamAudioTrackSource(
           this.opts.audioTrack as MediaStreamAudioTrack,
           { codec: AUDIO_CODEC, bitrate: this.opts.audioBitrate ?? DEFAULT_AUDIO_BITRATE },
@@ -749,6 +756,7 @@ export class RecorderboxRecorder {
    *  audio capture path → clicks/pops). Extracted so buildChunkSession can swap in
    *  a fake via makeCanvasSource for the chunk-roll unit tests. */
   private makeRealCanvasSource(): CanvasSourceLike {
+    const { CanvasSource } = mediabunny();
     return new CanvasSource(this.opts.canvas as HTMLCanvasElement, {
       codec: this.opts.videoCodec ?? VIDEO_CODEC,
       bitrate: this.opts.videoBitrate ?? DEFAULT_VIDEO_BITRATE,
@@ -815,6 +823,9 @@ export class RecorderboxRecorder {
     this.chunkAudioFrames += frames;
     // Tap into the rolling overlap window (the next chunk prepends this tail).
     this.audioRing?.pushChunk({ data: init.data, frames });
+    // Loaded by start() in every real recording, so this does not await there.
+    // (Unit tests drive the drain without start(); they take the load here.)
+    const { AudioSample } = loadedMediabunny() ?? (await loadMediabunny());
     const sample = new AudioSample({ ...init, timestamp });
     try {
       await src.add(sample);
@@ -1227,6 +1238,8 @@ async function defaultRemuxToFlatMp4(opfsPath: string): Promise<Uint8Array | nul
   }
   if (!file || file.size === 0) return null;
   try {
+    const { Input, BlobSource, Mp4InputFormat, BufferTarget, Output, Mp4OutputFormat, Conversion } =
+      await loadMediabunny();
     const input = new Input({ source: new BlobSource(file), formats: [new Mp4InputFormat()] });
     const target = new BufferTarget();
     const output = new Output({
@@ -1264,6 +1277,7 @@ function defaultMakeOutput(writer: OpfsWriter): MuxOutputLike {
       await writer.write({ data: chunk.data, position: chunk.position });
     },
   });
+  const { Output, Mp4OutputFormat, StreamTarget } = mediabunny();
   return new Output({
     format: new Mp4OutputFormat({ fastStart: 'fragmented' }),
     target: new StreamTarget(writable as unknown as WritableStream),
