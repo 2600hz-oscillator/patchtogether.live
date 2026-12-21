@@ -4,7 +4,7 @@
 //   * install a tiny in-memory IndexedDB shim (put/get/delete + getAllKeys, the
 //     slice this module touches) to drive the put/get/clear/list round-trip.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   putSlot,
   getSlot,
@@ -97,7 +97,12 @@ function makeFakeIndexedDB() {
   };
 }
 
-const g = globalThis as Record<string, unknown>;
+// indexedDB goes through vi.stubGlobal, and afterEach puts the real value
+// back. Deleting or overwriting it by hand leaks into whatever runs next in the
+// same process.
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 function bytes(seed: number, len = 16): Uint8Array {
   const a = new Uint8Array(len);
@@ -106,7 +111,7 @@ function bytes(seed: number, len = 16): Uint8Array {
 }
 
 describe('preset-slot-store: missing-API fallbacks', () => {
-  beforeEach(() => { delete g.indexedDB; });
+  beforeEach(() => { vi.stubGlobal('indexedDB', undefined); });
 
   it('put/get/clear/list never throw when indexedDB is absent', async () => {
     await expect(putSlot(0, bytes(1))).resolves.toBeUndefined();
@@ -117,8 +122,7 @@ describe('preset-slot-store: missing-API fallbacks', () => {
 });
 
 describe('preset-slot-store: round-trip with the IDB shim', () => {
-  beforeEach(() => { g.indexedDB = makeFakeIndexedDB(); });
-  afterEach(() => { delete g.indexedDB; });
+  beforeEach(() => { vi.stubGlobal('indexedDB', makeFakeIndexedDB()); });
 
   it('stores + reads a slot byte-exactly with label', async () => {
     await putSlot(2, bytes(42, 64), 'show.ptperf.zip');

@@ -144,7 +144,7 @@
     content="patchtogether.live is a collaborative modular synthesizer that runs in your browser. Patch modules, make sound, share a rack."
   />
   <!-- Above-the-fold assets: preload the header band + the logo. -->
-  <link rel="preload" as="image" href="/landing/sun.png" />
+  <link rel="preload" as="image" type="image/webp" href="/landing/sun.webp" />
   <link rel="preload" as="image" href="/landing/logo-256.png" />
 </svelte:head>
 
@@ -286,10 +286,10 @@
     mask-image: repeating-linear-gradient(to right, #000 0 6px, transparent 6px 11px);
   }
   .band-header {
-    background-image: url('/landing/sun.png');
+    background-image: url('/landing/sun.webp');
   }
   .band-footer {
-    background-image: url('/landing/invert.png');
+    background-image: url('/landing/invert.webp');
     height: clamp(72px, 10vw, 120px);
     margin: 14px 0 6px;
   }

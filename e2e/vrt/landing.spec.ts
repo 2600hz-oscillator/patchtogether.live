@@ -7,7 +7,7 @@
 //     MASKED (maskColor magenta) — version churn must never touch the pixel
 //     budget.
 //   - The header / footer orb bands are STATIC CSS-mask slices of committed
-//     PNGs (image-rendering:pixelated, no flicker); we wait for those images to
+//     WebP images (image-rendering:pixelated, no flicker); we wait for them to
 //     decode before capturing.
 //
 // Baselines are authored by LINUX CI — one set, no {platform} segment (see
@@ -30,13 +30,13 @@ async function hideJitterers(page: Page): Promise<void> {
   });
 }
 
-/** Wait until the two orb-band background PNGs have decoded, so the bands are
+/** Wait until the two orb-band background images have decoded, so the bands are
  *  painted (not blank) when we capture. They're referenced by CSS
  *  background-image, so networkidle already fetched them; this decode wait is
  *  belt-and-suspenders against a paint race. */
 async function awaitBandImages(page: Page): Promise<void> {
   await page.evaluate(async () => {
-    const urls = ['/landing/sun.png', '/landing/invert.png'];
+    const urls = ['/landing/sun.webp', '/landing/invert.webp'];
     await Promise.all(
       urls.map((u) => {
         const img = new Image();

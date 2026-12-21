@@ -87,6 +87,22 @@ const expectNode = (p: Peer, id: string) => expect.poll(() => hasNode(p, id), PO
 const openLinks = (p: Peer): Promise<number> =>
   p.page.evaluate(() => (window as unknown as { __provider: { connectedPeers: string[] } }).__provider.connectedPeers.length);
 
+interface LinkView { clientId: number | null; asked: boolean; synced: boolean; answerBytes: number; hears: number[] | null; passedOn: number }
+const transport = (p: Peer): Promise<{ askedEveryone: number; links: LinkView[] }> =>
+  p.page.evaluate(() => (window as unknown as {
+    __provider: { debugSnapshot(): { askedEveryone: number; links: LinkView[] } };
+  }).__provider.debugSnapshot());
+
+const presenceClientId = (p: Peer): Promise<number> =>
+  p.page.evaluate(() => (window as unknown as { __provider: { awareness: { clientID: number } } }).__provider.awareness.clientID);
+
+/** The cursor this tab shows for one remote client, if any. */
+const remoteCursor = (p: Peer, clientId: number): Promise<unknown> =>
+  p.page.evaluate((id) => {
+    const w = window as unknown as { __getRemoteCursors: () => Array<{ clientId: number; cursor?: unknown }> };
+    return w.__getRemoteCursors().find((c) => c.clientId === id)?.cursor ?? null;
+  }, clientId);
+
 /** A fresh shared rack, created the way a person does it: File → Share rack… */
 /** True once this browser's on-disk replica of the room holds a record naming
  *  `needle`. Reads IndexedDB directly — a read transaction sees only committed
@@ -210,6 +226,45 @@ test.describe('@collab shared rack over WebRTC', () => {
       // other observer; a collaborator links to everyone else.
       await expect.poll(() => openLinks(first), POLL).toBe(4);
       await expect.poll(() => openLinks(owner), POLL).toBe(5);
+
+      // Each observer was sent the rack once, by one collaborator, and asked
+      // the other three only after that, with the state vector it brought.
+      // (Negative control, 2026-12-20: asking every link as it opens, as
+      // before, gave two links with a full copy in a local run; every link
+      // that opens before the first answer arrives sends one.)
+      const evidence: Record<string, unknown> = {};
+      for (const [name, o] of [['first', first], ['second', second]] as const) {
+        await expect.poll(async () => (await transport(o)).links.every((l) => l.asked && l.synced), POLL).toBe(true);
+        const t = await transport(o);
+        evidence[name] = { askedEveryone: t.askedEveryone, answerBytes: t.links.map((l) => l.answerBytes) };
+        expect(t.askedEveryone, `${name} never fell back to asking everyone`).toBe(0);
+        const largest = Math.max(...t.links.map((l) => l.answerBytes));
+        expect(t.links.filter((l) => l.answerBytes > largest / 2), `${name}: links that sent the whole rack`).toHaveLength(1);
+      }
+
+      // Presence goes straight from its publisher. With every link up, no
+      // collaborator passes anyone else's cursor on: 20 moves of the owner's
+      // cursor reach both observers with nothing sent second-hand.
+      // (Negative control, 2026-12-20: passing everything on, as before, sends
+      // each of those moves on again from every other collaborator.)
+      const collaborators = peers.slice(0, 4);
+      const publishers = await Promise.all(collaborators.map(presenceClientId));
+      for (const p of collaborators) {
+        await expect.poll(async () => (await transport(p)).links.every((l) =>
+          l.hears !== null && publishers.every((c) => c === l.clientId || l.hears!.includes(c))), POLL).toBe(true);
+      }
+      const passedOn = async (p: Peer) => (await transport(p)).links.reduce((n, l) => n + l.passedOn, 0);
+      const before = await Promise.all(collaborators.map(passedOn));
+      for (let i = 1; i <= 20; i++) {
+        await owner.page.evaluate((n) => (window as unknown as { __setLocalCursor: (x: number, y: number) => boolean }).__setLocalCursor(n, n), i);
+      }
+      for (const o of [first, second]) {
+        await expect.poll(() => remoteCursor(o, publishers[0]), POLL).toEqual({ x: 20, y: 20 });
+      }
+      const after = await Promise.all(collaborators.map(passedOn));
+      evidence.passedOn = { before, after };
+      await test.info().attach('presence-and-sync.json', { body: JSON.stringify(evidence, null, 2), contentType: 'application/json' });
+      expect(after).toEqual(before);
 
       // View-only is enforced by the RECEIVERS. Make the observer's own tab
       // believe it is a collaborator, so it really does transmit — the worst
