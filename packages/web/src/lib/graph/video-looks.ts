@@ -643,8 +643,8 @@ export function collectLookFileRefs(looks: Record<string, unknown> | undefined):
 }
 
 /** Every string value of key `handleId` anywhere inside `value`. This is how
- *  the app finds the local video files a look still needs (Videovarispeed and
- *  Videobox name their file by a `handleId`). PURE. */
+ *  the app finds the local video files a look still needs (Videovarispeed,
+ *  Videobox and each Toybox video layer name their file by a `handleId`). PURE. */
 export function collectHandleIds(value: unknown, into: Set<string> = new Set()): Set<string> {
   if (Array.isArray(value)) {
     for (let i = 0; i < value.length; i++) collectHandleIds(value[i], into);

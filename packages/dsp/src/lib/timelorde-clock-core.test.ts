@@ -661,3 +661,72 @@ describe('SWING: a pulse COUNT is blind to it; the observable is the INTERVAL', 
     expect(a! / b!, 'long : short').toBeCloseTo(5 / 3, 6);
   });
 });
+
+// ── LONG UPTIME: the clock must keep running past 2^31 samples ─────────────
+//
+// The pulse-end table used to be an Int32Array holding ABSOLUTE sample
+// indices. Once sampleCount passed 2^31 (12.43 h at 48 kHz, 13.5 h at
+// 44.1 kHz, 6.2 h at 96 kHz) every stored end wrapped negative, so
+// `end > absSample` was never true again and all 13 jacks stayed low for
+// good. A rack left running overnight lost every clocked module.
+//
+// Rendering 2^31 real samples would take hours, so the test starts the REAL
+// core a few seconds short of the boundary by setting its private sample
+// counter. Nothing else in the core depends on the absolute position, so a
+// core started at offset N must write exactly the same samples as a fresh
+// one. That gives a byte-exact check on all 13 outputs, not just a count.
+describe('TIMELORDE keeps clocking past 2^31 samples (12.43 h at 48 kHz)', () => {
+  const BOUNDARY = 2 ** 31;
+  const LEAD_IN = 2 * SR; // start 2 s before the boundary
+  const SPAN = 12 * SR; // render 12 s: 2 s before, 10 s after
+
+  function renderFrom(
+    startSample: number,
+    p: Record<string, Float32Array>,
+    clock?: Float32Array,
+  ): Float32Array[] {
+    const core = new TimelordeClockCore();
+    (core as unknown as { sampleCount: number }).sampleCount = startSample;
+    const bufs = Array.from({ length: N_OUT }, () => new Float32Array(SPAN));
+    for (let off = 0; off < SPAN; off += 128) {
+      const len = Math.min(128, SPAN - off);
+      core.process(
+        clock ? [[clock.subarray(off, off + len)]] : [],
+        bufs.map((b) => [b.subarray(off, off + len)]),
+        p, SR, () => {},
+      );
+    }
+    return bufs;
+  }
+
+  it('the 1x jack still pulses after the boundary (120 bpm → 20 beats in 10 s)', () => {
+    const outs = renderFrom(BOUNDARY - LEAD_IN, params());
+    const after = outs[OUT_1X]!.subarray(LEAD_IN);
+    // Beats land every 24000 samples; the 10 s after the boundary hold 20.
+    expect(pulseCount(after)).toBe(20);
+  });
+
+  it('every output is sample-identical to a fresh core (internal clock, swing on 2x)', () => {
+    const p = params({ swingAmount: 45, swingSource: SWING_SOURCES.indexOf(OUT_2X) });
+    const fresh = renderFrom(0, p);
+    const late = renderFrom(BOUNDARY - LEAD_IN, p);
+    for (let o = 0; o < N_OUT; o++) {
+      expect(pulseCount(fresh[o]!), `output ${o} has pulses to compare`).toBeGreaterThan(0);
+      expect(Buffer.from(late[o]!.buffer).equals(Buffer.from(fresh[o]!.buffer)), `output ${o}`).toBe(true);
+    }
+  });
+
+  it('every output is sample-identical to a fresh core (external clock at 150 bpm)', () => {
+    const clock = new Float32Array(SPAN);
+    for (let at = 9600; at < SPAN; at += 19200) {
+      for (let s = at; s < Math.min(at + 480, SPAN); s++) clock[s] = 1;
+    }
+    const p = params({ hasExternalClock: 1 });
+    const fresh = renderFrom(0, p, clock);
+    const late = renderFrom(BOUNDARY - LEAD_IN, p, clock);
+    for (let o = 0; o < N_OUT; o++) {
+      expect(Buffer.from(late[o]!.buffer).equals(Buffer.from(fresh[o]!.buffer)), `output ${o}`).toBe(true);
+    }
+    expect(pulseCount(late[OUT_1X]!.subarray(LEAD_IN))).toBeGreaterThan(0);
+  });
+});

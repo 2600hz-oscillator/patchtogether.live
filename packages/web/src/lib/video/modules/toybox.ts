@@ -53,6 +53,7 @@
 import type { VideoModuleDef } from '$lib/video/module-registry';
 import type { VideoNodeHandle, VideoNodeSurface, VideoEngineContext, VideoFrameContext } from '$lib/video/engine';
 import { patch as livePatch } from '$lib/graph/store';
+import { liveEdgeInto } from '$lib/graph/live-graph-index';
 import { getYjsValue } from '@syncedstore/core';
 import type * as Y from 'yjs';
 import {
@@ -1403,15 +1404,11 @@ export const toyboxDef: VideoModuleDef = {
 
     /** The inbound edge driving `portId` (a cable into this TOYBOX node's port),
      *  or undefined when unpatched. Read off the LIVE patch each call (the card
-     *  draws/redraws cables off the same store). */
+     *  draws/redraws cables off the same store). This runs for every cv port on
+     *  every frame, so it asks the live graph index (re-read only when the
+     *  edges change) instead of walking every edge through the proxy. */
     function inboundEdge(portId: string): { sourceType?: string } | undefined {
-      const edges = livePatch.edges;
-      if (!edges) return undefined;
-      for (const id of Object.keys(edges)) {
-        const e = edges[id];
-        if (e && e.target?.nodeId === node.id && e.target?.portId === portId) return e;
-      }
-      return undefined;
+      return liveEdgeInto(node.id, portId);
     }
 
     /** The auto-detected source kind for a port (from the inbound edge's

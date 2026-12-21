@@ -34,8 +34,11 @@ question — record an ambiguous owner reply verbatim and leave the question ope
   registry — never hand-type one and never keep a parallel list.
 - Module registries are glob-derived. Never maintain a parallel population list
   or hand-type a module count; derive it from the registry or generated artifact.
-- Pushes to `main` deploy dev/autotest. Production is shipped nightly from the
-  latest green `main`; verify the live workflow files before any deploy action.
+- Pushes to `main` deploy dev/autotest. Production ships when a push to `main`
+  changes the `version` in `package.json` (`deploy.yml` `deploy-prod`), or by a
+  manual `deploy.yml` dispatch. The nightly `daily-prod-deploy.yml` is disabled
+  in GitHub. Verify the live workflow files and their enabled state
+  (`gh workflow list --all`) before any deploy action.
 
 ## Workflow
 

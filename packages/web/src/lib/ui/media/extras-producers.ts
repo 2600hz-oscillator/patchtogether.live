@@ -410,11 +410,12 @@ const toyboxProducer: ExtrasProducer = {
     'this card and confirmed against toybox.ts renderImageLayer, which paints the ' +
     'idle pattern until `hasImage` — set ONLY inside setLayerImage. ' +
     '⚠ SCOPE, stated: the VIDEO half of this channel (`attachLayerVideo`) is NOT ' +
-    'here and is not a defect. Those bytes are a user-picked LOCAL FILE that no ' +
-    'peer and no reload can reconstruct, and within a session the attach already ' +
-    'survives a card unmount — nothing detaches it (card-media-lifetime.test.ts ' +
-    'forbids `attachLayerVideo(…, null)` in an unmount path and asserts ' +
-    'ToyboxCard clean), and the element itself is node-owned by nodeMedia (#1589).',
+    'here. It has its own node-lifetime owner, node-toybox-layer-video-registry: ' +
+    'a picked file is stored in this browser\'s video file store, its id rides ' +
+    '`layers[i].videoMeta.handleId`, and that registry reloads it after a reload ' +
+    'or a look recall. Nothing detaches it on unmount (card-media-lifetime.test.ts ' +
+    'forbids `attachLayerVideo(…, null)` in an unmount path), and the element ' +
+    'itself is node-owned by nodeMedia (#1589).',
   signature(node) {
     const layers = (node.data as { layers?: unknown } | undefined)?.layers;
     if (!Array.isArray(layers)) return 'none';

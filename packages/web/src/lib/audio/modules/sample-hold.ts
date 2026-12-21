@@ -11,7 +11,7 @@
 // internal BPM" pattern, the same unpatched-input technique SKIFREE uses for
 // its mouse fallback): the worklet can't see the patch topology, only its
 // inputs, so the FACTORY watches the live graph
-// (`isInputPortConnected(Object.values(livePatch.edges), nodeId, 'gate_in')`)
+// (`liveInputConnected(nodeId, 'gate_in')`)
 // and feeds the result into a k-rate `gateConnected` AudioParam (1 = patched →
 // sample & hold; 0 = unpatched → continuous quantizer). A lightweight poll
 // re-checks the edge set so plugging/unplugging the gate flips modes live.
@@ -34,8 +34,7 @@
 
 import type { AudioDomainNodeHandle } from '$lib/audio/engine';
 import type { AudioModuleDef } from '$lib/audio/module-registry';
-import { patch as livePatch } from '$lib/graph/store';
-import { isInputPortConnected } from './transport-helpers';
+import { liveInputConnected } from '$lib/graph/live-graph-index';
 // Pure scale-quantizer math — imported via a RELATIVE path (not the
 // `@patchtogether.live/dsp/src/...` alias) for the same reason cube.ts /
 // bluebox.ts do: worktrees may not symlink the workspace package under
@@ -171,7 +170,7 @@ export const sampleHoldDef: AudioModuleDef = {
 
     // ── Unpatched-gate detection: poll the live graph, push to a k-rate param ──
     function isGateConnected(): boolean {
-      return isInputPortConnected(Object.values(livePatch.edges), nodeId, 'gate_in');
+      return liveInputConnected(nodeId, 'gate_in');
     }
     const gateConnectedParam = params.get('gateConnected')!;
     let lastGateConnected: boolean | null = null;

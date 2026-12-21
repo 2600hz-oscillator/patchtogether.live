@@ -24,7 +24,7 @@ function videoLayer(over: Record<string, unknown> = {}): Record<string, unknown>
 }
 
 describe('layerVideoName — the two spellings reconciled in ONE place', () => {
-  it('reads videoMeta.name (what setLayerVideoName writes)', () => {
+  it('reads videoMeta.name (what setLayerVideoFile writes)', () => {
     expect(layerVideoName(videoLayer({ videoMeta: { name: 'clip.webm' } }))).toBe('clip.webm');
   });
 

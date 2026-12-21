@@ -3,7 +3,7 @@
 // as an AudioWorkletNode.
 
 import { FaustMonoAudioWorkletNode, FaustWasmInstantiator } from '@grame/faustwasm';
-import { guardWorkletNode, type WorkletOwner } from '$lib/audio/worklet-guard';
+import { guardWorkletNode, trackWorkletRelease, type WorkletOwner } from '$lib/audio/worklet-guard';
 
 export interface FaustModuleArtifact {
   /** DSP module name — matches the build output stem and the Faust processor name. */
@@ -70,5 +70,10 @@ export async function instantiateFaustModule(
   // console line; see worklet-guard.ts for why silence is the failure mode
   // being defended against.
   guardWorkletNode(node as unknown as AudioWorkletNode, artifact.name, owner);
+  // When the module is removed, let the processor go. Faust's own protocol
+  // does it: destroy() posts { type: 'destroy' }, the Faust processor marks
+  // its DSP destroyed and process() returns false from then on (see
+  // worklet-guard.ts `releaseOwnedWorklets`).
+  trackWorkletRelease(owner, node as unknown as AudioWorkletNode, () => node.destroy());
   return node as unknown as AudioWorkletNode;
 }

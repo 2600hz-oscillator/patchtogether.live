@@ -67,14 +67,11 @@
 
 <h2>Persistence</h2>
 <p>
-  Neon Postgres, one project, three branches (<code>production</code> / <code>autotest</code> /
-  <code>dev</code>). The web tier on Cloudflare Workers can only reach Postgres through Neon's
-  HTTP <code>neon</code> template tag (<code>pg</code> sockets and the WebSocket
-  <code>Pool</code> both fail in Workers — see <a href="/docs/deploy">deploy notes</a>).
-  Hocuspocus on Fly runs Node and uses standard <code>pg.Pool</code> over TCP. Rackspace
-  metadata, owner, member list, and Yjs snapshots all live in Postgres. PICTUREBOX images and
-  DX7 user banks ride inside the Yjs snapshot — see
-  <a href="/docs/rackspace-persistence">rackspace persistence</a>.
+  No server keeps a copy of a rack. Your browser stores each rack you work on (in IndexedDB) and
+  saves every change as you make it, so a reload brings the rack straight back. In a shared rack,
+  each person's browser keeps its own copy. File → Save performance writes the whole rack to a
+  <code>.ptperf.zip</code> file you can keep or send. PICTUREBOX images and DX7 user banks are
+  part of the rack itself — see <a href="/docs/rackspace-persistence">rackspace persistence</a>.
 </p>
 
 <h2>Deploy topology</h2>
@@ -83,21 +80,22 @@
 </p>
 <ul>
   <li>
-    <strong>prod</strong> — <code>patchtogether.live</code>. Gated on a
-    <code>package.json:.version</code> bump in a merge commit.
+    <strong>prod</strong> — <code>patchtogether.live</code>. Ships when a merge to
+    <code>main</code> changes the version in <code>package.json</code>.
   </li>
   <li>
     <strong>autotest</strong> — <code>autotest.patchtogether.live</code>. Auto-deploys on every
     push to <code>main</code>. Beta-gated (basic-auth <code>beta:robotsonly</code>).
   </li>
   <li>
-    <strong>dev</strong> — <code>dev.patchtogether.live</code>. Same as autotest, separate
-    Hocuspocus and Neon branch. Beta-gated (<code>beta:2600hz</code>).
+    <strong>dev</strong> — <code>dev.patchtogether.live</code>. Same as autotest, with its own
+    Pages project and rendezvous Worker. Beta-gated (<code>beta:2600hz</code>).
   </li>
 </ul>
 <p>
-  Each tier maps to its own Cloudflare Pages project, Fly Hocuspocus app, and Neon Postgres
-  branch. See <a href="/docs/deploy">deploy</a> for the full topology.
+  Each tier has its own Cloudflare Pages project and its own rendezvous Worker, which introduces
+  the browsers in a shared rack to each other. See <a href="/docs/deploy">deploy</a> for the
+  full topology.
 </p>
 
 <h2>What to read next</h2>
@@ -118,5 +116,5 @@
     where patches + assets live, what Save/Load do, what auto-saves.
   </li>
   <li><a href="/docs/testing">Testing</a> — unit / ART / E2E layers + port-surface consistency gates.</li>
-  <li><a href="/docs/deploy">Deploy + ops</a> — the 3-tier flow, Workers↔Postgres caveats.</li>
+  <li><a href="/docs/deploy">Deploy + ops</a> — the 3 tiers and what ships to each one when.</li>
 </ul>
