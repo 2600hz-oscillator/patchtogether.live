@@ -1,6 +1,6 @@
 {
   "_comment": "Per-spec-file cost in SECONDS of test execution (CPU time, summed across a file's tests). Regenerate with `flox activate -- task e2e:timings:accept -- <ci-run-id>` (scripts/e2e-timings-accept.mjs) and REVIEW THE DIFF. Costs only — contention classes are derived at plan time by scripts/e2e-contention-scan.mjs and are deliberately NOT committed here (#1600).",
-  "_source": "blob-report artifacts of ci.yml run 50586068855 (2770 tests, 453 files, 24478 CPU-s); the 9 DOOM rows are NOT from that run: they are kept as measured in run 37047514669, because DOOM is excluded by name from broad sweeps (AGENTS.md boundary 1); clipplayer-video-looks.spec.ts and clipplayer-video-looks-picture.spec.ts are NOT from that run: they were added by hand from run 50633220156 (shards 2 and 11), before their first accept; scene-looks-toybox-layer-videos.spec.ts is NOT from that run: it was added by hand from run 50709220781 (shard 3), before its first accept",
+  "_source": "blob-report artifacts of ci.yml run 50586068855 (2770 tests, 453 files, 24478 CPU-s); the 9 DOOM rows are NOT from that run: they are kept as measured in run 37047514669, because DOOM is excluded by name from broad sweeps (AGENTS.md boundary 1); clipplayer-video-looks.spec.ts and clipplayer-video-looks-picture.spec.ts are NOT from that run: they were added by hand from run 50633220156 (shards 2 and 11), before their first accept; worklet-dispose-memory.spec.ts is NOT from that run: it was added by hand from run 50707973942, before its first accept; scene-looks-toybox-layer-videos.spec.ts is NOT from that run: it was added by hand from run 50709220781 (shard 3), before its first accept",
   "files": {
     "4plexer.spec.ts": 16.2,
     "acidwarp-face-screen.spec.ts": 51.7,
@@ -457,6 +457,7 @@
     "workflow-surfaces.spec.ts": 15.7,
     "workflow-video-zone-defaults.spec.ts": 16.6,
     "workflow-viewport-nav.spec.ts": 12.6,
+    "worklet-dispose-memory.spec.ts": 3,
     "xy-pad-cell.spec.ts": 4.9
   }
 }

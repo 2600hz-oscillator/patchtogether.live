@@ -8,8 +8,8 @@ thanks to DSP-artifact deduplication.
 | Workflow | File | Trigger | Purpose |
 | --- | --- | --- | --- |
 | **CI** | `ci.yml` | push to `main`/`first-mvp`, every PR, `workflow_dispatch` | PR-gate suite: typecheck, unit, ART, E2E, build, VRT |
-| **Deploy** | `deploy.yml` | push to main, PR, `workflow_dispatch` | Web (CF Pages) + rendezvous Worker; main deploys dev/autotest, manual/version bumps can ship prod |
-| **Daily prod** | `daily-prod-deploy.yml` | nightly cron, `workflow_dispatch` | deploy the latest fully-green main SHA to production |
+| **Deploy** | `deploy.yml` | push to main, PR, `workflow_dispatch` | Web (CF Pages) + rendezvous Worker; main deploys dev/autotest; a version bump or a manual dispatch ships prod (the only prod path today) |
+| **Daily prod** | `daily-prod-deploy.yml` | **disabled in GitHub** (was: nightly cron, `workflow_dispatch`) | was: deploy the latest fully-green main SHA to production. Ships nothing while disabled |
 | **VRT update** | `vrt-update.yml` | `workflow_dispatch` | author the single Linux VRT baseline set |
 | **Live smoke** | `live-smoke-alert.yml` | cron (~10 min), `workflow_dispatch` | probe dev web + relay; open GH issue on sustained unhealth |
 | **Flake check 3×** | `flake-check-3x.yml` | `workflow_dispatch` | run ONE test 3× with `retries=0` to prove stability |
@@ -64,11 +64,12 @@ ruleset.
 **Informational (NOT gating)** lanes — there is now exactly ONE:
 
 - `collab` (@collab multi-context) — un-gated pending flake-purge proof. It
-  survives on a CLOCK: `daily-prod-deploy.yml` fires at 04:00 UTC and
-  `collab-nightly.yml` at 09:00 UTC, so the nightly multiplayer backstop runs
-  five hours AFTER prod has already shipped. Without this job a multiplayer
-  regression reaches production before any multiplayer lane runs. 417-500 s
-  against a 40-min cap.
+  was kept on a CLOCK argument: `daily-prod-deploy.yml` fired at 04:00 UTC and
+  `collab-nightly.yml` at 09:00 UTC, so the nightly multiplayer backstop ran
+  five hours AFTER prod had already shipped. Both workflows are now disabled in
+  GitHub and prod ships on a version bump, so the nightly backstop does not run
+  at all and this job is the one `@collab` lane left. 417-500 s against a
+  40-min cap.
 
 ### The informational tier was CLOSED on 2026-08-17
 
