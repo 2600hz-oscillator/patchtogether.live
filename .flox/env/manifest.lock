@@ -5,39 +5,48 @@
     "install": {
       "alsa-lib": {
         "pkg-path": "alsa-lib",
+        "pkg-group": "tools",
         "systems": [
           "x86_64-linux",
           "aarch64-linux"
         ]
       },
       "emscripten": {
-        "pkg-path": "emscripten"
+        "pkg-path": "emscripten",
+        "version": "5.0.6"
       },
       "esbuild": {
-        "pkg-path": "esbuild"
+        "pkg-path": "esbuild",
+        "pkg-group": "tools"
       },
       "faust2": {
         "pkg-path": "faust2",
         "version": "2.85.5"
       },
       "flyctl": {
-        "pkg-path": "flyctl"
+        "pkg-path": "flyctl",
+        "pkg-group": "flyctl"
       },
       "gh": {
-        "pkg-path": "gh"
+        "pkg-path": "gh",
+        "pkg-group": "tools"
       },
       "git-lfs": {
-        "pkg-path": "git-lfs"
+        "pkg-path": "git-lfs",
+        "pkg-group": "tools"
       },
       "go-task": {
-        "pkg-path": "go-task"
+        "pkg-path": "go-task",
+        "pkg-group": "tools"
       },
       "nodejs_22": {
         "pkg-path": "nodejs_22",
-        "version": "22.22.2"
+        "pkg-group": "tools",
+        "version": "22.24.0"
       },
       "postgresql": {
-        "pkg-path": "postgresql"
+        "pkg-path": "postgresql",
+        "pkg-group": "tools"
       }
     },
     "vars": {
@@ -52,7 +61,6 @@
     "options": {
       "systems": [
         "aarch64-darwin",
-        "x86_64-darwin",
         "aarch64-linux",
         "x86_64-linux"
       ]
@@ -60,69 +68,736 @@
   },
   "packages": [
     {
-      "attr_path": "alsa-lib",
+      "attr_path": "flyctl",
       "broken": false,
-      "derivation": "/nix/store/0js6zpl8vdjbh0fxiin9hsplh6p269dg-alsa-lib-1.2.15.3.drv",
-      "description": "ALSA, the Advanced Linux Sound Architecture libraries",
-      "install_id": "alsa-lib",
-      "license": "LGPL-2.1-or-later",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "alsa-lib-1.2.15.3",
-      "pname": "alsa-lib",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T08:43:44.090033Z",
+      "derivation": "/nix/store/gaklzf25mqad9n7sh6s37zp1jc0vr9dm-flyctl-0.5.19.drv",
+      "description": "Command line tools for fly.io services",
+      "install_id": "flyctl",
+      "license": "Apache-2.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "name": "flyctl-0.5.19",
+      "pname": "flyctl",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev_count": 1139489,
+      "rev_date": "2026-12-09T18:26:48Z",
+      "scrape_date": "2026-12-12T05:50:39.286643Z",
       "stabilities": [
-        "unstable",
-        "staging"
+        "unstable"
       ],
       "unfree": false,
-      "version": "1.2.15.3",
+      "version": "0.5.19",
       "outputs_to_install": [
-        "out",
-        "out",
         "out"
       ],
       "outputs": {
-        "dev": "/nix/store/p0xjg45jrf7c1vk0m7z4j4za8qlwkbgl-alsa-lib-1.2.15.3-dev",
-        "out": "/nix/store/66gjb7hxqw8x6lpg9w52w4z2hr3vwijw-alsa-lib-1.2.15.3"
+        "out": "/nix/store/10jx6za61ch664zi13nyhyshsv2q7d3z-flyctl-0.5.19"
+      },
+      "system": "aarch64-darwin",
+      "group": "flyctl",
+      "priority": 5
+    },
+    {
+      "attr_path": "flyctl",
+      "broken": false,
+      "derivation": "/nix/store/5bcyv05v93isb4k0cjaarnkfdxyhgdhj-flyctl-0.5.19.drv",
+      "description": "Command line tools for fly.io services",
+      "install_id": "flyctl",
+      "license": "Apache-2.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "name": "flyctl-0.5.19",
+      "pname": "flyctl",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev_count": 1139489,
+      "rev_date": "2026-12-09T18:26:48Z",
+      "scrape_date": "2026-12-12T06:18:08.675679Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.5.19",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/npw5fkdqswg0qj5pss5gjnajx19h7dk2-flyctl-0.5.19"
       },
       "system": "aarch64-linux",
-      "group": "toplevel",
+      "group": "flyctl",
+      "priority": 5
+    },
+    {
+      "attr_path": "flyctl",
+      "broken": false,
+      "derivation": "/nix/store/dkkrb9a3p5i9mcnnv8hdqf24q470smgr-flyctl-0.5.19.drv",
+      "description": "Command line tools for fly.io services",
+      "install_id": "flyctl",
+      "license": "Apache-2.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "name": "flyctl-0.5.19",
+      "pname": "flyctl",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev_count": 1139489,
+      "rev_date": "2026-12-09T18:26:48Z",
+      "scrape_date": "2026-12-12T06:48:24.045425Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.5.19",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/5mrzxlrchn1g4ja5lh6qj9yzlqaglc2s-flyctl-0.5.19"
+      },
+      "system": "x86_64-linux",
+      "group": "flyctl",
       "priority": 5
     },
     {
       "attr_path": "alsa-lib",
       "broken": false,
-      "derivation": "/nix/store/sqr2xmhlc46cn1s7w1c4qs2vl5kqk1q7-alsa-lib-1.2.15.3.drv",
+      "derivation": "/nix/store/jkxiadb8xf60ld07p7gyq79fh19jsrwl-alsa-lib-1.2.16.1.drv",
       "description": "ALSA, the Advanced Linux Sound Architecture libraries",
       "install_id": "alsa-lib",
       "license": "LGPL-2.1-or-later",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "alsa-lib-1.2.15.3",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "alsa-lib-1.2.16.1",
       "pname": "alsa-lib",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T09:52:22.737817Z",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.790231Z",
       "stabilities": [
-        "unstable",
-        "staging"
+        "staging",
+        "unstable"
       ],
       "unfree": false,
-      "version": "1.2.15.3",
+      "version": "1.2.16.1",
       "outputs_to_install": [
         "out",
         "out",
         "out"
       ],
       "outputs": {
-        "dev": "/nix/store/arai359zvs0pg7p2gsrq4wlik2kxcq9h-alsa-lib-1.2.15.3-dev",
-        "out": "/nix/store/3innqpmxwvmr2vc8h51g47aqdl6zj2b4-alsa-lib-1.2.15.3"
+        "dev": "/nix/store/g29jlskn0d69wadw7292hv4lk17gww5a-alsa-lib-1.2.16.1-dev",
+        "out": "/nix/store/5d4fzlszm4jkdrnv1ygwm9rmv3grjmnz-alsa-lib-1.2.16.1"
+      },
+      "system": "aarch64-linux",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "alsa-lib",
+      "broken": false,
+      "derivation": "/nix/store/rxidfdpdfs79iydxp2ir61m8hc36nqkd-alsa-lib-1.2.16.1.drv",
+      "description": "ALSA, the Advanced Linux Sound Architecture libraries",
+      "install_id": "alsa-lib",
+      "license": "LGPL-2.1-or-later",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "alsa-lib-1.2.16.1",
+      "pname": "alsa-lib",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:57:00.546283Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "1.2.16.1",
+      "outputs_to_install": [
+        "out",
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "dev": "/nix/store/vax1ar5fmfs73l9lzjhb6bag55s7h86c-alsa-lib-1.2.16.1-dev",
+        "out": "/nix/store/89a5j79xssw5pnj474fxm5rxjznlhzmr-alsa-lib-1.2.16.1"
       },
       "system": "x86_64-linux",
-      "group": "toplevel",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "esbuild",
+      "broken": false,
+      "derivation": "/nix/store/c269dc9cgdll5lf2zqc5zphp6h6gg8cr-esbuild-0.27.2.drv",
+      "description": "Extremely fast JavaScript bundler",
+      "install_id": "esbuild",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "esbuild-0.27.2",
+      "pname": "esbuild",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T05:53:25.642792Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.27.2",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/lglwr494iqqpkm2fkm2yjqkgj1vfd32x-esbuild-0.27.2"
+      },
+      "system": "aarch64-darwin",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "esbuild",
+      "broken": false,
+      "derivation": "/nix/store/p3gpafjms83sdljgdha6wwizn8vagbwi-esbuild-0.27.2.drv",
+      "description": "Extremely fast JavaScript bundler",
+      "install_id": "esbuild",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "esbuild-0.27.2",
+      "pname": "esbuild",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.819891Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.27.2",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/w9bfy2bn1mlaf4i931q5m63yw0kvwr6s-esbuild-0.27.2"
+      },
+      "system": "aarch64-linux",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "esbuild",
+      "broken": false,
+      "derivation": "/nix/store/hqi4x8jqglb53ibv5f2gacsn15yqym18-esbuild-0.27.2.drv",
+      "description": "Extremely fast JavaScript bundler",
+      "install_id": "esbuild",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "esbuild-0.27.2",
+      "pname": "esbuild",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:57:00.579179Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.27.2",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/9p2wbx51shwmbr0vw61ipnmzh3x9yc00-esbuild-0.27.2"
+      },
+      "system": "x86_64-linux",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "gh",
+      "broken": false,
+      "derivation": "/nix/store/hi5ka9xm7g16aqr2fkjsibls0fbasjss-gh-2.107.0.drv",
+      "description": "GitHub CLI tool",
+      "install_id": "gh",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "gh-2.107.0",
+      "pname": "gh",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T05:53:25.647402Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "2.107.0",
+      "outputs_to_install": [
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/kdrgqc02b1bflnkaq8xij9gx4abj222b-gh-2.107.0"
+      },
+      "system": "aarch64-darwin",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "gh",
+      "broken": false,
+      "derivation": "/nix/store/hb6ws2wjb2b6bmi1ra6d70h5xajn9na1-gh-2.107.0.drv",
+      "description": "GitHub CLI tool",
+      "install_id": "gh",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "gh-2.107.0",
+      "pname": "gh",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.826226Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "2.107.0",
+      "outputs_to_install": [
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "debug": "/nix/store/661gw4gmi8rm3m73ilxkl12ma6ldk30n-gh-2.107.0-debug",
+        "out": "/nix/store/h4lyqq2mh6fi2kx29py0ip37x1q0gx4d-gh-2.107.0"
+      },
+      "system": "aarch64-linux",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "gh",
+      "broken": false,
+      "derivation": "/nix/store/46l1i0lfs723kj0xmw617bqbx63x1qdq-gh-2.107.0.drv",
+      "description": "GitHub CLI tool",
+      "install_id": "gh",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "gh-2.107.0",
+      "pname": "gh",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:57:00.585955Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "2.107.0",
+      "outputs_to_install": [
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "debug": "/nix/store/d5nmsxrq655m5mncg0if2j7k02i86kp4-gh-2.107.0-debug",
+        "out": "/nix/store/mw4jljp35mvnad71xrr9s7n9rq68x2bz-gh-2.107.0"
+      },
+      "system": "x86_64-linux",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "git-lfs",
+      "broken": false,
+      "derivation": "/nix/store/3bhmsbhjd19wl9ajr3lgpqgl4nq2ykz0-git-lfs-3.8.1.drv",
+      "description": "Git extension for versioning large files",
+      "install_id": "git-lfs",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "git-lfs-3.8.1",
+      "pname": "git-lfs",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T05:53:25.648046Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "3.8.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/4cm3g5szc3i6gwir40f52r3dwprj6hmj-git-lfs-3.8.1"
+      },
+      "system": "aarch64-darwin",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "git-lfs",
+      "broken": false,
+      "derivation": "/nix/store/dxa9pdfqf6kv204zgkx6zlzd5za9x3b5-git-lfs-3.8.1.drv",
+      "description": "Git extension for versioning large files",
+      "install_id": "git-lfs",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "git-lfs-3.8.1",
+      "pname": "git-lfs",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.827075Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "3.8.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/dhilqspmjds6061s0xfx44fzdnmp8mwj-git-lfs-3.8.1"
+      },
+      "system": "aarch64-linux",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "git-lfs",
+      "broken": false,
+      "derivation": "/nix/store/3i6ggd7di5wwraaq7dmrh26gc2ngx8v3-git-lfs-3.8.1.drv",
+      "description": "Git extension for versioning large files",
+      "install_id": "git-lfs",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "git-lfs-3.8.1",
+      "pname": "git-lfs",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:57:00.586685Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "3.8.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/dl04s07f2j8fmibjpnl6yfv57mryqc9r-git-lfs-3.8.1"
+      },
+      "system": "x86_64-linux",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "go-task",
+      "broken": false,
+      "derivation": "/nix/store/2qyggdi38vg6fw9fpyp9fanj8xk5lm88-go-task-3.53.1.drv",
+      "description": "Task runner / simpler Make alternative written in Go",
+      "install_id": "go-task",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "go-task-3.53.1",
+      "pname": "go-task",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T05:53:25.672832Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "3.53.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/qb21rklsjswbjsy4w3n49pi1sbqpw16f-go-task-3.53.1"
+      },
+      "system": "aarch64-darwin",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "go-task",
+      "broken": false,
+      "derivation": "/nix/store/009hav7bd13a7pmcpbskpnd4g57r0kf3-go-task-3.53.1.drv",
+      "description": "Task runner / simpler Make alternative written in Go",
+      "install_id": "go-task",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "go-task-3.53.1",
+      "pname": "go-task",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.837577Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "3.53.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/glwr4zglanvrqkbc9jdw3vfzm44x5qkz-go-task-3.53.1"
+      },
+      "system": "aarch64-linux",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "go-task",
+      "broken": false,
+      "derivation": "/nix/store/q828y36caj4g87asp9g2fzjkaai62k69-go-task-3.53.1.drv",
+      "description": "Task runner / simpler Make alternative written in Go",
+      "install_id": "go-task",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "go-task-3.53.1",
+      "pname": "go-task",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:57:00.594850Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "3.53.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/cj27fdkwd2hl3jyh4pvvi9487wg8w9qy-go-task-3.53.1"
+      },
+      "system": "x86_64-linux",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "nodejs_22",
+      "broken": false,
+      "derivation": "/nix/store/1vn1dg3nqvayr178zafx9a9vx43m03w1-nodejs-22.24.0.drv",
+      "description": "Event-driven I/O framework for the V8 JavaScript engine",
+      "install_id": "nodejs_22",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "nodejs-22.24.0",
+      "pname": "nodejs_22",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T05:53:25.789446Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "22.24.0",
+      "outputs_to_install": [
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/nvaby4p7hh5ij311hgr0nd8fb5d2a82r-nodejs-22.24.0"
+      },
+      "system": "aarch64-darwin",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "nodejs_22",
+      "broken": false,
+      "derivation": "/nix/store/q7yam21lgp2xs57x6mmi1v540l173985-nodejs-22.24.0.drv",
+      "description": "Event-driven I/O framework for the V8 JavaScript engine",
+      "install_id": "nodejs_22",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "nodejs-22.24.0",
+      "pname": "nodejs_22",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.953192Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "22.24.0",
+      "outputs_to_install": [
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/d30lddlkggwxj56n2k5yggi8q1zpl0v7-nodejs-22.24.0"
+      },
+      "system": "aarch64-linux",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "nodejs_22",
+      "broken": false,
+      "derivation": "/nix/store/jc08zalsvffkjbixnf7p3c7afw11kn3f-nodejs-22.24.0.drv",
+      "description": "Event-driven I/O framework for the V8 JavaScript engine",
+      "install_id": "nodejs_22",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "nodejs-22.24.0",
+      "pname": "nodejs_22",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:57:00.719043Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "22.24.0",
+      "outputs_to_install": [
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/g6sw5j5mggzyrfay7r8xd8i2wkkmkw35-nodejs-22.24.0"
+      },
+      "system": "x86_64-linux",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "postgresql",
+      "broken": false,
+      "derivation": "/nix/store/gv8s2640c6gaj3m84l4b292z7l10mp82-postgresql-18.7.drv",
+      "description": "Powerful, open source object-relational database system",
+      "install_id": "postgresql",
+      "license": "PostgreSQL",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "postgresql-18.7",
+      "pname": "postgresql",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T05:53:25.828168Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "18.7",
+      "outputs_to_install": [
+        "man",
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "dev": "/nix/store/hj1r3nyckqg65f5h348m3sd72rpz4g1n-postgresql-18.7-dev",
+        "doc": "/nix/store/k9l61lfikq3a8634lb3niqva3hkfzd1p-postgresql-18.7-doc",
+        "jit": "/nix/store/gv7ca3p99cz1f5f6l9d1ga068ybdd5m6-postgresql-18.7-jit",
+        "lib": "/nix/store/gvp4551gwjc6mixr16f1s2fas7w532ss-postgresql-18.7-lib",
+        "man": "/nix/store/j8zgi6lv3ilwm8ly1vqk78wcl137dgcy-postgresql-18.7-man",
+        "out": "/nix/store/mcdcsl87xrwj6hdvqb1fgrzhaan1vh40-postgresql-18.7",
+        "plperl": "/nix/store/b6l3kzrbvvawj56rbi230q4ihzpgjy36-postgresql-18.7-plperl",
+        "plpython3": "/nix/store/s3z891yxl6xq2xldfgf5hmj7s6z2nffb-postgresql-18.7-plpython3",
+        "pltcl": "/nix/store/7f9dq4wq9hvd0fcl5gnarcxwpjimlrsh-postgresql-18.7-pltcl"
+      },
+      "system": "aarch64-darwin",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "postgresql",
+      "broken": false,
+      "derivation": "/nix/store/1mix31v9svqhzghs1q377a33nvbmyxp6-postgresql-18.7.drv",
+      "description": "Powerful, open source object-relational database system",
+      "install_id": "postgresql",
+      "license": "PostgreSQL",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "postgresql-18.7",
+      "pname": "postgresql",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.988501Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "18.7",
+      "outputs_to_install": [
+        "man",
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "debug": "/nix/store/qhw7i1pk3mr4j86md8ij4h4vq3fv4pmq-postgresql-18.7-debug",
+        "dev": "/nix/store/j4x8y1l1w4px6zzf8n00bwq9dqbyi9fg-postgresql-18.7-dev",
+        "doc": "/nix/store/yk1dvys2cfb4yvj7kfy34jrg4dvcf8h2-postgresql-18.7-doc",
+        "jit": "/nix/store/mc04y5g8hfc6g41r6s1j7g8g1plmgasb-postgresql-18.7-jit",
+        "lib": "/nix/store/bsn111jhdp3afiljbq6g1mqaz6r1vf60-postgresql-18.7-lib",
+        "man": "/nix/store/8px7aksql3qwaz8dgd3ik465z522923z-postgresql-18.7-man",
+        "out": "/nix/store/irc9nhmmb3m5axnl6ifyg2bah29dgdad-postgresql-18.7",
+        "plperl": "/nix/store/mdvkn25mp0piqw08wx87mvx5vg7sh623-postgresql-18.7-plperl",
+        "plpython3": "/nix/store/7xvx9hyzydc50maxrwwpwcinn6af9p9g-postgresql-18.7-plpython3",
+        "pltcl": "/nix/store/ylb9sk0qwz04gqx3c1pgca0njhv76kbw-postgresql-18.7-pltcl"
+      },
+      "system": "aarch64-linux",
+      "group": "tools",
+      "priority": 5
+    },
+    {
+      "attr_path": "postgresql",
+      "broken": false,
+      "derivation": "/nix/store/10lnh8hkm43052437hc7azvmm3zkdyjj-postgresql-18.7.drv",
+      "description": "Powerful, open source object-relational database system",
+      "install_id": "postgresql",
+      "license": "PostgreSQL",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "postgresql-18.7",
+      "pname": "postgresql",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:57:00.755851Z",
+      "stabilities": [
+        "staging",
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "18.7",
+      "outputs_to_install": [
+        "man",
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "debug": "/nix/store/mdq5iw7gga6yl49f00q0dgdljpqris86-postgresql-18.7-debug",
+        "dev": "/nix/store/frgy2ryb9c818jfdgi4syqxrw91k0xm5-postgresql-18.7-dev",
+        "doc": "/nix/store/499b45xps11l04syg95hs93h8iy11nig-postgresql-18.7-doc",
+        "jit": "/nix/store/8nx5dnmr2wahsrz8cskhmc5mz5wqkm9l-postgresql-18.7-jit",
+        "lib": "/nix/store/qwwfx4s7sxi9nf3l56ajjg33hfpwk5gk-postgresql-18.7-lib",
+        "man": "/nix/store/qq7l54rhsgv6nfap479jxnyjmf1jm4la-postgresql-18.7-man",
+        "out": "/nix/store/w2n1ajhc14rwazwabp5v6jhlbmpxgals-postgresql-18.7",
+        "plperl": "/nix/store/8rakpilfbvy7dkldb48a8rvsslammf24-postgresql-18.7-plperl",
+        "plpython3": "/nix/store/s8s1ppjk0674vhcmp2z2v60ylhm0hh15-postgresql-18.7-plpython3",
+        "pltcl": "/nix/store/27bmwr25a83vshaj1fk2k0h1ynbdn0xm-postgresql-18.7-pltcl"
+      },
+      "system": "x86_64-linux",
+      "group": "tools",
       "priority": 5
     },
     {
@@ -140,8 +815,8 @@
       "rev_date": "2026-05-05T04:14:16Z",
       "scrape_date": "2026-05-06T08:07:16.121731Z",
       "stabilities": [
-        "unstable",
-        "staging"
+        "staging",
+        "unstable"
       ],
       "unfree": false,
       "version": "5.0.6",
@@ -170,8 +845,8 @@
       "rev_date": "2026-05-05T04:14:16Z",
       "scrape_date": "2026-05-06T08:43:45.350777Z",
       "stabilities": [
-        "unstable",
-        "staging"
+        "staging",
+        "unstable"
       ],
       "unfree": false,
       "version": "5.0.6",
@@ -182,36 +857,6 @@
         "out": "/nix/store/217bbj6cdkj5b5np40pma9y40g0izhm9-emscripten-5.0.6"
       },
       "system": "aarch64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "emscripten",
-      "broken": false,
-      "derivation": "/nix/store/g4aygzzkji5z0q3flw5nphh416dp74xk-emscripten-5.0.6.drv",
-      "description": "LLVM-to-JavaScript Compiler",
-      "install_id": "emscripten",
-      "license": "NCSA",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "emscripten-5.0.6",
-      "pname": "emscripten",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T09:16:10.044146Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "5.0.6",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/cw7c933k3b15hd68nx1ay6grp8ciia36-emscripten-5.0.6"
-      },
-      "system": "x86_64-darwin",
       "group": "toplevel",
       "priority": 5
     },
@@ -230,8 +875,8 @@
       "rev_date": "2026-05-05T04:14:16Z",
       "scrape_date": "2026-05-06T09:52:24.129551Z",
       "stabilities": [
-        "unstable",
-        "staging"
+        "staging",
+        "unstable"
       ],
       "unfree": false,
       "version": "5.0.6",
@@ -240,126 +885,6 @@
       ],
       "outputs": {
         "out": "/nix/store/fszv4kq85ywrpq6dy2wydl1ggkbc6sjp-emscripten-5.0.6"
-      },
-      "system": "x86_64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "esbuild",
-      "broken": false,
-      "derivation": "/nix/store/1jn6qp5wrrw1yvf5i4xbw53kimbay5q5-esbuild-0.27.2.drv",
-      "description": "Extremely fast JavaScript bundler",
-      "install_id": "esbuild",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "esbuild-0.27.2",
-      "pname": "esbuild",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T08:07:16.146949Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "0.27.2",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/ldy15sjgdw3y55jz8ic6ldwcf3ninr6i-esbuild-0.27.2"
-      },
-      "system": "aarch64-darwin",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "esbuild",
-      "broken": false,
-      "derivation": "/nix/store/dcykfk05qs62alvs79wkpfc0p4di3kgh-esbuild-0.27.2.drv",
-      "description": "Extremely fast JavaScript bundler",
-      "install_id": "esbuild",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "esbuild-0.27.2",
-      "pname": "esbuild",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T08:43:45.394498Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "0.27.2",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/rfbpzr45cl0f4ph93h69jxwcc94j696r-esbuild-0.27.2"
-      },
-      "system": "aarch64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "esbuild",
-      "broken": false,
-      "derivation": "/nix/store/bir8wpng69rqv95zld5nkp18ckc9zliy-esbuild-0.27.2.drv",
-      "description": "Extremely fast JavaScript bundler",
-      "install_id": "esbuild",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "esbuild-0.27.2",
-      "pname": "esbuild",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T09:16:10.070182Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "0.27.2",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/5k2n2n71jxlsj96dpi7s6080xkrmdi7z-esbuild-0.27.2"
-      },
-      "system": "x86_64-darwin",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "esbuild",
-      "broken": false,
-      "derivation": "/nix/store/4p84zsyad45q5p5iibqi3j878469f5n5-esbuild-0.27.2.drv",
-      "description": "Extremely fast JavaScript bundler",
-      "install_id": "esbuild",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "esbuild-0.27.2",
-      "pname": "esbuild",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T09:52:24.177816Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "0.27.2",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/0h8s522v7mrislwnm0rzklfnnpc9p03h-esbuild-0.27.2"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
@@ -380,8 +905,8 @@
       "rev_date": "2026-05-05T04:14:16Z",
       "scrape_date": "2026-05-06T08:07:16.200369Z",
       "stabilities": [
-        "unstable",
-        "staging"
+        "staging",
+        "unstable"
       ],
       "unfree": false,
       "version": "2.85.5",
@@ -410,8 +935,8 @@
       "rev_date": "2026-05-05T04:14:16Z",
       "scrape_date": "2026-05-06T08:43:45.483244Z",
       "stabilities": [
-        "unstable",
-        "staging"
+        "staging",
+        "unstable"
       ],
       "unfree": false,
       "version": "2.85.5",
@@ -422,36 +947,6 @@
         "out": "/nix/store/hf2706gxkrpafpyildriali5fd71qyi4-faust-2.85.5"
       },
       "system": "aarch64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "faust2",
-      "broken": false,
-      "derivation": "/nix/store/xybql07wym852sfpk020n39wawcrjcd2-faust-2.85.5.drv",
-      "description": "Functional programming language for realtime audio signal processing",
-      "install_id": "faust2",
-      "license": "GPL-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "faust-2.85.5",
-      "pname": "faust2",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T09:16:10.123294Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "2.85.5",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/bckipc85icni1h0nwdb9705l28k47x1k-faust-2.85.5"
-      },
-      "system": "x86_64-darwin",
       "group": "toplevel",
       "priority": 5
     },
@@ -470,8 +965,8 @@
       "rev_date": "2026-05-05T04:14:16Z",
       "scrape_date": "2026-05-06T09:52:24.288523Z",
       "stabilities": [
-        "unstable",
-        "staging"
+        "staging",
+        "unstable"
       ],
       "unfree": false,
       "version": "2.85.5",
@@ -480,774 +975,6 @@
       ],
       "outputs": {
         "out": "/nix/store/gqz4966r37v5flb8f4nczx6schslyjqg-faust-2.85.5"
-      },
-      "system": "x86_64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "flyctl",
-      "broken": false,
-      "derivation": "/nix/store/r5lf7a1yw7c793dvcvgn609ir2xk25qh-flyctl-0.4.42.drv",
-      "description": "Command line tools for fly.io services",
-      "install_id": "flyctl",
-      "license": "Apache-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "flyctl-0.4.42",
-      "pname": "flyctl",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T08:07:16.302400Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "0.4.42",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/yf3nqfkfdjmjdm8mvmidlcfswwk55f98-flyctl-0.4.42"
-      },
-      "system": "aarch64-darwin",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "flyctl",
-      "broken": false,
-      "derivation": "/nix/store/7qf0l2x4p1m1jgrb7ss6ydkns5hc6fli-flyctl-0.4.42.drv",
-      "description": "Command line tools for fly.io services",
-      "install_id": "flyctl",
-      "license": "Apache-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "flyctl-0.4.42",
-      "pname": "flyctl",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T08:43:45.657211Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "0.4.42",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/cm3nsdbrly9d2l7mkijb5dihlbxrv4w2-flyctl-0.4.42"
-      },
-      "system": "aarch64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "flyctl",
-      "broken": false,
-      "derivation": "/nix/store/737a2hdg1vcxi301a2z60mpafibqznxk-flyctl-0.4.42.drv",
-      "description": "Command line tools for fly.io services",
-      "install_id": "flyctl",
-      "license": "Apache-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "flyctl-0.4.42",
-      "pname": "flyctl",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T09:16:10.226896Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "0.4.42",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/8g50q7qx3ssfjzds219ccnnl9n23qcf8-flyctl-0.4.42"
-      },
-      "system": "x86_64-darwin",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "flyctl",
-      "broken": false,
-      "derivation": "/nix/store/qz8jp4nldzg4k82wwcw4h7sh3327311c-flyctl-0.4.42.drv",
-      "description": "Command line tools for fly.io services",
-      "install_id": "flyctl",
-      "license": "Apache-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "flyctl-0.4.42",
-      "pname": "flyctl",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T09:52:24.472371Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "0.4.42",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/irc2pa5wsxcy8nfrp8gz20dygnvkal52-flyctl-0.4.42"
-      },
-      "system": "x86_64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "gh",
-      "broken": false,
-      "derivation": "/nix/store/43bxjypc0n9qj4krksnjyqv1kwwv3vag-gh-2.92.0.drv",
-      "description": "GitHub CLI tool",
-      "install_id": "gh",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "gh-2.92.0",
-      "pname": "gh",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T08:07:16.478199Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "2.92.0",
-      "outputs_to_install": [
-        "out",
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/iqnlcrakmwilxwwm2v127lvic5f11wj4-gh-2.92.0"
-      },
-      "system": "aarch64-darwin",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "gh",
-      "broken": false,
-      "derivation": "/nix/store/rbcx0cd44k66ksaggqyd85d5rmjxx0pd-gh-2.92.0.drv",
-      "description": "GitHub CLI tool",
-      "install_id": "gh",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "gh-2.92.0",
-      "pname": "gh",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T08:43:45.932583Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "2.92.0",
-      "outputs_to_install": [
-        "out",
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/rh89irgvdyragn9269ja281wz97rrzjp-gh-2.92.0"
-      },
-      "system": "aarch64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "gh",
-      "broken": false,
-      "derivation": "/nix/store/j8nylxrmk2bj035bksdkxq23hi3hr70f-gh-2.92.0.drv",
-      "description": "GitHub CLI tool",
-      "install_id": "gh",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "gh-2.92.0",
-      "pname": "gh",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T09:16:10.390996Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "2.92.0",
-      "outputs_to_install": [
-        "out",
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/v2baccv5siwfhqdk8lz570vncd3i5ali-gh-2.92.0"
-      },
-      "system": "x86_64-darwin",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "gh",
-      "broken": false,
-      "derivation": "/nix/store/zhcp7aiz84gviczr4pazv1jny67j4xn2-gh-2.92.0.drv",
-      "description": "GitHub CLI tool",
-      "install_id": "gh",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "gh-2.92.0",
-      "pname": "gh",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T09:52:24.765092Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "2.92.0",
-      "outputs_to_install": [
-        "out",
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/y3m73nv1ry783kqfjqq17p3kxxaxx5d1-gh-2.92.0"
-      },
-      "system": "x86_64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "git-lfs",
-      "broken": false,
-      "derivation": "/nix/store/mvq5yd4rmvpg40ihrhb5a1zp3x82p52j-git-lfs-3.7.1.drv",
-      "description": "Git extension for versioning large files",
-      "install_id": "git-lfs",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "git-lfs-3.7.1",
-      "pname": "git-lfs",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T08:07:16.536140Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "3.7.1",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/k4xn1n4xfvjjjf6rn6k1drcs88dhvnv9-git-lfs-3.7.1"
-      },
-      "system": "aarch64-darwin",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "git-lfs",
-      "broken": false,
-      "derivation": "/nix/store/iqcqk78znxc8x1av3gnhgvhfh8q9rnj2-git-lfs-3.7.1.drv",
-      "description": "Git extension for versioning large files",
-      "install_id": "git-lfs",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "git-lfs-3.7.1",
-      "pname": "git-lfs",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T08:43:46.011964Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "3.7.1",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/jc8mk19rf5rb14qhl5a0mn2qqad5jryl-git-lfs-3.7.1"
-      },
-      "system": "aarch64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "git-lfs",
-      "broken": false,
-      "derivation": "/nix/store/9gdj5lvgld0cnn6nzz3wwn2c03nxhjaf-git-lfs-3.7.1.drv",
-      "description": "Git extension for versioning large files",
-      "install_id": "git-lfs",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "git-lfs-3.7.1",
-      "pname": "git-lfs",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T09:16:10.447681Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "3.7.1",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/kjhhfp3zr2g6maq2cij70x0ca5752kpj-git-lfs-3.7.1"
-      },
-      "system": "x86_64-darwin",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "git-lfs",
-      "broken": false,
-      "derivation": "/nix/store/dzgyi2bq8c7pbqr799h7jx7lqd80zi5i-git-lfs-3.7.1.drv",
-      "description": "Git extension for versioning large files",
-      "install_id": "git-lfs",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "git-lfs-3.7.1",
-      "pname": "git-lfs",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T09:52:24.847856Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "3.7.1",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/8b47c3g891m800yhdvpd7br2vrs231jh-git-lfs-3.7.1"
-      },
-      "system": "x86_64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "go-task",
-      "broken": false,
-      "derivation": "/nix/store/nb7wzw4x040dz0zxvg987i0vv89fa6ck-go-task-3.48.0.drv",
-      "description": "Task runner / simpler Make alternative written in Go",
-      "install_id": "go-task",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "go-task-3.48.0",
-      "pname": "go-task",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T08:07:16.665937Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "3.48.0",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/gx97hxd28ymbxf2nj4kq6masld4qk7yw-go-task-3.48.0"
-      },
-      "system": "aarch64-darwin",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "go-task",
-      "broken": false,
-      "derivation": "/nix/store/y3q5bpvw5smpm2y97azm4sp8cin7l9vg-go-task-3.48.0.drv",
-      "description": "Task runner / simpler Make alternative written in Go",
-      "install_id": "go-task",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "go-task-3.48.0",
-      "pname": "go-task",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T08:43:46.695792Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "3.48.0",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/di0pkf2d113g9nkcbm4p51sgivfbkcxg-go-task-3.48.0"
-      },
-      "system": "aarch64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "go-task",
-      "broken": false,
-      "derivation": "/nix/store/31ix4zbv7rw8zrw0m4qkqb8pjlpd7nrp-go-task-3.48.0.drv",
-      "description": "Task runner / simpler Make alternative written in Go",
-      "install_id": "go-task",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "go-task-3.48.0",
-      "pname": "go-task",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T09:16:10.602588Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "3.48.0",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/4mdamkq6v7xi11525ah95nb4psdd1a9m-go-task-3.48.0"
-      },
-      "system": "x86_64-darwin",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "go-task",
-      "broken": false,
-      "derivation": "/nix/store/48fsygvnlrh7g8na7y0wxc750bqwpzpc-go-task-3.48.0.drv",
-      "description": "Task runner / simpler Make alternative written in Go",
-      "install_id": "go-task",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "go-task-3.48.0",
-      "pname": "go-task",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T09:52:25.589580Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "3.48.0",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/gak3jfx9splyph60r0vvvv24vjcwyakx-go-task-3.48.0"
-      },
-      "system": "x86_64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "nodejs_22",
-      "broken": false,
-      "derivation": "/nix/store/7z888jncalxcpnyphznbh1nhjivfykvr-nodejs-22.22.2.drv",
-      "description": "Event-driven I/O framework for the V8 JavaScript engine",
-      "install_id": "nodejs_22",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "nodejs-22.22.2",
-      "pname": "nodejs_22",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T08:07:39.837666Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "22.22.2",
-      "outputs_to_install": [
-        "out",
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/0zb2cr3b9xlancr6s938s73pxfcbzji2-nodejs-22.22.2"
-      },
-      "system": "aarch64-darwin",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "nodejs_22",
-      "broken": false,
-      "derivation": "/nix/store/n0apilkyywlcbigbw22nvjjz3gh92ccs-nodejs-22.22.2.drv",
-      "description": "Event-driven I/O framework for the V8 JavaScript engine",
-      "install_id": "nodejs_22",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "nodejs-22.22.2",
-      "pname": "nodejs_22",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T08:44:22.689758Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "22.22.2",
-      "outputs_to_install": [
-        "out",
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/2axvilfkmlz8wfa9zimidv5l1cydi4kc-nodejs-22.22.2"
-      },
-      "system": "aarch64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "nodejs_22",
-      "broken": false,
-      "derivation": "/nix/store/0y4ibzz247xhp9qy6fq9nvflganyxfxk-nodejs-22.22.2.drv",
-      "description": "Event-driven I/O framework for the V8 JavaScript engine",
-      "install_id": "nodejs_22",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "nodejs-22.22.2",
-      "pname": "nodejs_22",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T09:16:33.775886Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "22.22.2",
-      "outputs_to_install": [
-        "out",
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/5b95ias241mw7bp4bindlc5xxn66phjy-nodejs-22.22.2"
-      },
-      "system": "x86_64-darwin",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "nodejs_22",
-      "broken": false,
-      "derivation": "/nix/store/wghknzpsi55q382zl0x1b4kxi48b791f-nodejs-22.22.2.drv",
-      "description": "Event-driven I/O framework for the V8 JavaScript engine",
-      "install_id": "nodejs_22",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "nodejs-22.22.2",
-      "pname": "nodejs_22",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T09:53:02.383579Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "22.22.2",
-      "outputs_to_install": [
-        "out",
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/6x6v11xjf0psckgqmyhfyhw9bdma0rn6-nodejs-22.22.2"
-      },
-      "system": "x86_64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "postgresql",
-      "broken": false,
-      "derivation": "/nix/store/pqywnypyjaz17pmhlk2xm29b53nrd6gg-postgresql-17.9.drv",
-      "description": "Powerful, open source object-relational database system",
-      "install_id": "postgresql",
-      "license": "PostgreSQL",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "postgresql-17.9",
-      "pname": "postgresql",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T08:07:54.071809Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "17.9",
-      "outputs_to_install": [
-        "man",
-        "out"
-      ],
-      "outputs": {
-        "dev": "/nix/store/1afbgybik6wcrjqfq23fq8w54vhi4ihc-postgresql-17.9-dev",
-        "doc": "/nix/store/17iq0clql4kdp0ifq7fflhw3lm3cbs20-postgresql-17.9-doc",
-        "jit": "/nix/store/rf3ywih5i4xj5a279rqkfcnl58zrpc52-postgresql-17.9-jit",
-        "lib": "/nix/store/b791vg5hl27mf4kykmk9f5dwlki9gagg-postgresql-17.9-lib",
-        "man": "/nix/store/nwy2304larzi3sdp80y58rvgfja87z4c-postgresql-17.9-man",
-        "out": "/nix/store/vp1q6bggwbzhzz6fkwsnzrnxn58n85n3-postgresql-17.9",
-        "plperl": "/nix/store/06hkzlwmq6m6045d8x6l2rlrsz0pa4fg-postgresql-17.9-plperl",
-        "plpython3": "/nix/store/qqfvcc7i22ngivk8f7ifpq0aiv8sk0p6-postgresql-17.9-plpython3",
-        "pltcl": "/nix/store/vcsr2nxhcr8f1gzjszyl4dsg0apyc3fb-postgresql-17.9-pltcl"
-      },
-      "system": "aarch64-darwin",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "postgresql",
-      "broken": false,
-      "derivation": "/nix/store/ppjxbapz15xxj7l2pkiislpkrmqf68bz-postgresql-17.9.drv",
-      "description": "Powerful, open source object-relational database system",
-      "install_id": "postgresql",
-      "license": "PostgreSQL",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "postgresql-17.9",
-      "pname": "postgresql",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T08:44:42.539512Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "17.9",
-      "outputs_to_install": [
-        "man",
-        "out"
-      ],
-      "outputs": {
-        "debug": "/nix/store/ynjawsvdhbjkxwmqhk3sh2q9ni9wqki8-postgresql-17.9-debug",
-        "dev": "/nix/store/3qkapibwgkma857k7gq7lxparyn83grw-postgresql-17.9-dev",
-        "doc": "/nix/store/7f76g031vy5qiifhb4c251acys4b164p-postgresql-17.9-doc",
-        "jit": "/nix/store/mindc7gmjrjis5gvxazrzr4y229k3g1j-postgresql-17.9-jit",
-        "lib": "/nix/store/plyiia9h25pkhfsgl348qjfkda3fidfk-postgresql-17.9-lib",
-        "man": "/nix/store/5xp79bhiyirjgz53dxpfp94gp5cd9hzg-postgresql-17.9-man",
-        "out": "/nix/store/srvh5jplrdn4xdk9sn7wk1wxpjyfskx2-postgresql-17.9",
-        "plperl": "/nix/store/7v68acpwr9ss0q5pznq5g6js4ksy2z6m-postgresql-17.9-plperl",
-        "plpython3": "/nix/store/5ddvpkw48cfrk7kvja0xkgcywdnm59qc-postgresql-17.9-plpython3",
-        "pltcl": "/nix/store/4v8khkwnqlrzwyc2si7hn0yc7g0p0j2r-postgresql-17.9-pltcl"
-      },
-      "system": "aarch64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "postgresql",
-      "broken": false,
-      "derivation": "/nix/store/06a1a57pgd954zczj35b7h7wxfdlkpgz-postgresql-17.9.drv",
-      "description": "Powerful, open source object-relational database system",
-      "install_id": "postgresql",
-      "license": "PostgreSQL",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "postgresql-17.9",
-      "pname": "postgresql",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T09:16:48.145760Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "17.9",
-      "outputs_to_install": [
-        "man",
-        "out"
-      ],
-      "outputs": {
-        "dev": "/nix/store/c0hnva9h1a49n057s120rkwnqhvr95i2-postgresql-17.9-dev",
-        "doc": "/nix/store/3db6vzaljarhbki2swx05nr5idwpbyzv-postgresql-17.9-doc",
-        "jit": "/nix/store/kp7ihsxrp59kwibbc50i2r0izrgp5fif-postgresql-17.9-jit",
-        "lib": "/nix/store/6xjsg76dgkzffd8lp5lpb3xk0qm18pk6-postgresql-17.9-lib",
-        "man": "/nix/store/vjbfmdpzn3fzry91xrfkpw1x6a6qa86y-postgresql-17.9-man",
-        "out": "/nix/store/g7wpjqjpblhfgdmh0zsq9cmdd93ws9hc-postgresql-17.9",
-        "plperl": "/nix/store/lx37qri3w4i2g1iwx2glxhh7q2n6lr3n-postgresql-17.9-plperl",
-        "plpython3": "/nix/store/m88darhcjngcdgf9q5dq3qmidc2pw5wl-postgresql-17.9-plpython3",
-        "pltcl": "/nix/store/gw5l04rh8mz02jxwprxq3y0rmm2xrf1g-postgresql-17.9-pltcl"
-      },
-      "system": "x86_64-darwin",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "postgresql",
-      "broken": false,
-      "derivation": "/nix/store/4rnlryp5br3dyhsaqsndhzck1dj3y5j5-postgresql-17.9.drv",
-      "description": "Powerful, open source object-relational database system",
-      "install_id": "postgresql",
-      "license": "PostgreSQL",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "name": "postgresql-17.9",
-      "pname": "postgresql",
-      "rev": "549bd84d6279f9852cae6225e372cc67fb91a4c1",
-      "rev_count": 992384,
-      "rev_date": "2026-05-05T04:14:16Z",
-      "scrape_date": "2026-05-06T09:53:22.208776Z",
-      "stabilities": [
-        "unstable",
-        "staging"
-      ],
-      "unfree": false,
-      "version": "17.9",
-      "outputs_to_install": [
-        "man",
-        "out",
-        "out",
-        "out"
-      ],
-      "outputs": {
-        "debug": "/nix/store/wg9nz911327g0512j1lh98i2jycx162v-postgresql-17.9-debug",
-        "dev": "/nix/store/d43m4gyanrw9cjs7zbfij9xkw68dx782-postgresql-17.9-dev",
-        "doc": "/nix/store/5zwinfr69a3h6i7cczbglrlpsnlbg2ap-postgresql-17.9-doc",
-        "jit": "/nix/store/abi5xrm939yd7ymc6szyrzrbs1f13wv5-postgresql-17.9-jit",
-        "lib": "/nix/store/b9lrxza08xalvx9d6q46pr582ld5jdzj-postgresql-17.9-lib",
-        "man": "/nix/store/48gmbw8yp3km80s12pr5mdzbn2xi2drd-postgresql-17.9-man",
-        "out": "/nix/store/vly1mpb0rah7xr34ybcf3s339cjh22vh-postgresql-17.9",
-        "plperl": "/nix/store/kf9rw577lg5svh1hm0l8mjnl53zs9bni-postgresql-17.9-plperl",
-        "plpython3": "/nix/store/f1g597qn6888drvqwx3x7q47as4ca3m3-postgresql-17.9-plpython3",
-        "pltcl": "/nix/store/2xlls8n1jq5s2s3f0d29d25ljk0cnfgr-postgresql-17.9-pltcl"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
