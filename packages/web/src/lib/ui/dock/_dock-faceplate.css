@@ -11,7 +11,8 @@
  *
  * A domain class (.audio/.cv/.gate/.video/.poly) on the `.faceplate` element
  * paints its accent lip, badge, spine, tab underline and glow — no per-module
- * special-case (DX7 reads violet because it is a video/poly module).
+ * special-case. The class is the module's first output cable
+ * (`domainClassForDef`), so DX7, whose first output is audio, reads teal.
  * ────────────────────────────────────────────────────────────────────── */
 
 .dock-faceplate {
