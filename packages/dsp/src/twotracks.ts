@@ -68,6 +68,7 @@ import {
   crossfeedInput,
   reelOutSample,
 } from './lib/twotracks-engine';
+import { isDisposeMessage } from './lib/worklet-dispose';
 
 
 /** Maximum tape length in samples (per channel) — the fixed physical tape.
@@ -511,12 +512,22 @@ class TwoTracksProcessor extends AudioWorkletProcessor {
   private readonly tapsL: SvfTaps = { lp: 0, bp: 0, hp: 0 };
   private readonly tapsR: SvfTaps = { lp: 0, bp: 0, hp: 0 };
 
+  // Set by the dispose message (the module was removed). From then on
+  // process() returns false so the browser can collect this processor; the
+  // two tapes (about 15 MB) are dropped straight away.
+  private disposed = false;
+
   constructor(options?: { processorOptions?: unknown }) {
     super(options);
     this.port.onmessage = (e: MessageEvent) => this.handleMessage(e.data as TwoTracksMessage);
   }
 
   private handleMessage(msg: TwoTracksMessage): void {
+    if (this.disposed) return;
+    if (isDisposeMessage(msg)) {
+      this.dispose();
+      return;
+    }
     if (!msg || typeof msg !== 'object') return;
     const reel = msg.reel === 'b' ? this.reelB : this.reelA;
     if (msg.type === 'resize') {
@@ -575,6 +586,16 @@ class TwoTracksProcessor extends AudioWorkletProcessor {
       // bufLen + the card's waveform reflect the restored take immediately.
       reel.lastSentBufLen = -1;
       reel.lastSentState = null;
+    }
+  }
+
+  /** The module was removed: drop both tapes and stop processing. */
+  private dispose(): void {
+    this.disposed = true;
+    for (const reel of [this.reelA, this.reelB]) {
+      reel.bufL = new Float32Array(0);
+      reel.bufR = new Float32Array(0);
+      reel.bufLen = 0;
     }
   }
 
@@ -920,6 +941,7 @@ class TwoTracksProcessor extends AudioWorkletProcessor {
     outputs: Float32Array[][],
     parameters: Record<string, Float32Array>,
   ): boolean {
+    if (this.disposed) return false;
     const outL = outputs[0]?.[0];
     const outR = outputs[0]?.[1];
     if (!outL && !outR) return true;
