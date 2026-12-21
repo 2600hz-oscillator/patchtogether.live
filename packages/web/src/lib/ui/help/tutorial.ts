@@ -187,7 +187,7 @@ export const TUTORIAL_SLIDES: readonly TutorialSlide[] = [
     id: 'kinds',
     title: 'Full voices and parts',
     text: [
-      'A full voice is a whole instrument. Drop it in a lane and it plays.',
+      "A full voice is a whole instrument. Drop it in a lane and it plays the notes based on what the clip for that lane defines (which we'll do in a later step).",
       `${MODULAR_COMPLEX} holds the parts: oscillators, noise, samplers. They can do more, but you have to patch them together before you hear a note.`,
     ],
     picture: () => [
@@ -248,7 +248,7 @@ export const TUTORIAL_SLIDES: readonly TutorialSlide[] = [
     title: 'Open the clip player',
     text: [
       'Press C.',
-      'It opens on the Play tab. Each column is a lane. Each square holds a clip, which is a short loop of notes.',
+      'It opens on the Play tab. Each column corresponds to one of the lanes of instruments. Each square holds a clip, which is a short loop of notes.',
     ],
     picture: () => {
       const out: HelpNode[] = [...keycap(18, 14, 'C'), text(46, 27, 'clip player', { z: 10.5, c: INK.dim })];
@@ -265,7 +265,7 @@ export const TUTORIAL_SLIDES: readonly TutorialSlide[] = [
     title: 'Kick on every beat',
     text: [
       'Double-click the top square in column 2. It opens on the Edit tab.',
-      'Find the lighter row in the grid. That row is the note C.',
+      'Find one of the lighter rows, which all correspond to a C-note, with lower octaves at the bottom of the grid and higher octaves as we move up.',
       'Click its 1st, 5th, 9th and 13th squares. That puts one on each beat.',
     ],
     picture: () => [
@@ -358,7 +358,7 @@ export const TUTORIAL_SLIDES: readonly TutorialSlide[] = [
     title: 'Patch by dropping',
     text: [
       'Grab lines by the small gray word under its name and drop it on output1. A patch bay opens.',
-      'The top line shows which way the signal goes: lines ▶ output1. If it ever points the wrong way, press Tab to flip it.',
+      "The top line shows which way you're patching the two modules, which picks a sane default based on which module has inputs that match the other module's output. Tab flips the direction that you're patching in.",
       'Click OUT on the left, click IN on the right, then press patch. Lines is on the screen now.',
     ],
     picture: () => [
