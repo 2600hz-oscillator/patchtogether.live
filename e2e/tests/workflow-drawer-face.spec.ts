@@ -138,10 +138,14 @@ async function openPinnedPane(page: Page, key: 'm' | 'e', nodeId: string) {
   await page.keyboard.press(key);
   const pane = paneOf(page, nodeId);
   await expect(pane, `\`${key}\` opens ${nodeId} as a dock pane`).toBeVisible();
+  // `.dock-card` is the parked-card host (DockCardHost) the tray used; a pane
+  // carries `data-dock-card` too (it is the cable anchor), so the CLASS is what
+  // tells the two hosts apart.
   await expect(
-    page.locator(`[data-dock-card="${nodeId}"]`),
+    page.locator(`.dock-card[data-dock-card="${nodeId}"]`),
     'the pinned tray host must not exist — the key opens an ordinary pane',
   ).toHaveCount(0);
+  await expect(page.getByTestId('dock-zone-bottom'), 'nor the bottom rail it sat in').toHaveCount(0);
   await expect(pane.locator('[data-testid="module-shell"]')).toBeVisible();
   return pane;
 }
@@ -301,7 +305,7 @@ test.describe('workflow · `m` opens the mixer as an ordinary dock pane', () => 
         'top',
       );
     });
-    const parked = page.locator('[data-dock-card="mix2"]');
+    const parked = page.locator('.dock-card[data-dock-card="mix2"]');
     await expect(parked.locator('[data-testid="module-shell"]')).toHaveAttribute('data-shell-view', 'drawer');
     const parkedFace = await faceInventory(parked);
     expect(paneFace.controls, 'pane vs parked-card control cells').toEqual(parkedFace.controls);
@@ -1048,14 +1052,20 @@ test.describe('workflow · `m` opens the mixer as an ordinary dock pane', () => 
     await expect(rear.locator('[data-testid="back-jack"]')).toHaveCount(holesBefore + 1);
     await expect(hole('ret2L')).toHaveAttribute('data-stereo-sibling', 'ret2R');
 
-    // …AND THE RIGHT LEG IS A REAL JACK: a mono source lands on exactly it,
-    // with no "which channel?" question, because it is no longer a pair.
+    // …AND THE RIGHT LEG IS A REAL JACK: it picks up a cable as ITSELF (the
+    // collapsed hole could only ever pick up the left), and a mono source
+    // lands on exactly it.
     await hole('ret1R').click();
     await expect.poll(() => pickupState(page)).toEqual({
       mode: 'pickup',
       source: expect.objectContaining({ nodeId: MIX, portId: 'ret1R' }),
     });
     await commitOnCanvasPort(page, 'amp', 'outputs', 'audio');
+    // The shared commit seam still asks which side for ANY mono → pair cable,
+    // expanded or not — the same question the front panel's expanded rows get
+    // (`planDropChoice` reads the def's pair, not the viewer's expansion). Not
+    // changed here; answered with the side that was clicked.
+    await answerWidthChooser(page, 'right');
     await expect.poll(() => hasEdge(page, 'amp', 'audio', MIX, 'ret1R'), { timeout: 5_000 }).toBe(true);
     expect(await hasEdge(page, 'amp', 'audio', MIX, 'ret1L'), 'the LEFT leg took no cable').toBe(false);
 

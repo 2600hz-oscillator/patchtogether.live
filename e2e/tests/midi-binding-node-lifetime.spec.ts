@@ -111,7 +111,7 @@
 //     `min`/`max` as literals; no such file exists any more.
 
 // `_fixtures` (not bare @playwright/test) for `errorWatch`: this spec expands,
-// collapses and LRU-evicts real cards, which is exactly the flow a lifetime bug
+// collapses and closes real panes, which is exactly the flow a lifetime bug
 // announces itself in as a console error.
 import { test, expect, type Page } from './_fixtures';
 import { spawnPatch } from './_helpers';
@@ -166,9 +166,11 @@ const SUBJECT = {
  *  reading cannot distinguish an absence from a blind probe; the pair can. */
 const WITNESS = { nodeId: 'mb-witness', type: SUBJECT.type } as const;
 
-/** Two more nodes used only as LRU pressure (opening a third full-view evicts
- *  the least-recently-opened pane — MAX_FULLVIEW_PANES). They are canvas nodes
- *  of the subject's type, so in that leg they are ALSO the witness. */
+/** Two more nodes of the subject's type, opened as panes BESIDE the subject's.
+ *  They used to be "LRU pressure": a third pane evicted the least-recently-
+ *  opened one. The pane limit is gone (owner 2026-12-21), so they are now the
+ *  crowd the subject's pane is closed out of — and, mounting the same control
+ *  under the same label, they are ALSO the witness in that leg. */
 const CROWD = ['mb-x', 'mb-y'] as const;
 
 /** Frame CAP on "did the param move". It BOUNDS THE FAILURE — the watcher exits
@@ -229,7 +231,7 @@ async function injectAndWatch(
         return typeof v === 'number' ? v : null;
       };
       // NODE-SCOPED, not document-wide: this file always has more than one node
-      // of the subject's type on screen (the witness, and three in the LRU leg),
+      // of the subject's type on screen (the witness, and three in the crowd leg),
       // and a document-wide count would read the OTHER modules' knobs as if the
       // subject's own surface were alive. Scoped to every place a node's
       // controls can mount — its dock pane, its lane tile, and the headless
@@ -561,7 +563,19 @@ test.describe('#1727 — a MIDI CC binding outlives every view of its module', (
     ).toBeCloseTo(expectedC, 2);
   });
 
-  test('…and after LRU EVICTION, where nothing is done to the bound module at all', async ({ page, errorWatch }) => {
+  // ⚠ THIS LEG USED TO BE "…and after LRU EVICTION, where nothing is done to the
+  // bound module at all": a third expand silently evicted the subject's pane.
+  // The dock has no limit any more (owner 2026-12-21: "get rid of our limit of
+  // 2 modules open in dock at once"), so that trigger no longer exists — and
+  // the first half of this leg now asserts exactly that, in the place the
+  // eviction used to be asserted.
+  //
+  // What is left is the half of the old leg that was never about HOW the face
+  // went away: the subject's face is gone while two OTHER modules of the same
+  // type still have the very same control mounted, in the same dock. The CC
+  // must land on the subject and must not be swallowed by — or misrouted to —
+  // a look-alike control that happens to be on screen.
+  test('…and when its pane is closed out of a CROWD of look-alike panes that stay open', async ({ page, errorWatch }) => {
     test.setTimeout(120_000);
     const mod = REGISTRY.find((m) => m.type === SUBJECT.type)!;
     const pd = mod.params.find((p) => p.id === SUBJECT.paramId)!;
@@ -598,41 +612,68 @@ test.describe('#1727 — a MIDI CC binding outlives every view of its module', (
     await openFullView(page, SUBJECT.nodeId);
     await expect(page.locator('[data-testid="dock-full-view"]')).toHaveCount(1, { timeout: 30_000 });
     await armLearn(page);
-    // THE CROWD ARE THE WITNESSES HERE — two canvas nodes of the subject's own
-    // type, which is what this leg needed anyway for the eviction.
+    // THE CROWD ARE THE WITNESSES HERE — two nodes of the subject's own type.
     const witnessNodeIds = [...CROWD];
     const expectedA = ccToParam(100, pd.min, pd.max);
     const a = await injectAndWatch(page, { ...SUBJECT, witnessNodeIds, value: 100 });
     expect(a.after!, fmt('A · face mounted', a, expectedA)).toBeCloseTo(expectedA, 2);
 
-    // THE SILENT TRIGGER: expand two OTHER modules. The dock holds at most
-    // MAX_FULLVIEW_PANES, so the subject's pane is evicted from the FRONT —
-    // with no user action against the subject whatsoever.
+    // EXPAND TWO OTHER MODULES. This is the gesture that used to evict the
+    // subject's pane. It must not any more: all three stay open.
     for (const id of CROWD) {
       await openFullView(page, id);
     }
-    await expect(page.locator('[data-testid="dock-full-view"]')).toHaveCount(CROWD.length, { timeout: 30_000 });
+    const subjectPane = page.locator(`[data-testid="dock-full-view"][data-fullview-node="${SUBJECT.nodeId}"]`);
+    await expect(page.locator('[data-testid="dock-full-view"]')).toHaveCount(CROWD.length + 1, { timeout: 30_000 });
     await expect(
-      page.locator(`[data-testid="dock-full-view"][data-fullview-node="${SUBJECT.nodeId}"]`),
-      'the subject\'s pane must have been evicted by the two later expands',
-    ).toHaveCount(0, { timeout: 20_000 });
+      subjectPane,
+      'NO EVICTION: two later expands must leave the subject\'s pane open (the two-pane limit is gone)',
+    ).toHaveCount(1);
+
+    // …so the face only goes away when the player closes it. Close the
+    // SUBJECT's pane by its own ✕; the crowd's panes stay.
+    await subjectPane.getByTestId('faceplate-close').click();
+    await expect(subjectPane).toHaveCount(0, { timeout: 20_000 });
+    await expect(page.locator('[data-testid="dock-full-view"]')).toHaveCount(CROWD.length);
+
+    const crowdBefore = await page.evaluate(
+      ({ ids, paramId }) => {
+        const w = globalThis as unknown as {
+          __patch: { nodes: Record<string, { params?: Record<string, number> } | undefined> };
+        };
+        return ids.map((id) => w.__patch.nodes[id]?.params?.[paramId] ?? null);
+      },
+      { ids: [...CROWD], paramId: SUBJECT.paramId },
+    );
 
     const expectedB = ccToParam(20, pd.min, pd.max);
     const b = await injectAndWatch(page, { ...SUBJECT, witnessNodeIds, value: 20 });
     expect(
       b.mountedControls,
       `the SUBJECT's own controls must be gone (the two crowd modules keep theirs — this count ` +
-        `is node-scoped precisely so they cannot mask it). ${fmt('B · evicted by LRU', b, expectedB)}`,
+        `is node-scoped precisely so they cannot mask it). ${fmt('B · closed out of the crowd', b, expectedB)}`,
     ).toBe(0);
     expect(
       b.witnessControls,
       'and the crowd modules must still have theirs, read through the same selector in the same ' +
-        `evaluate — otherwise the zero above is a blind probe. ${fmt('B · evicted by LRU', b, expectedB)}`,
+        `evaluate — otherwise the zero above is a blind probe. ${fmt('B · closed out of the crowd', b, expectedB)}`,
     ).toBeGreaterThan(0);
     expect(
       b.after!,
-      '#1727 (LRU): the bound module was never touched — a third expand evicted its pane — and ' +
-        'its CC must still land.\n  ' + fmt('B · evicted by LRU', b, expectedB),
+      '#1727 (crowd): the bound module has no face, two look-alikes do, and its CC must still ' +
+        'land on IT.\n  ' + fmt('B · closed out of the crowd', b, expectedB),
     ).toBeCloseTo(expectedB, 2);
+    // …AND ON NOTHING ELSE. The look-alike controls are mounted under the same
+    // label; a delivery that resolved by what is on screen would move them.
+    const crowdAfter = await page.evaluate(
+      ({ ids, paramId }) => {
+        const w = globalThis as unknown as {
+          __patch: { nodes: Record<string, { params?: Record<string, number> } | undefined> };
+        };
+        return ids.map((id) => w.__patch.nodes[id]?.params?.[paramId] ?? null);
+      },
+      { ids: [...CROWD], paramId: SUBJECT.paramId },
+    );
+    expect(crowdAfter, 'the crowd modules\' own params must not have moved').toEqual(crowdBefore);
   });
 });

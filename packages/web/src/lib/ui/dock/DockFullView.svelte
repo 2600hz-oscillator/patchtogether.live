@@ -325,9 +325,10 @@
     <!-- CHROME-FIXED FRAME (owner: per-pane ✕ ALWAYS visible): the faceplate
          frame is a column — grip + title bar (with the .win-ctrls trio, incl.
          the pane ✕) are PANE-FIXED chrome, and ONLY the content region below
-         them (.faceplate-scroll > .faceplate-body, min-width 900px) scrolls,
-         both axes. Pre-fix the WHOLE faceplate lived inside the scroll
-         container, so in a 50/50 split pane (~half the 900px kit width) the
+         them (.faceplate-scroll > .faceplate-body) scrolls, both axes.
+         Pre-fix the WHOLE faceplate lived inside the scroll container, so in
+         a pane narrower than its content (then: any 50/50 split pane, at
+         ~half the old 900px kit width; now: a pane wider than the window) the
          bar scrolled sideways with the content and the ✕ sat past the pane's
          right edge — invisible in BOTH the front and the flipped rear state
          (the owner screenshot: clipped "REA…" chip, no close anywhere). -->

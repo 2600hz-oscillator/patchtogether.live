@@ -4,9 +4,11 @@
 //     lane tile's "⤢ EXPAND" pill reads "✕ CLOSE" and clicking it CLOSES the
 //     full-view (wired to dockStore.fullViewNodeId).
 //
-//  2. Expanding module B while module A is open JOINS the dock (owner split
-//     extension: up to two side-by-side panes; a third replaces the
-//     least-recently-opened). The original owner repro (tidyvco expanded →
+//  2. Expanding module B while module A is open JOINS the dock, and so does
+//     every module after it: there is no pane limit (owner 2026-12-21 — it
+//     used to be two, with a third replacing the least-recently-opened; the
+//     limit's own sweep is workflow-dock-occupancy.spec.ts). The original
+//     owner repro (tidyvco expanded →
 //     expand backdraft → NOTHING switched) was a mid-flush crash: 18 module
 //     surfaces called `useStore()` un-guarded at init, which THROWS outside the
 //     SvelteFlow provider (the dock full-view is a plain-mount), aborting the
@@ -185,6 +187,14 @@ test.describe('P1 dock/expand UX fixes (?shell=1)', () => {
   // Then migrated C: it replaces the least-recently-opened pane (A). ESC
   // closes the whole view. Every step is a REAL click on the lane pill; zero
   // pageerrors allowed (the crash class stays shut across pane mounts).
+  //
+  // ⚠ 2026-12-21 — THE "THIRD REPLACES THE OLDEST" STEP BELOW IS SUPERSEDED.
+  // The dock has no pane limit any more (owner request), so expanding C leaves
+  // A and B open: three panes, A's pill still CLOSE. The body is left exactly
+  // as parked — a parked body is the record of what was lost — so whoever
+  // re-enables this must rewrite the C step first, or it fails on the old rule
+  // rather than on the flake. The live assertion of the new rule is "a THIRD
+  // pane … closes nothing" in workflow-dock-occupancy.spec.ts.
   // ⏸ FLAKE-PARK #1847 — parked with `test.fixme`; the body and its assertions are UNCHANGED.
   // NONDETERMINISM: 1 recovered-on-retry observation(s) across 1 SHA(s) / 1 branch(es) in the
   // 96 h CI census to 2026-08-18 — never a hard failure, so every one of those jobs reported SUCCESS.

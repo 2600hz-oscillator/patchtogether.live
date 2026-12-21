@@ -125,8 +125,8 @@ async function revealWorkflowNodes(page: Page, ids: string[]): Promise<void> {
       if (onScreen && vp.zoom >= 0.4) return; // already interactable
 
       // Frame the injected card(s) near the UPPER-LEFT (not dead-center): tests
-      // often open a bottom drawer (C keymap → dock-zone-bottom) that covers the
-      // lower half, and the bottom-right holds the minimap/feedback overlays. A
+      // often open the bottom dock (a pane on C / M / E, or a parked card's rail)
+      // that covers the lower half, and the bottom-right holds the minimap/feedback overlays. A
       // centered card would be occluded; upper-left mirrors the historical
       // near-origin placement these pre-lanes tests were written against.
       const zoom = 0.6; // readable — cards render large enough to click reliably

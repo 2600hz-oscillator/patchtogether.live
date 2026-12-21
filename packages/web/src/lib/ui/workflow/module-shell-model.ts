@@ -903,8 +903,8 @@ export function dockFullViewHeadPlan(args: {
   /** The resolved extension exports the `fullViewBody` slot. */
   hasExtensionBody: boolean;
 }): DockFullViewHeadPlan {
-  // `isFaceplateView`, not `=== 'dock-full'`: the pinned drawer paints the same
-  // full faceplate and wants the same head precedence (#1739).
+  // `isFaceplateView`, not `=== 'dock-full'`: a card parked in a rail paints the
+  // same full faceplate and wants the same head precedence (#1739).
   const dock = isFaceplateView(args.view);
   const extBody = dock && args.hasExtensionBody;
   return {
@@ -967,8 +967,8 @@ export function faceMonitorPlan(args: {
   /** `node.data.hideControls` — the persisted, collab-synced player choice. */
   hidden: boolean;
 }): FaceMonitorPlan {
-  // `isFaceplateView`, not `=== 'dock-full'`: the pinned drawer paints the same
-  // full faceplate and owes the same affordance (#1739), the same reason
+  // `isFaceplateView`, not `=== 'dock-full'`: a card parked in a rail paints the
+  // same full faceplate and owes the same affordance (#1739), the same reason
   // `dockFullViewHeadPlan` collapses the union here.
   const available = isFaceplateView(args.view) && args.declared && args.extBody;
   return { available, bandsHidden: available && args.hidden };
