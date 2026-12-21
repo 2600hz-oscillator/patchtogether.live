@@ -98,6 +98,22 @@ export function noLongerHeard(before: ReadonlySet<number> | null, after: Readonl
 //
 // Observers are never asked: whatever they send is discarded (view-only is
 // enforced by the receiver), so their answer would be wasted bytes.
+//
+// The one link asked may be a collaborator that is itself still waiting for
+// the rack. Its answer is then only what it has so far, and taking that for
+// the rack sends a second copy: the rest are asked with a state vector that
+// lacks the rack, and that collaborator passes the rack on as soon as it gets
+// it (CI run 50812619105, PR #2473). So every answer is preceded by a word
+// saying whether the one answering holds the rack, and a tab that comes to
+// hold it says so again on every link. Given "not yet", the newcomer keeps
+// waiting on that link: it has the peer's whole copy, every later change is
+// passed on to it, and when the peer says it holds the rack, so does the
+// newcomer. Only then are the rest asked.
+//
+// It waits only on a peer that joined before it. Two newcomers that reach each
+// other first would otherwise wait on each other until the fallback; this way
+// every wait points back in join order, and the earliest one asks on. An older
+// build never says, and its answer is taken as the rack, as it always was.
 // ---------------------------------------------------------------------------
 
 export interface AskState {
@@ -109,13 +125,23 @@ export interface AskState {
   asked: boolean;
   /** Its answer has arrived. */
   synced: boolean;
+  /** What the peer last said about holding the rack; null if it never said. */
+  holdsRack: boolean | null;
+  /** The peer joined the room before us. */
+  earlier: boolean;
+}
+
+/** We are still waiting on this link for the rack. */
+export function waitingForRack(l: AskState): boolean {
+  if (!l.open || !l.source || !l.asked) return false;
+  return !l.synced || (l.holdsRack === false && l.earlier);
 }
 
 /** The links to ask now. */
 export function linksToAsk<T extends AskState>(links: readonly T[], haveRack: boolean): T[] {
   const unasked = links.filter((l) => l.open && l.source && !l.asked);
   if (haveRack) return unasked;
-  if (links.some((l) => l.open && l.source && l.asked && !l.synced)) return [];
+  if (links.some(waitingForRack)) return [];
   return unasked.slice(0, 1);
 }
 
