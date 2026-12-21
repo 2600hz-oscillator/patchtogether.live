@@ -133,7 +133,7 @@
 
 <h2>see also</h2>
 <ul>
-  <li><a href="/docs/deploy">Deploy</a> — the three tiers and the rendezvous Worker.</li>
+  <li><a href="/docs/deploy">Deploy</a> — where the site runs, and the rendezvous Worker.</li>
   <li><a href="/docs/modules">Module catalog</a> — every module's I/O + which fields
     live under <code>node.data</code>.</li>
 </ul>
