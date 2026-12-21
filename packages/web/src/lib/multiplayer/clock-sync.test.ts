@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ClockSyncEstimator, toSharedTime } from './clock-sync';
+import { ClockSyncEstimator, MAX_DRIFT, toSharedTime } from './clock-sync';
 
 function exchange(est: ClockSyncEstimator, tick: number, outward: number, inward: number, processing = 0) {
   const sent = tick * 1000;
@@ -48,5 +48,92 @@ describe('measured clock exchanges', () => {
     expect(est.snapshot().sampleCount).toBe(0);
     exchange(est, 1, 10, 10); est.reset();
     expect(est.snapshot().offsetMs).toBeNull();
+  });
+});
+
+// A client whose performance.now() runs `ppm` parts per million fast against
+// the service's clock, probed every `everyMs`, over paths whose one-way delays
+// vary. Returns, after each exchange, how far the estimate is from the truth
+// and the uncertainty it claims.
+function driftingClient(opts: { ppm: number; everyMs: number; count: number; jitterMs?: number }) {
+  const est = new ClockSyncEstimator();
+  const OFFSET = 5000; // server minus client at time 0
+  let seed = 11;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const errors: Array<{ error: number; claimed: number }> = [];
+  for (let i = 0; i < opts.count; i++) {
+    const trueSend = i * opts.everyMs;              // service time, ms
+    const out = 10 + rnd() * (opts.jitterMs ?? 40);
+    const back = 10 + rnd() * (opts.jitterMs ?? 40);
+    // The first exchange of the run has the quickest path, so it would stay
+    // the best sample for as long as the window keeps it.
+    const outward = i === 0 ? 5 : out;
+    const inward = i === 0 ? 5 : back;
+    const client = (t: number) => t * (1 + opts.ppm * 1e-6) - OFFSET;
+    const snap = est.observe({
+      clientSendTs: client(trueSend), serverRecvTs: trueSend + outward,
+      serverSendTs: trueSend + outward, clientRecvTs: client(trueSend + outward + inward),
+    });
+    const now = trueSend + outward + inward;
+    const truth = now - client(now);
+    errors.push({ error: Math.abs(snap.offsetMs! - truth), claimed: snap.uncertaintyMs! });
+  }
+  return { est, errors };
+}
+
+describe('probing every half a minute', () => {
+  it('a drifting clock stays within the uncertainty it claims', () => {
+    // 40 ppm, inside the 50 ppm bound; sixteen samples span eight minutes.
+    const { errors } = driftingClient({ ppm: 40, everyMs: 30_000, count: 40 });
+    for (const [i, e] of errors.entries()) expect(e.error, `exchange ${i}`).toBeLessThanOrEqual(e.claimed + 1e-6);
+  });
+
+  it('control: without ageing, the oldest quick sample outlives its accuracy', () => {
+    // Same run, judged the old way: the smallest round trip in the window wins
+    // however old it is. Its error grows with its age, past what it claims.
+    const { est } = driftingClient({ ppm: 40, everyMs: 30_000, count: 15 });
+    const samples = est._debugSamples();
+    const quickest = [...samples].sort((a, b) => a.rttMs - b.rttMs)[0]!;
+    expect(quickest).toBe(samples[0]);
+    const ageMs = 14 * 30_000;
+    expect(ageMs * 40e-6).toBeGreaterThan(quickest.rttMs / 2);
+    // The new rule picks something fresher than eight minutes old.
+    expect(est.snapshot().rttMs).not.toBe(quickest.rttMs);
+  });
+
+  it('ageing is bounded by MAX_DRIFT, so a fresh sample wins only when it is better', () => {
+    const est = new ClockSyncEstimator();
+    const at = (t: number, rtt: number) => est.observe({ clientSendTs: t, serverRecvTs: t + rtt / 2 + 5000,
+      serverSendTs: t + rtt / 2 + 5000, clientRecvTs: t + rtt });
+    at(0, 10);
+    at(1000, 12);
+    // One second ages the first by 0.05 ms: still better than 12.
+    expect(est.snapshot().rttMs).toBe(10);
+    at(200_000, 12);
+    // 200 s ages it by 10 ms: now the fresh one is better.
+    expect(est.snapshot().rttMs).toBe(12);
+    expect(est.snapshot().uncertaintyMs).toBeCloseTo(6, 6);
+    expect(MAX_DRIFT).toBe(50e-6);
+  });
+});
+
+describe('clock jumps', () => {
+  it('a laptop that slept with its socket open starts over instead of keeping a stale offset', () => {
+    const est = new ClockSyncEstimator();
+    for (let i = 0; i < 8; i++) exchange(est, i, 10, 10);
+    expect(est.snapshot()).toMatchObject({ offsetMs: 5000, converged: true });
+    // performance.now() stood still for a minute of sleep: the service is
+    // now 60 s further ahead of this tab than it was.
+    const sent = 9000;
+    est.observe({ clientSendTs: sent, serverRecvTs: sent + 10 + 65_000, serverSendTs: sent + 10 + 65_000, clientRecvTs: sent + 20 });
+    expect(est.snapshot()).toMatchObject({ offsetMs: 65_000, sampleCount: 1, converged: false });
+  });
+
+  it('a slow, lopsided path is not mistaken for a jump', () => {
+    const est = new ClockSyncEstimator();
+    for (let i = 0; i < 8; i++) exchange(est, i, 10, 10);
+    // 400 ms one way, 10 back: the offset reads 195 ms off, within its own 205.
+    exchange(est, 9, 400, 10);
+    expect(est.snapshot()).toMatchObject({ offsetMs: 5000, sampleCount: 9, converged: true });
   });
 });

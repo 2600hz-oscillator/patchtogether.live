@@ -13,6 +13,7 @@
 
 import type * as Y from 'yjs';
 import type { CollabProvider } from '$lib/multiplayer/provider';
+import { watchLeader } from '$lib/bot/leader-watch';
 import {
   attemptBotSpawn,
   clearBotSession,
@@ -145,14 +146,7 @@ export function observeLeader(
     onChange({ leaderClientId: null, isLocalLeader: false, candidates: [] });
     return () => {};
   }
-  const fire = () => onChange(computeLeader(awareness));
-  awareness.on('change', fire);
-  awareness.on('update', fire);
-  fire();
-  return () => {
-    awareness.off('change', fire);
-    awareness.off('update', fire);
-  };
+  return watchLeader(awareness, () => computeLeader(awareness), onChange);
 }
 
 export function readLeader(

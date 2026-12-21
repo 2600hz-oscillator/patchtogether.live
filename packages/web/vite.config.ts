@@ -32,7 +32,8 @@ const APP_VERSION: string = require('../../package.json').version;
 
 // `src/lib/docs/module-docs.generated.ts` is a gitignored BUILD ARTIFACT (LoC
 // campaign row 4 — it used to be committed): the render module the prerendered
-// /docs/modules/[id] page + Canvas's has-docs check import. The sanctioned
+// /docs/modules/[id] page imports (the canvas reads `def.docs` instead; see
+// src/lib/docs/has-authored-docs.ts). The sanctioned
 // Taskfile paths (`task build` / `build:web` / `dev` / `typecheck`) regenerate
 // it via the `docs:ensure` dep, and the unit lane regenerates it via
 // vitest.setup.docs.ts + the module-docs-ensure spec. This plugin is the

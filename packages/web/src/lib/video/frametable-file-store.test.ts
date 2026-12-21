@@ -10,7 +10,7 @@
 // video-file-store.test.ts — intentionally NOT a general-purpose fake, to avoid
 // a fake-indexeddb dep that isn't installed in this package.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   canPersistFrametableFiles,
   newFrametableFileId,
@@ -104,11 +104,16 @@ function makeFakeIndexedDB() {
   };
 }
 
-const g = globalThis as Record<string, unknown>;
+// indexedDB goes through vi.stubGlobal, and afterEach puts the real value
+// back. Deleting or overwriting it by hand leaks into whatever runs next in the
+// same process.
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('frametable-file-store: missing-API fallbacks', () => {
   beforeEach(() => {
-    delete g.indexedDB;
+    vi.stubGlobal('indexedDB', undefined);
   });
 
   it('canPersistFrametableFiles is false without indexedDB', () => {
@@ -125,10 +130,7 @@ describe('frametable-file-store: missing-API fallbacks', () => {
 
 describe('frametable-file-store: with a fake IndexedDB', () => {
   beforeEach(() => {
-    g.indexedDB = makeFakeIndexedDB() as unknown as IDBFactory;
-  });
-  afterEach(() => {
-    delete g.indexedDB;
+    vi.stubGlobal('indexedDB', makeFakeIndexedDB());
   });
 
   it('canPersistFrametableFiles is true when IndexedDB exists', () => {
