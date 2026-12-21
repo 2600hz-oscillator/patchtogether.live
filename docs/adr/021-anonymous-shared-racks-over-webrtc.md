@@ -94,7 +94,12 @@ choices, not owner rulings; the reasoning is beside the code):
   lacks, then the others with the state vector that answer brought, so their
   answers are small. If the one asked goes silent, it asks everyone, as
   before. Observers are never asked: their answers would be discarded.
-  (`rtc-wire.ts`, "Asking for the rack".)
+  Every answer says whether the one answering holds the rack yet. If it does
+  not (it joined just before and is still getting it), the newcomer waits on
+  it rather than asking another, because that collaborator passes the rack on
+  as soon as it has it; it says so, and then the rest are asked. Added
+  2026-12-21 after CI run 50812619105 sent an observer the rack twice that
+  way. (`rtc-wire.ts`, "Asking for the rack".)
 - **Cursors are published at most 20 times a second**, not at display rate.
 - **The rendezvous service is probed for the shared clock every 30 s** once
   the estimate has settled, not every second. The keepalive is answered by

@@ -232,6 +232,10 @@ test.describe('@collab shared rack over WebRTC', () => {
       // (Negative control, 2026-12-20: asking every link as it opens, as
       // before, gave two links with a full copy in a local run; every link
       // that opens before the first answer arrives sends one.)
+      // If the one asked was itself still getting the rack, it says so, and
+      // the observer waits on it instead of asking the next. Before that, CI
+      // run 50812619105 failed here with two links (6477 and 8843 bytes); the
+      // same order, every time, is in rtc-provider.test.ts.
       const evidence: Record<string, unknown> = {};
       for (const [name, o] of [['first', first], ['second', second]] as const) {
         await expect.poll(async () => (await transport(o)).links.every((l) => l.asked && l.synced), POLL).toBe(true);

@@ -309,6 +309,67 @@ test.describe('VIDEOVARISPEED transport', () => {
     expect(Math.max(...samples)).toBeGreaterThan(0);
   });
 
+  test('a cable into END CV pulls the window end in, and playback loops inside it', async ({ page }) => {
+    // The END knob stays at its default (1 = the whole clip). The only thing
+    // that can shorten the window is the cv arriving on END CV, so this passes
+    // only when a patched cable is seen as patched AND its value reaches the
+    // window. The engine adapter used to look for the cable under the wrong
+    // field name, read every cable as absent, and play the whole clip.
+    await setup(page);
+    await spawnPatch(page,
+      [
+        { id: 'vv', type: 'videovarispeed', position: { x: 40, y: 40 }, domain: 'video' },
+        { id: 'jo', type: 'joystick', position: { x: 40, y: 520 }, domain: 'audio' },
+      ],
+      [{ id: 'cv1', from: { nodeId: 'jo', portId: 'x' }, to: { nodeId: 'vv', portId: 'endCv' }, sourceType: 'cv', targetType: 'cv' }],
+    );
+    // A steady -0.8 on the joystick's X output: END = 1 + (-0.8) = 0.2.
+    await setNodeParam(page, 'jo', 'pos_x', -0.8);
+    await openVvsPane(page, 'vv');
+    await page.setInputFiles('[data-testid="videovarispeed-file-input"]', FIXTURE);
+    await expect(page.locator('[data-testid="videovarispeed-face-body"]')).toHaveAttribute(
+      'data-has-local-file', 'true', { timeout: 8000 },
+    );
+    await expect(page.locator('[data-testid="videovarispeed-face-body"]')).toHaveAttribute('data-loop', 'true');
+    await page.click('[data-testid="videovarispeed-play-btn"]');
+
+    // Watched from INSIDE the page, one sample per frame, until the playhead
+    // has jumped back twice (two loops of the short window) or has run past
+    // the window's end. Neither outcome is a matter of how long we waited.
+    const seen = await page.locator('[data-testid="videovarispeed-video"]').evaluate(
+      (el) =>
+        new Promise<{ samples: number; wraps: number; max: number; duration: number; overran: boolean }>((resolve) => {
+          const v = el as HTMLVideoElement;
+          const endFraction = 0.2;
+          const slackSec = 0.3;
+          const FRAME_BUDGET = 3600;
+          let samples = 0;
+          let wraps = 0;
+          let max = 0;
+          let last = v.currentTime;
+          const tick = () => {
+            const t = v.currentTime;
+            samples++;
+            if (t > max) max = t;
+            if (t < last - 0.05) wraps++;
+            last = t;
+            const overran = Number.isFinite(v.duration) && t > v.duration * endFraction + slackSec;
+            if (overran || wraps >= 2 || samples >= FRAME_BUDGET) {
+              resolve({ samples, wraps, max, duration: v.duration, overran });
+              return;
+            }
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    const where = `samples=${seen.samples} wraps=${seen.wraps} max=${seen.max.toFixed(2)}s of ${seen.duration.toFixed(2)}s`;
+    expect(seen.samples, `the playhead was sampled (${where})`).toBeGreaterThan(0);
+    expect(seen.overran, `playback ran past the cv-shortened window end (${where})`).toBe(false);
+    expect(seen.wraps, `playback looped inside the cv-shortened window (${where})`).toBeGreaterThanOrEqual(2);
+    expect(seen.max, `the playhead moved (${where})`).toBeGreaterThan(0);
+  });
+
   test('LOOP button toggles to ONE-SHOT and back', async ({ page }) => {
     await setup(page);
     await spawnPatch(page,
