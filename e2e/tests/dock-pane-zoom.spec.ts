@@ -18,7 +18,9 @@
 // or tapped. So no test here may click − or + cold: `setZoom` points at the
 // number first, the way a person does, and waits for the two to come out. A
 // test that clicked a hidden button through `force` or by script would pass on
-// a control nobody can use.
+// a control nobody can use. And a click on one of them is always preceded by
+// an assertion that it is showing: an unasserted `click()` on a hidden button
+// waits out the whole test budget before it says anything.
 //
 // "No pane wider" is asserted, not assumed: a pane whose TITLE BAR is its
 // widest part is measured with the control and with the control taken out of
@@ -396,17 +398,55 @@ test.describe('dock pane zoom — the control itself', () => {
     const paneBox = (await amp.boundingBox())!;
     expect(minusBox.x, '− is inside the pane').toBeGreaterThanOrEqual(paneBox.x);
     expect(plusBox.x + plusBox.width, '+ is inside the pane').toBeLessThanOrEqual(paneBox.x + paneBox.width);
-    // They stay out while the pointer is on one of them, and they work.
+    // They stay out while the pointer is on one of them.
     await plus.hover();
     await expect(minus).toBeVisible();
+    // Pointing was only a look: point somewhere else and they are put away.
+    const group = amp.getByTestId('dock-zoom');
+    const look = await plainPointIn(amp);
+    await page.mouse.move(look.x, look.y);
+    await expect(minus).toBeHidden();
+    await expect(plus).toBeHidden();
+    await expect(pct).toBeVisible();
+    await expect(group).toHaveAttribute('data-zoom-open', 'false');
+
+    // ⚠ A STEP HOLDS THEM OUT, AND THIS IS THE CASE THAT WENT RED ON CI.
+    // Pressing + makes the pane bigger, so the title bar — and this control
+    // with it — moves out from under a pointer that has not moved. If − and +
+    // were only ever out while hovered they would vanish after every step,
+    // and the next step would have to find them again. (The first CI run of
+    // this control: click +, the pane grew, the following click on − waited
+    // 180 s for a button that had been put away.) So here the pointer is
+    // MOVED OFF the control on purpose after the step, and − must still be
+    // there to press.
+    await pct.hover();
+    await expect(plus).toBeVisible();
     await plus.click();
     await expect(view).toHaveAttribute('data-dock-scale', '1.25');
+    const off = await plainPointIn(amp);
+    await page.mouse.move(off.x, off.y);
+    await expect
+      .poll(() => group.evaluate((el) => el.matches(':hover')), { message: 'the pointer is no longer on the control' })
+      .toBe(false);
+    // ⚠ "STILL VISIBLE" IS NOT ENOUGH, AND THIS WAS MEASURED. The control waits
+    // 160 ms before putting − and + away, so with the hold taken out of the
+    // app a plain `toBeVisible()` here PASSED on a fast machine: the buttons
+    // were visible, and on their way out. What a person needs is visible AND
+    // staying: no hide in flight on the button (`getAnimations()` is where a
+    // pending CSS transition shows). Polled, because the reveal's own short
+    // fade may still be finishing.
+    const outAndStaying = (button: Locator): Promise<boolean> =>
+      button.evaluate((el) => getComputedStyle(el).visibility === 'visible' && el.getAnimations().length === 0);
+    await expect
+      .poll(() => outAndStaying(minus), { message: 'after a step − stays out, with the pointer somewhere else' })
+      .toBe(true);
+    await expect.poll(() => outAndStaying(plus), { message: 'and so does +' }).toBe(true);
+    await expect(group).toHaveAttribute('data-zoom-open', 'true');
     await minus.click();
     await expect(view).toHaveAttribute('data-dock-scale', '1');
-    // Point somewhere else and they are put away again — even though the
-    // click left the keyboard focus on one of them.
-    const away = await plainPointIn(amp);
-    await page.mouse.move(away.x, away.y);
+    // A press anywhere else puts them away.
+    await amp.locator('.face-name').click();
+    await expect(group).toHaveAttribute('data-zoom-open', 'false');
     await expect(minus).toBeHidden();
     await expect(plus).toBeHidden();
     await expect(pct).toBeVisible();
@@ -430,8 +470,10 @@ test.describe('dock pane zoom — the control itself', () => {
     await expect(plus, 'still out while focus is on −').toBeVisible();
     await page.keyboard.press('Enter');
     await expect(view).toHaveAttribute('data-dock-scale', '1');
-    // Focus leaves the control and they are put away.
+    // Focus leaves the control and they are put away — a step from the
+    // keyboard holds them out too, and this is what lets go.
     await page.keyboard.press('Shift+Tab');
+    await expect(group).toHaveAttribute('data-zoom-open', 'false');
     await expect(minus).toBeHidden();
     await expect(plus).toBeHidden();
   });
@@ -1109,7 +1151,10 @@ test.describe('dock pane zoom — on a touch screen', () => {
     await pct.tap();
     await expect(group).toHaveAttribute('data-zoom-open', 'true');
     await expect(view, 'the first tap does not reset').toHaveAttribute('data-dock-scale', '1.25');
+    await expect(minus).toBeVisible();
     await minus.tap();
+    await expect(view).toHaveAttribute('data-dock-scale', '1');
+    await expect(minus, 'a step leaves − and + out for the next one').toBeVisible();
     await minus.tap();
     await expect(view).toHaveAttribute('data-dock-scale', '0.75');
 

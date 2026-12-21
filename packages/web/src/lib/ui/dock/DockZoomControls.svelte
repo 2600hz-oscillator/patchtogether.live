@@ -43,11 +43,22 @@
 
   let compact = $derived(tone === 'pane');
 
+  // `open` = − AND + ARE HELD OUT, whatever the pointer is doing. Two things
+  // set it:
+  //
   // TOUCH. A touch screen has no hover, so a tap on the number is the way in:
   // the FIRST tap brings out − and + and changes nothing; with them out, a tap
   // on the number resets, the same as a click. A mouse always hovers before it
   // clicks and a keyboard always focuses before it presses, so for both of
   // those the two are already out and a click on the number just resets.
+  //
+  // ⚠ A STEP. Pressing − or + resizes the pane, and the title bar — this
+  // control with it — moves out from under a pointer that has not moved. On a
+  // hover-only reveal the two buttons would then vanish after every step and
+  // have to be found again for the next one. (That is not a guess: the first
+  // CI run of this control went red on exactly it — click +, the pane grew,
+  // the next click found no −.) So a step holds them out. They are put away by
+  // a press anywhere else, or by the keyboard focus leaving the control.
   let open = $state(false);
   let lastPointer = '';
   let groupEl: HTMLSpanElement | null = $state(null);
@@ -62,6 +73,20 @@
       return;
     }
     onResetScale();
+  }
+
+  function onStep(direction: 1 | -1): void {
+    if (compact) open = true;
+    onStepScale(direction);
+  }
+
+  /** Keyboard focus walked out of the control: put them away. A press
+   *  elsewhere is the pointer's version of this, below. */
+  function onFocusOut(e: FocusEvent): void {
+    if (!open) return;
+    const to = e.relatedTarget;
+    if (to instanceof Node && groupEl?.contains(to)) return;
+    open = false;
   }
 
   // Put them away again on a press anywhere else. Listening only while they
@@ -91,7 +116,7 @@
     class:dock-zoom-step={compact}
     class:dock-zoom-step-out={compact}
     data-testid="dock-zoom-out"
-    onclick={() => onStepScale(-1)}
+    onclick={() => onStep(-1)}
     disabled={scale <= ZOOM_MIN}
     title="Zoom out (Cmd/Ctrl+wheel)"
     aria-label="Zoom out"
@@ -104,7 +129,7 @@
     class:dock-zoom-step={compact}
     class:dock-zoom-step-in={compact}
     data-testid="dock-zoom-in"
-    onclick={() => onStepScale(1)}
+    onclick={() => onStep(1)}
     disabled={scale >= ZOOM_MAX}
     title="Zoom in (Cmd/Ctrl+wheel)"
     aria-label="Zoom in"
@@ -121,6 +146,7 @@
   data-testid="dock-zoom"
   data-zoom-open={compact ? (open ? 'true' : 'false') : undefined}
   onpointerdown={(e) => (lastPointer = e.pointerType)}
+  onfocusout={onFocusOut}
 >
   {@render stepOut()}
   {#if compact}{@render stepIn()}{/if}
@@ -247,9 +273,9 @@
     border-top-left-radius: 0;
     border-bottom-left-radius: 0;
   }
-  /* The three ways in: pointing, the keyboard, a tap (`open`). `:focus-visible`
-     and not `:focus-within`, so a mouse click does not leave the two stuck out
-     after the pointer has gone. */
+  /* The ways in: pointing, the keyboard, and `open` (a tap, or a step — see the
+     script). `:focus-visible` and not `:focus-within`: a mouse click on the
+     NUMBER must not leave the two out after the pointer has gone. */
   .pane:hover .dock-zoom-step,
   .pane:has(:focus-visible) .dock-zoom-step,
   .pane.open .dock-zoom-step {

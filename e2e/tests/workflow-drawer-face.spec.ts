@@ -348,6 +348,7 @@ test.describe('workflow · `m` opens the mixer as an ordinary dock pane', () => 
     const before = (await face.boundingBox())!;
     expect(before.width, 'the face must have a real measured width in CSS px').toBeGreaterThan(0);
     await pane.getByTestId('dock-zoom-reset').hover();
+    await expect(pane.getByTestId('dock-zoom-in')).toBeVisible();
     await pane.getByTestId('dock-zoom-in').click();
     await expect.poll(async () => Number(await view.getAttribute('data-dock-scale'))).toBeGreaterThan(1);
     const scaleAfter = Number(await view.getAttribute('data-dock-scale'));
@@ -925,6 +926,7 @@ test.describe('workflow · `m` opens the mixer as an ordinary dock pane', () => 
     const before = Number(await view.getAttribute('data-dock-scale'));
     const hBefore = (await again.boundingBox())!.height;
     await again.getByTestId('dock-zoom-reset').hover();
+    await expect(again.getByTestId('dock-zoom-in')).toBeVisible();
     await again.getByTestId('dock-zoom-in').click();
     await expect.poll(async () => Number(await view.getAttribute('data-dock-scale'))).toBeGreaterThan(before);
     await expect(page.getByTestId('dock-height')).toHaveAttribute('data-height-step', 'S');
