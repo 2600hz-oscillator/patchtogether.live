@@ -362,6 +362,16 @@ async function setupLive(page: import('@playwright/test').Page) {
 // it passes honestly rather than being papered over by retries. See
 // WEBGL_SERIAL_SPECS in scripts/webgl-attest-lib.ts. Wall-time there is
 // ADDITIVE; this earns its place with the reproduction above.
+//
+// ⚠ 2026-12-20, a likelier cause for the PICTUREBOX describe below (inferred
+// from the code, not measured): it used to inject its picture with
+// `extras.setImage` straight on the engine handle, outside the node's stored
+// data. The PICTUREBOX producer (ui/media/extras-producers.ts) clears every
+// slot with no stored bytes when it runs, and slot 0 is the active slot, so a
+// producer run landing AFTER the injection wiped the picture. More load means
+// a later run, which fits "fails in parallel, passes alone". That describe now
+// writes the picture into node.data instead. It stays in the serial bucket
+// until it has been shown passing in the parallel pass.
 test.describe('video orientation — SHAPES triangle reference @webgl-serial', () => {
   test('1. SHAPES(triangle) -> OUTPUT is upright (apex on top)', async ({ page }) => {
     await setupFrozen(page);
@@ -635,9 +645,10 @@ test.describe('video orientation — parametrized transform/keyer lock @webgl-se
 
 // ---------------------------------------------------------------------------
 // PICTUREBOX — image SOURCE (no video input), so it can't be driven by the
-// SHAPES triangle. We instead inject an asymmetric image (bright TOP half)
-// through the module's REAL production decode path (downscaleAndEncode ->
-// base64ToImageBitmap -> setImage) and assert OUTPUT shows the band on TOP.
+// SHAPES triangle. We instead load an asymmetric image (bright TOP half)
+// through the module's REAL production path (downscaleAndEncode -> node.data
+// -> the PICTUREBOX producer's base64ToImageBitmap -> setImage) and assert
+// OUTPUT shows the band on TOP.
 //
 // This was the module the owner reported flipped: its ImageBitmap upload path
 // rendered upside-down because Chromium ignores UNPACK_FLIP_Y_WEBGL for
@@ -647,9 +658,9 @@ test.describe('video orientation — parametrized transform/keyer lock @webgl-se
 //
 // DRS: the injected image is a STATIC bright-top fill and PICTUREBOX's upload
 // uses no time uniform, so under the frozen+paused engine the OUTPUT FBO is
-// deterministic once setImage() has run. We await the real encode/decode
-// helpers (deterministic promise chain, not a wall-clock wait), then drive a
-// fixed frozen step burst + settle the present blit on rendered state.
+// deterministic once the producer's setImage() has run. The SOURCE check below
+// waits on that upload as rendered state (re-stepping the frozen engine), then
+// we drive a fixed frozen step burst + settle the present blit on rendered state.
 // ---------------------------------------------------------------------------
 test.describe('video orientation — PICTUREBOX image source @webgl-serial', () => {
   test('PICTUREBOX(bright-top image) -> OUTPUT shows bright on top', async ({ page }) => {
@@ -686,15 +697,38 @@ test.describe('video orientation — PICTUREBOX image source @webgl-serial', () 
       if (!wm.__pictureboxEncode) throw new Error('__pictureboxEncode missing — test-hooks build expected');
       const mod = await wm.__pictureboxEncode();
       const b64: string = await mod.downscaleAndEncode(blob);
-      const bmp: ImageBitmap = await mod.base64ToImageBitmap(b64);
-      const extras = w.__engine?.()?.getDomain('video')?.read('pic', 'extras') as { setImage: (b: ImageBitmap) => void } | undefined;
-      if (!extras) throw new Error('no picturebox extras');
-      // Report what we are about to inject. A 640x480 bright-TOP fill must
+      // Report what we are about to load. A 640x480 bright-TOP fill must
       // decode to a bitmap with real dimensions; a 0x0 bitmap would upload
       // "successfully" and render nothing, which is one of the ways this test
       // used to report a phantom orientation failure.
-      extras.setImage(bmp);
-      return { w: bmp.width, h: bmp.height, b64Len: b64.length };
+      const bmp: ImageBitmap = await mod.base64ToImageBitmap(b64);
+      const dims = { w: bmp.width, h: bmp.height };
+      bmp.close();
+      // ⚠ LOAD IT THE WAY THE APP DOES: into the node's stored data, so the
+      // PICTUREBOX producer (ui/media/extras-producers.ts) decodes and uploads
+      // it. This used to call `extras.setImage(bmp)` straight on the engine
+      // handle, which the stored data knows nothing about. The producer's first
+      // run clears every slot that has no stored bytes, slot 0 (the active
+      // slot) included, so whenever that run landed AFTER the injection the
+      // picture was wiped: on the real GPU with Chromium 161 this failed 2 of
+      // 4 first attempts, once at the SOURCE check below and once at the
+      // OUTPUT read, and passed 3 of 3 on Chromium of Playwright 1.59.1.
+      const wd = globalThis as unknown as {
+        __patch?: { nodes: Record<string, { data?: Record<string, unknown> } | undefined> };
+        __ydoc?: { transact: (fn: () => void) => void };
+      };
+      if (!wd.__patch || !wd.__ydoc) throw new Error('__patch / __ydoc missing — test-hooks build expected');
+      const patch = wd.__patch;
+      if (!w.__engine?.()?.getDomain('video')?.read('pic', 'extras')) throw new Error('no picturebox extras');
+      wd.__ydoc.transact(() => {
+        const target = patch.nodes['pic'];
+        if (!target) throw new Error('node pic not found');
+        if (!target.data) target.data = {};
+        target.data.imageBytes = b64;
+        target.data.imageMime = 'image/jpeg';
+        target.data.imageName = 'orient-bright-top.jpg';
+      });
+      return { ...dims, b64Len: b64.length };
     });
     expect(
       injected.w * injected.h,
@@ -753,8 +787,8 @@ test.describe('video orientation — PICTUREBOX image source @webgl-serial', () 
             'PICTUREBOX\'s OWN output carries the injected bright half. If this is what fails, ' +
             'the SOURCE never loaded — do not go looking for a flip, an upload orientation or a ' +
             'worker transfer path. The image is a 640x480 bright-TOP fill on a #141414 ' +
-            'background, injected through the real downscaleAndEncode -> base64ToImageBitmap -> ' +
-            'setImage chain.',
+            'background, written into node.data after the real downscaleAndEncode, and decoded + ' +
+            'uploaded by the PICTUREBOX producer (base64ToImageBitmap -> setImage).',
           timeout: 15_000,
         },
       )
