@@ -21,6 +21,8 @@
 //   - rainLambda / dropAmplitude / spawnDrops — the deterministic (seeded)
 //     Poisson rain scheduler; each drop is a ONE-SHOT velocity impulse
 //     (review fix #6), amplitude scaling drizzle→downpour.
+//   - advanceRings / pinnedRings — the analytic-ring history of the fallback
+//     path: one frame at a time live, or as a pure function of a pinned clock.
 //   - cameraBasis — the ORBIT + FREE-LOOK camera → ray basis. The eye rides a
 //     sphere around the pool centre (azimuth × elevation × distance), aimed at
 //     the centre by default, with a yaw/pitch free-look offset so it can look
@@ -249,6 +251,65 @@ export function spawnDrops(
     drops.push({ x, y, amp: dropAmplitude(rain, rng()) });
   }
   return drops;
+}
+
+// ── Analytic rain rings (the fallback height path) ───────────────────────────
+/** One analytic ring: world-space centre, signed amplitude, spawn time (s). */
+export interface RainRing {
+  cx: number;
+  cz: number;
+  amp: number;
+  spawn: number;
+}
+
+/**
+ * Fold one frame's drops into the analytic ring history: add them as spawned
+ * at `nowS`, keep the newest `maxRings`, then drop any older than `lifetimeS`.
+ * Mutates and returns `rings`. The live draw calls this once per frame.
+ */
+export function advanceRings(
+  rings: RainRing[],
+  drops: readonly RainDrop[],
+  nowS: number,
+  maxRings: number,
+  lifetimeS: number,
+): RainRing[] {
+  for (const d of drops) {
+    rings.push({ cx: (d.x - 0.5) * WORLD_SCALE, cz: (d.y - 0.5) * WORLD_SCALE, amp: d.amp, spawn: nowS });
+  }
+  while (rings.length > maxRings) rings.shift();
+  for (let i = rings.length - 1; i >= 0; i--) {
+    if (nowS - rings[i].spawn > lifetimeS) rings.splice(i, 1);
+  }
+  return rings;
+}
+
+/**
+ * The ring history a PINNED clock stands for, as a pure function of
+ * (rain, seed, tSec). It replays the live rule — `spawnDrops` keyed by frame
+ * index, folded by `advanceRings` — over the frames a run at `fps` would have
+ * drawn by `tSec` (frame k at `tSec - (last - k) / fps`, the newest at age 0).
+ *
+ * WHY: with the clock pinned, the live history still grows by one frame of
+ * drops per draw and never ages, so a held picture depends on HOW MANY draws
+ * happened first. This answer is the same on the first draw and the hundredth.
+ * Frames older than `lifetimeS` are skipped: they would be dropped anyway, and
+ * dropping the oldest can never push out a newer ring.
+ */
+export function pinnedRings(
+  rain: number,
+  seed: number,
+  tSec: number,
+  opts: { fps: number; maxRings: number; lifetimeS: number; cap: number },
+): RainRing[] {
+  const last = Math.max(0, Math.round(tSec * opts.fps));
+  const first = Math.max(0, last - Math.ceil(opts.lifetimeS * opts.fps));
+  const rings: RainRing[] = [];
+  for (let k = first; k <= last; k++) {
+    const nowS = tSec - (last - k) / opts.fps;
+    advanceRings(rings, spawnDrops(rain, seed, k, opts.cap), nowS, opts.maxRings, opts.lifetimeS);
+  }
+  return rings;
 }
 
 // ── Orbit + free-look camera ─────────────────────────────────────────────────
