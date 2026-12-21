@@ -386,11 +386,19 @@ const dist = (a: readonly number[], b: readonly number[]): number =>
  *  bucket in one channel). */
 const APART = 12;
 
-/** Is `c` the picture `want` rather than any of `others`? Nearer to it than to
- *  each of them — a reading one bucket off its reference (a background on a
- *  bucket edge) still counts, and the references are proven APART first. */
+/** Is `c` the picture `want` rather than any of `others`? NEARER to it than to
+ *  each of them; the references are proven far apart first.
+ *
+ *  ⚠ RELATIVE, NOT A TIGHT ABSOLUTE MATCH, on measurement: clip X's main colour
+ *  is not one fixed value. Across six local runs its reference read
+ *  [92,20,44], [84,20,44] and [76,20,36] — which frame of the clip is sampled
+ *  moves it by up to ~18. Y read [12,28,44] and "no video" [12,20,28] every
+ *  time, ~70 away from X. A ±12 match would turn that frame-to-frame drift into
+ *  a flake; "nearest reference wins" cannot, and still cannot be met by the
+ *  other clip or by no video. The loose absolute bound only rejects a picture
+ *  that is none of the three. */
 const isPicture = (c: number[], want: number[], others: number[][]): boolean =>
-  dist(c, want) <= APART && others.every((o) => dist(c, want) < dist(c, o));
+  dist(c, want) <= 3 * APART && others.every((o) => dist(c, want) < dist(c, o));
 
 /** Poll until TOYBOX draws the picture `want`, or fail saying what it drew. */
 async function expectPicture(page: Page, want: number[], others: number[][], what: string): Promise<void> {
