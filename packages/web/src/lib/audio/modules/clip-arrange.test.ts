@@ -18,6 +18,7 @@ import {
   deleteBlock,
   setArrangeLength,
   snapBeat,
+  arrangeSceneOf,
   type ArrangeData,
 } from './clip-arrange';
 
@@ -267,5 +268,34 @@ describe('snapBeat (drag-to-move grid snap)', () => {
     expect(snapBeat(5, 0)).toBe(5);
     expect(snapBeat(5.4, 0)).toBe(5.4);
     expect(snapBeat(-2, -1)).toBe(0);
+  });
+});
+
+describe('arrangeSceneOf (which scene the arrangement is in, for its video looks)', () => {
+  const all = new Array(8).fill(true);
+  const none = new Array(8).fill(false);
+  const lanes = (...slots: (number | null)[]) => [...slots, ...new Array(8 - slots.length).fill(null)];
+
+  it('every playing lane on one row: that scene', () => {
+    expect(arrangeSceneOf(lanes(2, 2, 2), all)).toBe(2);
+  });
+  it('stopped lanes have no say', () => {
+    expect(arrangeSceneOf(lanes(3, null, null, 3), all)).toBe(3);
+  });
+  it('the row most lanes play wins: one block from another scene does not change it', () => {
+    expect(arrangeSceneOf(lanes(1, 0, 0), all)).toBe(0);
+    expect(arrangeSceneOf(lanes(1, 1, 0), all)).toBe(1);
+  });
+  it('a tie is no scene: the arrangement is between two', () => {
+    expect(arrangeSceneOf(lanes(0, 1), all)).toBeNull();
+    expect(arrangeSceneOf(lanes(0, 0, 1, 1, 2), all)).toBeNull();
+  });
+  it('nothing playing is no scene', () => {
+    expect(arrangeSceneOf(lanes(), all)).toBeNull();
+  });
+  it('a lane the arrangement has not touched yet has no say', () => {
+    const touched = [true, false, false, false, false, false, false, false];
+    expect(arrangeSceneOf(lanes(4, 1, 1, 1), touched)).toBe(4);
+    expect(arrangeSceneOf(lanes(4, 1, 1, 1), none)).toBeNull();
   });
 });

@@ -95,7 +95,7 @@ import {
 } from './clip-types';
 import { clipDivIndex, laneStepDur, RATE_DEFAULT_INDEX } from './clip-clock';
 import { nextLaunchBoundary, referenceClocks, type PlayingLaneClock } from './clip-launch-quantize';
-import { readVideoQueued, videoQueuedImmediate } from './clip-video';
+import { hasVideoLook, readVideoQueued, videoQueuedImmediate } from './clip-video';
 import { recallVideoLook } from '$lib/graph/video-looks-store';
 import {
   readSceneLaunch,
@@ -116,6 +116,7 @@ import {
   clearArrange,
   eventsInRange,
   arrangeLengthBeats,
+  arrangeSceneOf,
   type ArrangeEvent,
   type ArrangeSlot,
   type ClipPlayMode,
@@ -293,7 +294,7 @@ export const clipplayerDef: AudioModuleDef = {
       "clipplayer-rate-{n}":
         "Lane {n}'s RATE button, in the RATE row on the Setup tab. Click to cycle up. Shift-click or right-click to cycle down. It divides or multiplies the lane's step rate off the global STEP grid. 1/8, 1/4 and 1/2 advance the lane every 8th, 4th or 2nd base step. 2x and 4x advance it 2 or 4 times per base step, which is exact because the tempo comes from TIMELORDE. 1 is the default and runs on the STEP grid. All lanes count from a shared phase origin (transport start or RESET), so divided lanes stay locked to the others. The Launchpad deck has the same control on its per-lane RATE row (tap to cycle up). The monome grid has no rate control.",
       "clipplayer-pad-{n}":
-        "A pad in the launch grid on the Play tab. The grid shows 8 lanes across and 8 slots down. Click a pad to launch that lane's clip. With QNT on it waits for the longest playing clip's next loop boundary. It starts at once when nothing is playing yet, when NOW is on, or on a shift-click. Click the playing pad to stop the lane. Double-click a pad to open it on the Edit tab. A click also selects the clip: the line under the grid names it, and that lane's audio recorder aims at it. Recording attaches audio to the same slot. A and a purple border mark a saved take. Its notes stay editable on the Edit tab, with the waveform and the NOTES / AUDIO TAKE choice under them. N marks a clip with no take. A teal dot marks recorded automation. RIGHT-CLICK a pad for the CLIP menu: NOTE PROBABILITY sets the clip default inherited by notes without their own; PITCH PROBABILITY and SKIP EVERY apply to every note; COPY, PASTE and CLEAR act on the whole clip, including notes, automation and attached audio. The screen, Push and Launchpad share this clipboard. On an empty pad only PASTE is available. Legacy standalone audio clips open their waveform and support COPY, PASTE and CLEAR; note-only commands do not apply to those legacy clips. The purple VID column on the right holds one video clip per scene. A video clip saves how every module in the purple video area is set: every knob, every setting and which media is loaded. Double-click an empty video clip to save the video area into it; you stay on this tab. Click a video clip to bring its look on at the next bar line, or at once with NOW or a shift-click. Launching a scene brings its video clip on with the music. A scene with no video clip leaves the picture as it is. RIGHT-CLICK a video clip for SAVE VIDEO STATE, COPY, PASTE and CLEAR, so you can copy one scene's look to the next scene, change it and save it again. An orange dot means the video area was changed after the look was saved. A red ! means a module the look uses is gone.",
+        "A pad in the launch grid on the Play tab. The grid shows 8 lanes across and 8 slots down. Click a pad to launch that lane's clip. With QNT on it waits for the longest playing clip's next loop boundary. It starts at once when nothing is playing yet, when NOW is on, or on a shift-click. Click the playing pad to stop the lane. Double-click a pad to open it on the Edit tab. A click also selects the clip: the line under the grid names it, and that lane's audio recorder aims at it. Recording attaches audio to the same slot. A and a purple border mark a saved take. Its notes stay editable on the Edit tab, with the waveform and the NOTES / AUDIO TAKE choice under them. N marks a clip with no take. A teal dot marks recorded automation. RIGHT-CLICK a pad for the CLIP menu: NOTE PROBABILITY sets the clip default inherited by notes without their own; PITCH PROBABILITY and SKIP EVERY apply to every note; COPY, PASTE and CLEAR act on the whole clip, including notes, automation and attached audio. The screen, Push and Launchpad share this clipboard. On an empty pad only PASTE is available. Legacy standalone audio clips open their waveform and support COPY, PASTE and CLEAR; note-only commands do not apply to those legacy clips. The purple VID column on the right holds one video clip per scene. A video clip saves how every module in the purple video area is set: every knob, every setting and which media is loaded. Double-click an empty video clip to save the video area into it; you stay on this tab. Click a video clip to bring its look on at the next bar line, or at once with NOW or a shift-click. Launching a scene brings its video clip on with the music. A scene with no video clip leaves the picture as it is. The arrangement does the same when it plays (PLAYS FROM: ARRANGEMENT on the Arrange tab): when most of the clips it plays move to another scene's row, that scene's video clip comes on. Starting it again plays it from the top, so its first scene's video clip comes back. RIGHT-CLICK a video clip for SAVE VIDEO STATE, COPY, PASTE and CLEAR, so you can copy one scene's look to the next scene, change it and save it again. An orange dot means the video area was changed after the look was saved. A red ! means a module the look uses is gone.",
       "clipplayer-cell-{n}":
         "A note cell in the piano-roll editor on the Edit tab (rows are scale degrees/pitches, columns are steps). Click to add or select a note; click the selected note again to erase it. Shift-click a later cell on the same pitch row to tie the span into one held gate, shown as a solid bar. Alt-click or use VEL to cycle velocity; right-click a note for its menu. The menu's top level is three SUBMENUS that expand into their option lists — NOTE PROBABILITY (a 0–100% firing chance), PITCH PROBABILITY (an off–100% pitch-instability amount in 40 increments) and SKIP EVERY (a 1–8 count-divider that plays the note only on every Nth loop of the clip) — followed by three actions on the CLIP you are editing: COPY and PASTE, which use the same typed clipboard as the Launchpad and Push 2 (so a clip copied on the faceplate pastes on the hardware and vice versa; a paste replaces the target's notes, recorded automation AND attached audio, and a whole-SCENE buffer will not paste onto a single clip), and CLEAR, which DELETES the whole clip and its layers — the same undoable operation as the launch grid's right-click CLEAR, and distinct from the editor's EMPTY CLIP button, which empties notes and automation but keeps the clip and its audio. NOTE PROBABILITY and SKIP EVERY stack and decide WHETHER the note fires: it sounds only when it's that loop's turn AND it wins its probability roll. PITCH PROBABILITY decides WHAT PITCH it fires at — off (the default) plays exactly the note you drew, and turning it up lets the note wander to nearby SCALE DEGREES of the clip's key, from occasional ornaments through melodic variation to out-of-key reharmonisation at the top, with octaves favoured over equally-distant dissonances. The cell colour codes firing probability and loop skips — white = always fires, a dimmer purple/orange as probability drops, RED (dimmer the higher N) for a play-every note, and the AVERAGE of the two when a note is both probabilistic and play-every. Pitch probability deliberately does NOT add a third colour to that blend (it would be unreadable at cell size): a note whose pitch can wander gets a DASHED border instead, and its exact amount is in the cell's tooltip and the menu's checkmark. The cells make up the clip you're editing for the selected lane+slot.",
       "clipplayer-auto-arm-{n}":
@@ -1194,6 +1195,18 @@ export const clipplayerDef: AudioModuleDef = {
     // look applied twice is harmless (see video-looks.ts, rule 2).
     let lookSwitchSlot: number | null = null;
     let lookSwitchAt: number | null = null;
+    // ARRANGEMENT × VIDEO LOOKS. When arrangement playback moves into another
+    // scene, that scene's look comes on (see `followArrangeScene`). Per-browser
+    // runtime state, never synced, like the latch above: every browser replays
+    // the same log, and a look applied twice is harmless.
+    //   arrangeTouched[L] — the arrangement has launched or stopped lane L
+    //                       since it last started from the top;
+    //   arrangeScene      — the scene it is in (`arrangeSceneOf`), null until
+    //                       it has started one;
+    //   arrangeMoved      — it launched or stopped something this tick.
+    const arrangeTouched: boolean[] = new Array(CLIP_LANES).fill(false);
+    let arrangeScene: number | null = null;
+    let arrangeMoved = false;
     /** The global STEP grid in steps-per-beat (frozen into a repeat unit at
      *  anchor time). */
     function stepsPerBeat(): number {
@@ -1559,12 +1572,38 @@ export const clipplayerDef: AudioModuleDef = {
      *  so launch directly via setLaneActive — no quantize). */
     function applyArrangeEvent(ev: ArrangeEvent): void {
       setLaneActive(ev.lane, ev.slot === 'stop' ? null : ev.slot);
+      arrangeTouched[ev.lane] = true;
+      arrangeMoved = true;
     }
     /** Restart song time at the top (record-arm / arrangement (re)start). */
     function resetSongOrigin(): void {
       songBeat = 0;
       arrangeCursor = 0;
       lastBeatAt = ctx.currentTime;
+      // From the top, the arrangement has not started any scene yet: its
+      // first scene's look comes on again, even if that look is on already.
+      arrangeTouched.fill(false);
+      arrangeScene = null;
+      arrangeMoved = false;
+    }
+    /**
+     * THE ONE POINT WHERE THE ARRANGEMENT MOVES TO ANOTHER SCENE. Called after
+     * a tick in which arrangement playback launched or stopped a lane: read
+     * which scene it is in now, and when that is a different scene from the
+     * one it was in, bring that scene's look on, through the same recall a
+     * launch from the launcher uses. A scene with no look leaves the picture
+     * as it is. Staying in the same scene (a block of the same row, a lane
+     * stopped, the loop coming round to a one-scene arrangement) changes
+     * nothing, so a look tweaked by hand stays until the scene changes.
+     */
+    function followArrangeScene(): void {
+      const scene = arrangeSceneOf(
+        lanes.map((ln) => ln.active),
+        arrangeTouched,
+      );
+      if (scene === null || scene === arrangeScene) return;
+      arrangeScene = scene;
+      if (hasVideoLook(liveData(), scene)) recallVideoLook(nodeId, scene);
     }
 
     // ── SONG MODE v2 — PRINT (record) + PLAYBACK (authoritative) ──
@@ -3127,6 +3166,18 @@ export const clipplayerDef: AudioModuleDef = {
         // incoming clip is scheduled — never here after the scheduling loop,
         // where a cancel-at-now would wipe freshly-scheduled incoming events.)
         setAutomationRender(nodeId, laneRenders.length ? { lanes: laneRenders } : null);
+
+        // ── ARRANGEMENT × VIDEO LOOKS ──
+        // LAST in the tick, on purpose. The lanes switched in the arrangement
+        // block above and their first steps are scheduled by now, so writing a
+        // look (one transaction over every module it holds) can never delay
+        // the audio of the scene it belongs to. It is still this tick, so no
+        // frame is drawn between the lane switch and the look; the new
+        // scene's first step plays 10 ms after this tick on the audio clock.
+        if (arrangeMoved) {
+          arrangeMoved = false;
+          followArrangeScene();
+        }
       } catch (err) {
         console.error('[clipplayer] tick error', err);
       }
@@ -3159,6 +3210,8 @@ export const clipplayerDef: AudioModuleDef = {
       },
       read(key) {
         if (key === 'totalLoops') return totalLoops;
+        // The scene arrangement playback is in (-1 = none yet).
+        if (key === 'arrangeScene') return arrangeScene ?? -1;
         if (key === 'transportRunning') return transportRunning() ? 1 : 0;
         // THE RECORDER'S CLOCK — per-lane windows follow the selected clip's
         // own loop. The shared boundary fields remain available for launch
