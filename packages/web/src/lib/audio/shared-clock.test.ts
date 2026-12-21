@@ -1,7 +1,7 @@
 import { it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
 import { Awareness } from 'y-protocols/awareness';
-import { createSharedClock } from './shared-clock.svelte';
+import { createSharedClock, PROBE_STEADY_MS } from './shared-clock.svelte';
 
 function fixture() {
   const doc = new Y.Doc();
@@ -44,7 +44,7 @@ it('cursor and DOOM awareness traffic never fabricate observations; duplicate re
     expect(before.sampleCount).toBe(1);expect(before.converged).toBe(false);
   } finally {f.destroy();}
 });
-it('converges from real exchanges, then resets samples on reconnect and server restart',()=>{
+it('converges from real exchanges, then resets samples on reconnect',()=>{
   const f=fixture();
   try {
     f.respond();
@@ -58,8 +58,38 @@ it('converges from real exchanges, then resets samples on reconnect and server r
     expect(f.requests).toHaveLength(count);
     f.emit('status',{status:'connected'});f.respond();
     expect(f.clock.snapshot.sampleCount).toBe(1);
-    f.advance();f.respond('server-b');
-    expect(f.clock.snapshot.sampleCount).toBe(1);
+  } finally {f.destroy();}
+});
+it('once converged, probes every half a minute, not every second',()=>{
+  const f=fixture();
+  try {
+    f.respond();
+    for(let i=1;i<8;i++){f.advance();f.respond();}
+    expect(f.clock.snapshot.converged).toBe(true);
+    const start=f.requests.length;
+    let answered=start;
+    // Ten minutes of the 125 ms poll, answering every probe as it goes out.
+    for(let t=0;t<10*60_000;t+=125){
+      f.advance(125);
+      if(f.requests.length>answered){f.respond();answered=f.requests.length;}
+    }
+    expect(f.clock.snapshot.converged).toBe(true);
+    // 20 probes in ten minutes; at the old once a second it was 600.
+    expect(f.requests.length-start).toBe(10*60_000/PROBE_STEADY_MS);
+    expect(PROBE_STEADY_MS).toBe(30_000);
+  } finally {f.destroy();}
+});
+it('a new service session with the same clock keeps the samples (the room object slept between probes)',()=>{
+  const f=fixture();
+  try {
+    f.respond('server-a');
+    for(let i=1;i<8;i++){f.advance();f.respond(`server-${i}`);}
+    expect(f.clock.snapshot.converged).toBe(true);
+    expect(f.clock.snapshot.sampleCount).toBe(8);
+    const offset=f.clock.snapshot.offsetMs;
+    f.advance(PROBE_STEADY_MS);f.respond('woke-again');
+    expect(f.clock.snapshot.sampleCount).toBe(9);
+    expect(f.clock.snapshot.offsetMs).toBe(offset);
   } finally {f.destroy();}
 });
 it('bounds pending probes and rejects old replies after timeout',()=>{

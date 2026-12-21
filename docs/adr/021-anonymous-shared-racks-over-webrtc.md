@@ -80,6 +80,28 @@ links to every collaborator and to no other observer. It sits behind the
 existing `attachProvider()` with the surface the app already used, so modules
 that rode awareness — including DOOM's own netcode — run unchanged.
 
+Traffic rules, added 2026-12-20 after a performance review (engineering
+choices, not owner rulings; the reasoning is beside the code):
+
+- **Presence is passed on only where it is needed.** Each peer tells its links
+  which publishers it hears directly, and a collaborator passes someone else's
+  presence change on only to a link that does not. With every link up that is
+  nothing; while a link is still opening, or for a pair that cannot connect at
+  all, it is what it always was. Document updates are still passed on to every
+  other link, because convergence over a partial mesh depends on them.
+  (`rtc-wire.ts`, "Passing presence on".)
+- **A newcomer is sent the rack once.** It asks one collaborator for what it
+  lacks, then the others with the state vector that answer brought, so their
+  answers are small. If the one asked goes silent, it asks everyone, as
+  before. Observers are never asked: their answers would be discarded.
+  (`rtc-wire.ts`, "Asking for the rack".)
+- **Cursors are published at most 20 times a second**, not at display rate.
+- **The rendezvous service is probed for the shared clock every 30 s** once
+  the estimate has settled, not every second. The keepalive is answered by
+  the runtime without waking the room (`worker.ts`, KEEPALIVE). Socket
+  reconnects back off to a minute and peer redials to five minutes, both
+  with jitter.
+
 ### View-only
 
 Enforced by receivers: a collaborator discards document and awareness writes
