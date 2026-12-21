@@ -107,7 +107,9 @@ async function deleteNodes(page: Page, ids: string[]): Promise<void> {
 }
 
 test.describe('worklet dispose: removing a module frees its audio-thread memory', () => {
-  test.skip(({ browserName }) => browserName !== 'chromium', 'DevTools worklet targets are Chromium-only');
+  // No browser skip: every Playwright project here is Desktop Chrome, and a
+  // runtime skip would let this guard go quiet on a green run. If the DevTools
+  // worklet target ever disappears, attachToWorklet hangs and the test fails.
 
   test('TWOTRACKS and CLOUDSEED buffers come back on delete; the module left in the rack keeps its own', async ({ page }) => {
     await page.goto('/rack?seed=none');
