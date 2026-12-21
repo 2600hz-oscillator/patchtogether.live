@@ -383,11 +383,11 @@ test('a newcomer can follow the tutorial from an empty rack to a beat that moves
   // ── 11. drop: patch by dropping, and turn the direction around ──────────
   await readSlide(page, 'drop');
   await dropOnto(page, lines, SCREEN);
-  // "The top line shows which way the signal goes: lines ▶ output1." The bay
-  // opens that way by itself: the default way (output1 ▶ lines) fits nothing,
+  // "The top line shows which way you're patching the two modules, which picks
+  // a sane default..." The bay opens lines ▶ output1 by itself: the default way (output1 ▶ lines) fits nothing,
   // and it opened there until a newcomer got stuck on it (owner, 2026-12-20).
   expect(await flow(page)).toMatch(/lines\s*▶\s*output1/i);
-  // "If it ever points the wrong way, press Tab to flip it." Both ways to flip
+  // "Tab flips the direction that you're patching in." Both ways to flip
   // are checked, and both are undone, so the patch below is made the right way.
   await page.keyboard.press('Tab');
   await expect.poll(() => flow(page)).toMatch(/output1\s*▶\s*lines/i);
