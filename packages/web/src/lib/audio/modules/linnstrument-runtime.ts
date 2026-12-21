@@ -82,6 +82,7 @@
 import type { AudioDomainNodeHandle } from '$lib/audio/engine';
 import type { ModuleNode } from '$lib/graph/types';
 import { patch as livePatch } from '$lib/graph/store';
+import { firstLiveNodeOfType } from '$lib/graph/live-graph-index';
 import { setNodeParam } from '$lib/graph/mutate';
 import { createPolySender, POLY_CHANNEL_PAIRS, type PolySender } from '$lib/audio/poly';
 import { midiToVOct } from '$lib/audio/note-entry';
@@ -283,13 +284,11 @@ const clampBipolar = (v: number): number => (Number.isFinite(v) ? clampRange(v, 
 const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 
 function timelordeBpm(): number {
-  for (const n of Object.values(livePatch.nodes)) {
-    if (n && (n as { type?: string }).type === 'timelorde') {
-      const b = (n as { params?: Record<string, number> }).params?.bpm;
-      return typeof b === 'number' && b > 0 ? b : 120;
-    }
-  }
-  return 120;
+  // Indexed (live-graph-index): read on every scheduler tick.
+  const n = firstLiveNodeOfType('timelorde');
+  if (!n) return 120;
+  const b = (n as { params?: Record<string, number> }).params?.bpm;
+  return typeof b === 'number' && b > 0 ? b : 120;
 }
 
 function liveTargets(nodeId: string): LinnTargets {

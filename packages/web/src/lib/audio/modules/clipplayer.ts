@@ -37,7 +37,11 @@ import { createVoiceAllocator, type VoiceAllocator } from '$lib/audio/poly-alloc
 import { getSchedulerClock } from '$lib/audio/scheduler-clock';
 import { createEdgeCounter } from '$lib/audio/edge-detect';
 import { midiToVOct } from '$lib/audio/note-entry';
-import { isInputPortConnected } from './transport-helpers';
+import {
+  firstLiveNodeOfType,
+  liveInputConnected,
+  liveOutputConnected,
+} from '$lib/graph/live-graph-index';
 import { getClipAudioBuffer, clipAudioCacheKey } from '$lib/audio/clip-audio-cache';
 import { clipLaneNormalConnected } from '$lib/audio/clip-lane-return';
 import { setLanePlayhead, clearPlayheads } from './clip-playhead';
@@ -801,11 +805,10 @@ export const clipplayerDef: AudioModuleDef = {
     const laneAudio: (LaneAudioPlay | null)[] = new Array(LANES).fill(null);
     const recordedSource: boolean[] = new Array(LANES).fill(false);
 
+    // Indexed lookups (live-graph-index): the same node the old whole-graph
+    // scan returned, without walking the proxy on every scheduler tick.
     function firstMixmstrs(): ModuleNode | undefined {
-      for (const n of Object.values(livePatch.nodes)) {
-        if (n && (n as { type?: string }).type === 'mixmstrs') return n as ModuleNode;
-      }
-      return undefined;
+      return firstLiveNodeOfType('mixmstrs') as ModuleNode | undefined;
     }
 
     /** Publish a lane-playing edge to the mixer's live-monitor duck — scheduled
@@ -972,6 +975,10 @@ export const clipplayerDef: AudioModuleDef = {
     // back a new roster identity, which forgets dead nodes.
     let laneReturnsRef: unknown = null;
     let laneReturns: { node: AudioNode; input: number }[] | null = null;
+    const LANE_AUDIO_OUT_PORTS: readonly (readonly [string, string])[] = Array.from(
+      { length: LANES },
+      (_, L) => [`audio${L + 1}L`, `audio${L + 1}R`] as const,
+    );
     const normalOn: boolean[] = new Array(LANES).fill(false);
     function syncLaneReturns(): void {
       const engine = getActiveEngine();
@@ -1004,14 +1011,14 @@ export const clipplayerDef: AudioModuleDef = {
             : null;
       }
       if (!laneReturns || !mix) return;
-      const edges = Object.values(livePatch.edges);
       for (let L = 0; L < LANES; L++) {
         // Instrument cables are the capture source, not a reason to remove
         // playback. A cable leaving THIS lane's own audio jacks, wherever it
         // lands, replaces the internal connection so the take is never doubled.
-        const outputPatched = edges.some((edge) =>
-          edge?.source.nodeId === nodeId &&
-          (edge.source.portId === `audio${L + 1}L` || edge.source.portId === `audio${L + 1}R`));
+        // Indexed lookups — the edge set is re-read only when it changes.
+        const [portL, portR] = LANE_AUDIO_OUT_PORTS[L]!;
+        const outputPatched =
+          liveOutputConnected(nodeId, portL) || liveOutputConnected(nodeId, portR);
         const want = clipLaneNormalConnected(outputPatched);
         if (want === normalOn[L]) continue;
         const rl = laneReturns[2 * L]!;
@@ -1773,10 +1780,7 @@ export const clipplayerDef: AudioModuleDef = {
 
     // --- TIMELORDE transport (the rack clock we lock to) ---
     function timelorde() {
-      for (const n of Object.values(livePatch.nodes)) {
-        if (n && (n as { type?: string }).type === 'timelorde') return n;
-      }
-      return undefined;
+      return firstLiveNodeOfType('timelorde');
     }
     function transportRunning(): boolean {
       const t = timelorde();
@@ -1794,11 +1798,11 @@ export const clipplayerDef: AudioModuleDef = {
     function transportExternallyClocked(): boolean {
       const t = timelorde();
       if (!t) return false;
-      const edges = Object.values(livePatch.edges);
+      const id = t.id as string;
       return (
-        isInputPortConnected(edges, t.id, 'clock') ||
-        isInputPortConnected(edges, t.id, 'start_in') ||
-        isInputPortConnected(edges, t.id, 'stop_in')
+        liveInputConnected(id, 'clock') ||
+        liveInputConnected(id, 'start_in') ||
+        liveInputConnected(id, 'stop_in')
       );
     }
 

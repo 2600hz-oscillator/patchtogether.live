@@ -52,6 +52,7 @@
 
   import { onMount, onDestroy } from 'svelte';
   import { patch } from '$lib/graph/store';
+  import { liveSourceOf } from '$lib/graph/live-graph-index';
   import { nodeVersion } from '$lib/graph/node-versions.svelte';
   import { useEngine } from '$lib/audio/engine-context';
   import {
@@ -1132,17 +1133,12 @@ void main() {
   }
 
   /** Resolve the upstream (sourceNodeId, sourcePortId) currently patched
-   *  into one of this card's inputs by walking the live patch edges. Returns
-   *  null when the input is unpatched. Shared by the wall + alpha paths. */
+   *  into one of this card's inputs. Returns null when the input is
+   *  unpatched. Shared by the wall + alpha paths, which run every frame, so
+   *  it asks the live graph index (re-read only when the edges change)
+   *  instead of walking every edge through the proxy. */
   function findInputSource(portId: string): { nodeId: string; portId: string } | null {
-    for (const eid of Object.keys(patch.edges)) {
-      const e = patch.edges[eid];
-      if (!e) continue;
-      if (e.target?.nodeId === id && e.target?.portId === portId) {
-        return { nodeId: e.source.nodeId, portId: e.source.portId };
-      }
-    }
-    return null;
+    return liveSourceOf(id, portId);
   }
 
   /** Upload one frame from whatever is patched into wall{wallIdx+1} into

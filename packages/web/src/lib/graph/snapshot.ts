@@ -77,6 +77,15 @@ export interface SnapshotMemo {
   dirtyEdgeIds: ReadonlySet<string>;
   /** True on the first build / after a rebind — ignore the maps + sets. */
   fullRebuild: boolean;
+  /**
+   * The previous build's id-sorted arrays, as built (never the arrays a
+   * consumer was handed), and only from a build in which every entry's `id`
+   * equals its key. When present, a build whose dirty ids are all in-place
+   * changes skips the walk of the live maps (see `patchSorted`). Absent → the
+   * walk, as before.
+   */
+  prevNodes?: readonly ModuleNode[];
+  prevEdges?: readonly Edge[];
 }
 
 export type PatchSnapshotListener = (snapshot: PatchSnapshot) => void;
@@ -130,6 +139,17 @@ function lookupPortsDef(type: string): PortsDef | undefined {
  * Both readers share one walk now; a second copy would drift, and a drifted
  * copy is exactly how "connectable" and "connected" come to disagree.
  */
+/**
+ * Every edge entry the resolver below re-typed. Such an entry carries a
+ * DERIVED sourceType, so it must never be reused once its source port stops
+ * adopting — a node retyped in place, say from SCALER to something else, with
+ * its cables still on. Reusing it then kept the derived `cv` on a cable whose
+ * stored type is `audio`, until something else touched that cable (found by the
+ * in-place-patch equivalence test; the walk did it too, before the patch
+ * existed).
+ */
+const RESOLVED_COPIES = new WeakSet<Edge>();
+
 function resolveAdoptedSourceTypes(
   edges: Edge[],
   resolveDef: (type: string) => PortsDef | undefined,
@@ -156,8 +176,101 @@ function resolveAdoptedSourceTypes(
     if (!adopted || adopted === e.sourceType) continue;
     if (!canConnect(adopted, e.targetType)) continue;
     // Copy-on-write (never mutate — the entry may alias a prior snapshot).
-    edges[i] = { ...e, sourceType: adopted };
+    const copy = { ...e, sourceType: adopted };
+    RESOLVED_COPIES.add(copy);
+    edges[i] = copy;
   }
+}
+
+/** One live node as a plain snapshot entry, or null when a required field is
+ *  missing (transient state during deletion can briefly expose half-applied
+ *  entries). The ONLY place a node entry is built, so the full walk and the
+ *  in-place patch below cannot drift apart. */
+function nodeEntry(n: Partial<ModuleNode> | undefined, key: string): ModuleNode | null {
+  if (!n || !n.domain || !n.type) return null;
+  return {
+    id: n.id ?? key,
+    type: n.type,
+    domain: n.domain,
+    position: { x: n.position?.x ?? 0, y: n.position?.y ?? 0 },
+    params: { ...(n.params ?? {}) },
+    data: n.data,
+  };
+}
+
+/** Same, for one live edge. */
+function edgeEntry(e: Partial<Edge> | undefined, key: string): Edge | null {
+  if (!e || !e.source || !e.target) return null;
+  return {
+    id: e.id ?? key,
+    source: { nodeId: e.source.nodeId, portId: e.source.portId },
+    target: { nodeId: e.target.nodeId, portId: e.target.portId },
+    sourceType: e.sourceType ?? 'audio',
+    targetType: e.targetType ?? 'audio',
+  };
+}
+
+const byId = (a: { id: string }, b: { id: string }): number =>
+  a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+
+/** Index of `id` in an id-sorted array of unique ids, or -1. */
+function indexOfId(sorted: readonly { id: string }[], id: string): number {
+  let lo = 0;
+  let hi = sorted.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const at = sorted[mid]!.id;
+    if (at === id) return mid;
+    if (at < id) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return -1;
+}
+
+/**
+ * THE IN-PLACE PATCH (2026-12-19 performance review, finding 3).
+ *
+ * A knob drag commits once per animation frame, and the full walk below reads
+ * every node and edge through the SyncedStore proxy and re-sorts both arrays on
+ * every one of those commits, although the dirty sets already name the one entry
+ * that changed. When every dirty id is an in-place change to an entry the
+ * previous build holds and the live map still holds, the set of ids and their
+ * order cannot have changed, so the previous id-sorted array is copied and only
+ * the dirty slots are rebuilt from the store.
+ *
+ * Returns null — "do the full walk" — for anything else: an id the previous
+ * build lacks (an add, or an entry it skipped as half-applied), an id the live
+ * map no longer holds or that is no longer valid (a delete), or an entry whose
+ * `id` field disagrees with its key. That is exactly the set of cases in which
+ * the full walk could produce a different list, so the output is the same
+ * array, entry for entry and by identity, as the full walk with the same memo
+ * (pinned by snapshot.test.ts).
+ */
+function patchSorted<T extends { id: string }>(
+  prev: readonly T[],
+  dirty: ReadonlySet<string>,
+  read: (key: string) => T | null,
+): T[] | null {
+  const out = prev.slice();
+  for (const key of dirty) {
+    const i = indexOfId(out, key);
+    if (i < 0) return null;
+    const fresh = read(key);
+    if (!fresh || fresh.id !== key) return null;
+    out[i] = fresh;
+  }
+  return out;
+}
+
+interface BuildResult {
+  snapshot: PatchSnapshot;
+  /** Private copies of the emitted arrays (a consumer may sort or push the
+   *  ones it is handed) — the bus's reuse pool for the next build. */
+  base: { nodes: ModuleNode[]; edges: Edge[] };
+  /** Every entry's `id` equals its key. The in-place patch looks dirty KEYS
+   *  up by entry ID, so only a keyed base may be passed as `prevNodes` /
+   *  `prevEdges`; anything else takes the full walk next time. */
+  keyed: boolean;
 }
 
 /**
@@ -179,30 +292,40 @@ export function buildPatchSnapshot(
    *  legacy full rebuild (every entry a fresh copy). */
   memo?: SnapshotMemo,
 ): PatchSnapshot {
+  return buildSnapshot(patch, resolveDef, memo).snapshot;
+}
+
+function buildSnapshot(
+  patch: LivePatch,
+  resolveDef: (type: string) => PortsDef | undefined,
+  memo: SnapshotMemo | undefined,
+): BuildResult {
   const reuse = !!memo && !memo.fullRebuild;
-  const nodes: ModuleNode[] = [];
-  for (const [id, n] of Object.entries(patch.nodes)) {
-    if (!n || !n.domain || !n.type) continue;
-    if (reuse && !memo!.dirtyNodeIds.has(id)) {
-      // Identity-stable path: nothing under nodes[id] changed since the
-      // previous build — emit the SAME entry object. Deleted ids fall out
-      // naturally (iteration is over the live map).
-      const prev = memo!.prevNodesById.get(id);
-      if (prev) {
-        nodes.push(prev);
-        continue;
+  let keyed = true;
+
+  let nodes =
+    reuse && memo!.prevNodes
+      ? patchSorted(memo!.prevNodes, memo!.dirtyNodeIds, (key) => nodeEntry(patch.nodes[key], key))
+      : null;
+  if (!nodes) {
+    nodes = [];
+    for (const [id, n] of Object.entries(patch.nodes)) {
+      if (!n || !n.domain || !n.type) continue;
+      if (n.id !== undefined && n.id !== id) keyed = false;
+      if (reuse && !memo!.dirtyNodeIds.has(id)) {
+        // Identity-stable path: nothing under nodes[id] changed since the
+        // previous build — emit the SAME entry object. Deleted ids fall out
+        // naturally (iteration is over the live map).
+        const prev = memo!.prevNodesById.get(id);
+        if (prev) {
+          nodes.push(prev);
+          continue;
+        }
       }
+      nodes.push(nodeEntry(n, id)!);
     }
-    nodes.push({
-      id: n.id ?? id,
-      type: n.type,
-      domain: n.domain,
-      position: { x: n.position?.x ?? 0, y: n.position?.y ?? 0 },
-      params: { ...(n.params ?? {}) },
-      data: n.data,
-    });
+    nodes.sort(byId);
   }
-  nodes.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const nodeTypeById = new Map(nodes.map((n) => [n.id, n.type]));
 
   /** True when the edge's SOURCE output port declares adoptsUpstreamFrom —
@@ -215,26 +338,43 @@ export function buildPatchSnapshot(
     const outPort = def?.outputs?.find((p) => p.id === e.source.portId);
     return !!outPort?.adoptsUpstreamFrom;
   }
+  /** May a previous entry be emitted again as it is? Not a pass-through
+   *  cable (re-resolved every build), and not a resolver copy whose source
+   *  has since stopped adopting (its type is derived, not stored). */
+  const reusable = (e: Edge): boolean => !sourcePortAdopts(e) && !RESOLVED_COPIES.has(e);
 
-  const edges: Edge[] = [];
-  for (const [id, e] of Object.entries(patch.edges)) {
-    if (!e || !e.source || !e.target) continue;
-    if (reuse && !memo!.dirtyEdgeIds.has(id)) {
-      const prev = memo!.prevEdgesById.get(id);
-      if (prev && !sourcePortAdopts(prev)) {
-        edges.push(prev);
-        continue;
+  const readEdge = (key: string): Edge | null => edgeEntry(patch.edges[key], key);
+  let edges =
+    reuse && memo!.prevEdges ? patchSorted(memo!.prevEdges, memo!.dirtyEdgeIds, readEdge) : null;
+  if (edges) {
+    // The full walk never reuses a pass-through edge; neither does the patch.
+    for (let i = 0; i < edges.length; i++) {
+      const e = edges[i]!;
+      if (memo!.dirtyEdgeIds.has(e.id) || reusable(e)) continue;
+      const fresh = readEdge(e.id);
+      if (!fresh) {
+        edges = null; // cannot happen without a dirty id; take the walk anyway
+        break;
       }
+      edges[i] = fresh;
     }
-    edges.push({
-      id: e.id ?? id,
-      source: { nodeId: e.source.nodeId, portId: e.source.portId },
-      target: { nodeId: e.target.nodeId, portId: e.target.portId },
-      sourceType: e.sourceType ?? 'audio',
-      targetType: e.targetType ?? 'audio',
-    });
   }
-  edges.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (!edges) {
+    edges = [];
+    for (const [id, e] of Object.entries(patch.edges)) {
+      if (!e || !e.source || !e.target) continue;
+      if (e.id !== undefined && e.id !== id) keyed = false;
+      if (reuse && !memo!.dirtyEdgeIds.has(id)) {
+        const prev = memo!.prevEdgesById.get(id);
+        if (prev && reusable(prev)) {
+          edges.push(prev);
+          continue;
+        }
+      }
+      edges.push(edgeEntry(e, id)!);
+    }
+    edges.sort(byId);
+  }
 
   // TYPE-TRANSPARENT pass-through: rewrite sourceType for adoptsUpstreamFrom
   // outputs (SCALER's `out` adopts `in`) so a scaled CV stays CV through the
@@ -255,7 +395,10 @@ export function buildPatchSnapshot(
     for (const e of edges) Object.freeze(e);
   }
 
-  return { nodes, edges };
+  // `keyed` only ever goes false in a walk: a patched array is keyed because
+  // its base was (the bus passes a base only from a keyed build) and
+  // patchSorted refuses a rebuilt entry whose id is not its key.
+  return { snapshot: { nodes, edges }, base: { nodes: nodes.slice(), edges: edges.slice() }, keyed };
 }
 
 interface SnapshotBus {
@@ -286,6 +429,9 @@ interface SnapshotBus {
 interface SubscribeOpts {
   patch?: LivePatch;
   ydoc?: Y.Doc;
+  /** Def lookup for the pass-through resolution; defaults to the live
+   *  registries. Injectable for unit tests, like buildPatchSnapshot's. */
+  resolveDef?: (type: string) => PortsDef | undefined;
 }
 
 let defaultBus: SnapshotBus | null = null;
@@ -330,6 +476,7 @@ export function createSnapshotBus(opts: SubscribeOpts = {}): SnapshotBus {
   // doc + patch while preserving the existing listener set.
   let patch: LivePatch = opts.patch ?? (defaultPatch as unknown as LivePatch);
   let doc: Y.Doc = opts.ydoc ?? defaultYdoc;
+  const resolveDef = opts.resolveDef ?? lookupPortsDef;
 
   let cached: PatchSnapshot | null = null;
   const listeners = new Set<PatchSnapshotListener>();
@@ -342,8 +489,13 @@ export function createSnapshotBus(opts: SubscribeOpts = {}): SnapshotBus {
   // BEFORE it emits the doc-level 'update' event (pinned by a unit test),
   // so by the time onUpdate → emit() → recompute() runs, the sets are
   // complete for that transaction. recompute() consumes + clears them.
-  let prevNodesById = new Map<string, ModuleNode>();
-  let prevEdgesById = new Map<string, Edge>();
+  //
+  // The reuse pool is the previous build's arrays (private copies). The by-id
+  // maps the full walk needs are built from them only when a build walks: the
+  // in-place patch — every knob-drag commit — never reads them.
+  let prevNodes: readonly ModuleNode[] = [];
+  let prevEdges: readonly Edge[] = [];
+  let prevKeyed = false;
   let dirtyNodeIds = new Set<string>();
   let dirtyEdgeIds = new Set<string>();
   let fullRebuild = true;
@@ -385,20 +537,28 @@ export function createSnapshotBus(opts: SubscribeOpts = {}): SnapshotBus {
   }
 
   function recompute(): void {
-    cached = buildPatchSnapshot(patch, undefined, {
-      prevNodesById,
-      prevEdgesById,
+    const pn = prevNodes;
+    const pe = prevEdges;
+    let nodesById: Map<string, ModuleNode> | null = null;
+    let edgesById: Map<string, Edge> | null = null;
+    const result = buildSnapshot(patch, resolveDef, {
+      get prevNodesById() {
+        return (nodesById ??= new Map(pn.map((n) => [n.id, n])));
+      },
+      get prevEdgesById() {
+        return (edgesById ??= new Map(pe.map((e) => [e.id, e])));
+      },
       dirtyNodeIds,
       dirtyEdgeIds,
       fullRebuild,
+      prevNodes: prevKeyed ? pn : undefined,
+      prevEdges: prevKeyed ? pe : undefined,
     });
-    // The freshly-emitted entries become the reuse pool for the next build.
-    const nextNodes = new Map<string, ModuleNode>();
-    for (const n of cached.nodes) nextNodes.set(n.id, n);
-    const nextEdges = new Map<string, Edge>();
-    for (const e of cached.edges) nextEdges.set(e.id, e);
-    prevNodesById = nextNodes;
-    prevEdgesById = nextEdges;
+    cached = result.snapshot;
+    // The freshly-built entries become the reuse pool for the next build.
+    prevNodes = result.base.nodes;
+    prevEdges = result.base.edges;
+    prevKeyed = result.keyed;
     dirtyNodeIds = new Set();
     dirtyEdgeIds = new Set();
     fullRebuild = false;
@@ -461,8 +621,9 @@ export function createSnapshotBus(opts: SubscribeOpts = {}): SnapshotBus {
       // The memo belongs to the OLD doc's entries — drop it entirely so the
       // first build against the new doc is a full rebuild (never resurrect
       // a previous rackspace's entries by id collision).
-      prevNodesById = new Map();
-      prevEdgesById = new Map();
+      prevNodes = [];
+      prevEdges = [];
+      prevKeyed = false;
       dirtyNodeIds = new Set();
       dirtyEdgeIds = new Set();
       fullRebuild = true;
