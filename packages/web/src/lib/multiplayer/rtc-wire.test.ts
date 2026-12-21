@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   backoffDelay, deriveLinkSecrets, fragment, keyFromHash, linksToAsk, noLongerHeard, planLinks,
-  presenceToPassOn, queuePosition, randomToken, Reassembler, shouldLink, FRAME_PAYLOAD,
+  presenceToPassOn, queuePosition, randomToken, Reassembler, shouldLink, waitingForRack, FRAME_PAYLOAD,
   type AskState, type Member,
 } from './rtc-wire';
 
@@ -202,7 +202,7 @@ describe('passing presence on', () => {
 
 describe('asking for the rack', () => {
   const L = (over: Partial<AskState> & { id: string }) =>
-    ({ open: true, source: true, asked: false, synced: false, ...over });
+    ({ open: true, source: true, asked: false, synced: false, holdsRack: null, earlier: true, ...over });
 
   it('without the rack: one link at a time', () => {
     const links = [L({ id: 'a' }), L({ id: 'b' }), L({ id: 'c' })];
@@ -231,6 +231,30 @@ describe('asking for the rack', () => {
   it('with the rack, every new link is asked at once', () => {
     const links = [L({ id: 'a', asked: true }), L({ id: 'b' })];
     expect(linksToAsk(links, true).map((l) => l.id)).toEqual(['b']);
+  });
+
+  it('an answer from a peer still waiting for the rack keeps us waiting on that peer', () => {
+    // CI run 50812619105: asking the next link here sent the rack twice.
+    const links = [L({ id: 'a', asked: true, synced: true, holdsRack: false }), L({ id: 'b' })];
+    expect(waitingForRack(links[0])).toBe(true);
+    expect(linksToAsk(links, false)).toEqual([]);
+    links[0].holdsRack = true;
+    expect(waitingForRack(links[0])).toBe(false);
+  });
+
+  it('we do not wait on a peer that joined after us, so two newcomers never wait on each other', () => {
+    const links = [L({ id: 'a', asked: true, synced: true, holdsRack: false, earlier: false }), L({ id: 'b' })];
+    expect(waitingForRack(links[0])).toBe(false);
+    expect(linksToAsk(links, false).map((l) => l.id)).toEqual(['b']);
+  });
+
+  it('a peer that never says (an older build) is taken to have sent the rack', () => {
+    expect(waitingForRack(L({ id: 'a', asked: true, synced: true, holdsRack: null }))).toBe(false);
+  });
+
+  it('a link we never asked, or that closed, is not waited on', () => {
+    expect(waitingForRack(L({ id: 'a', holdsRack: false }))).toBe(false);
+    expect(waitingForRack(L({ id: 'a', asked: true, open: false }))).toBe(false);
   });
 });
 
