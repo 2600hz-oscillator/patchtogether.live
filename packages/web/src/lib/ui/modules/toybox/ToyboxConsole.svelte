@@ -196,11 +196,15 @@
     setLayerImage as setLayerImageData,
     setLayerShaderSource,
     setLayerObjSource,
-    setLayerVideoName,
     setLayerVideoSource,
     setLayerLocked,
   } from '$lib/graph/toybox-layers';
   import { nodeMedia } from '$lib/ui/media/node-media-registry';
+  import { toyboxLayerVideoSlot } from '$lib/ui/media/node-toybox-layer-video-registry';
+  import {
+    initToyboxLayerVideoEl,
+    nodeToyboxLayerVideo,
+  } from '$lib/ui/media/node-toybox-layer-video.svelte';
   import { drawPreviewDownscaled } from '../preview-downscale';
   import {
     expectedVideoLayers,
@@ -575,10 +579,12 @@
   // Y.Doc so rack-mates see the same picture; each peer decodes the bytes into an
   // ImageBitmap and uploads it into the layer's FBO via the TOYBOX handle extras.
   //
-  // A VIDEO layer is VIDEOBOX-style: the file stays LOCAL (a card-owned <video>
-  // element via object-URL, looping + muted). Only the FILENAME rides the Y.Doc
-  // (layer.videoMeta.name) so rack-mates see "{name}" + pick their own copy. The
-  // engine's per-layer frame uploader pumps decoded frames into the layer FBO.
+  // A VIDEO layer is VIDEOBOX-style: the file stays LOCAL (a node-owned <video>
+  // element via object-URL, looping + muted). The FILENAME and the id the bytes
+  // are stored under in this browser ride the Y.Doc (layer.videoMeta), so a
+  // reload and a scene's video look bring the file back; rack-mates see the
+  // name and pick their own copy. The engine's per-layer frame uploader pumps
+  // decoded frames into the layer FBO.
 
   let inputError = $state<string | null>(null);
   let inputLoading = $state(false);
@@ -644,6 +650,9 @@
    *  rendering nothing" (#1589), so the two states are now distinguishable. */
   let activeVideoLoaded = $derived.by<boolean>(() => {
     void mediaRev;
+    // A restore after a reload, or a look swapping the file, lands with no
+    // click on this console — the node's registry publishes that here.
+    void nodeToyboxLayerVideo.version(id);
     return hasLocalVideo(activeLayer);
   });
 
@@ -680,11 +689,12 @@
   // $lib/ui/media/node-extras-registry and swept from Canvas against the live
   // node set, so it is now keyed to GRAPH lifetime and is the ONLY writer.
   //
-  // ⚠ The VIDEO half of this channel (`attachLayerVideo`, below) deliberately
-  // did NOT move and is not a defect: those bytes are a user-picked LOCAL FILE
-  // that no peer and no reload can reconstruct, and within a session the attach
-  // already survives a card unmount because nothing detaches it (#1589 removed
-  // that teardown, and card-media-lifetime.test.ts forbids it returning).
+  // ⚠ The VIDEO half of this channel has its OWN node-lifetime owner,
+  // $lib/ui/media/node-toybox-layer-video-registry: a picked file is stored in
+  // this browser's video file store and its id rides the layer, so that
+  // registry reloads it with no console mounted (a reload, a look recall, a
+  // peer's write). Nothing here detaches it on unmount (#1589 removed that
+  // teardown, and card-media-lifetime.test.ts forbids it returning).
 
   async function onImageFileChange(ev: Event): Promise<void> {
     const input = ev.target as HTMLInputElement;
@@ -810,9 +820,10 @@
   // the last one scheduled, so three of four pending retries leaked past unmount.
   const videoAttachTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
-  /** The registry slot for layer `i`'s media. Stable for the node's whole life. */
+  /** The registry slot for layer `i`'s media. Stable for the node's whole life.
+   *  The SAME key the node's layer-video registry fills — one spelling. */
   function layerVideoSlot(i: number): string {
-    return `layer-video-${i}`;
+    return toyboxLayerVideoSlot(i);
   }
 
   /** Layer `i`'s node-owned <video>, created (PARKED off-screen, decoding) on
@@ -827,16 +838,12 @@
    *  The registry now applies a LATE INIT so the order cannot matter; the call
    *  sites below still mint the element first, which is simply clearer. */
   function ensureVideoEl(i: number): HTMLVideoElement {
+    // The init stamp is SHARED with the layer-video registry, which creates the
+    // element when it restores a file: whichever gets there first, the element
+    // comes up muted + looping + playsinline.
     return nodeMedia.ensure(id, layerVideoSlot(i), {
       kind: 'video',
-      init: (raw) => {
-        const el = raw as HTMLVideoElement;
-        el.muted = true;
-        el.loop = true;
-        el.playsInline = true;
-        el.setAttribute('data-testid', `toybox-layer-video-${i}`);
-        el.setAttribute('data-node-id', id);
-      },
+      init: initToyboxLayerVideoEl(id, i),
     }) as HTMLVideoElement;
   }
 
@@ -848,6 +855,11 @@
   /** Does layer `i` have LIVE local bytes/stream in THIS session? The Y.Doc's
    *  filename cannot answer this — that is the exact lie #1589 was about. */
   function hasLocalVideo(i: number): boolean {
+    // A layer that names a stored file is loaded only when its element plays
+    // THAT file. After a scene's look names one this browser does not have,
+    // the element may still hold the previous file, which is not the one the
+    // layer now names (see `holdsNamedFile`).
+    if (nodeToyboxLayerVideo.holdsNamedFile(id, i) === false) return false;
     const slot = layerVideoSlot(i);
     return !!nodeMedia.objectUrl(id, slot) || !!nodeMedia.stream(id, slot);
   }
@@ -938,23 +950,14 @@
       try { input.value = ''; } catch { /* */ }
       return;
     }
-    const layerIdx = activeLayer;
-    const slot = layerVideoSlot(layerIdx);
-    const el = ensureVideoEl(layerIdx);
-    // A file pick implies source='file', overriding a prior camera capture. Hand
-    // BOTH the new url and the stream-clear to the registry: it revokes the
-    // previous url and stops the previous tracks, so this card never does.
-    nodeMedia.setStream(id, slot, null);
-    const url = URL.createObjectURL(file);
-    nodeMedia.setObjectUrl(id, slot, url, file.name);
-    el.srcObject = null;
-    el.src = url;
-    try { await el.play(); } catch { /* autoplay may be blocked until a gesture; the picker click IS one */ }
-    ensureVideoAttached(layerIdx);
-    // Picking a file selects the 'file' source + persists the filename (bytes
-    // stay local, VIDEOBOX-style; only the name rides the Y.Doc).
-    setLayerVideoSource(id, layerIdx, 'file');
-    setLayerVideoName(id, layerIdx, file.name);
+    // FORWARDED to the node's layer-video registry, the one owner of a layer's
+    // file: it plays the file now (replacing a camera capture), selects the
+    // 'file' source, writes the name + stored-file id on the layer, and stores
+    // the bytes in this browser so a reload and a scene's look bring it back.
+    const res = nodeToyboxLayerVideo.load(id, activeLayer, file);
+    if (!res.delivered) {
+      console.warn(`[toybox] no layer-video registry entry for node ${id} — the node is not in the graph`);
+    }
     bumpRev();
     bumpMediaRev();
     try { input.value = ''; } catch { /* */ }
@@ -2010,6 +2013,10 @@
     for (let i = 0; i < layers.length; i++) {
       const url = nodeMedia.objectUrl(id, layerVideoSlot(i));
       if (!url) continue; // no LOADED local video for this layer
+      // The element plays a DIFFERENT file than the layer names (a look swapped
+      // in one this browser lacks): its bytes are not this layer's video, so it
+      // stays unresolved and the guard below refuses, loudly.
+      if (nodeToyboxLayerVideo.holdsNamedFile(id, i) === false) continue;
       try {
         const resp = await fetch(url);
         const ab = await (await resp.blob()).arrayBuffer();
@@ -2077,24 +2084,12 @@
     importInputEl?.click();
   }
 
-  /** Attach imported video bytes to layer `i` as a fresh card-owned <video>
-   *  (mirrors onVideoFileChange's attach path). */
+  /** Put imported video bytes on layer `i` — the SAME path as a pick
+   *  (onVideoFileChange), so an imported video is stored in this browser and
+   *  survives a reload too. The imported data blob may name a stored-file id
+   *  from the exporting browser; this load replaces it with this browser's. */
   function attachImportedVideo(i: number, bytes: Uint8Array, name: string): void {
-    // Prior source (url AND camera stream) is freed BY THE REGISTRY, which owns
-    // the revoke + the track stop — see the VIDEO section header (#1589).
-    const slot = layerVideoSlot(i);
-    const el = ensureVideoEl(i); // mint first — see ensureVideoEl.
-    nodeMedia.setStream(id, slot, null);
-    const url = URL.createObjectURL(new Blob([bytes as unknown as BlobPart]));
-    nodeMedia.setObjectUrl(id, slot, url, name);
-    el.srcObject = null;
-    el.src = url;
-    void el.play().catch(() => { /* autoplay may need a gesture; the import click was one */ });
-    ensureVideoAttached(i);
-    // Persist the source + filename (the data blob already carried videoName, but
-    // be explicit so the layer's File source is selected + named consistently).
-    setLayerVideoSource(id, i, 'file');
-    setLayerVideoName(id, i, name);
+    nodeToyboxLayerVideo.load(id, i, new File([bytes as unknown as BlobPart], name));
     bumpMediaRev();
   }
 
@@ -3045,8 +3040,9 @@
   {:else if currentKind === 'video'}
     <!-- VIDEO layer. The SOURCE selector picks where the texture comes from:
          In A / In B = a PATCHED FEED off the inA/inB video input ports (the
-         cable provides it — no local file); File = a card-owned local <video>
-         (VIDEOBOX-style; only the filename rides the Y.Doc); Camera = the
+         cable provides it — no local file); File = a node-owned local <video>
+         (VIDEOBOX-style; the filename and this browser's stored-file id ride
+         the Y.Doc, the bytes stay in this browser); Camera = the
          device webcam streamed into the same per-layer uploader. -->
     <div class="input-picker" data-testid="toybox-video-picker">
       <div class="content-row">
@@ -3082,10 +3078,12 @@
             data-testid="toybox-video-filename"
             data-has-local-file={activeVideoLoaded ? 'true' : 'false'}
           >{currentVideoName}</div>
-          <!-- The NAME rides the Y.Doc; the BYTES do not. A reload, a saved
-               preset or a rack-mate's write gives you the first without the
-               second, and #1589 showed that a card claiming "loaded" while
-               rendering nothing is worse than one that says what it needs. -->
+          <!-- The NAME rides the Y.Doc; the BYTES do not leave this browser.
+               A reload or a scene's look brings them back from this browser's
+               store; a rack-mate's write or a preset from elsewhere gives you
+               the name without them, and #1589 showed that a card claiming
+               "loaded" while rendering nothing is worse than one that says
+               what it needs. -->
           {#if activeVideoLoaded}
             <div class="sync-hint" data-testid="toybox-video-local">local file (not synced)</div>
           {:else}
