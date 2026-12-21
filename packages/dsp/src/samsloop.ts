@@ -59,6 +59,8 @@
 // can convert this to stereo downstream — matching other one-shot sources
 // in the codebase (noise, analog-vco, macrooscillator's `out`).
 
+import { isDisposeMessage } from './lib/worklet-dispose';
+
 interface LoadSampleMessage {
   type: 'loadSample';
   samples: ArrayBuffer; // Float32 PCM, mono-mixed-down at the host side
@@ -136,6 +138,8 @@ class SamsloopProcessor extends AudioWorkletProcessor {
 
   /** The decoded sample. Empty Float32Array until `loadSample` arrives. */
   private buffer: Float32Array = new Float32Array(0);
+  // Set by the dispose message; process() returns false from then on.
+  private disposed = false;
   /**
    * The voice pool. IDLE-BY-DEFAULT: every voice starts `playing: false` (no
    * autoplay). A trig rising edge / manual trigger starts one; in one-shot a
@@ -231,6 +235,15 @@ class SamsloopProcessor extends AudioWorkletProcessor {
   }
 
   private handleMessage(msg: SamsloopMessage): void {
+    if (this.disposed) return;
+    if (isDisposeMessage(msg)) {
+      // The module was removed: drop the sample and stop processing, so the
+      // browser can collect this processor (see lib/worklet-dispose.ts).
+      this.disposed = true;
+      this.buffer = new Float32Array(0);
+      this.voices = [];
+      return;
+    }
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'loadSample') {
       if (!(msg.samples instanceof ArrayBuffer)) return;
@@ -283,6 +296,7 @@ class SamsloopProcessor extends AudioWorkletProcessor {
     outputs: Float32Array[][],
     parameters: Record<string, Float32Array>,
   ): boolean {
+    if (this.disposed) return false;
     const out = outputs[0]?.[0];
     if (!out) return true;
 

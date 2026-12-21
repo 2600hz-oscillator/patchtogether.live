@@ -198,5 +198,108 @@ export function createWorkletNode(
   options?: AudioWorkletNodeOptions,
 ): AudioWorkletNode {
   const node = new AudioWorkletNode(ctx, processor, options);
+  trackWorkletRelease(owner, node, () => node.port.postMessage(WORKLET_DISPOSE_MESSAGE));
   return guardWorkletNode(node, processor, owner ?? undefined);
+}
+
+// ── Letting a removed module's processors go ────────────────────────────────
+//
+// Most processors return `true` from process() forever, and per the Web Audio
+// spec that keeps the node alive: when a module is removed its processor and
+// every buffer it holds stay in memory for the life of the page, even though
+// the module's dispose() disconnected everything. (Measured at construction:
+// CLOUDSEED holds ~43 MB, TWOTRACKS ~15 MB, COFEFVE ~3.7 MB.)
+//
+// So every node built through this seam is remembered under its OWNER — the
+// exact `ModuleNode` object the factory was handed — and when the engine
+// removes that module it calls `releaseOwnedWorklets(owner)`, which sends each
+// node the dispose message. A processor that handles it
+// (packages/dsp/src/lib/worklet-dispose.ts) drops its buffers and returns
+// false, and the browser can collect it. One that does not handle it ignores
+// the message, which is exactly today's behaviour.
+//
+// WHY BY OWNER OBJECT, NOT BY NODE ID. A node id comes back: undo, redo, a
+// rack reload and a collaborator re-adding the same module all build a NEW
+// handle under the same id, and the engine's internal gate-edge bridge files
+// itself under the TARGET module's id. Keying by the object the factory
+// received ties a worklet to the one build that made it, and the engine only
+// releases an owner when no other build for that id is still in flight (see
+// AudioEngine.releaseWorkletsFor). A worklet built with some other owner
+// object, or none, is simply never released — again today's behaviour.
+
+/** The message sent to a removed module's worklet nodes. Must stay accepted by
+ *  `isDisposeMessage` in packages/dsp/src/lib/worklet-dispose.ts (pinned by
+ *  worklet-release.test.ts). */
+export const WORKLET_DISPOSE_MESSAGE = Object.freeze({ type: 'dispose' as const });
+
+interface OwnedWorklet {
+  readonly context: BaseAudioContext | undefined;
+  readonly release: () => void;
+}
+
+const ownedWorklets = new WeakMap<object, OwnedWorklet[]>();
+
+/**
+ * Remember `node` under `owner` so `releaseOwnedWorklets(owner)` can let its
+ * processor go. `release` is how: the default seam posts the dispose message;
+ * the Faust runtime passes the Faust node's own `destroy()`. A null/undefined
+ * owner is not tracked.
+ */
+export function trackWorkletRelease(
+  owner: WorkletOwner | null | undefined,
+  node: { readonly context?: BaseAudioContext },
+  release: () => void,
+): void {
+  if (!owner || typeof owner !== 'object') return;
+  let list = ownedWorklets.get(owner);
+  if (!list) {
+    list = [];
+    ownedWorklets.set(owner, list);
+  }
+  let context: BaseAudioContext | undefined;
+  try {
+    context = node.context;
+  } catch {
+    context = undefined;
+  }
+  list.push({ context, release });
+}
+
+/**
+ * Send the dispose message to every worklet node built for `owner` (on
+ * `context`, when given) and forget them. Call it only AFTER the module's own
+ * dispose() has run and only when nothing will use those nodes again. Returns
+ * how many nodes were released. Never throws: a release that fails (a closed
+ * port, a torn-down context) is skipped, because instrumentation-grade cleanup
+ * must not break a removal.
+ */
+export function releaseOwnedWorklets(
+  owner: WorkletOwner | null | undefined,
+  context?: BaseAudioContext,
+): number {
+  if (!owner || typeof owner !== 'object') return 0;
+  const list = ownedWorklets.get(owner);
+  if (!list || list.length === 0) return 0;
+  const keep: OwnedWorklet[] = [];
+  let released = 0;
+  for (const w of list) {
+    if (context && w.context && w.context !== context) {
+      keep.push(w);
+      continue;
+    }
+    try {
+      w.release();
+    } catch {
+      /* port closed / context gone — nothing left to free */
+    }
+    released++;
+  }
+  if (keep.length > 0) ownedWorklets.set(owner, keep);
+  else ownedWorklets.delete(owner);
+  return released;
+}
+
+/** TEST SEAM: how many worklet nodes are remembered for `owner`. */
+export function __ownedWorkletCount(owner: object): number {
+  return ownedWorklets.get(owner)?.length ?? 0;
 }
