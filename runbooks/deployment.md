@@ -6,7 +6,8 @@ Two parts per tier, deployed together by the same job:
   (`.github/scripts/deploy-signal.sh <tier>`), deployed first
 - **Web** → Cloudflare Pages (`wrangler pages deploy`)
 
-The Fly relay was retired 2026-12-18 (ADR-021); its section below is a record.
+The Fly relay was retired 2026-12-18 (ADR-021) and its code deleted on
+2026-12-21; the short section below says so.
 
 Deploys are normally automatic via `.github/workflows/deploy.yml`.
 `.github/workflows/daily-prod-deploy.yml` is still in the repo but is
@@ -99,46 +100,13 @@ flox activate -- wrangler pages deploy .svelte-kit/cloudflare --project-name=pat
 > deploy re-bundles `_worker.js` with esbuild, so it needs both the
 > `.svelte-kit/` output **and** `node_modules` present.
 
-## By-hand deploy — RELAY (Fly) — RETIRED
+## Relay (Fly) — retired, nothing to deploy
 
-> The relay was retired 2026-12-18 (ADR-021) and its Fly apps shut down. This
-> section is kept as a record of the vestigial setup; do not run it.
-
-Requires `flyctl` authenticated (`FLY_API_TOKEN`). Run from the **workspace root**:
-
-```sh
-flox activate -- flyctl deploy --config fly.prod.toml     --remote-only   # prod
-flox activate -- flyctl deploy --config fly.dev.toml      --remote-only   # dev
-flox activate -- flyctl deploy --config fly.autotest.toml --remote-only   # autotest
-```
-
-### ALWAYS verify the single-machine invariant after a relay deploy
-
-The relay holds the **live Yjs doc + connection-slot tracker in process memory**.
-Two machines for one app = split-brain: users in the same rackspace land on
-different machines and never sync. After every deploy:
-
-```sh
-flox activate -- flyctl machines list -a patchtogether-server          # must show exactly 1
-flox activate -- flyctl machines list -a patchtogether-server-dev      # must show exactly 1
-flox activate -- flyctl machines list -a patchtogether-server-autotest # exactly 1 (may be stopped)
-```
-
-If any app has more than one machine, destroy the extras immediately:
-
-```sh
-flox activate -- flyctl machines destroy <machine-id> --app patchtogether-server-<tier>
-```
-
-Config per tier (from `fly.<tier>.toml`):
-
-| Tier | `auto_stop_machines` | `min_machines_running` | memory |
-| --- | --- | --- | --- |
-| prod | off | 1 (stays warm) | 256 MB |
-| dev | off | 1 (stays warm, dogfooding) | 1024 MB |
-| autotest | stop (scales to zero) | 0 (cold-start ok) | 256 MB |
-
-See [integrations/fly.md](integrations/fly.md) for full relay details.
+The Hocuspocus relay was retired 2026-12-18 (ADR-021) and its Fly apps shut
+down. Its code (`packages/server`), its Dockerfile and the `fly.*.toml`
+configs were deleted from the repo on 2026-12-21, so there is no relay deploy
+any more. If any Fly app still exists, deleting it is a manual step for the owner.
+[integrations/fly.md](integrations/fly.md) keeps the history.
 
 ## Post-deploy validation
 
@@ -159,8 +127,9 @@ This step used to come before every deploy: `INVITE_SECRET`, `CLERK_SECRET_KEY`
 and `DATABASE_URL` had to match between the web tier and the Fly relay, or guest
 invites and sign-in broke. Login and the relay are gone (v1.5.2, ADR-021), so
 there is no second tier to keep in step and a deploy no longer needs it.
-`task sync-secrets` (`scripts/sync-secrets.sh`) still exists and still targets
-the retired Fly apps and the Clerk key; it is not part of a deploy. See
+`task sync-secrets` (`scripts/sync-secrets.sh`) and the matching
+`task smoke:anon-handshake` were deleted with the relay on 2026-12-21. Set a
+Cloudflare Pages secret with `wrangler pages secret put`. See
 [secrets-and-accounts.md](secrets-and-accounts.md).
 
 ## Rollback
