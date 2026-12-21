@@ -110,7 +110,7 @@
 // clock, the frame loop, the engine, the Y.Doc and the media registry are all
 // INJECTED. `nodeVarispeed` (./node-varispeed.svelte.ts) is the real binding.
 
-import type { ModuleNode } from '$lib/graph/types';
+import type { Edge, ModuleNode } from '$lib/graph/types';
 import {
   speedKnobToMultiplier,
   effectiveSpeedKnob,
@@ -170,6 +170,31 @@ export const RETRY_ATTEMPTS = 50;
 const GATE_RISING_EDGE = 0.5;
 
 // Injected seams
+
+/**
+ * Is a cable patched INTO `portId` of `nodeId`?
+ *
+ * The window math asks this before it trusts `startCv` / `endCv`: an unpatched
+ * cv input is ignored, one patched and sitting at zero is not.
+ *
+ * ⚠ TYPED AGAINST `Edge` ON PURPOSE. The engine adapter used to scan the edge
+ * map through its own cast, `{ to?: { nodeId, portId } }`. An edge has no `to`:
+ * it stores its destination as `target`. The cast made that compile, so the
+ * answer was "not patched" for every cable and a patched start/end cv never
+ * moved the window. The controller tests could not see it either, because they
+ * stub `isConnected` with a set of their own. Reading the real type is what
+ * turns a wrong field name into a compile error.
+ */
+export function inputIsPatched(
+  edges: Readonly<Record<string, Edge | undefined>>,
+  nodeId: string,
+  portId: string,
+): boolean {
+  for (const e of Object.values(edges)) {
+    if (e && e.target.nodeId === nodeId && e.target.portId === portId) return true;
+  }
+  return false;
+}
 
 /** The engine surface, every method a 1:1 map onto an EXISTING public call. */
 export interface VarispeedEngine {
