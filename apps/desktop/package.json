@@ -16,12 +16,12 @@
     "spike:self-test": "npm run build && node dist/spike/opener-display-self-test.js"
   },
   "devDependencies": {
-    "@playwright/test": "^1.49.0",
-    "@types/node": "^22.10.0",
-    "@types/ws": "^8.18.1",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^22.20.8",
+    "@types/ws": "^8.18.2",
     "electron": "44.1.1",
-    "electron-builder": "^26.0.0",
-    "typescript": "^5.7.0"
+    "electron-builder": "^26.18.0",
+    "typescript": "^6.0.3"
   },
   "build": {
     "appId": "live.patchtogether.desktop",
@@ -48,6 +48,6 @@
     }
   },
   "dependencies": {
-    "ws": "^8.21.3"
+    "ws": "^8.23.4"
   }
 }
