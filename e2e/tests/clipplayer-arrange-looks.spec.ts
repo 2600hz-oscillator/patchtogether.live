@@ -42,8 +42,20 @@
 //
 // ⚠ THE TIMING CLAIM. A look must land with its scene, not a tick or a frame
 // after it. The engine switches the lane and writes the look in the SAME
-// scheduler tick, so no animation frame can run between the two. That is
-// asserted: the look's write and the lane switch carry the same frame count.
+// scheduler tick, so nothing can run between the two. That is asserted three
+// ways: the look's write and the lane switch were logged in the same task (the
+// tick), at the same song position and with the same frame count. Then the
+// look's song position is checked against its scene's beat: not before it.
+//
+// How FAR past the beat that tick ran is not asserted. The arrangement starts
+// a scene in the first tick past its beat, and the song position it reads is
+// the audio clock at that moment, so the distance is how late the runner's
+// main thread got to the tick. One CI runner ran the beat-8 tick 0.517 beats
+// (259 ms) late, and 0.416 beats on the retry, with the look still in its
+// scene's frame both times (run 50816381983, e2e shard 3/12). "Not a tick
+// early, not a tick late" is pinned on the engine's fake clock instead, in
+// clipplayer-video-look.test.ts.
+//
 // The milliseconds between them, the audio-clock time and how long the look's
 // own transaction took are measured and attached to the test as annotations.
 //
@@ -85,6 +97,8 @@ interface LogRow {
   t: number;
   /** Animation frames since the recorder started. */
   frame: number;
+  /** Which event-loop task the transaction ran in (see `installRecorders`). */
+  task: number;
   /** The audio clock, seconds. */
   audioT: number;
   /** The engine's song position, beats. */
@@ -201,6 +215,26 @@ async function installRecorders(page: Page): Promise<void> {
       };
       requestAnimationFrame(onFrame);
 
+      // THE TASK STAMP. A scheduler tick is one task: the worker's message,
+      // with every module's tick run inside it. The count goes up in a
+      // microtask, and a microtask checkpoint always falls between two tasks,
+      // so rows from one tick share a number and rows from two ticks never
+      // do. Neither of the other two stamps can promise that: ticks queued
+      // behind a busy main thread run back to back, with no frame between
+      // them and often the same audio-clock reading.
+      let task = 0;
+      let taskOpen = false;
+      const taskStamp = (): number => {
+        if (!taskOpen) {
+          taskOpen = true;
+          queueMicrotask(() => {
+            taskOpen = false;
+            task++;
+          });
+        }
+        return task;
+      };
+
       const isRecall = (tr: { origin: unknown }): boolean => String(tr.origin) === 'Symbol(video-look-recall)';
       let recallStart = 0;
       w.__ydoc.on('beforeTransaction', (tr) => {
@@ -214,6 +248,7 @@ async function installRecorders(page: Page): Promise<void> {
         const row: LogRow = {
           t: end,
           frame: r.frame,
+          task: taskStamp(),
           audioT: ctx.currentTime,
           songBeat: Number(eng.read(w.__patch.nodes[clip], 'songBeat') ?? NaN),
           lane1: typeof d.playing?.[0] === 'number' ? d.playing[0] : null,
@@ -277,10 +312,23 @@ function annotateTiming(what: string, pairs: ReturnType<typeof recallsWithSwitch
       type: 'timing',
       description:
         `${what}: look ${recall.look! + 1} written ${sw ? (recall.t - sw.t).toFixed(2) : '?'} ms after ` +
-        `its lane switch, ${sw ? recall.frame - sw.frame : '?'} frames later, at song beat ` +
-        `${recall.songBeat.toFixed(3)} / audio ${recall.audioT.toFixed(3)} s; ` +
+        `its lane switch, ${sw ? recall.frame - sw.frame : '?'} frames and ${sw ? recall.task - sw.task : '?'} ` +
+        `tasks later, at song beat ${recall.songBeat.toFixed(3)} / audio ${recall.audioT.toFixed(3)} s; ` +
         `the recall transaction took ${recall.recallMs?.toFixed(2)} ms`,
     });
+  }
+}
+
+/** Each look came on in the scheduler tick that switched lane 1 to its scene
+ *  (see the header). */
+function expectWithItsScene(pairs: ReturnType<typeof recallsWithSwitch>): void {
+  for (const { recall, sw } of pairs) {
+    const look = `look ${recall.look! + 1}`;
+    expect(sw, `${look}: its scene's lane switch was logged`).not.toBeNull();
+    expect(recall.task, `${look} is written in the scheduler tick that switches its scene's lane`).toBe(sw!.task);
+    expect(recall.songBeat, `${look} comes on at its lane switch's song position`).toBe(sw!.songBeat);
+    // Same tick → same task → no animation frame between them.
+    expect(recall.frame, `${look} lands in the frame its scene starts in`).toBe(sw!.frame);
   }
 }
 
@@ -356,6 +404,16 @@ test.describe('arrange playback changes the video looks', () => {
     );
     await waitForMounted(page, [LINES, BACKDRAFT]);
     // The transport runs on a fresh rack: that is what the arrangement plays on.
+    // The clip player's engine node is built after the engine itself comes up,
+    // so wait for it to answer before reading it.
+    await page.waitForFunction(
+      (id) => {
+        const w = globalThis as unknown as PageGlobals;
+        return typeof w.__engine?.()?.read(w.__patch.nodes[id], 'transportRunning') === 'number';
+      },
+      CLIP,
+      { timeout: BOOT_MS },
+    );
     expect(await engineRead(page, 'transportRunning'), 'the transport is running').toBe(1);
     const bpm = await page.evaluate(() => (globalThis as unknown as PageGlobals).__patch.nodes['pinned-timelorde']?.params?.bpm);
     expect(bpm ?? BPM, 'TIMELORDE is at its default tempo').toBe(BPM);
@@ -477,14 +535,10 @@ test.describe('arrange playback changes the video looks', () => {
     expect(pairs1.map((p) => p.recall.look), 'look A, then look B, and nothing for scene 3').toEqual([0, 1]);
     expect(near(pairs1[0]!.recall.thickness, LOOK_A.thickness) && near(pairs1[0]!.recall.zoom, LOOK_A.zoom)).toBe(true);
     expect(near(pairs1[1]!.recall.thickness, LOOK_B.thickness) && near(pairs1[1]!.recall.zoom, LOOK_B.zoom)).toBe(true);
-    for (const { recall, sw } of pairs1) {
-      expect(sw, `look ${recall.look! + 1}: its scene's lane switch was logged`).not.toBeNull();
-      // Same tick → same task → no animation frame between them.
-      expect(recall.frame, `look ${recall.look! + 1} lands in the frame its scene starts in`).toBe(sw!.frame);
-    }
-    // The second look came on at scene 2's beat, not before it.
-    expect(pairs1[1]!.recall.songBeat).toBeGreaterThanOrEqual(SCENE_BEATS);
-    expect(pairs1[1]!.recall.songBeat).toBeLessThan(SCENE_BEATS + 0.5);
+    expectWithItsScene(pairs1);
+    // That tick is at scene 2's beat or past it, never before it. (How far
+    // past it is the runner's tick latency; see the header.)
+    expect(pairs1[1]!.recall.songBeat, 'look B comes on at scene 2\'s beat, not before it').toBeGreaterThanOrEqual(SCENE_BEATS);
     // Scene 3 (no look) left look B on: nothing moved after it started.
     const s3 = run1.log.findIndex((r) => r.lane1 === 2);
     for (const r of run1.log.slice(s3)) {
@@ -572,12 +626,13 @@ test.describe('arrange playback changes the video looks', () => {
     const pairs2 = recallsWithSwitch(after);
     annotateTiming('after start again', pairs2);
     expect(pairs2.map((p) => p.recall.look), 'from the top: look A, then look B').toEqual([0, 1]);
-    expect(pairs2[0]!.recall.songBeat, 'look A at the top of the arrangement').toBeLessThan(0.5);
     expect(near(pairs2[0]!.recall.zoom, LOOK_A.zoom) && near(pairs2[1]!.recall.zoom, LOOK_B.zoom)).toBe(true);
-    for (const { recall, sw } of pairs2) {
-      expect(sw).not.toBeNull();
-      expect(recall.frame, `look ${recall.look! + 1} lands in the frame its scene starts in`).toBe(sw!.frame);
-    }
+    expectWithItsScene(pairs2);
+    // The song position went back to the top: look A comes on inside scene 1's
+    // beats, look B at scene 2's beat or past it. (Where inside scene 1 is the
+    // runner's tick latency again; see the header.)
+    expect(pairs2[0]!.recall.songBeat, 'from the top: look A comes on inside scene 1').toBeLessThan(SCENE_BEATS);
+    expect(pairs2[1]!.recall.songBeat, 'look B comes on at scene 2\'s beat, not before it').toBeGreaterThanOrEqual(SCENE_BEATS);
     // BACKDRAFT's own control showed each look in turn: A, then B.
     const shown2 = shownValues(run2.face.slice(faceMark), 'zoom');
     expect(shown2.length, `the ZOOM control showed: ${shown2.join(', ')}`).toBe(2);
