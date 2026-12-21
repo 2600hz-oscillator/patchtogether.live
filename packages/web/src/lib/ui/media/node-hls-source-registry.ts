@@ -358,7 +358,16 @@ export interface HlsElementOps<E> {
 
 /** The hls.js seam, node-keyed through `./node-hls` in the real binding. */
 export interface HlsPlayerOps<E> {
-  /** `Hls.isSupported()`. */
+  /**
+   * Get the player ready before the first HLS stream. The real binding loads
+   * hls.js here, on first use, so the library is not part of the /rack
+   * download for racks with no streaming source. Awaited before `supported()`
+   * and `create()` for every HLS stream (an mp4 stream needs no player), and
+   * it resolves at once after the first load. Absent means always ready.
+   * A rejection marks the stream unavailable, like any other stream failure.
+   */
+  load?(): Promise<void>;
+  /** `Hls.isSupported()`. Called only after `load()` has resolved. */
   supported(): boolean;
   /** Build an instance for `nodeId`, point it at `url` and attach it to `el`.
    *  The implementation destroys any PREVIOUS instance for that node. */
@@ -1015,6 +1024,21 @@ export function createNodeHlsSourceRegistry<E>(
       return;
     }
     if (c.disposed || token !== c.attachToken) return;
+    if (stream && stream.kind !== 'mp4' && deps.player.load) {
+      // Make sure the player (hls.js) is loaded before attaching. Only the
+      // first HLS stream in a tab waits for a download. A newer tune or a
+      // removed node while it loads wins, exactly as it does while the stream
+      // resolves above.
+      try {
+        await deps.player.load();
+      } catch (e) {
+        if (c.disposed || token !== c.attachToken) return;
+        patchStatus(c, { loadingStream: false, statusMsg: null });
+        markUnavailable(c, `Could not load the stream player: ${errorText(e)}`);
+        return;
+      }
+      if (c.disposed || token !== c.attachToken) return;
+    }
     patchStatus(c, { loadingStream: false, statusMsg: null });
     if (!stream) {
       markUnavailable(c, 'No playable stream for this one.');

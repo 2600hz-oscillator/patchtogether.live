@@ -1118,7 +1118,7 @@ tasks:
   docs:ensure:
     desc: |
       Generate src/lib/docs/module-docs.generated.ts — the render module the
-      prerendered /docs/modules/[id] page (and Canvas's has-docs check) imports.
+      prerendered /docs/modules/[id] page imports (the canvas reads def.docs).
       A gitignored BUILD ARTIFACT since the LoC row-4 PR (never committed, never
       hand-edited): the module-docs-ensure spec re-emits it from the live
       registry on every full unit sweep, and this target runs that same spec as
