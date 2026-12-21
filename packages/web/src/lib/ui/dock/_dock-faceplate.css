@@ -333,8 +333,18 @@
   display: flex;
   gap: 7px;
   flex: none;
+  /* The positioned parent of the pane's zoom control, which hangs under these
+     buttons and is NOT one of them: it is absolutely placed, so it is not a
+     flex item here and adds nothing to this box or to the bar. */
+  position: relative;
 }
-.dock-faceplate .win-ctrls button {
+/* With a zoom control under them the buttons sit at the top of the row, level
+   with the badge, which leaves the bar's bottom padding for the control. */
+.dock-faceplate .win-ctrls.with-zoom {
+  align-self: flex-start;
+}
+/* `> button`: the window buttons themselves, not the zoom control's. */
+.dock-faceplate .win-ctrls > button {
   width: 26px;
   height: 26px;
   border-radius: 6px;
@@ -347,11 +357,11 @@
   cursor: pointer;
   padding: 0;
 }
-.dock-faceplate .win-ctrls button:hover {
+.dock-faceplate .win-ctrls > button:hover {
   color: var(--text);
   border-color: var(--domain);
 }
-.dock-faceplate .win-ctrls button svg {
+.dock-faceplate .win-ctrls > button svg {
   width: 13px;
   height: 13px;
 }

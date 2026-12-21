@@ -3,18 +3,22 @@
   //
   // The owner-approved RACKLINE dock faceplate (fullcard-mocks kit §3/§4 +
   // ux-fullview.html Section B). Domain accent lip + glow, grip, title bar
-  // (badge + name + "<label> · lane N" sub), the zoom trio, a window-control
-  // trio (undock / collapse-to-lane / close), a tab-rail seam (real
+  // (badge + name + "<label> · lane N" sub), a window-control trio (undock /
+  // collapse-to-lane / close) with the zoom control under it, a tab-rail seam (real
   // per-section tabs above the dockTabPlan threshold, one MODULE chip below
   // it), and a .page > .editor that mounts <ModuleShell view="dock-full">
   // (effTier 'dock').
   //
   // ── ZOOM (owner request 2026-12-21: "apply that to ALL modules in the dock")
-  // Every pane has the `− 100% +` trio the mixer's tray used to be alone in
-  // having. It scales the CONTENT — front and rear — and never the title bar,
-  // through the same `DockZoomFrame` / `DockZoomControls` a parked rail card
-  // uses. The one exclusion is by module type (`isZoomablePaneType`, owner
-  // ruling 5): DOOM's pane has no trio and ignores the wheel gesture.
+  // Every pane has the zoom the mixer's tray used to be alone in having. In a
+  // pane it shows as a small `100%` under the window buttons; pointing at it,
+  // reaching it with the keyboard or tapping it brings out − and + (owner
+  // ruling 2026-12-21: a compact % button, so that no pane is wider than it
+  // was before zoom existed). It scales the CONTENT — front and rear — and
+  // never the title bar, through the same `DockZoomFrame` / `DockZoomControls`
+  // a parked rail card uses. The one exclusion is by module type
+  // (`isZoomablePaneType`, owner ruling 5): DOOM's pane has no zoom control
+  // and ignores the wheel gesture.
   //
   // ── THE PANE IS THE DOCK FRAME (`data-dock-card` / `data-dock-card-frame`) ──
   // Those two anchors are how `Canvas.cardRectFor`, `PickupCable` and the patch
@@ -369,12 +373,16 @@
                (the frame reads as the same object, turned around). -->
           <span class="rear-chip" data-testid="rear-chip">REAR · PATCH</span>
         {/if}
-        {#if zoomable && onStepScale && onResetScale}
-          <!-- ZOOM. Beside the window buttons, in the title bar — so it stays
-               put while the content it scales grows and shrinks under it. -->
-          <DockZoomControls scale={drawnScale} {onStepScale} {onResetScale} tone="pane" />
-        {/if}
-        <div class="win-ctrls" data-testid="faceplate-win-ctrls">
+        <div class="win-ctrls" class:with-zoom={zoomable} data-testid="faceplate-win-ctrls">
+          {#if zoomable && onStepScale && onResetScale}
+            <!-- ZOOM. A small `100%` hung under the window buttons, in the
+                 title bar — so it stays put while the content it scales grows
+                 and shrinks under it. It is absolutely placed and takes no
+                 room: a pane must be no wider for having it (owner ruling
+                 2026-12-21; see DockZoomControls). First in the DOM here so
+                 Tab reaches it before the window buttons. -->
+            <DockZoomControls scale={drawnScale} {onStepScale} {onResetScale} tone="pane" />
+          {/if}
           {#if onUndock}
             <button type="button" data-testid="faceplate-undock" title="Undock" aria-label="Undock" onclick={onUndock}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
@@ -442,7 +450,7 @@
      .faceplate-scroll is its pane's OWN overflow container — both axes — so
      panes scroll independently, and a pane wider than the window scrolls
      inside itself instead of pushing the dock off-screen. The FRAME is a
-     column: grip + title bar (with the zoom trio and the pane ✕) are
+     column: grip + title bar (with the zoom control and the pane ✕) are
      pane-fixed chrome ABOVE the scroll region, so they are visible +
      clickable at any pane width, any scroll position and any zoom, front
      AND flipped. The 4px root padding preserves the pre-fix breathing strip

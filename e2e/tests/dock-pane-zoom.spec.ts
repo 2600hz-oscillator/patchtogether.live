@@ -2,13 +2,29 @@
 //
 // Owner request, 2026-12-21: "we should keep the scaling option for mixmisters
 // -- but could we also apply that to ALL modules in the dock". Every pane has
-// `− 100% +` in its title bar (50%–150% in 25% steps; the number resets), and
-// Cmd/Ctrl+wheel over the pane steps it. The owner's rulings on the design
-// page that this file pins:
+// a zoom (50%–150% in 25% steps; the number resets), and Cmd/Ctrl+wheel over
+// the pane steps it. The owner's rulings that this file pins:
 //
 //   ruling 3 — a pane remembers its zoom per module, per rack, on this
 //              computer only. Never synced.
 //   ruling 5 — DOOM's pane gets no zoom buttons for now.
+//   compact  — (2026-12-21, after the first build made 89 of 194 panes wider)
+//              only a small `100%` shows in the title bar; pointing at it
+//              brings out − and +. The goal: no pane wider than it was before
+//              zoom existed.
+//
+// ── THE COMPACT CONTROL, AND WHAT EVERY TEST HERE DOES ABOUT IT ─────────────
+// − and + are HIDDEN until the number is pointed at, reached with the keyboard
+// or tapped. So no test here may click − or + cold: `setZoom` points at the
+// number first, the way a person does, and waits for the two to come out. A
+// test that clicked a hidden button through `force` or by script would pass on
+// a control nobody can use.
+//
+// "No pane wider" is asserted, not assumed: a pane whose TITLE BAR is its
+// widest part is measured with the control and with the control taken out of
+// the page, and the two must match to the pixel. The same measurement is then
+// shown a control that DOES take room (the first build's layout) and must see
+// the pane grow, so it cannot be a ruler that reads the same for everything.
 //
 // ── WHAT A ZOOMED PANE CAN GET WRONG, AND WHY EVERY TEST HERE DRAGS ─────────
 // The zoom is a CSS transform on the pane's content. A pointer event reports
@@ -137,8 +153,16 @@ const drawnScale = (pane: Locator): Promise<number> =>
       return h.offsetWidth > 0 ? h.getBoundingClientRect().width / h.offsetWidth : 0;
     });
 
-/** Step a pane to `target` with its OWN buttons, then wait until the content
- *  is really drawn at that size. */
+/** Bring out a pane's − and + the way a mouse does: point at the number. */
+async function revealZoomSteps(pane: Locator): Promise<void> {
+  await pane.getByTestId('dock-zoom-reset').hover();
+  await expect(pane.getByTestId('dock-zoom-in'), 'pointing at the number brings out +').toBeVisible();
+  await expect(pane.getByTestId('dock-zoom-out'), 'and −').toBeVisible();
+}
+
+/** Step a pane to `target` with its OWN buttons — pointing at the number to
+ *  bring them out first — then wait until the content is really drawn at that
+ *  size. */
 async function setZoom(page: Page, id: string, target: number): Promise<void> {
   const pane = paneFor(page, id);
   const view = viewOf(page, id);
@@ -146,6 +170,7 @@ async function setZoom(page: Page, id: string, target: number): Promise<void> {
     const cur = Number(await view.getAttribute('data-dock-scale'));
     if (cur === target) break;
     const up = cur < target;
+    await revealZoomSteps(pane);
     await pane.getByTestId(up ? 'dock-zoom-in' : 'dock-zoom-out').click();
     await expect(view).toHaveAttribute('data-dock-scale', String(up ? cur + 0.25 : cur - 0.25));
   }
@@ -277,7 +302,7 @@ const storedZooms = (page: Page, rack: string): Promise<Record<string, number>> 
   );
 
 test.describe('dock pane zoom — the control itself', () => {
-  test('every pane has − 100% +, each pane zooms on its own, and the title bar does not scale', async ({ page }) => {
+  test('every pane has its zoom, each pane zooms on its own, and the title bar does not scale', async ({ page }) => {
     await gotoRack(page);
     await spawnPatch(page, [
       { id: 'amp', type: 'vca', position: { x: 60, y: 60 } },
@@ -287,9 +312,11 @@ test.describe('dock pane zoom — the control itself', () => {
     const env = await openPane(page, 'env');
 
     for (const pane of [amp, env]) {
-      await expect(pane.getByTestId('dock-zoom-out')).toBeVisible();
+      // Only the number shows. − and + are there, and put away.
+      await expect(pane.getByTestId('dock-zoom-reset')).toBeVisible();
       await expect(pane.getByTestId('dock-zoom-reset')).toHaveText('100%');
-      await expect(pane.getByTestId('dock-zoom-in')).toBeVisible();
+      await expect(pane.getByTestId('dock-zoom-out')).toBeHidden();
+      await expect(pane.getByTestId('dock-zoom-in')).toBeHidden();
     }
 
     const bar = amp.locator('.faceplate-bar');
@@ -324,14 +351,169 @@ test.describe('dock pane zoom — the control itself', () => {
 
     // The limits: 50% and 150%, where the button for going further is off.
     await setZoom(page, 'amp', 1.5);
+    await revealZoomSteps(amp);
     await expect(amp.getByTestId('dock-zoom-in')).toBeDisabled();
     await setZoom(page, 'amp', 0.5);
+    await revealZoomSteps(amp);
     await expect(amp.getByTestId('dock-zoom-out')).toBeDisabled();
 
     // The number is the way back.
     await amp.getByTestId('dock-zoom-reset').click();
     await expect(viewOf(page, 'amp')).toHaveAttribute('data-dock-scale', '1');
     expect(await drawnScale(amp), 'reset really is 100%').toBeCloseTo(1, 2);
+  });
+
+  test('only the number shows: pointing at it, or reaching it with the keyboard, brings out − and +', async ({ page }) => {
+    await gotoRack(page);
+    await spawnPatch(page, [{ id: 'amp', type: 'vca', position: { x: 60, y: 60 } }]);
+    const amp = await openPane(page, 'amp');
+    const view = viewOf(page, 'amp');
+    const pct = amp.getByTestId('dock-zoom-reset');
+    const minus = amp.getByTestId('dock-zoom-out');
+    const plus = amp.getByTestId('dock-zoom-in');
+
+    await expect(pct).toBeVisible();
+    await expect(minus).toBeHidden();
+    await expect(plus).toBeHidden();
+
+    // ── THE POINTER ──
+    const pctAtRest = (await pct.boundingBox())!;
+    await pct.hover();
+    await expect(minus).toBeVisible();
+    await expect(plus).toBeVisible();
+    // The number did not move out from under the pointer when they came out…
+    const pctOut = (await pct.boundingBox())!;
+    expect(Math.abs(pctOut.x - pctAtRest.x), 'the number stays where it was').toBeLessThanOrEqual(0.5);
+    expect(Math.abs(pctOut.y - pctAtRest.y)).toBeLessThanOrEqual(0.5);
+    // …they sit either side of it, − then the number then +, touching it: a
+    // pointer going from one to the next never crosses a strip with nothing
+    // under it (which is where a hover reveal loses its buttons).
+    const minusBox = (await minus.boundingBox())!;
+    const plusBox = (await plus.boundingBox())!;
+    expect(Math.abs(minusBox.x + minusBox.width - pctOut.x), '− touches the number on its left').toBeLessThanOrEqual(0.5);
+    expect(Math.abs(pctOut.x + pctOut.width - plusBox.x), '+ touches the number on its right').toBeLessThanOrEqual(0.5);
+    // …and all three are inside the pane, where they can be pressed.
+    const paneBox = (await amp.boundingBox())!;
+    expect(minusBox.x, '− is inside the pane').toBeGreaterThanOrEqual(paneBox.x);
+    expect(plusBox.x + plusBox.width, '+ is inside the pane').toBeLessThanOrEqual(paneBox.x + paneBox.width);
+    // They stay out while the pointer is on one of them, and they work.
+    await plus.hover();
+    await expect(minus).toBeVisible();
+    await plus.click();
+    await expect(view).toHaveAttribute('data-dock-scale', '1.25');
+    await minus.click();
+    await expect(view).toHaveAttribute('data-dock-scale', '1');
+    // Point somewhere else and they are put away again — even though the
+    // click left the keyboard focus on one of them.
+    const away = await plainPointIn(amp);
+    await page.mouse.move(away.x, away.y);
+    await expect(minus).toBeHidden();
+    await expect(plus).toBeHidden();
+    await expect(pct).toBeVisible();
+
+    // ── THE KEYBOARD ──
+    // Bare Tab is the rack-flip key in this app, so focus is walked with
+    // Shift-Tab, backwards: from the first window button it lands on the
+    // number (the two hidden buttons are skipped), which brings them out; the
+    // next two Shift-Tabs are + and then −.
+    await amp.locator('[data-testid="faceplate-win-ctrls"] > button').first().focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(pct).toBeFocused();
+    await expect(minus, 'keyboard focus on the number brings out −').toBeVisible();
+    await expect(plus, 'and +').toBeVisible();
+    await page.keyboard.press('Shift+Tab');
+    await expect(plus).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(view).toHaveAttribute('data-dock-scale', '1.25');
+    await page.keyboard.press('Shift+Tab');
+    await expect(minus).toBeFocused();
+    await expect(plus, 'still out while focus is on −').toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(view).toHaveAttribute('data-dock-scale', '1');
+    // Focus leaves the control and they are put away.
+    await page.keyboard.press('Shift+Tab');
+    await expect(minus).toBeHidden();
+    await expect(plus).toBeHidden();
+  });
+
+  test('the zoom control makes no pane wider or taller: a pane measures the same with it and without it', async ({
+    page,
+  }) => {
+    // Panes whose TITLE BAR is their widest part — asserted below, not assumed.
+    // They are the ones that grew when the control sat in the title bar's row
+    // (+120 px each on CI), because any room a control takes there is added to
+    // the pane. A pane whose content is wider than its bar would pass this test
+    // whatever the control did.
+    const SUBJECTS = [
+      { id: 'flt', type: 'filter' },
+      { id: 'amp', type: 'vca' },
+      { id: 'ill', type: 'illogic' },
+    ];
+    await gotoRack(page);
+    await spawnPatch(
+      page,
+      SUBJECTS.map((s, i) => ({ id: s.id, type: s.type, position: { x: 60 + i * 260, y: 60 } })),
+    );
+
+    const STYLE_ID = 'zoom-width-probe';
+    const setProbe = (css: string): Promise<void> =>
+      page.evaluate(
+        ({ id, css }) => {
+          let el = document.getElementById(id) as HTMLStyleElement | null;
+          if (!el) {
+            el = document.createElement('style');
+            el.id = id;
+            document.head.appendChild(el);
+          }
+          el.textContent = css;
+        },
+        { id: STYLE_ID, css },
+      );
+    /** The pane's frame and its content, in CSS px, once it has stopped moving. */
+    const measure = async (pane: Locator) => {
+      await boxAtRest(pane);
+      return pane.evaluate((el) => {
+        const frame = el.querySelector('.faceplate')!.getBoundingClientRect();
+        const body = el.querySelector('.faceplate-body')!.getBoundingClientRect();
+        return { w: frame.width, h: frame.height, bodyW: body.width };
+      });
+    };
+
+    for (const s of SUBJECTS) {
+      const pane = await openPane(page, s.id);
+      await expect(pane.getByTestId('dock-zoom-reset')).toBeVisible();
+
+      await setProbe('');
+      const withControl = await measure(pane);
+      // The precondition: the title bar, not the content, sets this pane's
+      // width. (The frame has a 1 px border each side.)
+      expect(
+        withControl.w - withControl.bodyW,
+        `${s.type}: its content is as wide as its title bar, so it cannot show a control taking room`,
+      ).toBeGreaterThan(3);
+
+      // WITHOUT the control at all — which is the title bar as it was before
+      // zoom existed.
+      await setProbe('[data-testid="dock-zoom"]{display:none !important}');
+      await expect(pane.getByTestId('dock-zoom-reset')).toBeHidden();
+      const without = await measure(pane);
+      expect(withControl.w, `${s.type}: the pane is ${withControl.w} px wide with the zoom control and ${without.w} px without it`).toBe(without.w);
+      expect(withControl.h, `${s.type}: the pane is ${withControl.h} px tall with the zoom control and ${without.h} px without it`).toBe(without.h);
+
+      // POSITIVE CONTROL: put the control IN the title bar's row, where the
+      // first build had it, and the same measurement must see the pane grow.
+      await setProbe('.dock-card-zoom.pane{position:static !important;transform:none !important}');
+      await expect
+        .poll(async () => (await measure(pane)).w - without.w, {
+          message: `${s.type}: a control that takes room in the title bar must make this pane wider, or this test cannot see one`,
+        })
+        .toBeGreaterThan(20);
+
+      await setProbe('');
+      await expect.poll(async () => (await measure(pane)).w).toBe(withControl.w);
+      await pane.getByTestId('faceplate-close').click();
+      await expect(pane).toHaveCount(0);
+    }
   });
 
   test('Ctrl+wheel zooms the pane under the pointer — not the canvas, and not when it is over a knob', async ({
@@ -486,10 +668,10 @@ test.describe('dock pane zoom — the control itself', () => {
     const amp = await openPane(page, 'amp');
 
     await expect(viewOf(page, 'game')).toHaveAttribute('data-dock-zoomable', 'false');
-    for (const id of ['dock-zoom-out', 'dock-zoom-reset', 'dock-zoom-in']) {
+    for (const id of ['dock-zoom', 'dock-zoom-out', 'dock-zoom-reset', 'dock-zoom-in']) {
       await expect(game.getByTestId(id), `DOOM's pane has no ${id}`).toHaveCount(0);
     }
-    // …while the pane beside it, same dock, same moment, has all three: the
+    // …while the pane beside it, same dock, same moment, has its zoom: the
     // absence is DOOM's, not a dock with no zoom in it.
     await expect(viewOf(page, 'amp')).toHaveAttribute('data-dock-zoomable', 'true');
     await expect(amp.getByTestId('dock-zoom-reset')).toHaveText('100%');
@@ -877,5 +1059,63 @@ test.describe('dock pane zoom — surfaces still follow the pointer at 75% and 1
     await expectCoversWindow(arrEditor, "the clip player's full editor (pane at 75%)");
     await arrEditor.getByTestId('cliparrange-editor-close').click();
     await expect(arrEditor).toHaveCount(0);
+  });
+});
+
+test.describe('dock pane zoom — on a touch screen', () => {
+  // A real touch screen: taps arrive as `pointerType: 'touch'`, which is what
+  // the control reads. Nothing here hovers.
+  test.use({ hasTouch: true });
+
+  test('a tap on the number brings out − and + and changes nothing; with them out, a tap on it resets', async ({
+    page,
+  }) => {
+    await gotoRack(page);
+    await spawnPatch(page, [{ id: 'amp', type: 'vca', position: { x: 60, y: 60 } }]);
+    const amp = await openPane(page, 'amp');
+    const view = viewOf(page, 'amp');
+    const group = amp.getByTestId('dock-zoom');
+    const pct = amp.getByTestId('dock-zoom-reset');
+    const minus = amp.getByTestId('dock-zoom-out');
+    const plus = amp.getByTestId('dock-zoom-in');
+    /** Somewhere in the pane that is not the zoom control. */
+    const elsewhere = amp.locator('.face-name');
+
+    await expect(group).toHaveAttribute('data-zoom-open', 'false');
+    await expect(plus).toBeHidden();
+
+    // The way in.
+    await pct.tap();
+    await expect(group).toHaveAttribute('data-zoom-open', 'true');
+    await expect(minus).toBeVisible();
+    await expect(plus).toBeVisible();
+    await expect(view, 'the tap that brings them out changes nothing').toHaveAttribute('data-dock-scale', '1');
+
+    // They work, and stay out while they are being used.
+    await plus.tap();
+    await expect(view).toHaveAttribute('data-dock-scale', '1.25');
+    await expect(group).toHaveAttribute('data-zoom-open', 'true');
+    await expect(pct).toHaveText('125%');
+
+    // A tap anywhere else puts them away, and leaves the zoom alone.
+    await elsewhere.tap();
+    await expect(group).toHaveAttribute('data-zoom-open', 'false');
+    await expect(plus).toBeHidden();
+    await expect(view).toHaveAttribute('data-dock-scale', '1.25');
+
+    // ⚠ THE CASE A CARELESS VERSION GETS WRONG: zoomed, with them away, a tap
+    // on the number must bring them out and NOT reset — or a finger could
+    // never get from 125% to 150% without going through 100%.
+    await pct.tap();
+    await expect(group).toHaveAttribute('data-zoom-open', 'true');
+    await expect(view, 'the first tap does not reset').toHaveAttribute('data-dock-scale', '1.25');
+    await minus.tap();
+    await minus.tap();
+    await expect(view).toHaveAttribute('data-dock-scale', '0.75');
+
+    // With them out, the number is the way back to 100%.
+    await pct.tap();
+    await expect(view).toHaveAttribute('data-dock-scale', '1');
+    expect(await drawnScale(amp), 'reset really is 100%').toBeCloseTo(1, 2);
   });
 });

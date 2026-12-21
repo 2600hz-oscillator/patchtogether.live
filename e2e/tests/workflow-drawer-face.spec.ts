@@ -22,6 +22,8 @@
 //
 //   every control + every band  → the pane's front, one scrolling column
 //   zoom (− 100% +, the wheel)  → the pane's title bar, and now EVERY pane's
+//                                 (the number shows; − and + come out when it
+//                                 is pointed at)
 //   close (✕), Esc, the key     → the pane's ✕ (that pane only), Esc (all), the key
 //   the dock height button      → ONE button above the row's top-right corner
 //   the front jack rail + menu  → the rear card (Tab): every jack is a hole
@@ -322,12 +324,16 @@ test.describe('workflow · `m` opens the mixer as an ordinary dock pane', () => 
     await waitForPin(page, MIX);
     const pane = await openMixerPane(page);
 
-    // ── HOST CHROME: the zoom trio and the ✕ in the TITLE BAR; no undock (a
+    // ── HOST CHROME: the zoom and the ✕ in the TITLE BAR; no undock (a
     //    pinned module has no canvas card to go back to); and none of the
-    //    tray's own furniture.
+    //    tray's own furniture. The zoom shows as its number alone; pointing at
+    //    the number brings out − and + (owner ruling 2026-12-21: a compact %
+    //    button, so the title bar makes no pane wider).
     const bar = pane.getByTestId('faceplate-win-ctrls');
-    await expect(pane.getByTestId('dock-zoom-out')).toBeVisible();
     await expect(pane.getByTestId('dock-zoom-reset')).toBeVisible();
+    await expect(pane.getByTestId('dock-zoom-in'), '+ is put away until the number is pointed at').toBeHidden();
+    await pane.getByTestId('dock-zoom-reset').hover();
+    await expect(pane.getByTestId('dock-zoom-out')).toBeVisible();
     await expect(pane.getByTestId('dock-zoom-in')).toBeVisible();
     await expect(bar.getByTestId('faceplate-close')).toBeVisible();
     await expect(pane.getByTestId('faceplate-undock')).toHaveCount(0);
@@ -341,6 +347,7 @@ test.describe('workflow · `m` opens the mixer as an ordinary dock pane', () => 
     await expect(view).toHaveAttribute('data-dock-scale', '1');
     const before = (await face.boundingBox())!;
     expect(before.width, 'the face must have a real measured width in CSS px').toBeGreaterThan(0);
+    await pane.getByTestId('dock-zoom-reset').hover();
     await pane.getByTestId('dock-zoom-in').click();
     await expect.poll(async () => Number(await view.getAttribute('data-dock-scale'))).toBeGreaterThan(1);
     const scaleAfter = Number(await view.getAttribute('data-dock-scale'));
@@ -917,6 +924,7 @@ test.describe('workflow · `m` opens the mixer as an ordinary dock pane', () => 
     const view = again.getByTestId('dock-full-view');
     const before = Number(await view.getAttribute('data-dock-scale'));
     const hBefore = (await again.boundingBox())!.height;
+    await again.getByTestId('dock-zoom-reset').hover();
     await again.getByTestId('dock-zoom-in').click();
     await expect.poll(async () => Number(await view.getAttribute('data-dock-scale'))).toBeGreaterThan(before);
     await expect(page.getByTestId('dock-height')).toHaveAttribute('data-height-step', 'S');

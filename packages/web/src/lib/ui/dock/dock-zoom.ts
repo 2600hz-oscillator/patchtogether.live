@@ -2,7 +2,7 @@
 // surface shares (a card parked in a rail, and a pane).
 //
 // The Svelte half is `DockZoomFrame.svelte` (the scaled box + the Cmd/Ctrl+wheel
-// gesture) and `DockZoomControls.svelte` (the `− 100% +` buttons). The rules
+// gesture) and `DockZoomControls.svelte` (the − / % / + buttons). The rules
 // those two apply live here so they can be unit-tested against plain values
 // and so the rail card and the pane cannot drift apart.
 
@@ -29,7 +29,7 @@ export function zoomWheelStep(
 }
 
 /**
- * Module types whose PANE has no zoom: no `− 100% +` buttons, and the
+ * Module types whose PANE has no zoom: no zoom control at all, and the
  * Cmd/Ctrl+wheel gesture is ignored.
  *
  * Owner ruling 2026-12-21 (ruling 5): "DOOM's pane gets no zoom buttons for
