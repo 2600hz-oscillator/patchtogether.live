@@ -48,8 +48,11 @@ describe('/rack bundle: heavy libraries load on first use', () => {
     expect(staticValueImporters(/hls\.js/)).toEqual([]);
   });
 
-  it('nothing imports mediabunny statically', () => {
-    expect(staticValueImporters(/mediabunny/)).toEqual([]);
+  it('mediabunny is imported statically only by the parts file, which nothing imports statically', () => {
+    // recorderbox-mediabunny-parts.ts names the pieces the recorder uses so the
+    // lazy chunk stays tree-shaken; it is reached only by a dynamic import.
+    expect(staticValueImporters(/mediabunny/)).toEqual(['src/lib/video/recorderbox-mediabunny-parts.ts']);
+    expect(staticValueImporters(/[^'"]*recorderbox-mediabunny-parts(?:\.ts)?/)).toEqual([]);
   });
 
   it('the generated docs file is imported only by the docs manifest', () => {

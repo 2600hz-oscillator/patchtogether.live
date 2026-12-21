@@ -17,8 +17,11 @@
 // `loadedMediabunny()` lets an async step skip the await when the library is
 // already there, so a recording that starts after the probe runs exactly the
 // same synchronous sequence it ran when the import was static.
+//
+// It loads recorderbox-mediabunny-parts.ts, not the package, so the lazy chunk
+// keeps only the names the recorder uses (see that file).
 
-type Mediabunny = typeof import('mediabunny');
+type Mediabunny = typeof import('./recorderbox-mediabunny-parts');
 
 let mod: Mediabunny | null = null;
 let loading: Promise<Mediabunny> | null = null;
@@ -26,7 +29,7 @@ let loading: Promise<Mediabunny> | null = null;
 /** Load Mediabunny once. A failed load is forgotten so the next call retries. */
 export function loadMediabunny(): Promise<Mediabunny> {
   if (mod) return Promise.resolve(mod);
-  loading ??= import('mediabunny').then(
+  loading ??= import('./recorderbox-mediabunny-parts').then(
     (m) => {
       mod = m;
       return m;

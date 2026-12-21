@@ -1025,9 +1025,10 @@ export function createNodeHlsSourceRegistry<E>(
     }
     if (c.disposed || token !== c.attachToken) return;
     if (stream && stream.kind !== 'mp4' && deps.player.load) {
-      // First HLS stream in this tab: load the player (hls.js) before
-      // attaching. A newer tune or a removed node while it loads wins, exactly
-      // as it does while the stream resolves above.
+      // Make sure the player (hls.js) is loaded before attaching. Only the
+      // first HLS stream in a tab waits for a download. A newer tune or a
+      // removed node while it loads wins, exactly as it does while the stream
+      // resolves above.
       try {
         await deps.player.load();
       } catch (e) {
