@@ -289,7 +289,7 @@
   import ModulePalette from '$lib/ui/ModulePalette.svelte';
   import { canAddModule } from '$lib/doom/doom-gating';
   import NodeContextMenu from '$lib/ui/NodeContextMenu.svelte';
-  import { MODULE_DOCS } from '$lib/docs/module-docs.generated';
+  import { hasAuthoredDocs } from '$lib/docs/has-authored-docs';
   import { isAnnotating, toggleAnnotate, clearAnnotate } from '$lib/ui/annotate-mode.svelte';
   import PortContextMenu from '$lib/ui/PortContextMenu.svelte';
   import UnpatchMenu from '$lib/ui/UnpatchMenu.svelte';
@@ -6250,10 +6250,12 @@
   );
 
   // Living-docs: whether the right-clicked module has AUTHORED docs — gates the
-  // "Annotate" entry. MODULE_DOCS is the generated authored-docs registry (a build artifact).
+  // "Annotate" entry. Read from the def's own `docs` field, not from the
+  // generated docs file: importing that file put all of it in the /rack bundle
+  // (see has-authored-docs.ts).
   let ctxMenuHasDocs = $derived.by<boolean>(() => {
     void snapshot;
-    return !!ctxMenuNodeType && !!MODULE_DOCS[ctxMenuNodeType];
+    return hasAuthoredDocs(ctxMenuNodeType);
   });
   // Whether annotate mode is currently ON for the right-clicked node (toggle
   // label). isAnnotating is reactive ($state set), so this re-evals on toggle.

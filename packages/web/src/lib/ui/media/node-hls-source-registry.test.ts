@@ -206,7 +206,14 @@ function recordingExtras(): RecordingExtras {
   return e;
 }
 
-function harness(opts: { engineUp?: boolean } = {}): Harness {
+function harness(
+  opts: {
+    engineUp?: boolean;
+    /** The player's `load()` seam (the real binding loads hls.js there). Absent
+     *  = the seam is absent, which the core treats as always ready. */
+    playerLoad?: () => Promise<void>;
+  } = {},
+): Harness {
   const clock = fakeClock();
   const els = new Map<string, FakeEl>();
   const data = new Map<string, Record<string, unknown>>();
@@ -299,6 +306,7 @@ function harness(opts: { engineUp?: boolean } = {}): Harness {
       },
     },
     player: {
+      ...(opts.playerLoad ? { load: opts.playerLoad } : {}),
       supported: () => true,
       create: (nodeId, _el, url, handlers) => {
         creates.push([nodeId, url]);
@@ -892,6 +900,124 @@ describe('the two PROFILES — what genuinely differs, and why', () => {
       TV_LIBRARIAN_PROFILE.triggers.map((t) => t.command),
       'a live TV tuner has no transport to toggle',
     ).not.toContain('togglePlay');
+  });
+});
+
+/** A `load()` the test resolves or rejects by hand, counting its calls. */
+function deferredLoad() {
+  const d = {
+    calls: 0,
+    resolve: () => {},
+    reject: (_e: unknown) => {},
+    load: (): Promise<void> => {
+      d.calls++;
+      return new Promise<void>((res, rej) => {
+        d.resolve = res;
+        d.reject = rej;
+      });
+    },
+  };
+  return d;
+}
+
+const SAVED_TV = {
+  channel: { nanoid: 'usa9', name: 'Saved', streamUrl: 'https://x/saved.m3u8', country: 'us', languages: ['eng'] },
+};
+
+describe('the player loads on first HLS use (hls.js is not in the /rack download)', () => {
+  it('no hls.js instance is built until load() resolves, then exactly one is', async () => {
+    const d = deferredLoad();
+    const h = harness({ playerLoad: d.load });
+    h.data.set('tv1', { ...SAVED_TV });
+    h.registry.sync([h.node('tv1', 'tvLibrarian')], engineOf(h));
+    await flush();
+    expect(d.calls).toBe(1);
+    expect(h.creates, 'an instance was built before the player loaded').toEqual([]);
+    expect(h.registry.view('tv1').streamState).toBe('loading');
+    d.resolve();
+    await flush();
+    expect(h.creates).toEqual([['tv1', 'https://x/saved.m3u8']]);
+  });
+
+  it('the stream timeout starts after the load, so a slow load cannot time a stream out', async () => {
+    const d = deferredLoad();
+    const h = harness({ playerLoad: d.load });
+    h.data.set('tv1', { ...SAVED_TV });
+    h.registry.sync([h.node('tv1', 'tvLibrarian')], engineOf(h));
+    await flush();
+    h.clock.tick(TV_LIBRARIAN_PROFILE.loadTimeoutMs * 2);
+    expect(h.registry.view('tv1').streamState).toBe('loading');
+    d.resolve();
+    await flush();
+    expect(h.creates).toHaveLength(1);
+  });
+
+  it('a node removed while the player loads gets no instance', async () => {
+    const d = deferredLoad();
+    const h = harness({ playerLoad: d.load });
+    h.data.set('tv1', { ...SAVED_TV });
+    h.registry.sync([h.node('tv1', 'tvLibrarian')], engineOf(h));
+    await flush();
+    h.registry.disposeNode('tv1');
+    d.resolve();
+    await flush();
+    expect(h.creates).toEqual([]);
+  });
+
+  it('a newer tune while the player loads wins; the older one attaches nothing', async () => {
+    const d = deferredLoad();
+    const h = harness({ playerLoad: d.load });
+    h.data.set('tv1', { ...SAVED_TV });
+    const node = h.node('tv1', 'tvLibrarian');
+    h.registry.sync([node], engineOf(h));
+    await flush();
+    const first = d.resolve;
+    h.data.set('tv1', {
+      channel: { nanoid: 'usa8', name: 'Newer', streamUrl: 'https://x/newer.m3u8', country: 'us', languages: ['eng'] },
+    });
+    h.registry.sync([node], engineOf(h));
+    await flush();
+    d.resolve();
+    first();
+    await flush();
+    expect(h.creates).toEqual([['tv1', 'https://x/newer.m3u8']]);
+  });
+
+  it('a failed load says so and marks the stream unavailable; the next stream tries again', async () => {
+    const d = deferredLoad();
+    const h = harness({ playerLoad: d.load });
+    h.data.set('tv1', { ...SAVED_TV });
+    const node = h.node('tv1', 'tvLibrarian');
+    h.registry.sync([node], engineOf(h));
+    await flush();
+    d.reject(new Error('chunk failed'));
+    await flush();
+    expect(h.registry.view('tv1').streamState).toBe('unavailable');
+    expect(h.registry.view('tv1').error).toMatch(/stream player.*chunk failed/);
+    expect(h.creates).toEqual([]);
+    h.data.set('tv1', {
+      channel: { nanoid: 'usa8', name: 'Next', streamUrl: 'https://x/next.m3u8', country: 'us', languages: ['eng'] },
+    });
+    h.registry.sync([node], engineOf(h));
+    await flush();
+    expect(d.calls).toBe(2);
+    d.resolve();
+    await flush();
+    expect(h.creates).toEqual([['tv1', 'https://x/next.m3u8']]);
+  });
+
+  it('an mp4 stream needs no player: load() is never called', async () => {
+    const d = deferredLoad();
+    const h = harness({ playerLoad: d.load });
+    h.responses.push(['sepiasearch', PT_SEARCH]);
+    h.responses.push(['/videos/u1', { name: 'Clip One', files: [{ fileUrl: 'https://a.example/clip.mp4', resolution: { id: 720 } }] }]);
+    h.registry.sync([h.node('pt1', 'peertube')], engineOf(h));
+    h.registry.request('pt1', { kind: 'catalogue', key: 'blender' });
+    await flush();
+    h.registry.request('pt1', { kind: 'select', candidateKey: 'a.example::u1' });
+    await flush();
+    expect(d.calls).toBe(0);
+    expect(elOf(h, 'pt1').src).toBe('https://a.example/clip.mp4');
   });
 });
 

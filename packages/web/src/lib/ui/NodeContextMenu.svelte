@@ -26,7 +26,7 @@
     nodeLabel: string;
     /** Module type id (e.g. "analogVco"). Used to build the /docs URL. */
     nodeType?: string | null;
-    /** Living-docs: whether this module has AUTHORED docs (MODULE_DOCS entry).
+    /** Living-docs: whether this module has AUTHORED docs (a `docs` field on its def).
      *  Gates the "Annotate" entry — only documented modules can be annotated. */
     hasDocs?: boolean;
     /** Whether annotate mode is currently ON for this node (toggle label). */
