@@ -390,7 +390,7 @@ const EXTRAS_OWNERS: Readonly<Record<string, ExtrasOwnerVerdict>> = {
   },
   toybox: {
     owner: 'node-lifetime-producer',
-    why: 'an IMAGE layer is node.data.layers[i].imageBytes decoded — picturebox wearing a layer index — and toybox.ts renders all four layers from node.data every frame; the VIDEO half is a local file no reload can reconstruct, whose elements and object-URLs live in node-media-registry on GRAPH lifetime since #1589 and whose absence the console reports in words',
+    why: 'an IMAGE layer is node.data.layers[i].imageBytes decoded — picturebox wearing a layer index — and toybox.ts renders all four layers from node.data every frame; the VIDEO half is a local file stored in this browser\'s video file store and restored on GRAPH lifetime by node-toybox-layer-video-registry, whose elements and object-URLs live in node-media-registry since #1589 and whose absence (a rack-mate who never picked it) the console reports in words',
   },
 };
 

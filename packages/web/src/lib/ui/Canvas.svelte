@@ -240,6 +240,7 @@
   import { nodeExtras } from '$lib/ui/media/node-extras';
   import { nodeVideoSource } from '$lib/ui/media/node-video-source.svelte';
   import { nodeVarispeed } from '$lib/ui/media/node-varispeed.svelte';
+  import { nodeToyboxLayerVideo } from '$lib/ui/media/node-toybox-layer-video.svelte';
   import { nodeHlsSource } from '$lib/ui/media/node-hls-source.svelte';
   import { nodeLoopbackSource } from '$lib/ui/media/node-loopback-source.svelte';
   import { nodeCameraSource } from '$lib/ui/media/node-camera-source.svelte';
@@ -950,6 +951,12 @@
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (globalThis as any).__nodeMedia = (nodeId: string) =>
         nodeMedia.snapshot().filter((s) => s.nodeId === nodeId);
+      // The TOYBOX layer-video registry's own rows (which stored file each
+      // layer's element holds, what is being read, what this browser lacks) —
+      // so a spec can say WHY a layer is dark, not only that it is.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (globalThis as any).__toyboxLayerVideo = (nodeId: string) =>
+        nodeToyboxLayerVideo.snapshot().filter((s) => s.nodeId === nodeId);
       // Drag-lock state for e2e — patch-menus-persist tests inspect this
       // to confirm the lock engaged + released at the right moments.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2953,6 +2960,12 @@
     // expand/collapse reset `activeSlot` to 0 and wiped all seven virtual
     // playheads, because both were card `$state` with no persistence path.
     nodeVarispeed.sweep(liveIds);
+    // ...and the NODE-OWNED TOYBOX LAYER VIDEOS
+    // ($lib/ui/media/node-toybox-layer-video-registry). It restores each video
+    // layer's stored file on GRAPH lifetime — after a reload, a look recall or
+    // a peer's write — with no console mounted. Swept here with the element it
+    // fills; its dispose only cancels an attach retry.
+    nodeToyboxLayerVideo.sweep(liveIds);
     // ...and the NODE-OWNED HLS TUNER (LEG-02 P3, #1511:
     // $lib/ui/media/node-hls-source-registry), which is where the epic stops
     // being about FILE players. PEERTUBE and TV LIBRARIAN own a NETWORK stream,
@@ -3071,6 +3084,17 @@
    *  not on air. See the registry header. */
   $effect(() => {
     nodeVarispeed.sync(snapshot.nodes, engine);
+  });
+
+  /** THE NODE-OWNED TOYBOX LAYER VIDEOS. Same snapshot and same reasoning as
+   *  the two source syncs above: a video layer names the stored file it plays
+   *  (`layers[i].videoMeta.handleId`), and this is what loads it — on a reload,
+   *  when a scene's video look swaps it, when a rack-mate's write lands — with
+   *  the console closed. Runs on every graph change; cheap when nothing moved.
+   *  The engine is passed, not imported, for the hash-transparency reason the
+   *  syncs above record. */
+  $effect(() => {
+    nodeToyboxLayerVideo.sync(snapshot.nodes, engine);
   });
 
   /** THE NODE-OWNED HLS TUNER (LEG-02 P3, #1511). Same snapshot and same

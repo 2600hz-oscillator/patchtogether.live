@@ -330,8 +330,8 @@ function allSavedLooks(): Record<string, unknown>[] {
  * ⚠ THIS IS WHAT STANDS BETWEEN A LOOK AND ITS FILE BEING DELETED. Picking a
  * new file into a video module drops the old file's bytes from this browser's
  * store so they do not pile up. With looks, "old" is not "unused": scene 1's
- * look may want exactly that file back. The two places that drop a replaced
- * file ask this first.
+ * look may want exactly that file back. Every place that drops a replaced
+ * file asks this first.
  */
 export function videoFileHeldByLook(handleId: string): boolean {
   if (!handleId) return false;
@@ -344,8 +344,9 @@ export function videoFileHeldByLook(handleId: string): boolean {
 /**
  * May the bytes of a video file that was just REPLACED in a module be dropped
  * from this browser's store? Only when the id really changed and no saved look
- * still names the old one. The one question both drop sites ask
- * (node-varispeed.svelte.ts, node-video-source.svelte.ts).
+ * still names the old one. The one question every drop site asks
+ * (node-varispeed.svelte.ts, node-video-source.svelte.ts,
+ * node-toybox-layer-video.svelte.ts) — video-looks-media.test.ts lists them.
  */
 export function mayDropReplacedVideoFile(
   prevId: string | null | undefined,
