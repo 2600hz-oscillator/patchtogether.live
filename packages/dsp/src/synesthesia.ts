@@ -108,6 +108,17 @@ function makeCopy(sr: number): Copy {
   };
 }
 
+// Per-copy AudioParam names, built once at module load so process() does not
+// make sixteen template strings per block.
+const GAIN_PARAMS = {
+  a: [1, 2, 3, 4].map((i) => `a_gain${i}`),
+  b: [1, 2, 3, 4].map((i) => `b_gain${i}`),
+};
+const ENVDEPTH_PARAMS = {
+  a: [1, 2, 3, 4].map((i) => `a_envdepth${i}`),
+  b: [1, 2, 3, 4].map((i) => `b_envdepth${i}`),
+};
+
 // Not `export`ed at the top level by design — see the file-header note.
 class SynesthesiaProcessor extends AudioWorkletProcessor {
   private a: Copy;
@@ -115,6 +126,14 @@ class SynesthesiaProcessor extends AudioWorkletProcessor {
   private frame = 0;
   private levelsA = new Float32Array(SYN_NUM_BANDS);
   private levelsB = new Float32Array(SYN_NUM_BANDS);
+  // Audio-thread scratch, allocated once: this block's per-band gains and env
+  // depths for each copy, and the running per-band peak inside runCopy /
+  // runVideoCopy. Refilled every block, never re-made.
+  private readonly gainsA = [1, 1, 1, 1];
+  private readonly gainsB = [1, 1, 1, 1];
+  private readonly envDepthA = [1, 1, 1, 1];
+  private readonly envDepthB = [1, 1, 1, 1];
+  private readonly peak = [0, 0, 0, 0];
 
   constructor(options?: { processorOptions?: unknown }) {
     super(options);
@@ -172,6 +191,12 @@ class SynesthesiaProcessor extends AudioWorkletProcessor {
     return arr && arr.length > 0 ? (arr[0] as number) : fb;
   }
 
+  /** Read four k-rate params into `out` (no new array). */
+  private kvals4(p: Record<string, Float32Array>, names: readonly string[], fb: number, out: number[]): number[] {
+    for (let i = 0; i < 4; i++) out[i] = this.kval(p, names[i]!, fb);
+    return out;
+  }
+
   private runCopy(
     copy: Copy,
     input: Float32Array | null,
@@ -187,7 +212,8 @@ class SynesthesiaProcessor extends AudioWorkletProcessor {
     trig?: Float32Array[],
     levels?: Float32Array,
   ): void {
-    const peak = [0, 0, 0, 0];
+    const peak = this.peak;
+    peak[0] = 0; peak[1] = 0; peak[2] = 0; peak[3] = 0;
     for (let s = 0; s < n; s++) {
       const bands = copy.splitter.split(input?.[s] ?? 0);
       for (let b = 0; b < SYN_NUM_BANDS; b++) {
@@ -236,7 +262,8 @@ class SynesthesiaProcessor extends AudioWorkletProcessor {
     trig?: Float32Array[],
     levels?: Float32Array,
   ): void {
-    const peak = [0, 0, 0, 0];
+    const peak = this.peak;
+    peak[0] = 0; peak[1] = 0; peak[2] = 0; peak[3] = 0;
     for (let s = 0; s < n; s++) {
       // bipolar + envDepth are applied inside copy.video.step (env CV out only).
       const out = copy.video.step(copy.videoLevels, master, gains, bipolar, envDepth);
@@ -258,11 +285,12 @@ class SynesthesiaProcessor extends AudioWorkletProcessor {
     parameters: Record<string, Float32Array>,
   ): boolean {
     const n = outputs[0]?.[0]?.length ?? 128;
-    const gainsOf = (c: string): number[] => [1, 2, 3, 4].map((i) => this.kval(parameters, `${c}_gain${i}`, 1));
+    const gainsA = this.kvals4(parameters, GAIN_PARAMS.a, 1, this.gainsA);
+    const gainsB = this.kvals4(parameters, GAIN_PARAMS.b, 1, this.gainsB);
     // Per-band ENV-OUTPUT DEPTH (scales env_slow + env_fast per band). Default
     // 1.0 = unchanged. See applyEnvDepth in synesthesia-dsp.
-    const envDepthOf = (c: string): number[] =>
-      [1, 2, 3, 4].map((i) => this.kval(parameters, `${c}_envdepth${i}`, ENVDEPTH_DEFAULT));
+    const envDepthA = this.kvals4(parameters, ENVDEPTH_PARAMS.a, ENVDEPTH_DEFAULT, this.envDepthA);
+    const envDepthB = this.kvals4(parameters, ENVDEPTH_PARAMS.b, ENVDEPTH_DEFAULT, this.envDepthB);
     // mode >= 0.5 → VIDEO. Independent per copy, so switching A never touches B.
     const aVideo = this.kval(parameters, 'a_mode', 0) >= 0.5;
     const bVideo = this.kval(parameters, 'b_mode', 0) >= 0.5;
@@ -274,23 +302,23 @@ class SynesthesiaProcessor extends AudioWorkletProcessor {
     // 8/9=trig (A/B).
     if (aVideo) {
       this.runVideoCopy(
-        this.a, this.kval(parameters, 'a_master', 1), gainsOf('a'), envDepthOf('a'), n, aBipolar,
+        this.a, this.kval(parameters, 'a_master', 1), gainsA, envDepthA, n, aBipolar,
         outputs[0], outputs[2], outputs[4], outputs[6], outputs[8], this.levelsA,
       );
     } else {
       this.runCopy(
-        this.a, inputs[0]?.[0] ?? null, this.kval(parameters, 'a_master', 1), gainsOf('a'), envDepthOf('a'), n, aBipolar,
+        this.a, inputs[0]?.[0] ?? null, this.kval(parameters, 'a_master', 1), gainsA, envDepthA, n, aBipolar,
         outputs[0], outputs[2], outputs[4], outputs[6], outputs[8], this.levelsA,
       );
     }
     if (bVideo) {
       this.runVideoCopy(
-        this.b, this.kval(parameters, 'b_master', 1), gainsOf('b'), envDepthOf('b'), n, bBipolar,
+        this.b, this.kval(parameters, 'b_master', 1), gainsB, envDepthB, n, bBipolar,
         outputs[1], outputs[3], outputs[5], outputs[7], outputs[9], this.levelsB,
       );
     } else {
       this.runCopy(
-        this.b, inputs[1]?.[0] ?? null, this.kval(parameters, 'b_master', 1), gainsOf('b'), envDepthOf('b'), n, bBipolar,
+        this.b, inputs[1]?.[0] ?? null, this.kval(parameters, 'b_master', 1), gainsB, envDepthB, n, bBipolar,
         outputs[1], outputs[3], outputs[5], outputs[7], outputs[9], this.levelsB,
       );
     }

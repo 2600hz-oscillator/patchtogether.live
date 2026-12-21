@@ -154,7 +154,17 @@ function biquadStep(x: number, b0: number, b1: number, b2: number, a1: number, a
  * @param dB   gain in dB (±12 max)
  * @param sr   sample rate
  */
-function lowShelfCoeffs(fcHz: number, dB: number, sr: number): [number,number,number,number,number] {
+/** Five biquad coefficients [b0, b1, b2, a1, a2] (a0 normalized to 1). The
+ *  coefficient helpers below write into one of these instead of returning a
+ *  new array, so the per-block EQ update does not allocate on the audio thread. */
+type Coeffs5 = [number, number, number, number, number];
+
+function setCoeffs(out: Coeffs5, b0: number, b1: number, b2: number, a1: number, a2: number): Coeffs5 {
+  out[0] = b0; out[1] = b1; out[2] = b2; out[3] = a1; out[4] = a2;
+  return out;
+}
+
+function lowShelfCoeffs(fcHz: number, dB: number, sr: number, out: Coeffs5): Coeffs5 {
   const A = Math.pow(10, dB / 40); // amplitude = 10^(dB/40) for shelf
   const w0 = 2 * Math.PI * fcHz / sr;
   const cosW = Math.cos(w0);
@@ -168,13 +178,13 @@ function lowShelfCoeffs(fcHz: number, dB: number, sr: number): [number,number,nu
   const a0 =        (A + 1) + (A - 1) * cosW + 2 * Math.sqrt(A) * alpha;
   const a1 =   -2 * ((A - 1) + (A + 1) * cosW);
   const a2 =        (A + 1) + (A - 1) * cosW - 2 * Math.sqrt(A) * alpha;
-  return [b0/a0, b1/a0, b2/a0, a1/a0, a2/a0];
+  return setCoeffs(out, b0/a0, b1/a0, b2/a0, a1/a0, a2/a0);
 }
 
 /**
  * High-shelf biquad coefficients (Audio EQ Cookbook).
  */
-function highShelfCoeffs(fcHz: number, dB: number, sr: number): [number,number,number,number,number] {
+function highShelfCoeffs(fcHz: number, dB: number, sr: number, out: Coeffs5): Coeffs5 {
   const A = Math.pow(10, dB / 40);
   const w0 = 2 * Math.PI * fcHz / sr;
   const cosW = Math.cos(w0);
@@ -188,14 +198,14 @@ function highShelfCoeffs(fcHz: number, dB: number, sr: number): [number,number,n
   const a0 =        (A + 1) - (A - 1) * cosW + 2 * Math.sqrt(A) * alpha;
   const a1 =    2 * ((A - 1) - (A + 1) * cosW);
   const a2 =        (A + 1) - (A - 1) * cosW - 2 * Math.sqrt(A) * alpha;
-  return [b0/a0, b1/a0, b2/a0, a1/a0, a2/a0];
+  return setCoeffs(out, b0/a0, b1/a0, b2/a0, a1/a0, a2/a0);
 }
 
 /**
  * Peaking EQ biquad coefficients (Audio EQ Cookbook, "peakingEQ" form).
  * Q=1.0 gives a musically useful bandwidth.
  */
-function peakEqCoeffs(fcHz: number, dB: number, sr: number): [number,number,number,number,number] {
+function peakEqCoeffs(fcHz: number, dB: number, sr: number, out: Coeffs5): Coeffs5 {
   const A = Math.pow(10, dB / 40);
   const w0 = 2 * Math.PI * fcHz / sr;
   const cosW = Math.cos(w0);
@@ -209,7 +219,7 @@ function peakEqCoeffs(fcHz: number, dB: number, sr: number): [number,number,numb
   const a0 = 1 + alpha / A;
   const a1 = -2 * cosW;
   const a2 = 1 - alpha / A;
-  return [b0/a0, b1/a0, b2/a0, a1/a0, a2/a0];
+  return setCoeffs(out, b0/a0, b1/a0, b2/a0, a1/a0, a2/a0);
 }
 
 // SVF filter state (per channel)
@@ -217,16 +227,20 @@ function peakEqCoeffs(fcHz: number, dB: number, sr: number): [number,number,numb
 interface SvfState { ic1: number; ic2: number; }
 function makeSvf(): SvfState { return { ic1: 0, ic2: 0 }; }
 
+interface SvfTaps { lp: number; bp: number; hp: number; }
+
 /**
  * One-sample TPT SVF step (Cytomic / Zavalishin form).
- * Returns { lp, bp, hp }.
+ * Writes { lp, bp, hp } into `out` (caller-owned, reused every sample) and
+ * returns it.
  */
 function svfStep(
   x: number,
   g: number,  // tan(π * fc / sr)
   k: number,  // 2 - 2*res, clamped above 0
   st: SvfState,
-): { lp: number; bp: number; hp: number } {
+  out: SvfTaps,
+): SvfTaps {
   const a1 = 1 / (1 + g * (g + k));
   const a2 = g * a1;
   const a3 = g * a2;
@@ -235,7 +249,10 @@ function svfStep(
   const v2 = st.ic2 + a2 * st.ic1 + a3 * v3;
   st.ic1 = 2 * v1 - st.ic1;
   st.ic2 = 2 * v2 - st.ic2;
-  return { lp: v2, bp: v1, hp: x - k * v1 - v2 };
+  out.lp = v2;
+  out.bp = v1;
+  out.hp = x - k * v1 - v2;
+  return out;
 }
 
 /** Compute g = tan(π * fc / sr), clamped safely. */
@@ -244,21 +261,71 @@ function cutoffToG(fcHz: number, sr: number): number {
   return Math.tan(Math.PI * fc / sr);
 }
 
-// A/B mix law (pure, exported as a helper comment; tested via ab gains utility)
+// A/B mix law (pure; the web side's abGains() in
+// packages/web/src/lib/audio/modules/twotracks.ts is the tested copy). Split
+// into two number-returning functions so the block does not allocate an object.
 //
-// abGains(ab): gainA, gainB
+// abGainA(ab) / abGainB(ab):
 //   ab in [0, 0.5]: gainA = 1.0, gainB = ab * 2
 //   ab in [0.5, 1]: gainA = (1 - ab) * 2, gainB = 1.0
 //   center (0.5): gainA = 1.0, gainB = 1.0 (both unity)
 
-function abGains(ab: number): { gainA: number; gainB: number } {
+function abGainA(ab: number): number {
   const t = ab < 0 ? 0 : ab > 1 ? 1 : ab;
-  if (t <= 0.5) {
-    return { gainA: 1.0, gainB: t * 2 };
-  } else {
-    return { gainA: (1 - t) * 2, gainB: 1.0 };
-  }
+  return t <= 0.5 ? 1.0 : (1 - t) * 2;
 }
+
+function abGainB(ab: number): number {
+  const t = ab < 0 ? 0 : ab > 1 ? 1 : ab;
+  return t <= 0.5 ? t * 2 : 1.0;
+}
+
+// k-rate / a-rate AudioParam reads. Module-level functions (not closures made
+// inside processReel) so a render block does not allocate them.
+function kParam(parameters: Record<string, Float32Array>, name: string, fallback: number): number {
+  const arr = parameters[name];
+  return arr && arr.length > 0 ? (arr[0] ?? fallback) : fallback;
+}
+
+function aParam(parameters: Record<string, Float32Array>, name: string, i: number, fallback: number): number {
+  const arr = parameters[name];
+  if (!arr || arr.length === 0) return fallback;
+  return (arr.length > 1 ? arr[i] : arr[0]) ?? fallback;
+}
+
+// AudioParam names per reel. Reel A uses the old names (no suffix on the core
+// params) for back-compat; reel B uses _b. Built once here rather than as
+// template strings on every block.
+interface ReelParamNames {
+  rate: string; mode: string; start: string; end: string; echoes: string;
+  recStart: string; recArm: string; overdubTog: string;
+  eqLow: string; eqMid: string; eqHigh: string;
+  filterMode: string; cutoff: string; reso: string; scrubVel: string;
+}
+
+function reelParamNames(suffix: '' | '_b'): ReelParamNames {
+  const eq = suffix === '' ? '_a' : '_b';
+  return {
+    rate:       suffix === '' ? 'rate'            : 'rate_b',
+    mode:       suffix === '' ? 'mode'            : 'mode_b',
+    start:      suffix === '' ? 'start'           : 'start_b',
+    end:        suffix === '' ? 'end'             : 'end_b',
+    echoes:     suffix === '' ? 'echoes'          : 'echoes_b',
+    recStart:   suffix === '' ? 'rec_start'       : 'rec_start_b',
+    recArm:     suffix === '' ? 'rec_arm'         : 'rec_arm_b',
+    overdubTog: suffix === '' ? 'overdub_toggle'  : 'overdub_toggle_b',
+    eqLow:      `eqLow${eq}`,
+    eqMid:      `eqMid${eq}`,
+    eqHigh:     `eqHigh${eq}`,
+    filterMode: `filterMode${eq}`,
+    cutoff:     `cutoff${eq}`,
+    reso:       `reso${eq}`,
+    scrubVel:   suffix === '' ? 'scrubVelocity_a' : 'scrubVelocity_b',
+  };
+}
+
+const REEL_A_PARAMS = reelParamNames('');
+const REEL_B_PARAMS = reelParamNames('_b');
 
 // Reel state — one instance per reel (A + B)
 
@@ -321,6 +388,17 @@ class ReelState {
   playbackPrevR: Float32Array = new Float32Array(128);
   playbackCurL: Float32Array = new Float32Array(128);
   playbackCurR: Float32Array = new Float32Array(128);
+}
+
+/** Swap a reel's playback double-buffer: this block's Cur becomes next
+ *  block's Prev. */
+function swapPlayback(reel: ReelState): void {
+  const l = reel.playbackPrevL;
+  reel.playbackPrevL = reel.playbackCurL;
+  reel.playbackCurL = l;
+  const r = reel.playbackPrevR;
+  reel.playbackPrevR = reel.playbackCurR;
+  reel.playbackCurR = r;
 }
 
 // Lofi state — global, applied once to combined A/B output
@@ -417,6 +495,21 @@ class TwoTracksProcessor extends AudioWorkletProcessor {
   private reelA: ReelState = new ReelState();
   private reelB: ReelState = new ReelState();
   private lofiState: LofiState = new LofiState();
+
+  // Audio-thread scratch, allocated once (process() must not allocate):
+  // each reel's output for this block before the A/B mix, sized to the block
+  // and only re-made if the block length ever changes.
+  private tmpAL = new Float32Array(128);
+  private tmpAR = new Float32Array(128);
+  private tmpBL = new Float32Array(128);
+  private tmpBR = new Float32Array(128);
+  // EQ coefficients (recomputed per reel per block) and the SVF taps
+  // (rewritten per sample).
+  private readonly lowC: Coeffs5 = [0, 0, 0, 0, 0];
+  private readonly midC: Coeffs5 = [0, 0, 0, 0, 0];
+  private readonly highC: Coeffs5 = [0, 0, 0, 0, 0];
+  private readonly tapsL: SvfTaps = { lp: 0, bp: 0, hp: 0 };
+  private readonly tapsR: SvfTaps = { lp: 0, bp: 0, hp: 0 };
 
   constructor(options?: { processorOptions?: unknown }) {
     super(options);
@@ -516,53 +609,44 @@ class TwoTracksProcessor extends AudioWorkletProcessor {
     crossPrevL: Float32Array,
     crossPrevR: Float32Array,
   ): void {
-    // --- k-rate params ---
-    const kv = (name: string, fallback: number): number => {
-      const arr = parameters[name];
-      return arr && arr.length > 0 ? (arr[0] ?? fallback) : fallback;
-    };
-    // --- a-rate params ---
-    const av = (name: string, i: number, fallback: number): number => {
-      const arr = parameters[name];
-      if (!arr || arr.length === 0) return fallback;
-      return (arr.length > 1 ? arr[i] : arr[0]) ?? fallback;
-    };
-
     // Reel A uses old param names (no suffix on core params) for back-compat.
-    // Reel B uses _b suffix on all params.
-    const pRate        = suffix === '' ? 'rate'            : 'rate_b';
-    const pMode        = suffix === '' ? 'mode'            : 'mode_b';
-    const pStart       = suffix === '' ? 'start'           : 'start_b';
-    const pEnd         = suffix === '' ? 'end'             : 'end_b';
-    const pEchoes      = suffix === '' ? 'echoes'          : 'echoes_b';
-    const pRecStart    = suffix === '' ? 'rec_start'       : 'rec_start_b';
-    const pRecArm      = suffix === '' ? 'rec_arm'         : 'rec_arm_b';
-    const pOverdubTog  = suffix === '' ? 'overdub_toggle'  : 'overdub_toggle_b';
-    const pEqLow       = `eqLow${suffix === '' ? '_a' : '_b'}`;
-    const pEqMid       = `eqMid${suffix === '' ? '_a' : '_b'}`;
-    const pEqHigh      = `eqHigh${suffix === '' ? '_a' : '_b'}`;
-    const pFilterMode  = `filterMode${suffix === '' ? '_a' : '_b'}`;
-    const pCutoff      = `cutoff${suffix === '' ? '_a' : '_b'}`;
-    const pReso        = `reso${suffix === '' ? '_a' : '_b'}`;
-    const pScrubVel    = suffix === '' ? 'scrubVelocity_a' : 'scrubVelocity_b';
+    // Reel B uses _b suffix on all params. The names are built once at module
+    // load (REEL_A_PARAMS / REEL_B_PARAMS), and the param reads are module-level
+    // functions, so this method allocates no strings or closures per block.
+    const names = suffix === '' ? REEL_A_PARAMS : REEL_B_PARAMS;
+    const pRate        = names.rate;
+    const pMode        = names.mode;
+    const pStart       = names.start;
+    const pEnd         = names.end;
+    const pEchoes      = names.echoes;
+    const pRecStart    = names.recStart;
+    const pRecArm      = names.recArm;
+    const pOverdubTog  = names.overdubTog;
+    const pEqLow       = names.eqLow;
+    const pEqMid       = names.eqMid;
+    const pEqHigh      = names.eqHigh;
+    const pFilterMode  = names.filterMode;
+    const pCutoff      = names.cutoff;
+    const pReso        = names.reso;
+    const pScrubVel    = names.scrubVel;
 
-    const modeVal    = (Math.round(kv(pMode, 1)) === 0 ? 0 : 1) as 0 | 1; // 0=one-shot, 1=loop
-    const startNorm  = kv(pStart, 0);
-    const endNorm    = kv(pEnd, 1);
-    const echoesParam = kv(pEchoes, 3);
+    const modeVal    = (Math.round(kParam(parameters, pMode, 1)) === 0 ? 0 : 1) as 0 | 1; // 0=one-shot, 1=loop
+    const startNorm  = kParam(parameters, pStart, 0);
+    const endNorm    = kParam(parameters, pEnd, 1);
+    const echoesParam = kParam(parameters, pEchoes, 3);
 
     // EQ params (k-rate; biquad coeffs recomputed per block at k-rate)
-    const eqLowDb  = kv(pEqLow, 0);
-    const eqMidDb  = kv(pEqMid, 0);
-    const eqHighDb = kv(pEqHigh, 0);
+    const eqLowDb  = kParam(parameters, pEqLow, 0);
+    const eqMidDb  = kParam(parameters, pEqMid, 0);
+    const eqHighDb = kParam(parameters, pEqHigh, 0);
 
     // Filter params (k-rate)
-    const filterMode = Math.round(kv(pFilterMode, 0)); // 0=bypass,1=HP,2=LP,3=BP
-    const cutoffHz   = kv(pCutoff, 20000);
-    const resoVal    = kv(pReso, 0);
+    const filterMode = Math.round(kParam(parameters, pFilterMode, 0)); // 0=bypass,1=HP,2=LP,3=BP
+    const cutoffHz   = kParam(parameters, pCutoff, 20000);
+    const resoVal    = kParam(parameters, pReso, 0);
 
     // Scrub velocity (k-rate)
-    const scrubVelocity = kv(pScrubVel, 0);
+    const scrubVelocity = kParam(parameters, pScrubVel, 0);
     // Compute scrub loss 1-pole coefficient (bypass at low velocity)
     const scrubActive = scrubVelocity > 0.01;
     const scrubCutoff = Math.max(400, 20000 / (1 + scrubVelocity * 2));
@@ -589,7 +673,7 @@ class TwoTracksProcessor extends AudioWorkletProcessor {
     // MONITOR (global): when on, the live input is passed through to the output
     // (input monitoring), regardless of transport — so you hear what you're
     // about to record. Off = pure tape-deck (you hear the tape head only).
-    const monitorOn = Math.round(kv('monitor', 0)) === 1;
+    const monitorOn = Math.round(kParam(parameters, 'monitor', 0)) === 1;
 
     // Apply pending seek — pos is a fraction of the WHOLE tape (matching the
     // card waveform + the whole-tape playhead readout), clamped into the loop
@@ -606,9 +690,9 @@ class TwoTracksProcessor extends AudioWorkletProcessor {
     }
 
     // Compute EQ coefficients (k-rate, once per block)
-    const lowC  = lowShelfCoeffs(200, eqLowDb, sampleRate);
-    const midC  = peakEqCoeffs(1000, eqMidDb, sampleRate);
-    const highC = highShelfCoeffs(8000, eqHighDb, sampleRate);
+    const lowC  = lowShelfCoeffs(200, eqLowDb, sampleRate, this.lowC);
+    const midC  = peakEqCoeffs(1000, eqMidDb, sampleRate, this.midC);
+    const highC = highShelfCoeffs(8000, eqHighDb, sampleRate, this.highC);
 
     // Compute SVF coefficients (k-rate, once per block)
     const svfG = cutoffToG(cutoffHz, sampleRate);
@@ -665,7 +749,7 @@ class TwoTracksProcessor extends AudioWorkletProcessor {
 
       // ---- Transport speed for this sample (tape varispeed: same speed for
       //      record + playback head) ----
-      const rate = av(pRate, i, 1);
+      const rate = aParam(parameters, pRate, i, 1);
 
       // ---- Live input for this sample (used by record + monitor passthrough) ----
       const dryL = inL ? (inL[i] ?? 0) : 0;
@@ -724,8 +808,8 @@ class TwoTracksProcessor extends AudioWorkletProcessor {
       // ---- SVF Filter (HP/LP/BP) ----
       // filterMode: 0=bypass, 1=HP, 2=LP, 3=BP
       if (filterMode !== 0) {
-        const tapsL = svfStep(sL, svfG, svfK, reel.svfL);
-        const tapsR = svfStep(sR, svfG, svfK, reel.svfR);
+        const tapsL = svfStep(sL, svfG, svfK, reel.svfL, this.tapsL);
+        const tapsR = svfStep(sR, svfG, svfK, reel.svfR, this.tapsR);
         if (filterMode === 1) {
           sL = tapsL.hp; sR = tapsR.hp;
         } else if (filterMode === 2) {
@@ -848,17 +932,31 @@ class TwoTracksProcessor extends AudioWorkletProcessor {
 
     // A/B gain law
     const abVal = (parameters['ab']?.[0]) ?? 0;
-    const { gainA, gainB } = abGains(abVal);
+    const gainA = abGainA(abVal);
+    const gainB = abGainB(abVal);
 
     // Cross-feed amounts: a2b = A's playback → B's input; b2a = B → A.
     const a2b = (parameters['a2b']?.[0]) ?? 0;
     const b2a = (parameters['b2a']?.[0]) ?? 0;
 
-    // Temporary buffers for each reel's output
-    const tmpAL = new Float32Array(blockLen);
-    const tmpAR = new Float32Array(blockLen);
-    const tmpBL = new Float32Array(blockLen);
-    const tmpBR = new Float32Array(blockLen);
+    // Each reel's output for this block (processReel accumulates with +=, so
+    // they start at zero). Fields, not new arrays: re-made only if the block
+    // length changes, otherwise cleared in place.
+    if (this.tmpAL.length !== blockLen) {
+      this.tmpAL = new Float32Array(blockLen);
+      this.tmpAR = new Float32Array(blockLen);
+      this.tmpBL = new Float32Array(blockLen);
+      this.tmpBR = new Float32Array(blockLen);
+    } else {
+      this.tmpAL.fill(0);
+      this.tmpAR.fill(0);
+      this.tmpBL.fill(0);
+      this.tmpBR.fill(0);
+    }
+    const tmpAL = this.tmpAL;
+    const tmpAR = this.tmpAR;
+    const tmpBL = this.tmpBL;
+    const tmpBR = this.tmpBR;
 
     // Process reel A: audio inputs [0]=L, [1]=R; gates via AudioParams
     // (inputs 2,3 reserved for reel B audio). A cross-feeds from B's PREVIOUS
@@ -888,10 +986,9 @@ class TwoTracksProcessor extends AudioWorkletProcessor {
 
     // Rotate each reel's playback double-buffer: this block's Cur becomes next
     // block's Prev (what the other reel will cross-feed from).
-    [this.reelA.playbackPrevL, this.reelA.playbackCurL] = [this.reelA.playbackCurL, this.reelA.playbackPrevL];
-    [this.reelA.playbackPrevR, this.reelA.playbackCurR] = [this.reelA.playbackCurR, this.reelA.playbackPrevR];
-    [this.reelB.playbackPrevL, this.reelB.playbackCurL] = [this.reelB.playbackCurL, this.reelB.playbackPrevL];
-    [this.reelB.playbackPrevR, this.reelB.playbackCurR] = [this.reelB.playbackCurR, this.reelB.playbackPrevR];
+    // (Plain swaps, not array destructuring, so no temporary arrays.)
+    swapPlayback(this.reelA);
+    swapPlayback(this.reelB);
 
     // Mix reels into final output
     if (outL) {

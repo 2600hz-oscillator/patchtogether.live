@@ -78,6 +78,13 @@ class FourPlexerProcessor extends AudioWorkletProcessor {
   private prevGate = [0, 0, 0, 0];
   // How much to step `fade` per sample.
   private readonly fadeStep = (1 / sampleRate) / DECLICK_S;
+  // Audio-thread scratch, allocated once and refilled every block: the four
+  // signal inputs, the four gate inputs, the four outputs and the four
+  // selector params (process() must not allocate).
+  private readonly sig: (Float32Array | undefined)[] = [undefined, undefined, undefined, undefined];
+  private readonly gate: (Float32Array | undefined)[] = [undefined, undefined, undefined, undefined];
+  private readonly out: (Float32Array | undefined)[] = [undefined, undefined, undefined, undefined];
+  private readonly selParam = [0, 1, 2, 3];
 
   /** Apply a new selection to output `o`, starting a declick crossfade
    *  from the currently-selected input. */
@@ -101,18 +108,22 @@ class FourPlexerProcessor extends AudioWorkletProcessor {
     outputs: Float32Array[][],
     parameters: Record<string, Float32Array>
   ): boolean {
-    const sig = [inputs[0]?.[0], inputs[1]?.[0], inputs[2]?.[0], inputs[3]?.[0]];
-    const gate = [inputs[4]?.[0], inputs[5]?.[0], inputs[6]?.[0], inputs[7]?.[0]];
-    const out = [outputs[0]?.[0], outputs[1]?.[0], outputs[2]?.[0], outputs[3]?.[0]];
+    const sig = this.sig;
+    const gate = this.gate;
+    const out = this.out;
+    for (let k = 0; k < 4; k++) {
+      sig[k] = inputs[k]?.[0];
+      gate[k] = inputs[k + 4]?.[0];
+      out[k] = outputs[k]?.[0];
+    }
     if (!out[0] || !out[1] || !out[2] || !out[3]) return true;
 
     const N = out[0].length;
-    const selParam = [
-      Math.round(parameters.sel1?.[0] ?? 0),
-      Math.round(parameters.sel2?.[0] ?? 1),
-      Math.round(parameters.sel3?.[0] ?? 2),
-      Math.round(parameters.sel4?.[0] ?? 3),
-    ];
+    const selParam = this.selParam;
+    selParam[0] = Math.round(parameters.sel1?.[0] ?? 0);
+    selParam[1] = Math.round(parameters.sel2?.[0] ?? 1);
+    selParam[2] = Math.round(parameters.sel3?.[0] ?? 2);
+    selParam[3] = Math.round(parameters.sel4?.[0] ?? 3);
 
     // A UI-driven param change (observed param differs from the previous
     // block's observed value) snaps the selection. Done once per block
