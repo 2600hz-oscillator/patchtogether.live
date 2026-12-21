@@ -80,7 +80,9 @@ Works offline (single-machine, single-user):
 
 - Spawning any of the 126 audio / 69 video modules from the palette
 - Patching cables, including the cross-domain CV bridge
-- Saving + loading patches via "Save Perf" / "Load Perf" (browser local storage)
+- Keeping your rack across reloads (the browser saves every change to
+  IndexedDB), and File → Save performance / Load performance (a `.ptperf.zip`
+  file)
 - Loading any of the bundled example patches
 - Switching to most skins (the default skin uses local fonts)
 - SM64 + DOOM modules — once their assets are present (see prep above);
@@ -88,13 +90,12 @@ Works offline (single-machine, single-user):
 
 Doesn't work offline (visible but harmlessly inert):
 
-- The "Sign in" link routes to `/dashboard`, which returns 503 with a
-  clear "Auth not configured" message. Same for `/sign-in`, `/sign-up`
-  and `/r/[id]` (multiplayer rooms). Clicking these does nothing
-  destructive — you stay on the public canvas.
-- Multiplayer (Yjs sync over WebRTC) — the public canvas at `/`
-  never attaches a network provider, so this is silently absent rather
-  than retry-spamming the console.
+- Shared racks (`/r/[id]`, Yjs sync over WebRTC) need the network to
+  find the other people in the rack. The public canvas at `/` never
+  attaches a network provider, so this is silently absent rather than
+  retry-spamming the console.
+- There is no sign-in. `/dashboard`, `/sign-in` and `/sign-up` were
+  removed in v1.5.2 and answer 404, online or not.
 - A handful of optional skins (LCARS, MATRIXCOWBOY, DINER, VINTAGE)
   pull their display font from `fonts.googleapis.com`. Offline they
   fall back to the system monospace; the rest of the skin still
@@ -191,7 +192,7 @@ Three tiers, fan-out from this repo:
 | autotest | `autotest.patchtogether.live`    | every push to `main`                     | `beta:robotsonly` |
 | dev      | `dev.patchtogether.live`         | every push to `main`                     | `beta:2600hz`     |
 
-PR previews land at `pr-N.patchtogether-live-autotest.pages.dev` (autotest project) so the test Clerk env is reachable. Each tier maps to its own Cloudflare Pages project, Fly Hocuspocus app, and Neon Postgres branch. See `.github/workflows/deploy.yml`, `db/README.md`, and `/docs/deploy`.
+PR previews land at `pr-N.patchtogether-live-autotest.pages.dev` (the autotest project). Each tier has its own Cloudflare Pages project and its own rendezvous Worker (`packages/signal`), deployed by the same job. Production ships when a merge to `main` changes the version in `package.json`, or by a manual dispatch of the same workflow; the old nightly prod deploy (`daily-prod-deploy.yml`) is turned off. See `.github/workflows/deploy.yml`, `runbooks/deployment.md` and `/docs/deploy`.
 
 ## Testing
 

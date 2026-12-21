@@ -1,5 +1,12 @@
 # Integration: Neon Postgres
 
+> **Retired 2026-12-18 (ADR-021).** Racks are no longer saved on a server: a rack
+> lives in the browsers of the people using it, each with its own IndexedDB copy.
+> The saved-rackspace code that is left (`packages/web/src/lib/server/`, the
+> test-only seeding route, `db/schema/`) is not used by the live site;
+> `/api/health?deep=1` still probes the database if `DATABASE_URL` is set. The
+> rest of this page is history.
+
 **What it is:** Neon is serverless Postgres. **Dashboard:** <https://console.neon.tech>.
 
 ## How we use it — two drivers, one database family
