@@ -350,8 +350,8 @@ export function setLayerObjSource(
  * reads the id (only `$lib/ui/media/node-toybox-layer-video-registry` does), and
  * that file is in the WebGL attest basis: widening the type there would cost a
  * GPU re-attest for a field that cannot move a pixel — the reasoning
- * `toybox-export-guard.ts` records for its own placement. ⚠ So that file's
- * prose still says only the filename rides the Y.Doc; this is the correction.
+ * `toybox-export-guard.ts` records for its own placement. That file's
+ * `ToyboxVideoMeta` comment names this field and points back here.
  */
 export interface ToyboxLayerVideoFileMeta extends ToyboxVideoMeta {
   handleId?: string;
