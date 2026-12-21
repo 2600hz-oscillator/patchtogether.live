@@ -68,9 +68,9 @@ import {
 import {
   coerceSlots,
   coerceSlotKey,
-  isInputPortConnected,
   shouldSequencerRun,
 } from './transport-helpers';
+import { liveInputConnected } from '$lib/graph/live-graph-index';
 import { getSchedulerClock, SCHEDULER_TICK_MS } from '$lib/audio/scheduler-clock';
 import { createPlayheadTracker, createPlayheadTrackerOf } from './playhead-tracker';
 
@@ -418,10 +418,10 @@ export const scoreDef: AudioModuleDef = {
     let totalSequenceEnds = 0;
 
     function isClockInConnected(): boolean {
-      return isInputPortConnected(Object.values(livePatch.edges), nodeId, 'clock');
+      return liveInputConnected(nodeId, 'clock');
     }
     function isPlayCvConnected(): boolean {
-      return isInputPortConnected(Object.values(livePatch.edges), nodeId, 'play_cv');
+      return liveInputConnected(nodeId, 'play_cv');
     }
 
     function readParam(id: string, fallback: number): number {

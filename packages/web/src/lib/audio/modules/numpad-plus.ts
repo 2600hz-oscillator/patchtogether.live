@@ -86,7 +86,7 @@ import type { AudioDomainNodeHandle } from '$lib/audio/engine';
 import type { AudioModuleDef } from '$lib/audio/module-registry';
 import { patch as livePatch } from '$lib/graph/store';
 import { getSchedulerClock } from '$lib/audio/scheduler-clock';
-import { isInputPortConnected } from './transport-helpers';
+import { liveInputConnected } from '$lib/graph/live-graph-index';
 import { createEdgeCounter } from '$lib/audio/edge-detect';
 import {
   midiToVOct,
@@ -651,10 +651,10 @@ export const numpadPlusDef: AudioModuleDef = {
     layerCvSilence.connect(layerCvGain);
 
     function isClockConnected(): boolean {
-      return isInputPortConnected(Object.values(livePatch.edges), nodeId, 'clock');
+      return liveInputConnected(nodeId, 'clock');
     }
     function isLayerConnected(): boolean {
-      return isInputPortConnected(Object.values(livePatch.edges), nodeId, 'layer');
+      return liveInputConnected(nodeId, 'layer');
     }
 
     // ─── State ────────────────────────────────────────────────────────

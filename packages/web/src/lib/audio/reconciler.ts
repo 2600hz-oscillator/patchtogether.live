@@ -66,12 +66,16 @@ export function attachReconciler(
    * would silently never appear with no second warning to explain it.
    */
   const failedNodes = new Map<string, string>();
-  // The LIVE data reference each applied node was last cloned from. The
-  // snapshot leaks the live SyncedStore proxy as `node.data` (snapshot.ts
-  // `data: n.data`), whose identity is STABLE for a given node — so an
-  // unchanged reference means the data object was not wholly replaced and
-  // the existing clone can be kept. See step 5 for why this is safe.
-  const appliedDataRefs = new Map<string, unknown>();
+  /**
+   * The snapshot ENTRY each applied node's params were last diffed against in
+   * step 5. The snapshot bus reuses an entry object for every node nothing
+   * touched (snapshot.ts SnapshotMemo) and entries are never mutated (frozen
+   * in DEV), so the same entry means the same params as last pass: the
+   * sort-and-compare is skipped. A knob drag then diffs one node, not the
+   * whole rack. A snapshot built without the memo has fresh entries every time
+   * and is simply diffed in full, as before.
+   */
+  const diffedEntries = new Map<string, ModuleNode>();
 
   let latest: PatchSnapshot = bus.current();
   let scheduled = false;
@@ -224,7 +228,7 @@ export function attachReconciler(
       const prev = appliedNodes.get(id)!;
       engine.removeNode(prev);
       appliedNodes.delete(id);
-      appliedDataRefs.delete(id);
+      diffedEntries.delete(id);
     }
     // Drop the failed mark for any node no longer in the snapshot, so the map
     // cannot grow without bound across a long session and so a node that is
@@ -266,7 +270,6 @@ export function attachReconciler(
         continue;
       }
       appliedNodes.set(node.id, snapshotNode(node));
-      appliedDataRefs.set(node.id, node.data);
     }
 
     // 4. Added edges. Skip edges whose source or target is a meta node —
@@ -301,6 +304,8 @@ export function attachReconciler(
       if (isMeta(node)) continue;
       const prev = appliedNodes.get(node.id);
       if (!prev) continue;
+      // Same entry as the last diff → same params; nothing to push.
+      if (diffedEntries.get(node.id) === node) continue;
       const paramKeys = Object.keys(node.params).sort();
       let paramsChanged = false;
       for (const paramId of paramKeys) {
@@ -310,33 +315,14 @@ export function attachReconciler(
           paramsChanged = true;
         }
       }
-      // Refresh the applied snapshot WITHOUT the old unconditional
-      // snapshotNode() deep-clone. JSON round-tripping EVERY node's data
-      // blob (sequencer 128-step arrays, toybox base64 image layers) on
-      // EVERY pass was the rank-1 per-transaction amplifier under
-      // high-rate param writes (the MIDI-CC render-starvation fix) — a
-      // param-only diff never needs the data re-clone.
-      //
-      // `node.data` in the snapshot is the LIVE SyncedStore proxy
-      // (snapshot.ts `data: n.data`) with a stable identity per node: a
-      // CHANGED identity means the whole data object was replaced → re-
-      // clone; an UNCHANGED identity keeps the existing clone. In-place
-      // data mutations therefore no longer refresh the clone — safe,
-      // because this reconciler never diffs `data`: `prev` is only read
-      // for the params diff above and by removeNode/edgeDomain (id/domain
-      // only). If proxy identity were ever unstable this degrades to the
-      // old always-clone behavior, never to a missed update.
-      if (appliedDataRefs.get(node.id) !== node.data) {
-        appliedNodes.set(node.id, snapshotNode(node));
-        appliedDataRefs.set(node.id, node.data);
-      } else if (
-        paramsChanged
-        || paramKeys.length !== Object.keys(prev.params).length
-      ) {
-        // Keep the params snapshot exact (including key removals) so the
-        // next pass diffs against what the engine actually has.
+      // Keep the params snapshot exact (including key removals) so the next
+      // pass diffs against what the engine actually has. Nothing else in the
+      // applied entry needs refreshing: `prev` is read only for this diff and
+      // by removeNode / edgeDomain / identityChanged (id, type, domain).
+      if (paramsChanged || paramKeys.length !== Object.keys(prev.params).length) {
         prev.params = { ...node.params };
       }
+      diffedEntries.set(node.id, node);
     }
   }
 
@@ -372,21 +358,25 @@ function identityChanged(prev: ModuleNode, cur: ModuleNode): boolean {
   return prev.type !== cur.type || prev.domain !== cur.domain;
 }
 
+/**
+ * What the reconciler remembers about a node it applied: identity and params,
+ * NOTHING of `data`.
+ *
+ * ⚠ IT USED TO DEEP-COPY `node.data` (a JSON round trip) and never read the
+ * copy. Every reader of an applied entry is in this file and takes only id,
+ * type, domain or params: the step-5 param diff, step 2's `identityChanged`,
+ * `edgeDomain` / `edgeTargetDomain`, and `engine.removeNode` (PatchEngine
+ * reads id and domain; every DomainEngine takes the id alone). The copy was a
+ * second in-memory copy of every base64 sample, picture and toybox layer in the
+ * rack, made on every rack load (2026-12-19 performance review, finding 11).
+ * `data` is optional on ModuleNode, so leaving it out is the honest shape.
+ */
 function snapshotNode(node: ModuleNode): ModuleNode {
-  let dataCopy: Record<string, unknown> | undefined;
-  if (node.data) {
-    try {
-      dataCopy = JSON.parse(JSON.stringify(node.data));
-    } catch {
-      dataCopy = undefined;
-    }
-  }
   return {
     id: node.id,
     type: node.type,
     domain: node.domain,
     position: { ...node.position },
     params: { ...node.params },
-    data: dataCopy,
   };
 }

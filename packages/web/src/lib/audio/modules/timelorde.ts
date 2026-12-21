@@ -52,6 +52,7 @@
 import type { AudioDomainNodeHandle } from '$lib/audio/engine';
 import type { AudioModuleDef } from '$lib/audio/module-registry';
 import { patch as livePatch } from '$lib/graph/store';
+import { liveInputConnected } from '$lib/graph/live-graph-index';
 import workletUrl from '@patchtogether.live/dsp/dist/timelorde.js?url';
 import { getSchedulerClock } from '$lib/audio/scheduler-clock';
 import { createRisingEdgeDetector } from './transport-helpers';
@@ -632,14 +633,7 @@ export const timelordeDef: AudioModuleDef = {
     // worklet knows when to honor isPlaying vs force always-on.
     let timer: ReturnType<typeof setInterval> | null = null;
     function syncExternalFlag() {
-      let hasEdge = false;
-      for (const edge of Object.values(livePatch.edges)) {
-        if (!edge) continue;
-        if (edge.target.nodeId === nodeId && edge.target.portId === 'clock') {
-          hasEdge = true;
-          break;
-        }
-      }
+      const hasEdge = liveInputConnected(nodeId, 'clock');
       if (hasExt) hasExt.setValueAtTime(hasEdge ? 1 : 0, ctx.currentTime);
       // ⚠ THE UNLOCK EDGE IS THE CABLE LEAVING, NOT THE PULSES STOPPING. The
       // worklet posts `bpm: 0` on dropout while the cable is still in, and that
@@ -877,15 +871,9 @@ export const timelordeDef: AudioModuleDef = {
     // patch store (UI + remote rack-mates) — mirrors pollTransportGates().
     let lastWizardGateOn: boolean | null = null;
     function pollWizardGate(): void {
-      let hasWizardGate = false;
-      for (const edge of Object.values(livePatch.edges)) {
-        if (!edge) continue;
-        if (edge.target.nodeId === nodeId && edge.target.portId === 'gate') {
-          hasWizardGate = true;
-          break;
-        }
-      }
-      if (!hasWizardGate) {
+      // Indexed (live-graph-index): this runs on every scheduler tick in every
+      // rack, so it must not walk the edge proxy each time.
+      if (!liveInputConnected(nodeId, 'gate')) {
         // No external control — hand the wizard back to the button.
         lastWizardGateOn = null;
         return;

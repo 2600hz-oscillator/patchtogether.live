@@ -4,8 +4,8 @@
 // Every module factory receives `node` once and most read their discrete
 // settings off `node.data` right there: a MIDI channel, a device name, an
 // output sink. The reconciler then re-materializes a node ONLY on id-absence
-// or a type/domain change and NEVER diffs `node.data` (reconciler.ts, the
-// `appliedDataRefs` block). A SAME-SESSION load — `loadEnvelopeIntoStore`
+// or a type/domain change and NEVER diffs `node.data` (reconciler.ts keeps
+// no copy of it at all — see `snapshotNode`). A SAME-SESSION load — `loadEnvelopeIntoStore`
 // deleting and re-inserting every node in one transaction at the SAME ids —
 // therefore leaves every engine handle exactly as it was, holding the previous
 // patch's settings while the doc (and every surface reading the doc) shows the
