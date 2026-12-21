@@ -160,7 +160,19 @@ export class TimelordeClockCore {
   // outputs + index 12 for swing, OUT_SWING). The old Int32Array(12)
   // silently dropped every swing write (TypedArray out-of-bounds is a
   // no-op) so the swing gate always read 0. Fixed by sizing to 13.
-  private outputPulseEnd = new Int32Array(13);
+  //
+  // FLOAT64, NOT INT32. Each entry is an ABSOLUTE sample index (the sample
+  // the pulse ends on). An Int32Array wraps negative once sampleCount passes
+  // 2^31 (12.43 h at 48 kHz), after which `end > absSample` is never true and
+  // every jack stays low for good. A double holds every integer up to 2^53
+  // (about 5,900 years at 48 kHz). All stored values are whole numbers
+  // (absSample, Math.round(...) and an integer pulse width), so below 2^31
+  // the two types hold identical values and the output is unchanged.
+  private outputPulseEnd = new Float64Array(13);
+
+  // The 13 output channel buffers for the current block. Kept as a field and
+  // refilled each block so process() does not allocate on the audio thread.
+  private readonly outBufs: Float32Array[] = new Array<Float32Array>(13);
 
   process(
     inputs: Float32Array[][],
@@ -251,11 +263,11 @@ export class TimelordeClockCore {
 
     // Output buffer refs. Default fill: drive each output low; pulses are
     // raised back up below. Collect all 13 outputs (0..12 includes swing).
-    const outBufs: Float32Array[] = [];
+    const outBufs = this.outBufs;
     for (let o = 0; o < 13; o++) {
       const ch = outputs[o]?.[0];
       if (!ch) return true;
-      outBufs.push(ch);
+      outBufs[o] = ch;
     }
 
     for (let i = 0; i < blockLen; i++) {
@@ -502,7 +514,7 @@ export class TimelordeClockCore {
     }
 
     // Re-sort pending by startSample.
-    this.pending.sort((a, b) => a.startSample - b.startSample);
+    this.pending.sort(byStartSample);
   }
 
   /** Schedule the next pulse of the swung train. Even indices are on-beats and
@@ -528,6 +540,12 @@ export class TimelordeClockCore {
   private scheduleNow(outIdx: number, atSample: number, pulseWidthSamples: number): void {
     this.outputPulseEnd[outIdx] = atSample + pulseWidthSamples;
   }
+}
+
+/** Sort key for the pending queue. A module-level function so the sort after
+ *  each master pulse does not create a new closure on the audio thread. */
+function byStartSample(a: PendingPulse, b: PendingPulse): number {
+  return a.startSample - b.startSample;
 }
 
 function median(arr: number[]): number {

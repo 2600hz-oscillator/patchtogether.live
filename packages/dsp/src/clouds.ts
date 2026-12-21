@@ -53,6 +53,8 @@
 //     grains read from the actually-filled portion rather than reading
 //     pre-warmup zeros.
 
+import { onDisposeMessage, dropFields } from './lib/worklet-dispose';
+
 const BUFFER_SECONDS = 2.0;
 const MAX_GRAINS = 24;
 
@@ -262,10 +264,18 @@ class CloudsProcessor extends AudioWorkletProcessor {
   private engine: GranularEngine;
   private lastFreezeGate = 0;
   private latchedFreeze = false;
+  // Set by the dispose message (the module was removed): the grain buffers
+  // are dropped and process() returns false so the browser can collect this
+  // processor. See lib/worklet-dispose.ts.
+  private disposed = false;
 
   constructor(options?: { processorOptions?: unknown }) {
     super(options);
     this.engine = new GranularEngine(sampleRate);
+    onDisposeMessage(this.port, () => {
+      this.disposed = true;
+      dropFields(this, ['engine']);
+    });
   }
 
   process(
@@ -273,6 +283,7 @@ class CloudsProcessor extends AudioWorkletProcessor {
     outputs: Float32Array[][],
     parameters: Record<string, Float32Array>,
   ): boolean {
+    if (this.disposed) return false;
     const outL = outputs[0]?.[0];
     const outR = outputs[1]?.[0];
     if (!outL || !outR) return true;

@@ -1,5 +1,10 @@
 # `@patchtogether.live/server`
 
+> **Retired 2026-12-18 (ADR-021).** This relay is no longer deployed. Shared racks
+> go browser to browser over WebRTC, introduced by `packages/signal`, and login
+> (Clerk) was removed from the web app in v1.5.2. The package stays in the repo as
+> vestigial code; the rest of this README describes it as it was.
+
 Hocuspocus collaboration server: one process serves every rackspace, holding live Yjs docs + the per-rack connection-slot tracker in process memory.
 
 For deploy mechanics see [`DEPLOY.md`](./DEPLOY.md). For multi-tier observability wiring see [`../../docs/observability/setup-betterstack.md`](../../docs/observability/setup-betterstack.md).

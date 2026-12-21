@@ -9,7 +9,9 @@ values from the relevant provider dashboard or the operator's local secrets file
 The operator maintains a local, gitignored secrets file at
 `~/.config/patchtogether/cf.env` (override with `PATCHTOGETHER_ENV_FILE`).
 `scripts/sync-secrets.sh` reads it and pushes the lockstep secrets to both Fly
-(relay) and Cloudflare Pages (web), preventing drift:
+(relay) and Cloudflare Pages (web). Login (v1.5.2) and the relay (2026-12-18,
+ADR-021) are retired, so nothing needs to be kept in step any more and a deploy
+does not run this. The commands, for the record:
 
 ```sh
 flox activate -- task sync-secrets -- dev                      # dry-run: print names + fingerprints
@@ -29,10 +31,10 @@ the server at request time, **local** = operator's `cf.env` / `.env.local`.
 
 | Name | Where it lives | Purpose | Notes |
 | --- | --- | --- | --- |
-| `INVITE_SECRET` | CF (runtime) + Fly + local | HMAC-SHA256 key for anonymous invite codes | **≥ 32 chars**; must match web ↔ relay or anon guests silently rejected. Per-tier values. |
-| `CLERK_SECRET_KEY` | CF (runtime) + Fly + GH (smoke) + local | Clerk backend key for JWT verification | test instance for dev/autotest, live for prod. All-or-nothing with the publishable key. |
-| `PUBLIC_CLERK_PUBLISHABLE_KEY` | CF (Variable, public) | Clerk frontend key | public; per-tier. |
-| `DATABASE_URL` | CF (runtime, Neon HTTP) + Fly (TCP) + local | Postgres connection string | web uses Neon HTTP, relay uses TCP — **different strings**. Missing in prod relay = crash-loop. |
+| `INVITE_SECRET` | CF (runtime) + Fly + local | HMAC-SHA256 key for anonymous invite codes | Invites went with the relay; today only `/api/health` reads it (for its fingerprint). Was: **≥ 32 chars**, must match web ↔ relay. |
+| `CLERK_SECRET_KEY` | CF (runtime) + Fly + GH (smoke) + local | Clerk backend key for JWT verification | **retired in v1.5.2** — nothing deployed reads it. |
+| `PUBLIC_CLERK_PUBLISHABLE_KEY` | CF (Variable, public) | Clerk frontend key | **retired in v1.5.2** — nothing deployed reads it. |
+| `DATABASE_URL` | CF (runtime, Neon HTTP) + Fly (TCP) + local | Postgres connection string | Neon is retired; only `/api/health` and the test-only seeding route read it. Was: different strings for web (HTTP) and relay (TCP). |
 | `BETA_GATE_PASS` | CF (runtime) + GH (smoke) + local | basic-auth password for deployed tiers | unset = gate disabled (local dev). Different per tier. |
 | `BETA_GATE_USER` | CF (Variable) + local | basic-auth username | defaults to a placeholder `<beta-user>` if unset. |
 | `VITE_SIGNAL_URL` | build | WebRTC rendezvous Worker URL per tier | baked at build by the deploy job from `deploy-signal.sh`'s output; not a stored secret. |
@@ -93,9 +95,10 @@ flox activate -- gh secret list                          # GitHub Actions secret
 | Provider | What it does | Dashboard |
 | --- | --- | --- |
 | **Cloudflare Pages** | hosts the static web app (4 projects: prod / dev / autotest / PR-preview) | <https://dash.cloudflare.com> |
-| **Fly.io** | hosts the 3 Hocuspocus relay apps (single machine each) | <https://fly.io/dashboard> |
-| **Neon** | serverless Postgres (per-tier branches; HTTP for web, TCP for relay) | <https://console.neon.tech> |
-| **Clerk** | authentication / identity (test instance for non-prod, live for prod) | <https://dashboard.clerk.com> |
+| **Cloudflare Workers** | hosts the rendezvous Worker per tier (`packages/signal`) | <https://dash.cloudflare.com> |
+| ~~Fly.io~~ | retired 2026-12-18 (ADR-021); hosted the Hocuspocus relay | <https://fly.io/dashboard> |
+| ~~Neon~~ | retired 2026-12-18 (ADR-021); stored saved racks | <https://console.neon.tech> |
+| ~~Clerk~~ | retired in v1.5.2; handled sign-in | <https://dashboard.clerk.com> |
 | **GitHub Actions** | CI/CD pipeline + repo secrets | repo → Settings → Secrets and variables → Actions |
 | **BetterStack** (optional) | uptime/heartbeat monitoring + paging | <https://betterstack.com> (see [observability.md](observability.md)) |
 | **AWS ECR Public** | Docker image mirror for CI Postgres (avoids Docker Hub rate limits) | public read, no secret |
@@ -114,12 +117,15 @@ owner-gated.
 
 ## Critical lockstep + safety rules
 
-- **`INVITE_SECRET` must match web ↔ relay per tier.** Drift = every anon guest
+The first three rules below applied while login and the relay existed; they
+are kept as history.
+
+- ~~**`INVITE_SECRET` must match web ↔ relay per tier.**~~ Drift = every anon guest
   silently rejected at the WS handshake. Always push via `sync-secrets.sh` and
   verify with `task smoke:anon-handshake`.
-- **`CLERK_SECRET_KEY` differs by tier** (test vs live). Wrong-tier key silently
+- ~~**`CLERK_SECRET_KEY` differs by tier**~~ (test vs live). Wrong-tier key silently
   breaks JWT verification.
-- **`DATABASE_URL` is two different strings** (Neon HTTP for web, Postgres TCP for
+- ~~**`DATABASE_URL` is two different strings**~~ (Neon HTTP for web, Postgres TCP for
   relay) — not interchangeable.
 - **GitHub Actions secrets are workflow-only** — they never reach app code.
 - **`VITE_E2E_HOOKS` and `RACKSPACE_SEED_ENABLED` must never be enabled on prod.**
