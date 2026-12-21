@@ -29,6 +29,7 @@
 import type { AudioDomainNodeHandle } from '$lib/audio/engine';
 import type { AudioModuleDef } from '$lib/audio/module-registry';
 import { patch as livePatch, ydoc } from '$lib/graph/store';
+import { liveNodeKeysOfType } from '$lib/graph/live-graph-index';
 import { getSchedulerClock } from '$lib/audio/scheduler-clock';
 import { run as runLivecode } from '$lib/livecode/runtime';
 import { applyMutations } from '$lib/livecode/apply';
@@ -155,11 +156,10 @@ export const clockedRunnerDef: AudioModuleDef = {
     }
 
     function readTimelordeBpm(): number {
-      for (const n of Object.values(livePatch.nodes)) {
-        if (n?.type === 'timelorde') {
-          const bpm = n.params?.bpm;
-          if (typeof bpm === 'number' && bpm > 0) return bpm;
-        }
+      // Indexed (live-graph-index): read on every scheduler tick.
+      for (const key of liveNodeKeysOfType('timelorde')) {
+        const bpm = livePatch.nodes[key]?.params?.bpm;
+        if (typeof bpm === 'number' && bpm > 0) return bpm;
       }
       return 120;
     }

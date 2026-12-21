@@ -45,12 +45,11 @@
 
 import type { AudioDomainNodeHandle } from '$lib/audio/engine';
 import type { AudioModuleDef } from '$lib/audio/module-registry';
-import { patch as livePatch } from '$lib/graph/store';
 import { getSchedulerClock, SCHEDULER_TICK_MS } from '$lib/audio/scheduler-clock';
 import { createEdgeCounter } from '$lib/audio/edge-detect';
 import { createPolySender, POLY_CHANNEL_PAIRS, type PolySender } from '$lib/audio/poly';
 import { midiToVOct } from '$lib/audio/note-entry';
-import { isInputPortConnected } from './transport-helpers';
+import { liveInputConnected } from '$lib/graph/live-graph-index';
 import {
   acquireSeqtrisLaunchpad,
   type SeqtrisLaunchpadBinding,
@@ -372,7 +371,7 @@ export const seqtrisDef: AudioModuleDef = {
     }
 
     function clockPatched(): boolean {
-      return isInputPortConnected(Object.values(livePatch.edges), nodeId, 'clock');
+      return liveInputConnected(nodeId, 'clock');
     }
 
     /** One gravity step in seconds, from the measured pulse period. */
