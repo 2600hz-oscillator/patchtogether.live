@@ -4,7 +4,7 @@
  * Ported VERBATIM from the RACKLINE full-card kit (scratchpad/fullcard-mocks/
  * index.html §1 tokens + domain setters, §3 .faceplate frame, §4 .section) and
  * the dock DOM (ux-fullview.html:668-884). EVERYTHING is scoped under the
- * `.dock-faceplate` root so the kit tokens (--line2/--raised2/--domain*/…) never
+ * `.dock-faceplate` root so the kit tokens (--line2, --raised2, --domain-2, …) never
  * leak into the rest of the app. The five domain hues track the app's live
  * --cable-* palette so a skin swap recolours the faceplate too; the structural
  * kit tokens are the mock literals.
