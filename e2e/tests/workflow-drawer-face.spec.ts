@@ -1,47 +1,55 @@
-// #1739 — THE PINNED `m` TRAY RENDERS THE PROMOTED FACE, AND KEEPS EVERY
-// AFFORDANCE IT SHIPPED WITH. Owner ruling: *"the `m` key tray view needs to
-// show the new card and not the old one"*, and then: *"functional parity and no
-// degradation is a hard requirement for all of this."* Both, or neither.
+// THE MIXER ON `m` AND ELECTRA CONTROL ON `e` ARE ORDINARY DOCK PANES, AND
+// NOTHING THE OLD TRAY LET A PLAYER DO WAS LOST ON THE WAY.
 //
-// ── WHY THIS FILE EXISTS AT ALL, WHICH IS THE FINDING ──────────────────────
+// ── WHAT CHANGED, AND WHO ASKED ────────────────────────────────────────────
 //
-// The drawer already had three shipped specs — `workflow-dock.spec.ts`'s
-// `masterL`-out and `ch1L`-in rear-view patches, and `workflow-mode.spec.ts`'s
-// "the pinned occupant renders IN FULL". ALL THREE were written against the
-// PRE-INVERSION renderer, and the tray's own rule read the same flag, so all
-// three exercised the OLD arm forever. They pass unchanged — and they would have
-// passed unchanged if the tray had been left completely broken. A suite that
-// cannot fail on the surface under test is not coverage of it.
+// Owner, 2026-12-21: *"M for mixmstrs doesn't match other modules -- it seems
+// like mixmsttrs is its own special citizen. it should just open as a dock
+// module like anything else does -- and we should keep the scaling option for
+// mixmisters -- but could we also apply that to ALL modules in the dock, and
+// also get rid of our limit of 2 modules open in dock at once?"* Ruling 4 on
+// the design page moved Electra Control (`e`) the same way.
 //
-// So this file is the same drawer on the DEFAULT shell: same node
-// (`pinned-mixmstrs`), same key (`m`), same anchors, same two port ids the
-// owner's ES-9 send/return rack uses.
+// This file used to drive the PINNED TRAY — a second kind of bottom occupant
+// (`dock-zone-bottom`, `DockCardHost`, `<ModuleShell view='drawer'>`) that only
+// `m` and `e` opened (#1739, and its hard requirement: *"functional parity and
+// no degradation"*). The tray is gone. Every test below is the SAME node, the
+// SAME key and the SAME port ids the owner's ES-9 send/return rack uses,
+// re-pointed at the pane — so each one is a line of the tray → pane
+// inventory, and a thing the tray did that the pane cannot do goes red here.
+//
+// ── THE TRAY → PANE INVENTORY (what a player could do, and where it is now) ─
+//
+//   every control + every band  → the pane's front, one scrolling column
+//   zoom (− 100% +, the wheel)  → the pane's title bar, and now EVERY pane's
+//   close (✕), Esc, the key     → the pane's ✕ (that pane only), Esc (all), the key
+//   the dock height button      → ONE button above the row's top-right corner
+//   the front jack rail + menu  → the rear card (Tab): every jack is a hole
+//   the back jacks (Tab)        → the same rear card; commits to a canvas
+//                                 module go through that module's patch menu,
+//                                 because Tab turns the PANES round and leaves
+//                                 the canvas facing forward while one is open
+//   "show L and R jacks"        → right-click a stereo hole on the rear card
+//   the drag-to-resize grabber  → NOT carried over (the height button remains)
 //
 // ── THE PARITY ASSERTIONS ARE DERIVED, NEVER TYPED ────────────────────────
 //
-// "The face renders here" is asserted by comparing the tray against the DOCK
-// FULL VIEW of the SAME node: identical `control-<paramId>` set, identical
-// band id set, both directions. No control count, no band count and no width
-// appears in this file — a number here would be stale the next time a page is
-// added, and would say nothing about whether the two hosts agree.
+// "The face renders here" is asserted by comparing the pane against a PARKED
+// card of the same module type (the other host a faceplate has): identical
+// `control-<paramId>` set, identical band id set, both directions. "Every jack
+// is reachable" is asserted against the live def's own port lists
+// (`__moduleSpecs`). No control count, band count, port count or width appears
+// in this file.
 //
 // ── WHAT THIS SPEC STRUCTURALLY CANNOT SEE ────────────────────────────────
 //
-//   * PIXELS. No VRT baseline captures the pinned bottom drawer (grep
-//     `dock-zone-bottom` under `e2e/vrt/` → zero hits), before or after.
-//   ⚠ * A USER-DOCKED promoted module WAS ON THIS LIST, phrased as
-//     "deliberately still renders its pre-promotion surface (the tray rule
-//     requires `pinned`)" — and that entry is the 2026-09-03 owner P0, written
-//     down a fortnight before it was reported. A SCOPE NOTE IN A BLIND-SPOT
-//     LIST IS STILL A BLIND SPOT: nothing in the repo could go red on it, so
-//     when the owner docked a promoted CAMERA and got the pre-promotion card
-//     back, every gate was green. Covered now — see the `a USER-DOCKED promoted
-//     module renders its FACE in the rail` describe at the end of this file.
+//   * PIXELS. The pane's look is the VRT lane's job (`face-*-dock` scenes).
+//   * ZOOM CORRECTNESS OF EVERY SURFACE. This file proves the mixer's pane
+//     zooms and that a control still works; `dock-pane-zoom.spec.ts` drags
+//     and clicks custom surfaces at 75% and 125%.
 //   * The three affordances the promoted FACE has never carried on any surface
 //     — the SECTIONED drill-down menu, in-card rename, and the card's compact
-//     toggle. Measured and filed as #1762, not silently absorbed: this spec
-//     asserts the menu OPENS and is frame-anchored, and deliberately does not
-//     assert its grouping, because the grouping genuinely changed.
+//     toggle. Measured and filed as #1762, not silently absorbed.
 
 // ── ATTEST: THIS FILE COSTS NOTHING, AND THAT WAS MEASURED, NOT ASSUMED ────
 //
@@ -105,21 +113,54 @@ async function waitForPin(page: Page, id: string): Promise<void> {
   );
 }
 
-/** Open the pinned MIXMSTRS drawer via the M keymap; return the card host. */
-async function openTray(page: Page) {
-  // Focus ritual only — but (500,380) stopped being empty pane when the
-  // reserved output slots repacked the purple zone: it became SYNESTHESIA's
-  // patch-trigger, and the click silently opened a PatchPanel that then sat
-  // over the drawer's own controls (#1767 timed out on exactly that). (500,560)
-  // is BELOW the video-zone tile row in both worlds.
+const MIX = 'pinned-mixmstrs';
+
+/** A pane of the bottom dock, by the node it shows. */
+function paneOf(page: Page, nodeId: string) {
+  return page.locator(`[data-testid="dock-fullview-pane"][data-pane-node="${nodeId}"]`);
+}
+
+/** Give the canvas keyboard focus without touching a module.
+ *
+ *  Focus ritual only — but (500,380) stopped being empty pane when the
+ *  reserved output slots repacked the purple zone: it became SYNESTHESIA's
+ *  patch-trigger, and the click silently opened a PatchPanel that then sat
+ *  over the dock's own controls (#1767 timed out on exactly that). (500,560)
+ *  is BELOW the video-zone tile row in both worlds. */
+async function focusCanvas(page: Page): Promise<void> {
   await page.locator('.svelte-flow__pane:visible').first().click({ position: { x: 500, y: 560 } });
-  await page.keyboard.press('m');
-  const drawer = page.getByTestId('dock-zone-bottom');
-  await expect(drawer).toBeVisible();
-  await expect(drawer).toHaveAttribute('data-dock-type', 'mixmstrs');
-  const card = drawer.locator('[data-dock-card="pinned-mixmstrs"]');
-  await expect(card).toBeVisible();
-  return card;
+}
+
+/** Press a pinned module's dock key and return its PANE. Asserts the tray this
+ *  key used to open is not what came up — the whole subject of the file. */
+async function openPinnedPane(page: Page, key: 'm' | 'e', nodeId: string) {
+  await focusCanvas(page);
+  await page.keyboard.press(key);
+  const pane = paneOf(page, nodeId);
+  await expect(pane, `\`${key}\` opens ${nodeId} as a dock pane`).toBeVisible();
+  await expect(
+    page.locator(`[data-dock-card="${nodeId}"]`),
+    'the pinned tray host must not exist — the key opens an ordinary pane',
+  ).toHaveCount(0);
+  await expect(pane.locator('[data-testid="module-shell"]')).toBeVisible();
+  return pane;
+}
+
+/** Open the pinned MIXMSTRS pane via the M key; return the pane. */
+function openMixerPane(page: Page) {
+  return openPinnedPane(page, 'm', MIX);
+}
+
+/** The live def's port lists (`__moduleSpecs`), so "every jack" is never typed. */
+async function portsOf(page: Page, type: string): Promise<{ inputs: string[]; outputs: string[] }> {
+  return page.evaluate((t) => {
+    const w = window as unknown as {
+      __moduleSpecs: Array<{ type: string; inputs: { id: string }[]; outputs: { id: string }[] }>;
+    };
+    const spec = w.__moduleSpecs.find((s) => s.type === t);
+    if (!spec) throw new Error(`no module spec for ${t}`);
+    return { inputs: spec.inputs.map((p) => p.id), outputs: spec.outputs.map((p) => p.id) };
+  }, type);
 }
 
 /**
@@ -208,163 +249,213 @@ async function answerWidthChooser(page: Page, mode: 'left' | 'right' | 'both'): 
   await expect(chooser).toHaveCount(0);
 }
 
-test.describe('workflow · the pinned `m` tray renders the promoted face (#1739)', () => {
-  test('the tray mounts the FACE, and its control/band inventory EQUALS the dock full view', async ({ page }) => {
+test.describe('workflow · `m` opens the mixer as an ordinary dock pane', () => {
+  test('the pane mounts the FACE, and its control/band inventory EQUALS a parked card of the same module', async ({
+    page,
+  }) => {
     const errors = collectErrors(page);
     await gotoWorkflow(page);
-    await waitForPin(page, 'pinned-mixmstrs');
-    const card = await openTray(page);
+    await waitForPin(page, MIX);
+    // A SECOND mixer, for the other host: a pinned module cannot be parked, so
+    // the comparison subject is an ordinary instance of the same type.
+    await spawnPatch(page, [{ id: 'mix2', type: 'mixmstrs', position: { x: 300, y: 200 } }]);
+    await waitForPin(page, MIX); // spawnPatch wiped; ensure re-spawned
+    const pane = await openMixerPane(page);
 
-    // ── THE FACE IS ACTUALLY HERE ────────────────────────────────────────
-    const shell = card.locator('[data-testid="module-shell"]');
-    await expect(shell).toBeVisible();
+    // ── THE FACE IS ACTUALLY HERE, IN THE SAME HOST EVERY OTHER MODULE USES ─
+    const shell = pane.locator('[data-testid="module-shell"]');
     await expect(shell).toHaveAttribute('data-shell-type', 'mixmstrs');
-    // The DRAWER view, not the lane one — a shell that fell back to 'lane'
-    // would still be "a module-shell" while painting a fraction of the face.
-    await expect(shell).toHaveAttribute('data-shell-view', 'drawer');
+    // `dock-full`, the pane's view — NOT `drawer`, which was the tray's and is
+    // now only a parked card's. This one attribute is "not a special citizen".
+    await expect(shell).toHaveAttribute('data-shell-view', 'dock-full');
     await expect(shell).toHaveAttribute('data-shell-tier', 'dock');
-    // ⚠ A `.mod-card, .moog-panel` ABSENCE LEG RAN HERE AND IS DELETED. It was
-    // scoped to THIS tray, and nothing a mixmstrs drawer face can render
-    // carries either class, so `toHaveCount(0)` could not fail. (`.mod-card`
-    // is not a dead name tree-wide — `CvBuddyBody.svelte` still uses it as its
-    // root class — but no cvBuddy is in this tray, and a leg that can only
-    // pass is not an assertion.) The four attribute assertions above are the
-    // ones with content: they say WHICH surface this is, not which it is not.
+    await expect(pane.getByTestId('dock-full-view')).toHaveAttribute('data-fullview-node', MIX);
     // The face's own furniture, by its own testids — not "something painted".
-    await expect(card.getByTestId('face-pages')).toBeVisible();
-    await expect(card.getByTestId('face-hero')).toBeVisible();
-    // ⚠ NO `face-hero-readouts` — the strip was asserted VISIBLE here until the
-    // owner removed it (2026-08-17, see OWNER ITEM 1 below). The hero itself is
-    // still the right furniture check: it carries the promoted MASTER throw,
-    // which is what "the tray mounts the FACE" is about. Replaced rather than
-    // deleted, so this stays a two-sided check on the hero rather than
-    // quietly dropping to one assertion.
+    await expect(pane.getByTestId('face-pages')).toBeVisible();
+    await expect(pane.getByTestId('face-hero')).toBeVisible();
     await expect(
-      card.getByTestId('face-hero').locator('[data-testid="control-master_volume"]'),
-      'the hero still promotes the master throw — the strip went, the control did not',
+      pane.getByTestId('face-hero').locator('[data-testid="control-master_volume"]'),
+      'the hero still promotes the master throw',
     ).toHaveCount(1);
 
-    const trayFace = await faceInventory(card);
-    expect(trayFace.controls.length, 'the tray face must render control cells at all').toBeGreaterThan(0);
-    expect(trayFace.bands.length, 'the tray face must render section bands at all').toBeGreaterThan(0);
-    // NO TAB RAIL IN THIS HOST ⇒ NO HIDDEN BANDS. `DockCardHost` paints no rail,
-    // so `dockTabPlan` must answer "untabbed" here however many bands the face
-    // grows: a hide with no rail is a blank faceplate.
-    expect(trayFace.hiddenBands, 'a drawer face must never hide a band').toEqual([]);
-    await expect(card.locator('[data-face-tab]')).toHaveCount(0);
+    const paneFace = await faceInventory(pane);
+    expect(paneFace.controls.length, 'the pane face must render control cells at all').toBeGreaterThan(0);
+    expect(paneFace.bands.length, 'the pane face must render section bands at all').toBeGreaterThan(0);
+    // NO BAND MAY BE UNREACHABLE. The tray showed every band in one column. A
+    // pane may put bands behind tabs — then each hidden band needs its tab, or
+    // moving the mixer here would have hidden controls with no way to them.
+    for (const band of paneFace.hiddenBands) {
+      await expect(
+        pane.getByTestId(`faceplate-tab-${band}`),
+        `band '${band}' is hidden, so it must have a tab that shows it`,
+      ).toBeVisible();
+    }
 
-    // ── DERIVED PARITY: the same node's DOCK FULL VIEW, same inventory ───
-    // The strongest available statement that "the promoted face renders in the
-    // tray", and it carries no number: if the two hosts ever disagree about a
-    // single control or band, this is red — in either direction.
-    await page.keyboard.press('Escape');
-    await expect(page.getByTestId('dock-zone-bottom')).toHaveCount(0);
+    // ── DERIVED PARITY: a PARKED mixer (the rail host), same inventory ───
+    // The strongest available statement that the pane lost no control: if the
+    // two hosts ever disagree about a single control or band, this is red —
+    // in either direction. It carries no number.
     await page.evaluate(() => {
-      (globalThis as unknown as { __openDockFullView: (id: string) => void }).__openDockFullView(
-        'pinned-mixmstrs',
+      (globalThis as unknown as { __dock: { dock: (id: string, zone: string) => void } }).__dock.dock(
+        'mix2',
+        'top',
       );
     });
-    const pane = page.locator('[data-pane-node="pinned-mixmstrs"]');
-    await expect(pane.locator('[data-testid="module-shell"]')).toBeVisible();
-    const fullFace = await faceInventory(pane);
-    expect(trayFace.controls, 'tray vs full-view control cells').toEqual(fullFace.controls);
-    expect(trayFace.bands, 'tray vs full-view section bands').toEqual(fullFace.bands);
+    const parked = page.locator('[data-dock-card="mix2"]');
+    await expect(parked.locator('[data-testid="module-shell"]')).toHaveAttribute('data-shell-view', 'drawer');
+    const parkedFace = await faceInventory(parked);
+    expect(paneFace.controls, 'pane vs parked-card control cells').toEqual(parkedFace.controls);
+    expect(paneFace.bands, 'pane vs parked-card section bands').toEqual(parkedFace.bands);
 
     expect(errors, `pageerrors: ${errors.join(' | ')}`).toEqual([]);
   });
 
-  test('every tray AFFORDANCE survives: jack rail, back jacks, zoom ladder, close, no undock', async ({ page }) => {
+  test('every tray AFFORDANCE has a home in the pane: every jack, the zoom ladder, the three ways to close', async ({
+    page,
+  }) => {
     const errors = collectErrors(page);
     await gotoWorkflow(page);
-    await waitForPin(page, 'pinned-mixmstrs');
-    const card = await openTray(page);
+    await waitForPin(page, MIX);
+    const pane = await openMixerPane(page);
 
-    // ── PATCH SURFACE (rear): the back panel is IN THE DOM with the two ports
-    //    the owner's ES-9 rack uses. (Clicking them is the next two tests.)
-    await expect(card.getByTestId('card-back-panel')).toHaveCount(1);
-    await expect(
-      card.locator('[data-testid="back-jack"][data-port-id="masterL"][data-direction="output"]'),
-    ).toHaveCount(1);
-    await expect(
-      card.locator('[data-testid="back-jack"][data-port-id="ch1L"][data-direction="input"]'),
-    ).toHaveCount(1);
+    // ── HOST CHROME: the zoom trio and the ✕ in the TITLE BAR; no undock (a
+    //    pinned module has no canvas card to go back to); and none of the
+    //    tray's own furniture.
+    const bar = pane.getByTestId('faceplate-win-ctrls');
+    await expect(pane.getByTestId('dock-zoom-out')).toBeVisible();
+    await expect(pane.getByTestId('dock-zoom-reset')).toBeVisible();
+    await expect(pane.getByTestId('dock-zoom-in')).toBeVisible();
+    await expect(bar.getByTestId('faceplate-close')).toBeVisible();
+    await expect(pane.getByTestId('faceplate-undock')).toHaveCount(0);
+    await expect(page.getByTestId('dock-zone-bottom'), 'the parked-cards rail is not the mixer').toHaveCount(0);
+    await expect(page.getByTestId('dock-close'), 'the tray\'s own close button is gone').toHaveCount(0);
 
-    // ── PATCH SURFACE (front): the jack rail + its drill-down trigger. The
-    //    face offers the lane rail's, in place of the two CORNER triggers that
-    //    preceded it. Both open the SAME portaled patch menu, and it must be
-    //    EDGE-ALIGNED TO THE DOCK FRAME rather than the viewport origin —
-    //    `PatchPanel.cardRectOf` resolves that through `[data-dock-card-frame]`,
-    //    an anchor this change deliberately left on the same element.
-    await expect(card.getByTestId('lane-jack-rail')).toBeVisible();
-    const trigger = card.getByTestId('patch-trigger');
-    await expect(trigger).toHaveCount(1);
-    await trigger.click();
-    const chrome = page.locator('[data-patch-panel-chrome="pinned-mixmstrs"]');
-    await expect(chrome).toBeVisible();
-    const chromeBox = (await chrome.boundingBox())!;
-    expect(chromeBox.x + chromeBox.y, 'the patch menu must not spawn at the viewport origin').toBeGreaterThan(0);
-    // Close it by re-clicking the trigger — NOT with Escape, which is the
-    // DRAWER's own close key (asserted at the end of this test).
-    await trigger.click();
-    await expect(chrome).toHaveCount(0);
-    // ⚠ NO EXPAND PILL: `expand()` opens the full view, and the store keeps
-    // pinned XOR full-view — the pill would close the tray it lives in.
-    await expect(card.locator('[data-testid="shell-open-dock"]')).toHaveCount(0);
-
-    // ── HOST CHROME: the zoom trio, the ✕, and NO undock (pinned occupants
-    //    are drawer-only forever — owner Q2).
-    await expect(card.getByTestId('dock-zoom-out')).toBeVisible();
-    await expect(card.getByTestId('dock-zoom-reset')).toBeVisible();
-    await expect(card.getByTestId('dock-zoom-in')).toBeVisible();
-    await expect(card.getByTestId('dock-close')).toBeVisible();
-    await expect(card.getByTestId('dock-undock')).toHaveCount(0);
-    await expect(page.getByTestId('dock-grabber-bottom')).toHaveCount(1);
-
-    // ZOOM ACTUALLY ZOOMS. Not "the button exists": the measured frame must
-    // GROW, and by the ratio the store stepped — the shell has no intrinsic
-    // size outside a flow node, so a collapsed measure would read as a frame
-    // that never moves. Measured in CSS px.
-    const frame = card.locator('[data-dock-card-frame]');
-    const before = await frame.boundingBox();
-    const scaleBefore = Number(await card.getAttribute('data-dock-scale'));
-    expect(before?.width ?? 0, 'the drawer face must have a real measured width in CSS px').toBeGreaterThan(0);
-    await card.getByTestId('dock-zoom-in').click();
+    // ZOOM ACTUALLY ZOOMS. Not "the button exists": the drawn face must GROW,
+    // and by the ratio the store stepped. Measured in CSS px on the face.
+    const view = pane.getByTestId('dock-full-view');
+    const face = pane.locator('[data-testid="module-shell"]');
+    await expect(view).toHaveAttribute('data-dock-scale', '1');
+    const before = (await face.boundingBox())!;
+    expect(before.width, 'the face must have a real measured width in CSS px').toBeGreaterThan(0);
+    await pane.getByTestId('dock-zoom-in').click();
+    await expect.poll(async () => Number(await view.getAttribute('data-dock-scale'))).toBeGreaterThan(1);
+    const scaleAfter = Number(await view.getAttribute('data-dock-scale'));
     await expect
-      .poll(async () => Number(await card.getAttribute('data-dock-scale')))
-      .toBeGreaterThan(scaleBefore);
-    const scaleAfter = Number(await card.getAttribute('data-dock-scale'));
+      .poll(async () => ((await face.boundingBox())?.width ?? 0) / before.width, {
+        message: 'the face is drawn at the zoom the title bar shows',
+      })
+      .toBeCloseTo(scaleAfter, 1);
+    await expect(pane.getByTestId('dock-zoom-reset')).toHaveText(`${Math.round(scaleAfter * 100)}%`);
+    // THE TITLE BAR DOES NOT ZOOM — its buttons stay the size you can hit.
+    const closeAt = async () => (await bar.getByTestId('faceplate-close').boundingBox())!.height;
+    const zoomedClose = await closeAt();
+    // …and the reset pill puts the face back.
+    await pane.getByTestId('dock-zoom-reset').click();
+    await expect(view).toHaveAttribute('data-dock-scale', '1');
     await expect
-      .poll(async () => Math.round(((await frame.boundingBox())?.width ?? 0) * 10) / 10)
-      .toBeCloseTo(((before?.width ?? 0) / scaleBefore) * scaleAfter, 0);
-    // …and the reset pill puts it back.
-    await card.getByTestId('dock-zoom-reset').click();
-    await expect.poll(async () => Number(await card.getAttribute('data-dock-scale'))).toBe(1);
+      .poll(async () => Math.round(((await face.boundingBox())?.width ?? 0) - before.width))
+      .toBe(0);
+    expect(await closeAt(), 'the close button is the same size at 100% and zoomed').toBeCloseTo(zoomedClose, 1);
 
-    // ── CLOSE (✕), REOPEN (m), CLOSE (Esc) — the three ways the tray opens and
-    //    shuts, all still wired.
-    await card.getByTestId('dock-close').click();
-    await expect(page.getByTestId('dock-zone-bottom')).toHaveCount(0);
+    // ── PATCH SURFACE: Tab turns the pane round, and EVERY jack the mixer
+    //    declares is a hole on its rear card. The tray reached them through a
+    //    front jack rail plus back jacks; the pane has one field for all of them.
+    await pressFlipKey(page);
+    const rear = pane.getByTestId('rear-card');
+    await expect(rear).toBeVisible();
+    await settleFlip(pane);
+    const { inputs, outputs } = await portsOf(page, 'mixmstrs');
+    expect(inputs.length, 'the live def reported inputs').toBeGreaterThan(0);
+    expect(outputs.length, 'the live def reported outputs').toBeGreaterThan(0);
+    const unreachable: string[] = [];
+    for (const [dir, ids] of [
+      ['input', inputs],
+      ['output', outputs],
+    ] as const) {
+      for (const id of ids) {
+        const own = await rear
+          .locator(`[data-testid="back-jack"][data-port-id="${id}"][data-direction="${dir}"]`)
+          .count();
+        // A stereo pair is ONE hole: its right leg is addressed by its partner.
+        const viaPartner = await rear
+          .locator(`[data-testid="back-jack"][data-stereo-sibling="${id}"][data-direction="${dir}"]`)
+          .count();
+        if (own + viaPartner !== 1) unreachable.push(`${dir}:${id} (holes=${own}, as-partner=${viaPartner})`);
+      }
+    }
+    expect(unreachable, 'every mixer jack must be reachable on the pane\'s rear card').toEqual([]);
+    // The two the owner's ES-9 rack uses, by name — the next two tests click them.
+    await expect(rear.locator('[data-testid="back-jack"][data-port-id="masterL"][data-direction="output"]')).toHaveCount(1);
+    await expect(rear.locator('[data-testid="back-jack"][data-port-id="ch1L"][data-direction="input"]')).toHaveCount(1);
+    await pressFlipKey(page);
+    await expect(rear).toHaveCount(0);
+
+    // ── CLOSE (✕), REOPEN (m), CLOSE (m again), REOPEN, CLOSE (Esc) — every
+    //    way the mixer opens and shuts.
+    await bar.getByTestId('faceplate-close').click();
+    await expect(pane).toHaveCount(0);
     await page.keyboard.press('m');
-    await expect(page.getByTestId('dock-zone-bottom')).toBeVisible();
+    await expect(pane).toBeVisible();
+    await page.keyboard.press('m');
+    await expect(pane, '`m` again closes it — the key is a toggle').toHaveCount(0);
+    await page.keyboard.press('m');
+    await expect(pane).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByTestId('dock-zone-bottom')).toHaveCount(0);
+    await expect(pane).toHaveCount(0);
 
     expect(errors, `pageerrors: ${errors.join(' | ')}`).toEqual([]);
   });
 
-  test('a control edit and its MIDI-learn menu both reach the graph FROM THE TRAY', async ({ page }) => {
+  test('`m` no longer takes over the dock: it opens BESIDE other panes and closes only itself', async ({
+    page,
+  }) => {
+    const errors = collectErrors(page);
+    await gotoWorkflow(page);
+    await waitForPin(page, MIX);
+    await spawnPatch(page, [{ id: 'env', type: 'adsr', position: { x: 300, y: 200 } }]);
+    await waitForPin(page, MIX);
+    await waitForPin(page, 'pinned-electraControl');
+
+    // An ordinary module's pane is open first…
+    await page.evaluate(() => {
+      (globalThis as unknown as { __openDockFullView: (id: string) => void }).__openDockFullView('env');
+    });
+    await expect(paneOf(page, 'env')).toBeVisible();
+    // …`m` and `e` used to CLOSE it on their way to the tray. Now they join it.
+    await focusCanvas(page);
+    await page.keyboard.press('m');
+    await expect(paneOf(page, MIX)).toBeVisible();
+    await page.keyboard.press('e');
+    await expect(paneOf(page, 'pinned-electraControl')).toBeVisible();
+    await expect(paneOf(page, 'env'), 'the module that was open first is still open').toBeVisible();
+    // OPEN ORDER, left to right, read off the DOM.
+    const order = () =>
+      page
+        .locator('[data-testid="dock-fullview-pane"]')
+        .evaluateAll((els) => els.map((el) => el.getAttribute('data-pane-node')));
+    expect(await order()).toEqual(['env', MIX, 'pinned-electraControl']);
+
+    // `m` again closes ONLY the mixer.
+    await page.keyboard.press('m');
+    await expect(paneOf(page, MIX)).toHaveCount(0);
+    expect(await order()).toEqual(['env', 'pinned-electraControl']);
+
+    expect(errors, `pageerrors: ${errors.join(' | ')}`).toEqual([]);
+  });
+
+  test('a control edit and its MIDI-learn menu both reach the graph FROM THE PANE', async ({ page }) => {
     const errors = collectErrors(page);
     await gotoWorkflow(page);
     await waitForPin(page, 'pinned-mixmstrs');
-    const card = await openTray(page);
+    const card = await openMixerPane(page);
 
-    // A PARAM EDIT from the tray lands in the GRAPH — the same drag gesture and
+    // A PARAM EDIT from the pane lands in the GRAPH — the same drag gesture and
     // the same `__patch` read every other face spec uses.
     const knob = card.locator('[data-testid="control-ch1_low"]');
     await expect(knob).toBeVisible();
-    // ⚠ SCROLL IT IN FIRST. The drawer is a ~430px window onto a ~1450px
-    // faceplate (`.dock-rail-cards` is `overflow:auto`), so a cell's
-    // boundingBox can be real while the pixels are outside the rail's clip —
+    // ⚠ SCROLL IT IN FIRST. The pane is a window onto a faceplate several
+    // times its height (`.faceplate-scroll` is `overflow:auto`), so a cell's
+    // boundingBox can be real while the pixels are outside the pane's clip —
     // and a mouse gesture at those coordinates lands on whatever is painted
     // there instead, which reads as "the control is dead".
     await knob.scrollIntoViewIfNeeded();
@@ -378,7 +469,7 @@ test.describe('workflow · the pinned `m` tray renders the promoted face (#1739)
     await page.mouse.up();
     await expect
       .poll(() => readParam(page, 'pinned-mixmstrs', 'ch1_low'), {
-        message: 'dragging a tray face cell must commit into __patch',
+        message: 'dragging a pane face cell must commit into __patch',
       })
       .not.toBe(before);
 
@@ -403,7 +494,7 @@ test.describe('workflow · the pinned `m` tray renders the promoted face (#1739)
         domain: cs.getPropertyValue('--domain').trim(),
       };
     });
-    expect(neon.domain, 'the shell must publish a domain colour in the tray').not.toBe('');
+    expect(neon.domain, 'the shell must publish a domain colour in the pane').not.toBe('');
     expect(neon.accent, "the fader's own accent chain must resolve, not fall back to empty").not.toBe('');
     expect(neon.accent, 'the accent must be a RESOLVED colour, not a grey default').toMatch(
       /^#[0-9a-f]{3,8}$|^rgb/i,
@@ -418,16 +509,17 @@ test.describe('workflow · the pinned `m` tray renders the promoted face (#1739)
     // domain, and it is now FALSE for exactly the cells the feature is about.
     //
     // Restated as the two-sided property, which is strictly stronger AND makes
-    // the tray a second witness for #1825 (the mixmstrs-face-console spec drives
-    // the DOCK FULL VIEW; nothing else measures the pinned `m` tray):
+    // the PINNED mixer a second witness for #1825 (the mixmstrs-face-console
+    // spec drives a spawned instance's pane; nothing else measures the one on
+    // `m`, which is the mixer every rack actually has):
     //   a CHANNEL cell resolves its lane colour, NOT the domain…
     expect(
       neon.accent,
       'ch1_volume is channel-scoped: it must take lane 1s colour, not the domain accent (#1825)',
     ).not.toBe(neon.domain);
-    //   …and a BUS-scoped cell in the SAME tray still ends at the domain, which
+    //   …and a BUS-scoped cell in the SAME pane still ends at the domain, which
     //   is what keeps this an assertion about the CHAIN rather than about one
-    //   colour. Without it, a bug that painted the whole tray any single
+    //   colour. Without it, a bug that painted the whole pane any single
     //   non-domain colour would pass the clause above.
     const busAccent = await card
       .locator('[data-testid="control-ret1_volume"]')
@@ -440,8 +532,8 @@ test.describe('workflow · the pinned `m` tray renders the promoted face (#1739)
     // ── MIDI-LEARN. A face cell is the same live, MIDI-assignable control a
     //    hand-built card carries (`cardParams` closures + KnobConic's
     //    `makeMidiAssignable`), so the shared menu opens on it here too. LAST,
-    //    deliberately: the portaled menu covers the tray while it is up, and
-    //    Escape — the obvious dismissal — is the DRAWER's own close key.
+    //    deliberately: the portaled menu covers the pane while it is up, and
+    //    Escape — the obvious dismissal — is the DOCK's own close key.
     await knob.click({ button: 'right' });
     const menu = page.getByTestId('control-context-menu');
     await expect(menu).toBeVisible();
@@ -460,7 +552,7 @@ test.describe('workflow · the pinned `m` tray renders the promoted face (#1739)
     const errors = collectErrors(page);
     await gotoWorkflow(page);
     await waitForPin(page, 'pinned-mixmstrs');
-    const card = await openTray(page);
+    const card = await openMixerPane(page);
     await expect(card.locator('[data-testid="module-shell"]')).toBeVisible();
 
     // The channels band must BE a console grid — the mechanism the alignment
@@ -601,7 +693,7 @@ test.describe('workflow · the pinned `m` tray renders the promoted face (#1739)
     const errors = collectErrors(page);
     await gotoWorkflow(page);
     await waitForPin(page, 'pinned-mixmstrs');
-    const card = await openTray(page);
+    const card = await openMixerPane(page);
     await expect(card.locator('[data-testid="module-shell"]')).toBeVisible();
 
     // ── 1. NOT ONE RESTING NUMBER ON THE WHOLE FACE ─────────────────────
@@ -683,7 +775,7 @@ test.describe('workflow · the pinned `m` tray renders the promoted face (#1739)
     // ── 4. RETURN 1 AND RETURN 2 SIT SIDE BY SIDE ───────────────────────
     // Geometry, because "next to each other" is a geometry claim and a
     // baseline cannot express it — a screenshot goes green on any drift it
-    // happens to capture. Units: CSS px; the drawer is a sibling of xyflow's
+    // happens to capture. Units: CSS px; the dock is a sibling of xyflow's
     // zoom transform, not inside it, so no zoom division is involved.
     const returns = await card.evaluate((host: Element) => {
       const box = (sel: string) => {
@@ -731,199 +823,282 @@ test.describe('workflow · the pinned `m` tray renders the promoted face (#1739)
     expect(errors, `pageerrors: ${errors.join(' | ')}`).toEqual([]);
   });
 
-  // ── #1767 — THE DRAWER HEIGHT CONTROL ───────────────────────────────────
-  test('#1767: ONE control in the drawer top-right sizes the WHOLE drawer, and it persists', async ({ page }) => {
+  // ── THE DOCK HEIGHT CONTROL (#1767; owner ruling 2, 2026-12-21) ─────────
+  //
+  // #1767 gave the tray ONE control that sized the whole drawer. Ruling 2:
+  // it "comes along as ONE button for the whole dock, top right". Same ladder,
+  // same stored number — but a pane dock is a ROW of panes at their own
+  // heights, so a step is a CEILING for every pane rather than a fixed height.
+  test('ONE control at the dock\'s top right limits the height of EVERY pane, and it persists', async ({
+    page,
+  }) => {
     const errors = collectErrors(page);
     await gotoWorkflow(page);
-    await waitForPin(page, 'pinned-mixmstrs');
-    await openTray(page);
+    await waitForPin(page, MIX);
+    await spawnPatch(page, [{ id: 'env', type: 'adsr', position: { x: 300, y: 200 } }]);
+    await waitForPin(page, MIX);
+    const pane = await openMixerPane(page);
+    // A SECOND, SHORT pane: the control must be one for the dock, not one per
+    // pane, and a short pane is the case a ceiling treats differently.
+    await page.evaluate(() => {
+      (globalThis as unknown as { __openDockFullView: (id: string) => void }).__openDockFullView('env');
+    });
+    const short = paneOf(page, 'env');
+    await expect(short).toBeVisible();
 
-    const drawer = page.getByTestId('dock-zone-bottom');
     const height = page.getByTestId('dock-height');
-    await expect(height, 'exactly ONE height control, as asked').toHaveCount(1);
+    await expect(height, 'exactly ONE height control, however many panes are open').toHaveCount(1);
 
-    // TOP-RIGHT of the DRAWER — not of a card. Asserted as geometry so a move
-    // into a card header (which is what "beside the zoom trio" would have
-    // meant) is red.
-    const dBox = (await drawer.boundingBox())!;
+    // TOP-RIGHT OF THE DOCK, AND OUTSIDE EVERY PANE. Geometry, so a move into
+    // one pane's title bar — where it would cover that pane's own buttons and
+    // read as belonging to it — is red.
+    const row = page.getByTestId('dock-panes-scroll');
+    const rBox = (await row.boundingBox())!;
     const hBox = (await height.boundingBox())!;
-    expect(hBox.x + hBox.width, 'hugs the drawer right edge').toBeGreaterThan(dBox.x + dBox.width - 80);
-    expect(hBox.y, 'sits in the drawer top').toBeLessThan(dBox.y + 60);
+    expect(Math.abs(hBox.x + hBox.width - (rBox.x + rBox.width)), 'right-aligned to the row of panes').toBeLessThan(2);
+    expect(hBox.y + hBox.height, 'sits ABOVE the panes, not on them').toBeLessThanOrEqual(rBox.y + 0.5);
+    for (const p of await page.locator('[data-testid="dock-fullview-pane"]').all()) {
+      const b = (await p.boundingBox())!;
+      const overlap =
+        hBox.x < b.x + b.width && hBox.x + hBox.width > b.x && hBox.y < b.y + b.height && hBox.y + hBox.height > b.y;
+      expect(overlap, 'the height button must not cover any part of a pane').toBe(false);
+    }
 
-    // IT CYCLES, AND EVERY STEP IS A REAL, DIFFERENT HEIGHT. Walking the whole
-    // ladder proves ONE control reaches every size — the thing that makes a
-    // single control acceptable instead of a trap.
-    const seen: { step: string; h: number }[] = [];
+    // IT CYCLES, AND EVERY STEP IS A REAL, DIFFERENT LIMIT. The mixer's
+    // faceplate is taller than any step, so its pane height IS the limit.
+    const paneH = async (loc: ReturnType<typeof paneOf>) => (await loc.boundingBox())!.height;
+    const seen: { step: string; tall: number; short: number }[] = [];
     for (let i = 0; i < 5; i++) {
       const step = (await height.getAttribute('data-height-step'))!;
-      const h = (await drawer.boundingBox())!.height;
-      seen.push({ step, h });
+      seen.push({ step, tall: await paneH(pane), short: await paneH(short) });
       await height.click();
-      await expect
-        .poll(async () => await height.getAttribute('data-height-step'))
-        .not.toBe(step);
+      await expect.poll(async () => await height.getAttribute('data-height-step')).not.toBe(step);
     }
     const steps = [...new Set(seen.map((s) => s.step))];
     expect(steps.length, 'the cycle must visit more than one step').toBeGreaterThan(1);
-    // The label describes the drawer: two different steps must be two different
-    // heights, or the control is decoration.
-    const byStep = new Map(seen.map((s) => [s.step, s.h]));
-    expect(new Set(byStep.values()).size, 'each step is a distinct drawer height').toBe(byStep.size);
+    const byStep = new Map(seen.map((s) => [s.step, s.tall]));
+    expect(new Set(byStep.values()).size, 'each step is a distinct height for a tall pane').toBe(byStep.size);
     // …and it WRAPPED: the walk returned to a step it had already visited.
     expect(seen.length).toBeGreaterThan(steps.length);
+    // A STEP IS A CEILING. No pane is ever taller than the tall pane at the
+    // same step (they share one limit)…
+    for (const s of seen) expect(s.short, `step ${s.step}`).toBeLessThanOrEqual(s.tall + 0.5);
 
-    // FUNCTIONAL PARITY AT EVERY SIZE. At the SMALLEST step the drawer must
-    // still be usable: the card header (and this control) visible, and the
-    // content scrollable rather than truncated.
+    // FUNCTIONAL PARITY AT EVERY SIZE. At the SMALLEST step each pane must
+    // still be usable: title bar and its buttons visible, the rest by scroll.
     while ((await height.getAttribute('data-height-step')) !== 'S') await height.click();
-    const smallH = (await drawer.boundingBox())!.height;
-    expect(smallH, 'the smallest step must not collapse the drawer').toBeGreaterThan(80);
+    expect(await paneH(pane), 'the smallest step must not collapse a pane').toBeGreaterThan(80);
     await expect(height, 'the control is still reachable at the smallest size').toBeVisible();
-    await expect(page.getByTestId('dock-close'), 'so is the close button').toBeVisible();
-    const scrollable = await page
-      .locator('[data-testid="dock-zone-bottom"] .dock-rail-cards')
+    for (const p of [pane, short]) {
+      await expect(p.getByTestId('faceplate-close'), 'so is each pane\'s close button').toBeVisible();
+      await expect(p.getByTestId('dock-zoom-reset'), 'and its zoom').toBeVisible();
+    }
+    const scrollable = await pane
+      .locator('.faceplate-scroll')
       .evaluate((el: Element) => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY !== 'visible');
-    expect(scrollable, 'the rest of the module must be reachable by SCROLL, not lost').toBe(true);
+    expect(scrollable, 'the rest of the mixer must be reachable by SCROLL, not lost').toBe(true);
 
     // PERSISTS across a reload — a size you re-set every load is worse than no
-    // control. (LOCAL, per rackspace: it rides the same `railSize` the grabber
-    // writes, never the Y.Doc, so a rack-mate's drawer is untouched.)
+    // control. (LOCAL, per rackspace: `railSize`, never the Y.Doc.)
     await page.reload();
     await expect(page.getByTestId('workflow-topbar')).toBeVisible({ timeout: BOOT_MS });
-    await waitForPin(page, 'pinned-mixmstrs');
-    await page.keyboard.press('m');
-    await expect(page.getByTestId('dock-zone-bottom')).toBeVisible();
+    await waitForPin(page, MIX);
+    const again = await openMixerPane(page);
     await expect
       .poll(async () => await page.getByTestId('dock-height').getAttribute('data-height-step'))
       .toBe('S');
 
-    // ZOOM STILL WORKS AND COMPOSES: height sizes the window, zoom sizes the
+    // ZOOM STILL WORKS AND COMPOSES: height limits the window, zoom sizes the
     // content inside it. Neither may have eaten the other.
-    const card = page.locator('[data-dock-card="pinned-mixmstrs"]');
-    const before = Number(await card.getAttribute('data-dock-scale'));
-    await card.getByTestId('dock-zoom-in').click();
-    await expect.poll(async () => Number(await card.getAttribute('data-dock-scale'))).toBeGreaterThan(before);
+    const view = again.getByTestId('dock-full-view');
+    const before = Number(await view.getAttribute('data-dock-scale'));
+    const hBefore = (await again.boundingBox())!.height;
+    await again.getByTestId('dock-zoom-in').click();
+    await expect.poll(async () => Number(await view.getAttribute('data-dock-scale'))).toBeGreaterThan(before);
     await expect(page.getByTestId('dock-height')).toHaveAttribute('data-height-step', 'S');
+    expect((await again.boundingBox())!.height, 'zooming in does not lift the height limit').toBeLessThanOrEqual(
+      hBefore + 0.5,
+    );
 
     expect(errors, `pageerrors: ${errors.join(' | ')}`).toEqual([]);
   });
 
-  test('REAR VIEW (Tab) from the FACE tray: patch OUT of masterL → canvas commit', async ({ page }) => {
-    // The default-shell mirror of `workflow-dock.spec.ts`'s masterL test. Same
-    // node, same port, same anchors — the ONE difference is that here the
-    // drawer is rendering `<ModuleShell view='drawer'>`, so the back panel is
-    // the one the shell's own PatchPanel puts in the tile.
+  // ── PATCHING THE PINNED MIXER, BOTH DIRECTIONS ──────────────────────────
+  //
+  // The pinned mixer has no canvas card, so its pane's REAR CARD is its only
+  // patch surface. The tray's version of these two tests flipped the whole
+  // canvas and clicked a canvas module's back jack. Tab now turns the PANES
+  // round and leaves the canvas facing forward while a pane is open, so the
+  // canvas end of the cable is that module's own patch menu — the same commit
+  // seam (`patchpanel:carrycommit`), reached from the side the player can see.
+  /** Commit the carried cable on a canvas module's port, through its patch menu. */
+  async function commitOnCanvasPort(
+    page: Page,
+    nodeId: string,
+    rail: 'inputs' | 'outputs',
+    portId: string,
+  ): Promise<void> {
+    await page.locator(`.svelte-flow__node[data-id="${nodeId}"] [data-testid="patch-trigger"]`).click();
+    const chrome = page.locator(`[data-patch-panel-chrome="${nodeId}"]`);
+    await expect(chrome).toHaveAttribute('aria-hidden', 'false');
+    const row = chrome.locator(`[data-testid="patch-panel-port-row"][data-port-id="${portId}"]`);
+    // The menu opens on its root; the port list is one level down unless the
+    // carry already steered it there.
+    if (!(await row.isVisible().catch(() => false))) {
+      await chrome.locator(`[data-testid="patch-panel-nav"][data-nav="${rail}"]`).click();
+    }
+    await expect(row).toBeVisible();
+    await row.click();
+  }
+
+  test('REAR CARD (Tab) of the `m` pane: patch OUT of masterL → a canvas module', async ({ page }) => {
     const errors = collectErrors(page);
     await gotoWorkflow(page);
-    await waitForPin(page, 'pinned-mixmstrs');
+    await waitForPin(page, MIX);
     await spawnPatch(page, [{ id: 'amp', type: 'vca', position: { x: 420, y: 120 } }]);
-    await waitForPin(page, 'pinned-mixmstrs'); // spawnPatch wiped; ensure re-spawned
-    const card = await openTray(page);
-    // Proves this test is looking at the DRAWER face specifically — without it
-    // the assertions below would be green on any shell view.
-    await expect(card.locator('[data-testid="module-shell"]')).toHaveAttribute('data-shell-view', 'drawer');
+    await waitForPin(page, MIX); // spawnPatch wiped; ensure re-spawned
+    const pane = await openMixerPane(page);
 
     await pressFlipKey(page);
-    const outJack = card.locator('[data-testid="back-jack"][data-port-id="masterL"][data-direction="output"]');
+    const outJack = pane.locator('[data-testid="back-jack"][data-port-id="masterL"][data-direction="output"]');
     await expect(outJack).toBeVisible({ timeout: 5_000 });
-    await settleFlip(card);
+    await settleFlip(pane);
 
     await outJack.click();
     await expect.poll(() => pickupState(page)).toEqual({
       mode: 'pickup',
-      source: expect.objectContaining({ nodeId: 'pinned-mixmstrs', portId: 'masterL' }),
+      source: expect.objectContaining({ nodeId: MIX, portId: 'masterL' }),
     });
 
-    await page
-      .locator('.svelte-flow__node[data-id="amp"] [data-testid="back-jack"][data-port-id="audio"][data-direction="input"]')
-      .click();
+    await commitOnCanvasPort(page, 'amp', 'inputs', 'audio');
     // MASTER is a stereo pair and VCA.audio is one mono input, so the commit
     // asks which channel first.
     await answerWidthChooser(page, 'left');
-    await expect
-      .poll(() => hasEdge(page, 'pinned-mixmstrs', 'masterL', 'amp', 'audio'), { timeout: 5_000 })
-      .toBe(true);
+    await expect.poll(() => hasEdge(page, MIX, 'masterL', 'amp', 'audio'), { timeout: 5_000 }).toBe(true);
+    // The hole the cable left from now reads patched — the rear card is live,
+    // not a picture of the jacks.
+    await expect(outJack).toHaveAttribute('data-patched', 'true');
 
     expect(errors, `pageerrors: ${errors.join(' | ')}`).toEqual([]);
   });
 
-  test('REAR VIEW (Tab) from the FACE tray: patch INTO ch1L ← canvas output', async ({ page }) => {
+  test('REAR CARD (Tab) of the `m` pane: patch INTO ch1L ← a canvas module', async ({ page }) => {
     const errors = collectErrors(page);
     await gotoWorkflow(page);
-    await waitForPin(page, 'pinned-mixmstrs');
+    await waitForPin(page, MIX);
     await spawnPatch(page, [{ id: 'amp', type: 'vca', position: { x: 420, y: 120 } }]);
-    await waitForPin(page, 'pinned-mixmstrs');
-    const card = await openTray(page);
-    await expect(card.locator('[data-testid="module-shell"]')).toHaveAttribute('data-shell-view', 'drawer');
+    await waitForPin(page, MIX);
+    const pane = await openMixerPane(page);
 
     await pressFlipKey(page);
-    const inJack = card.locator('[data-testid="back-jack"][data-port-id="ch1L"][data-direction="input"]');
+    const inJack = pane.locator('[data-testid="back-jack"][data-port-id="ch1L"][data-direction="input"]');
     await expect(inJack).toBeVisible({ timeout: 5_000 });
-    await settleFlip(card);
+    await settleFlip(pane);
 
     await inJack.click();
     await expect.poll(() => pickupState(page)).toEqual({
       mode: 'pickup',
-      source: expect.objectContaining({ nodeId: 'pinned-mixmstrs', portId: 'ch1L' }),
+      source: expect.objectContaining({ nodeId: MIX, portId: 'ch1L' }),
     });
 
-    await page
-      .locator('.svelte-flow__node[data-id="amp"] [data-testid="back-jack"][data-port-id="audio"][data-direction="output"]')
-      .click();
+    await commitOnCanvasPort(page, 'amp', 'outputs', 'audio');
     await answerWidthChooser(page, 'left');
-    await expect
-      .poll(() => hasEdge(page, 'amp', 'audio', 'pinned-mixmstrs', 'ch1L'), { timeout: 5_000 })
-      .toBe(true);
+    await expect.poll(() => hasEdge(page, 'amp', 'audio', MIX, 'ch1L'), { timeout: 5_000 }).toBe(true);
+    await expect(inJack).toHaveAttribute('data-patched', 'true');
+
+    expect(errors, `pageerrors: ${errors.join(' | ')}`).toEqual([]);
+  });
+
+  // ── "SHOW L AND R JACKS" — THE ONE TRAY-ONLY PATCH GESTURE ──────────────
+  //
+  // Every mixer rail is a stereo pair, so every hole stands for two jacks.
+  // Right-click → "show L and R jacks" is how the owner lands a hardware
+  // return on a known side, and it lived on the tray's front jack menu. The
+  // pane has no front jack menu, so the rear card carries it — or moving the
+  // mixer would have removed it from the one mixer every rack has.
+  test('REAR CARD of the `m` pane: right-click a stereo INPUT hole → its L and R jacks, each patchable', async ({
+    page,
+  }) => {
+    const errors = collectErrors(page);
+    await gotoWorkflow(page);
+    await waitForPin(page, MIX);
+    await spawnPatch(page, [{ id: 'amp', type: 'vca', position: { x: 420, y: 120 } }]);
+    await waitForPin(page, MIX);
+    const pane = await openMixerPane(page);
+    await pressFlipKey(page);
+    const rear = pane.getByTestId('rear-card');
+    await expect(rear).toBeVisible();
+    await settleFlip(pane);
+
+    const hole = (id: string) => rear.locator(`[data-testid="back-jack"][data-port-id="${id}"][data-direction="input"]`);
+    // COLLAPSED FIRST: one hole for the pair, and the right leg has none.
+    await expect(hole('ret1L')).toHaveAttribute('data-stereo-sibling', 'ret1R');
+    await expect(hole('ret1R')).toHaveCount(0);
+    const holesBefore = await rear.locator('[data-testid="back-jack"]').count();
+
+    await hole('ret1L').click({ button: 'right' });
+    const menu = page.getByTestId('stereo-expand-menu');
+    await expect(menu, 'right-clicking a collapsed stereo input offers the L/R choice').toBeVisible();
+    await menu.getByTestId('stereo-expand-toggle').click();
+
+    // EXPANDED: two plain holes, exactly one more than before, and no other
+    // pair moved.
+    await expect(hole('ret1R')).toHaveCount(1);
+    await expect(hole('ret1L')).not.toHaveAttribute('data-stereo-sibling', /.+/);
+    await expect(rear.locator('[data-testid="back-jack"]')).toHaveCount(holesBefore + 1);
+    await expect(hole('ret2L')).toHaveAttribute('data-stereo-sibling', 'ret2R');
+
+    // …AND THE RIGHT LEG IS A REAL JACK: a mono source lands on exactly it,
+    // with no "which channel?" question, because it is no longer a pair.
+    await hole('ret1R').click();
+    await expect.poll(() => pickupState(page)).toEqual({
+      mode: 'pickup',
+      source: expect.objectContaining({ nodeId: MIX, portId: 'ret1R' }),
+    });
+    await commitOnCanvasPort(page, 'amp', 'outputs', 'audio');
+    await expect.poll(() => hasEdge(page, 'amp', 'audio', MIX, 'ret1R'), { timeout: 5_000 }).toBe(true);
+    expect(await hasEdge(page, 'amp', 'audio', MIX, 'ret1L'), 'the LEFT leg took no cable').toBe(false);
 
     expect(errors, `pageerrors: ${errors.join(' | ')}`).toEqual([]);
   });
 });
 
-// ── THE `e` TRAY — ELECTRA CONTROL ─────────────────────────────────────────
+// ── THE `e` PANE — ELECTRA CONTROL ─────────────────────────────────────────
 //
-// The SECOND drawer pin to be promoted, and the one where the tray is not
-// merely the surface the owner asked about but the ONLY surface the module has.
-// `electraControl` is `surface: 'drawer'` and canvas-hidden, so before this
-// promotion its entire 6×6 board — thirty-six proxies, the rename, the flash —
-// was reachable only by opening the `e` drawer onto a bespoke surface.
-// Promotion swaps that for `<ModuleShell view='drawer'>`, so if the extension
-// body did not paint here the module would simply be GONE for every workflow
-// user.
+// Owner ruling 4, 2026-12-21: Electra Control "moves to a pane too, same as the
+// mixer". This is the module where the surface on its key is not merely the one
+// the owner asked about but the ONLY one it has: the pinned `electraControl` is
+// canvas-hidden, so its entire 6×6 board — thirty-six proxies, the rename, the
+// flash — is reachable only through `e`. If the extension body did not paint in
+// the pane, the module would simply be GONE for every workflow user.
 //
 // ⚠ THIS IS THE ONLY PLACE THAT IS ASSERTED, which is why the block exists.
 // `electra-control.spec.ts` drove the same testids against the PRE-PROMOTION
 // surface — an arm promotion could not reach — and the face's two VRT scenes
 // photograph a canvas instance's
 // EMPTY board, so they cannot see a proxy, a colour, a name or the flash button
-// at all. Without this, the promotion's actual subject has no coverage on its
+// at all. Without this, the module's actual subject has no coverage on its
 // actual surface: exactly the gap this file's own header describes for mixmstrs.
-test.describe('workflow · the pinned `e` tray renders the ELECTRA board', () => {
+test.describe('workflow · `e` opens ELECTRA CONTROL as an ordinary dock pane, board intact', () => {
   const EC = 'pinned-electraControl';
 
-  /** Open the pinned ELECTRA drawer via the E keymap; return the card host. */
-  async function openElectraTray(page: Page) {
-    // (500,560): see openTray — the old (500,380) lands on slot-repacked
-    // zone chrome and opens a PatchPanel as a side effect.
-    await page.locator('.svelte-flow__pane:visible').first().click({ position: { x: 500, y: 560 } });
-    await page.keyboard.press('e');
-    const drawer = page.getByTestId('dock-zone-bottom');
-    await expect(drawer).toBeVisible();
-    await expect(drawer).toHaveAttribute('data-dock-type', 'electraControl');
-    const card = drawer.locator(`[data-dock-card="${EC}"]`);
-    await expect(card).toBeVisible();
-    return card;
+  /** Open the pinned ELECTRA pane via the E key; return the pane. */
+  function openElectraPane(page: Page) {
+    return openPinnedPane(page, 'e', EC);
   }
 
-  test('the tray mounts the FACE and its BOARD', async ({ page }) => {
+  test('the pane mounts the FACE and its BOARD', async ({ page }) => {
     const errors = collectErrors(page);
     await gotoWorkflow(page);
     await waitForPin(page, EC);
-    const card = await openElectraTray(page);
+    const card = await openElectraPane(page);
 
-    // The promoted shell, at the drawer view — the `true` arm of
-    // `dockRailRendersFace`, which the three legacy-shell drawer specs can never
-    // reach.
-    await expect(card.locator('[data-testid="module-shell"]')).toHaveAttribute('data-shell-view', 'drawer');
+    // The promoted shell, at the PANE's view — the same host every module's
+    // Expand opens.
+    await expect(card.locator('[data-testid="module-shell"]')).toHaveAttribute('data-shell-view', 'dock-full');
+    await expect(card.getByTestId('dock-full-view')).toHaveAttribute('data-fullview-node', EC);
+    // It zooms like any other pane (owner: "apply that to ALL modules in the dock").
+    await expect(card.getByTestId('dock-zoom-reset')).toBeVisible();
     // …and the verbatim card is NOT mounted anywhere on the page.
     await expect(page.locator('[data-testid="electra-control-card"]')).toHaveCount(0);
 
@@ -966,13 +1141,13 @@ test.describe('workflow · the pinned `e` tray renders the ELECTRA board', () =>
     expect(errors, `pageerrors: ${errors.join(' | ')}`).toEqual([]);
   });
 
-  test('the full assign → rename → proxy-writes-source lifecycle works FROM THE TRAY', async ({ page }) => {
+  test('the full assign → rename → proxy-writes-source lifecycle works FROM THE PANE', async ({ page }) => {
     const errors = collectErrors(page);
     await gotoWorkflow(page);
     await waitForPin(page, EC);
     await spawnPatch(page, [{ id: 'adsr-1', type: 'adsr', position: { x: 60, y: 60 } }]);
     await waitForPin(page, EC);
-    const card = await openElectraTray(page);
+    const card = await openElectraPane(page);
     const grid = card.locator('[data-testid="electra-control-grid"]');
 
     // ASSIGN — the real three-level cascade on the SOURCE control, which is the
@@ -995,7 +1170,7 @@ test.describe('workflow · the pinned `e` tray renders the ELECTRA board', () =>
     await menu.locator(`[data-testid="ctx-electra-${EC}-row-2-knob-2"]`).click();
 
     // slotIndex(2,2) = 7. The BODY paints the proxy — this is the assertion that
-    // would have failed if `fullViewBody` did not reach `view='drawer'`.
+    // would fail if the board's extension body did not render in the pane.
     const slot22 = grid.locator('[data-testid="electra-control-slot-2-2"]');
     await expect(slot22).toHaveAttribute('data-filled', 'true');
     await expect(slot22.locator('[role="slider"]')).toBeVisible();

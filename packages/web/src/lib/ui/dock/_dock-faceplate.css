@@ -148,8 +148,8 @@
  * review of one screenshot. A default that needs a new exemption per review is
  * the wrong default; the exemptions were the rule trying to state itself. Both
  * are now gone, replaced by the thing they had in common — content sizing —
- * which is also what the pinned tray host has always done
- * (`.dock-natural-sized { width: max-content }`, DockFullView.svelte).
+ * which is also what the parked-card host has always done
+ * (`.dock-natural-sized { width: max-content }`, DockCardHost.svelte).
  *
  * ⚠ AND THERE IS DELIBERATELY NO `max-width` HERE. Adding one looks like the
  * safe way to keep the no-sideways-scroll guarantee and is the exact opposite:

@@ -12,9 +12,12 @@
 // (measured in `e2e/tests/midi-binding-node-lifetime.spec.ts` — 0.5039… before
 // and after a full-scale CC, with `injected=true` and the binding present).
 //
-// The trigger is not "the user collapsed something", either. The dock holds
-// MAX_FULLVIEW_PANES panes, so expanding a THIRD module evicts the first — the
-// bound module goes silent with no user action against it at all.
+// The trigger was not only "the user collapsed something", either. When this
+// was written the dock held two panes at most, so expanding a THIRD module
+// evicted the first — the bound module went silent with no user action
+// against it at all. (That limit is gone — owner request 2026-12-21 — so a
+// pane now only ever closes because the player closed it. The dispatch below
+// is what makes a closed pane's binding keep working either way.)
 //
 // ── THE SHAPE, AND WHY IT IS NOT A REGISTRY ─────────────────────────────────
 // The sibling fixes in this family (#1531 projector, #1574/#1729 recorderbox)

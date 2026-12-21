@@ -1,14 +1,20 @@
 <script lang="ts">
-  // DockFullView — the bottom-drawer EXPANDED FULL-VIEW (P0.3b re-spec).
+  // DockFullView — ONE PANE of the bottom dock: a module's full faceplate.
   //
   // The owner-approved RACKLINE dock faceplate (fullcard-mocks kit §3/§4 +
-  // ux-fullview.html Section B): ONE full-width module faceplate that OWNS the
-  // bottom drawer — NOT one more card in DockRail's horizontal card flex. Domain
-  // accent lip + glow, grip, title bar (badge + name + "<label> · lane N" sub) +
-  // a window-control trio (undock / collapse-to-lane / close), a tab-rail seam
-  // (real per-section tabs above the dockTabPlan threshold, one MODULE chip
-  // below it), and a .page > .editor that mounts <ModuleShell view="dock-full">
-  // (effTier 'dock') at NATIVE scale.
+  // ux-fullview.html Section B). Domain accent lip + glow, grip, title bar
+  // (badge + name + "<label> · lane N" sub), the zoom trio, a window-control
+  // trio (undock / collapse-to-lane / close), a tab-rail seam (real
+  // per-section tabs above the dockTabPlan threshold, one MODULE chip below
+  // it), and a .page > .editor that mounts <ModuleShell view="dock-full">
+  // (effTier 'dock').
+  //
+  // ── ZOOM (owner request 2026-12-21: "apply that to ALL modules in the dock")
+  // Every pane has the `− 100% +` trio the mixer's tray used to be alone in
+  // having. It scales the CONTENT — front and rear — and never the title bar,
+  // through the same `DockZoomFrame` / `DockZoomControls` a parked rail card
+  // uses. The one exclusion is by module type (`isZoomablePaneType`, owner
+  // ruling 5): DOOM's pane has no trio and ignores the wheel gesture.
   //
   // ── THE PANE IS THE DOCK FRAME (`data-dock-card` / `data-dock-card-frame`) ──
   // Those two anchors are how `Canvas.cardRectFor`, `PickupCable` and the patch
@@ -30,17 +36,14 @@
   // wrapper element, so the dock's measured geometry is unchanged.
   //
   // Close / collapse-to-lane both call dockStore.closeFullView(node.id) —
-  // closing THIS pane only; a split survivor returns to full width (the
-  // module's lane tile stays in place — Option #1). The full-view
-  // (up to TWO side-by-side panes, owner extension) is the ONE bottom-drawer
-  // occupant while open (dock unification: pinned XOR full-view) — ESC closes
-  // the whole view, M/E REPLACE it with the pinned drawer (Canvas's dock-key
-  // handler → dockStore occupancy). Transient: never a persisted dock ENTRY.
+  // closing THIS pane only (the module's lane tile stays in place — Option
+  // #1). Any number of panes can be open side by side; Esc closes them all
+  // (Canvas's dock-key handler). Transient: never a persisted dock ENTRY.
   //
-  // The built-in CLIP PLAYER (`pinned-clipplayer`) is one of these panes too
-  // (owner 2026-07-26: `c` = expand): a real node with a real def, so it gets
-  // the same faceplate as any other occupant, and the flip key (Tab) flips it
-  // to its def-driven RearCard jack field.
+  // The built-in CLIP PLAYER, MIXER and ELECTRA CONTROL (`pinned-*`) are
+  // panes too (`c`, `m`, `e` = expand): real nodes with real defs, so each
+  // gets the same faceplate as any other occupant, and the flip key (Tab)
+  // flips it to its def-driven RearCard jack field.
 
   import './_dock-faceplate.css';
   import type { ModuleNode, ParamDef, PortDef } from '$lib/graph/types';
@@ -60,6 +63,9 @@
   import ModuleShell from '$lib/ui/modules/ModuleShell.svelte';
   import RearCard from '$lib/ui/workflow/RearCard.svelte';
   import type { RearDefLike } from '$lib/ui/workflow/rear-card-model';
+  import DockZoomControls from './DockZoomControls.svelte';
+  import DockZoomFrame from './DockZoomFrame.svelte';
+  import { effectivePaneScale, isZoomablePaneType } from './dock-zoom';
 
   interface Props {
     /** The full-view node (live snapshot entry — `data` is the live proxy). */
@@ -75,11 +81,34 @@
     onUndock?: () => void;
     /** REAR CARD (RearCard.svelte + rear-card-model.ts): TRUE flips this pane to the flip-side
      *  patch field. Canvas feeds dockStore.fullViewFlipped — the view-global
-     *  flip-key (Tab) flip seam — so with the 50/50 split BOTH panes flip together; the
+     *  flip-key (Tab) flip seam — so every open pane flips together; the
      *  per-pane surface is this prop + the `data-flipped` attr. */
     flipped?: boolean;
+    /** This pane's content scale (dockStore.paneScaleOf; 0.5–1.5). */
+    scale?: number;
+    /** Step the scale one notch (dockStore.stepPaneScaleOf). */
+    onStepScale?: (direction: 1 | -1) => void;
+    /** Reset the scale to 100%. */
+    onResetScale?: () => void;
   }
-  let { node, title, onClose, onCollapse, onUndock, flipped = false }: Props = $props();
+  let {
+    node,
+    title,
+    onClose,
+    onCollapse,
+    onUndock,
+    flipped = false,
+    scale = 1,
+    onStepScale,
+    onResetScale,
+  }: Props = $props();
+
+  /** May this pane be zoomed at all? An exclusion BY MODULE TYPE, decided here
+   *  in the dock host (owner ruling 5 — DOOM's pane has no zoom). */
+  let zoomable = $derived(isZoomablePaneType(node.type) && !!onStepScale && !!onResetScale);
+  /** The scale the content is DRAWN at — 100% for a type that cannot zoom,
+   *  whatever is stored for it. */
+  let drawnScale = $derived(zoomable ? effectivePaneScale(node.type, scale) : 1);
 
   function defLookup(type: string) {
     return getModuleDef(type) ?? getVideoModuleDef(type) ?? getMetaModuleDef(type);
@@ -282,6 +311,8 @@
   data-dock-card={node.id}
   data-dock-type={node.type}
   data-dock-full="true"
+  data-dock-scale={drawnScale}
+  data-dock-zoomable={zoomable ? 'true' : 'false'}
 >
   <!-- OCCUPANT SWAP = REMOUNT ({#key node.id}): opening module B while A is
        expanded must tear A's subtree down and mount B's fresh — never morph
@@ -337,6 +368,11 @@
                (the frame reads as the same object, turned around). -->
           <span class="rear-chip" data-testid="rear-chip">REAR · PATCH</span>
         {/if}
+        {#if zoomable && onStepScale && onResetScale}
+          <!-- ZOOM. Beside the window buttons, in the title bar — so it stays
+               put while the content it scales grows and shrinks under it. -->
+          <DockZoomControls scale={drawnScale} {onStepScale} {onResetScale} tone="pane" />
+        {/if}
         <div class="win-ctrls" data-testid="faceplate-win-ctrls">
           {#if onUndock}
             <button type="button" data-testid="faceplate-undock" title="Undock" aria-label="Undock" onclick={onUndock}>
@@ -362,6 +398,11 @@
            half-width split pane gets sideways travel WITHOUT taking the title
            bar / ✕ along for the ride). -->
       <div class="faceplate-scroll">
+        <!-- ZOOM FRAME. Scales everything in the scroll region — the rear patch
+             field and the front tabs + controls alike — and nothing above it.
+             `passthrough`: at 100% it has no box at all, so an un-zoomed pane
+             lays out exactly as it did before panes could zoom. -->
+        <DockZoomFrame scale={drawnScale} onStepScale={zoomable ? onStepScale : undefined} passthrough>
         <div class="faceplate-body">
           {#if flipped && def}
             <!-- REAR CARD (flip key, Tab): the flip-side patch field replaces the
@@ -387,6 +428,7 @@
           </div>
           </div>
         </div>
+        </DockZoomFrame>
       </div>
     </div>
   {/key}
@@ -394,26 +436,27 @@
 
 <style>
   .fixed-tabs { flex: 0 0 auto; min-width: 0; }
-  /* The full-view faceplate fills ONE pane of Canvas's .dock-fullview-drawer
-     (the bottom overlay + 50/50 split container live THERE — dock
-     unification: Canvas mounts EITHER that drawer OR the bottom DockRail
-     ({#if}/{:else}), never both, and dockStore keeps the pinned M/E/C
-     occupant closed while a full-view is up: pinned XOR full-view). Each
-     faceplate's .faceplate-scroll is its pane's OWN overflow container —
-     both axes — so split panes scroll independently (the kit's 900px
-     min-width — now on .faceplate-body — guarantees sideways travel in a
-     half-width pane). The FRAME is a column: grip + title bar (with the
-     pane ✕) are pane-fixed chrome ABOVE the scroll region, so the ✕ is
-     visible + clickable at any pane width and any scroll position, front
-     AND flipped (the owner split-view close-button fix). The 4px root
-     padding preserves the pre-fix breathing strip below the frame (the old
-     .faceplate-scroll padding-bottom — keeps short-content scenes
-     pixel-identical). */
+  /* The faceplate fills ONE pane of the pane dock (DockPanes.svelte owns the
+     bottom overlay and the sideways-scrolling row). Each faceplate's
+     .faceplate-scroll is its pane's OWN overflow container — both axes — so
+     panes scroll independently, and a pane wider than the window scrolls
+     inside itself instead of pushing the dock off-screen. The FRAME is a
+     column: grip + title bar (with the zoom trio and the pane ✕) are
+     pane-fixed chrome ABOVE the scroll region, so they are visible +
+     clickable at any pane width, any scroll position and any zoom, front
+     AND flipped. The 4px root padding preserves the pre-fix breathing strip
+     below the frame (the old .faceplate-scroll padding-bottom — keeps
+     short-content scenes pixel-identical).
+
+     HEIGHT. `--dock-pane-max-h` is the dock's S/M/L/XL step (DockPanes sets
+     it for every pane at once). It is a CEILING: a pane shorter than the step
+     keeps its own height, a taller one stops there and scrolls. Unset (XL,
+     the default) the stylesheet's own ceiling applies, exactly as before. */
   .dock-faceplate {
     /* #1573: match the pane — size to content, never grow. */
     flex: 0 1 auto;
     min-width: 0;
-    max-height: min(60vh, 680px);
+    max-height: var(--dock-pane-max-h, min(60vh, 680px));
     display: flex;
     padding-bottom: 4px;
   }
