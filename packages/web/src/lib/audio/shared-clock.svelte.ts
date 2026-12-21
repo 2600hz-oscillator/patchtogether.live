@@ -8,7 +8,13 @@ export const HEARTBEAT_AWARENESS_FIELD = '__heartbeat';
 export const RESYNC_INTERVAL_MS = 5000;
 export const RESYNC_SMOOTHING_MS = 200;
 const PROBE_BURST_MS = 125;
-const PROBE_STEADY_MS = 1000;
+/** Once converged, one probe every half a minute. Every probe is a message to
+ *  the rendezvous service's room object, from every tab, observers included:
+ *  at once a second that was about 86,000 a tab a day, and it kept the room
+ *  awake. The estimator ages old samples (clock-sync.ts, MAX_DRIFT) and starts
+ *  over on a clock jump, so a slow probe neither trusts a stale sample nor
+ *  misses a laptop waking up. */
+export const PROBE_STEADY_MS = 30_000;
 const PROBE_TIMEOUT_MS = 5000;
 
 export interface SharedClockHandle {
@@ -106,7 +112,6 @@ export function createSharedClock(opts: CreateSharedClockOptions): SharedClockHa
   let sequence = 0;
   let pending: { id: number; sent: number } | null = null;
   let lastSent = -Infinity;
-  let session: string | null = null;
   function requestSample(): void {
     if (!provider || !connected) return;
     const now = deps.perfNow();
@@ -128,8 +133,10 @@ export function createSharedClock(opts: CreateSharedClockOptions): SharedClockHa
     const sent = pending.sent;
     pending = null;
     if (received - sent > PROBE_TIMEOUT_MS) return;
-    if (session !== null && session !== response.session) estimator.reset();
-    session = response.session;
+    // `session` changes whenever the service's room object is re-created, and
+    // with probes half a minute apart the object often sleeps between them.
+    // It is the same clock, so a new session alone is no reason to start
+    // over. A real jump is caught by the estimator itself.
     estimator.observe({ clientSendTs: sent, clientRecvTs: received,
       serverRecvTs: response.serverRecvTs, serverSendTs: response.serverSendTs });
     applyObservation();
