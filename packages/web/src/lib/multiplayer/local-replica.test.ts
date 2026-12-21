@@ -4,12 +4,12 @@
 // four edge cases the design names: replica-vs-server reconciliation,
 // multi-tab, the corrupt-replica escape hatch, and the disabled path.
 
-import 'fake-indexeddb/auto';
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { IndexeddbPersistence } from 'y-indexeddb';
+import { IndexeddbPersistence, PREFERRED_TRIM_SIZE } from 'y-indexeddb';
 
 import {
+  COMPACT_MAX_WAIT_MS,
   REPLICA_DB_PREFIX,
   attachLocalReplica,
   clearLocalReplica,
@@ -17,6 +17,9 @@ import {
   replicaDbName,
 } from './local-replica';
 import { createPatch } from '../graph/store';
+import { useFakeIndexedDB } from '../__fixtures__/fake-indexeddb';
+
+useFakeIndexedDB();
 
 let rackCounter = 0;
 /** Unique rack id per test — fake-indexeddb state is process-global. */
@@ -441,5 +444,105 @@ describe('attachLocalReplica — disabled/edge paths', () => {
     await replica.destroy(); // possibly before whenSeeded settled
     await replica.destroy();
     doc.destroy();
+  });
+});
+
+describe('attachLocalReplica — compaction while writes never pause', () => {
+  // y-indexeddb compacts only after a 1 s pause in updates, so a rack that
+  // writes 8 times a second (a clocked FOURPLEXER) used to keep every row
+  // forever. The replica now forces the same compaction after
+  // COMPACT_MAX_WAIT_MS. Time is simulated: only setTimeout is faked, so the
+  // trim timers run on demand while fake-indexeddb still completes its
+  // requests on real setImmediate turns.
+  const WRITES_PER_SECOND = 8;
+  const SECONDS = 180;
+  const WRITES = WRITES_PER_SECOND * SECONDS;
+  /** Trim size, plus the writes that can land while the max wait runs, plus
+   *  the two rows a fresh replica starts with. */
+  const ROW_BOUND = PREFERRED_TRIM_SIZE + (WRITES_PER_SECOND * COMPACT_MAX_WAIT_MS) / 1000 + 2;
+
+  async function drainIdb(turns = 6): Promise<void> {
+    for (let i = 0; i < turns; i++) await new Promise((r) => setImmediate(r));
+  }
+
+  function countRows(rackId: string): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(replicaDbName(rackId));
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const count = db.transaction('updates', 'readonly').objectStore('updates').count();
+        count.onsuccess = () => {
+          db.close();
+          resolve(count.result);
+        };
+        count.onerror = () => {
+          db.close();
+          reject(count.error);
+        };
+      };
+    });
+  }
+
+  /** Write WRITES updates, one every 125 simulated ms, and report the most
+   *  rows the replica ever held (checked once a simulated second). */
+  async function steadyWrites(
+    rackId: string,
+    attach: (doc: Y.Doc) => { ready: Promise<unknown>; destroy: () => Promise<void> },
+  ): Promise<{ peakRows: number; lastValue: string }> {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const doc = new Y.Doc();
+    try {
+      const handle = attach(doc);
+      let ready = false;
+      void handle.ready.then(() => { ready = true; });
+      while (!ready) await drainIdb(1);
+      let peakRows = 0;
+      let lastValue = '';
+      for (let i = 0; i < WRITES; i++) {
+        lastValue = `tick-${i}`;
+        edit(doc, 'clock', lastValue);
+        vi.advanceTimersByTime(1000 / WRITES_PER_SECOND);
+        await drainIdb();
+        if (i % WRITES_PER_SECOND === 0) peakRows = Math.max(peakRows, await countRows(rackId));
+      }
+      await drainIdb(50);
+      peakRows = Math.max(peakRows, await countRows(rackId));
+      // The tab closes while the clock is still running: no pause, so
+      // y-indexeddb's own 1 s trim never gets its turn.
+      await handle.destroy();
+      return { peakRows, lastValue };
+    } finally {
+      doc.destroy();
+      vi.useRealTimers();
+    }
+  }
+
+  it('keeps the replica near the trim size, and the compacted replica still loads the latest state', async () => {
+    const rackId = freshRackId();
+    const { peakRows, lastValue } = await steadyWrites(rackId, (doc) => {
+      const h = attachLocalReplica(rackId, doc, { log: () => {} });
+      return { ready: h.whenSeeded, destroy: h.destroy };
+    });
+    expect(peakRows).toBeGreaterThan(PREFERRED_TRIM_SIZE); // it did get over the trim size
+    expect(peakRows).toBeLessThanOrEqual(ROW_BOUND);
+
+    const reloaded = new Y.Doc();
+    const replica = attachLocalReplica(rackId, reloaded, { log: () => {} });
+    expect(await replica.whenSeeded).toBe('seeded');
+    expect(nodesOf(reloaded)).toEqual({ clock: lastValue });
+    await replica.destroy();
+    reloaded.destroy();
+  });
+
+  it('NEGATIVE CONTROL — y-indexeddb alone keeps every row under the same writes', async () => {
+    // Without this, a bound that always holds would prove nothing.
+    const rackId = freshRackId();
+    const { peakRows } = await steadyWrites(rackId, (doc) => {
+      const p = new IndexeddbPersistence(replicaDbName(rackId), doc);
+      return { ready: p.whenSynced, destroy: () => p.destroy() };
+    });
+    expect(peakRows).toBeGreaterThanOrEqual(WRITES);
+    expect(peakRows).toBeGreaterThan(ROW_BOUND);
   });
 });
