@@ -34,7 +34,7 @@
 import type { AudioDomainNodeHandle } from '$lib/audio/engine';
 import type { AudioModuleDef } from '$lib/audio/module-registry';
 import { patch as livePatch } from '$lib/graph/store';
-import { isInputPortConnected, isOutputPortConnected } from './transport-helpers';
+import { liveInputConnected, liveOutputConnected } from '$lib/graph/live-graph-index';
 import {
   coerceToNoteStep,
   C3_MIDI,
@@ -119,7 +119,7 @@ export const cartesianDef: AudioModuleDef = {
   // ⚠ THERE IS NO `mode` PARAM, AND THAT IS DELIBERATE. One used to be
   // declared here (discrete 0..1, "0 = freeform, 1 = clocked") with its own
   // card button and its own `docs.controls` entry. The factory NEVER READ IT:
-  // the tick branches on `isInputPortConnected(edges, nodeId, 'clock')`, so
+  // the tick branches on `liveInputConnected(nodeId, 'clock')`, so
   // the CABLE has always been the mode selector. Measured over 40 ticks with
   // all 16 pads lit, `mode` 0 vs 1 produced bit-identical event logs in both
   // topologies, while a one-step change to `octave` over the same render did
@@ -461,8 +461,6 @@ export const cartesianDef: AudioModuleDef = {
         const nowAt = ctx.currentTime;
         const elapsed = nowAt - lastClockSampleTime;
 
-        const edges = Object.values(livePatch.edges);
-
         // ⚠ THE LFO ONLY WRITES WHEN SOMETHING IS LISTENING.
         //
         // `scheduleLfo` rolls a 60 ms lookahead at LFO_DT_S (2 ms) across two
@@ -481,16 +479,15 @@ export const cartesianDef: AudioModuleDef = {
         // `lfoScheduledThrough` already snaps forward to now, so no backlog of
         // stale sample times is emitted on reconnect.
         const lfoHeard =
-          isOutputPortConnected(edges, nodeId, 'lfo_x') ||
-          isOutputPortConnected(edges, nodeId, 'lfo_y');
+          liveOutputConnected(nodeId, 'lfo_x') || liveOutputConnected(nodeId, 'lfo_y');
 
         // LFO: detect rising edges on lfo_clock + roll out lookahead samples.
         updateLfoClock(nowAt, elapsed);
         if (lfoHeard) scheduleLfo(nowAt);
 
-        const clockPatched = isInputPortConnected(edges, nodeId, 'clock');
-        const xPatched     = isInputPortConnected(edges, nodeId, 'x_cv');
-        const yPatched     = isInputPortConnected(edges, nodeId, 'y_cv');
+        const clockPatched = liveInputConnected(nodeId, 'clock');
+        const xPatched     = liveInputConnected(nodeId, 'x_cv');
+        const yPatched     = liveInputConnected(nodeId, 'y_cv');
         const gateDur = Math.max(0.01, elapsed);
 
         if (clockPatched) {

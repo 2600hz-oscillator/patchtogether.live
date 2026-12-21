@@ -28,6 +28,7 @@
 // (localStorage). LED frames are local render state, never synced.
 
 import { patch as livePatch, ydoc } from '$lib/graph/store';
+import { liveNodeKeysOfType } from '$lib/graph/live-graph-index';
 import { AUDIO_ENTRY, AUDIO_COLOR, isAudioEntry, audioRight, pairAudioPad, paintAudioCapture, paintAudioMatrix, type AudioAction } from './launchpad-audio-map';
 import { clipplayerInspectClip, clipplayerSelectedSlotForLane } from '$lib/ui/modules/clipplayer/clipplayer-face-selection.svelte';
 import { setClipplayerAudioTarget, toggleClipplayerLaneRecArm, toggleClipplayerLaneRecMode, toggleClipplayerClipLive } from '$lib/ui/modules/clipplayer/clipplayer-face-actions';
@@ -1337,12 +1338,11 @@ function writeClipWithAuto(
   if (before) reconcileClipRemoval(nodeId, before, next.kind === 'note' ? next : defaultNoteClip(), index, liveData(nodeId));
 }
 function timelordeNode(): { node: { params?: Record<string, number> }; id: string } | null {
-  for (const [id, n] of Object.entries(livePatch.nodes)) {
-    if ((n as { type?: string } | undefined)?.type === 'timelorde') {
-      return { node: n as { params?: Record<string, number> }, id };
-    }
-  }
-  return null;
+  // Indexed (live-graph-index): the LED render reads this on every scheduler
+  // tick, so the first TIMELORDE is looked up instead of walking every node.
+  const id = liveNodeKeysOfType('timelorde')[0];
+  const n = id === undefined ? undefined : livePatch.nodes[id];
+  return n ? { node: n as { params?: Record<string, number> }, id: id! } : null;
 }
 function transportRunning(): boolean {
   const t = timelordeNode();

@@ -30,6 +30,7 @@
 import type { AudioDomainNodeHandle } from '$lib/audio/engine';
 import type { AudioModuleDef } from '$lib/audio/module-registry';
 import { patch as livePatch } from '$lib/graph/store';
+import { liveNodeKeysOfType } from '$lib/graph/live-graph-index';
 import { getMidiClockSource } from '$lib/midi/midi-clock-source';
 import workletUrl from '@patchtogether.live/dsp/dist/cofefve.js?url';
 
@@ -38,10 +39,15 @@ import { createWorkletNode } from '$lib/audio/worklet-guard';
 const CLOCK_SOURCE_SYSTEM = 0;
 const CLOCK_SOURCE_MIDI = 1;
 
+type LiveNode = { type?: string; params?: Record<string, unknown> } | undefined;
+type LiveNodes = Record<string, LiveNode> | readonly LiveNode[];
+
 /** Read the rack's TIMELORDE bpm off the live patch graph (mirrors
  *  CLOCKED RUNNER). Returns the default 120 when no TIMELORDE is present. */
-export function readTimelordeBpm(nodes: Record<string, { type?: string; params?: Record<string, unknown> } | undefined>): number {
-  for (const n of Object.values(nodes)) {
+export function readTimelordeBpm(nodes: LiveNodes): number {
+  // An array is the live TIMELORDEs already picked out, in live order (the
+  // 16 ms sync pump); a record is a whole nodes map.
+  for (const n of Array.isArray(nodes) ? nodes : Object.values(nodes)) {
     if (n?.type === 'timelorde') {
       const bpm = n.params?.['bpm'];
       if (typeof bpm === 'number' && bpm > 0) return bpm;
@@ -55,7 +61,7 @@ export function readTimelordeBpm(nodes: Record<string, { type?: string; params?:
  *  the worklet falls back to the free-running knob until clock arrives). */
 export function resolveSyncPeriodS(
   clockSource: number,
-  nodes: Record<string, { type?: string; params?: Record<string, unknown> } | undefined>,
+  nodes: LiveNodes,
   midiBeatPeriodS: number | null,
 ): number {
   if (clockSource === CLOCK_SOURCE_MIDI) {
@@ -524,9 +530,11 @@ export const cofefveDelayDef: AudioModuleDef = {
       // the selected clock. System keeps null and never prompts.
       const midiBeatPeriodS =
         clockSource === CLOCK_SOURCE_MIDI ? midiClock.getBeatPeriodS() : null;
+      // Indexed (live-graph-index): this pump runs every 16 ms, so only the
+      // TIMELORDE nodes are read, not every node through the proxy.
       const period = resolveSyncPeriodS(
         clockSource,
-        livePatch.nodes,
+        liveNodeKeysOfType('timelorde').map((key) => livePatch.nodes[key]),
         midiBeatPeriodS,
       );
       syncPeriodParam.setValueAtTime(period, ctx.currentTime);
