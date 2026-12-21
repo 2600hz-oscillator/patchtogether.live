@@ -50,6 +50,7 @@
 
 import { AnalogDelayCore, type AnalogDelaySettings } from './lib/analog-delay-core';
 import { VarispeedShifter } from './lib/varispeed-shifter';
+import { onDisposeMessage, dropFields } from './lib/worklet-dispose';
 
 const G = globalThis as unknown as {
   AudioWorkletProcessor?: unknown;
@@ -101,6 +102,11 @@ class CharlottesEchosProcessor extends AudioWorkletProcessor {
     dryVolume: 0, wetVolume: 1,
   };
 
+  // Set by the dispose message (the module was removed): the four tapes are
+  // dropped and process() returns false so the browser can collect this
+  // processor. See lib/worklet-dispose.ts.
+  private disposed = false;
+
   constructor(options?: { processorOptions?: unknown }) {
     super(options);
     for (let i = 0; i < NUM_STAGES; i++) {
@@ -110,6 +116,10 @@ class CharlottesEchosProcessor extends AudioWorkletProcessor {
       this.shiftL.push(new VarispeedShifter(sampleRate));
       this.shiftR.push(new VarispeedShifter(sampleRate));
     }
+    onDisposeMessage(this.port, () => {
+      this.disposed = true;
+      dropFields(this, ['stages', 'shiftL', 'shiftR']);
+    });
   }
 
   private kval(p: Record<string, Float32Array>, name: string, fallback: number): number {
@@ -127,6 +137,7 @@ class CharlottesEchosProcessor extends AudioWorkletProcessor {
     outputs: Float32Array[][],
     parameters: Record<string, Float32Array>,
   ): boolean {
+    if (this.disposed) return false;
     const inL = inputs[0]?.[0] ?? null;
     const inR = inputs[1]?.[0] ?? inputs[0]?.[0] ?? null;
     const outL = outputs[0]?.[0];

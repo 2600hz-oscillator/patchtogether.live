@@ -67,9 +67,10 @@ be changed without a rebuild:
 | `VITE_E2E_HOOKS` | `1` exposes in-page test globals (`__patch`/`__ydoc`/…) — never on prod |
 | `VITE_VIDEO_WORKER` | enable the WebGL video worker |
 
-Runtime secrets (`CLERK_SECRET_KEY`, `DATABASE_URL`, `INVITE_SECRET`,
-`BETA_GATE_*`) are read on the server at request time from the platform env (CF
-Pages Variables + Secrets), **not** baked into the bundle. See
+Runtime secrets (`BETA_GATE_*`, plus `INVITE_SECRET` and `DATABASE_URL`, which
+only `/api/health` and the test-only seeding route still look at) are read on the server at request time from
+the platform env (CF Pages Variables + Secrets), **not** baked into the bundle.
+The web app stopped reading the Clerk keys when login was removed in v1.5.2. See
 [secrets-and-accounts.md](secrets-and-accounts.md).
 
 > **Common trap:** changing `VITE_SIGNAL_URL` in the CF dashboard does nothing

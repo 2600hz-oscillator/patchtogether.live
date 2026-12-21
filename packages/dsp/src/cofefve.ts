@@ -25,6 +25,7 @@
 // a-rate so per-sample CV reaches the core.
 
 import { AnalogDelayCore, type AnalogDelaySettings } from './lib/analog-delay-core';
+import { onDisposeMessage, dropFields } from './lib/worklet-dispose';
 
 // Shim worklet globals when running outside AudioWorkletGlobalScope (vitest +
 // the ART harness capture the class via these shims).
@@ -62,10 +63,18 @@ class CofefveProcessor extends AudioWorkletProcessor {
   private samplesSinceEdge = 0;
   private haveFirstEdge = false;
   private measuredPeriod = 0; // samples; 0 = none measured
+  // Set by the dispose message (the module was removed): the tape is dropped
+  // and process() returns false so the browser can collect this processor.
+  // See lib/worklet-dispose.ts.
+  private disposed = false;
 
   constructor(options?: { processorOptions?: unknown }) {
     super(options);
     this.core = new AnalogDelayCore(sampleRate);
+    onDisposeMessage(this.port, () => {
+      this.disposed = true;
+      dropFields(this, ['core']);
+    });
   }
 
   static get parameterDescriptors() {
@@ -117,6 +126,7 @@ class CofefveProcessor extends AudioWorkletProcessor {
     outputs: Float32Array[][],
     parameters: Record<string, Float32Array>,
   ): boolean {
+    if (this.disposed) return false;
     const inL = inputs[0]?.[0] ?? null;
     const inR = inputs[1]?.[0] ?? inputs[0]?.[0] ?? null; // R normals to L
     const clk = inputs[2]?.[0] ?? null;
