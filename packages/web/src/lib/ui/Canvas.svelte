@@ -212,6 +212,7 @@
   // boot the engine once a restored graph with video in it has loaded, so the
   // render loop starts WITHOUT a manual add/delete.
   import { shouldBootEngineForRestoredVideo } from '$lib/ui/restored-video-boot';
+  import { awaitingRackLoad } from '$lib/ui/rack-load-gate';
   // Meta-domain registry — defs with no engine factory (the reconciler skips
   // `domain === 'meta'` before engine.addNode). Its ORGANISATIONAL inhabitants
   // were GROUP! and STICKY and both are deleted; what remains is the roaming
@@ -525,7 +526,7 @@
     // settings. /rack threads its replica-seeded boolean here (false while the
     // seed is pending, true once resolved); the two ensures defer on
     // `scratchSeeded === false`. UNDEFINED for real /r/[id] racks (they gate on
-    // the provider sync instead) → their ensure behavior is unchanged. Canvas
+    // `roomRackLoaded` instead, the same race against the room's rack). Canvas
     // otherwise mounts immediately regardless — only the ensures wait.
     scratchSeeded?: boolean;
     // True on /r/[id], a rack reached by a share link. Said outright by the
@@ -535,6 +536,11 @@
     // wrong answer. (The tutorial's open-once-on-your-own-rack rule asked
     // exactly that, and opened for guests. workflow-help-overlays.spec.ts.)
     sharedRoom?: boolean;
+    // /r/[id] only: false until this tab's saved copy of the room has loaded
+    // AND the provider holds the room's rack, then true. Undefined elsewhere.
+    // The seeding effects wait on it (rack-load-gate.ts): before it, a
+    // newcomer wrote its fresh defaults over the room's own.
+    roomRackLoaded?: boolean;
   }
   let {
     currentUserId,
@@ -544,6 +550,7 @@
     rackspaceId = undefined,
     scratchSeeded = undefined,
     sharedRoom = false,
+    roomRackLoaded = undefined,
   }: Props = $props();
 
   /** `?seed=none` — A TEST-ONLY EMPTY RACK. Suppresses the four one-shot
@@ -1213,6 +1220,21 @@
     };
   });
 
+  // ⚠ ONE ANSWER TO "HAS THE RACK LOADED?" for every effect below that writes
+  // defaults or decides from what the rack holds (rack-load-gate.ts). On a
+  // shared room it is the route's `roomRackLoaded`, never the provider's
+  // `synced`: Canvas mounts there before the route has made its provider, and
+  // `synced` turns true on the first answer, which may be from someone still
+  // fetching the rack.
+  const awaitingLoad = $derived(
+    awaitingRackLoad({
+      scratchSeeded,
+      roomRackLoaded,
+      hasProvider: provider != null,
+      providerHasSynced,
+    }),
+  );
+
   // ── Persisted-rack VIDEO boot (fix/video-engine-persist-reconcile) ─────────
   //
   // Video renders with NO user gesture (unlike audio, which the browser
@@ -1500,7 +1522,11 @@
   }
 
   $effect(() => {
-    const loaded = scratchSeeded === true || (provider != null && providerHasSynced);
+    // On a shared room, the room's rack (rack-load-gate.ts). `synced` can come
+    // from a partial copy; read from one, the restore would find no saved
+    // bindings, arm the write-back and write [] at the fixed settings key, the
+    // same race as the default modules (read from the code, not measured).
+    const loaded = roomRackLoaded ?? (scratchSeeded === true || (provider != null && providerHasSynced));
     if (presentMountRestoreRan || !loaded || engine == null || snapshot.nodes.length === 0) return;
     presentMountRestoreRan = true;
     // Present restore (patch/shell, Y.Doc) FIRST — it migrates any legacy
@@ -1656,7 +1682,7 @@
     // seed, which is every e2e rack — has neither signal, so it waited forever
     // for a load that was already complete. CI caught it: "workflow-videoOut
     // tile top is below the video-zone baseline".
-    const waiting = scratchSeeded === false || (provider != null && !providerHasSynced);
+    const waiting = awaitingLoad;
     void snapshot.nodes.length; // re-run as the trio materialises
     if (waiting) return;
     untrack(() => placeVideoZoneDefaults());
@@ -1696,7 +1722,13 @@
     // canvas auto-spawn against that ensure on an empty rack would seed TWO
     // clocks, so this canvas auto-spawn stands down entirely.
     if (didAutoSpawnTimelorde) return;
-    if (!providerHasSynced) return;
+    if (!providerHasSynced || awaitingLoad) return;
+    // The stand-down the note above describes. It used to hold only because
+    // the pinned ensure ran first, at mount, before any provider had synced.
+    // Now that a shared room seeds once the rack is in, both open in the same
+    // pass and this effect is the earlier one, so it leaves the clock to the
+    // ensure; it re-runs on the snapshot that carries `pinned-timelorde`.
+    if (seedShellDefaults && planPinnedSpawns(snapshot.nodes).some((s) => s.type === 'timelorde')) return;
     if (!shouldAutoSpawnTimelorde(snapshot.nodes)) {
       // Existing TIMELORDE present (loaded patch, or a rack-mate spawned
       // one first). Latch so subsequent snapshot churn (e.g. cable
@@ -1853,12 +1885,11 @@
   // property of the deleted second shell; they count the seeded set instead.
   // Non-tracked origin → never on the undo stack.
   $effect(() => {
-    // Wait for first sync WITH a provider (never race server state); WITHOUT a
-    // provider on the scratch canvas, wait for the local replica seed instead
-    // (scratchSeeded === false) so the ensure runs against the SEEDED doc and
-    // its `if (patch.nodes[spec.id]) continue` skips restored pins — no clobber
-    // race. scratchSeeded is undefined for real racks → guard unchanged.
-    if ((provider && !providerHasSynced) || scratchSeeded === false) return;
+    // Wait until the rack has loaded (awaitingLoad): on the scratch canvas the
+    // local replica seed, on a shared room the room's rack. The ensure then
+    // runs against the LOADED doc and its `if (patch.nodes[spec.id]) continue`
+    // skips the pins already there — no clobber race at the fixed ids.
+    if (awaitingLoad) return;
     if (!seedShellDefaults) return; // ?seed=none — the empty-rack test fixture
     const missing = planPinnedSpawns(snapshot.nodes);
     // IDENTITY repair, not just presence: a collaborator (the rackspace cap is
@@ -1951,7 +1982,7 @@
   // returns at the SAME id, rather than the rack wedging. Anything stronger
   // would have to live outside the mutable collaborative graph.
   $effect(() => {
-    if ((provider && !providerHasSynced) || scratchSeeded === false) return;
+    if (awaitingLoad) return;
     if (!seedShellDefaults) return; // ?seed=none — the empty-rack test fixture
     const missing = planDeviceSlotSpawns(snapshot.nodes);
     const repairs = planDeviceSlotIdentityRepairs(snapshot.nodes);
@@ -2032,11 +2063,10 @@
   // latch (fresh pins), mirroring the node ensure's self-healing story.
   // Same non-tracked origin → never on the undo stack.
   $effect(() => {
-    // Same seed gate as the pinned-module ensure above: defer on a pending
-    // scratch replica seed so the default-wire seed can't resurrect a cable the
-    // user deleted before their stored latch is restored. Undefined (real
-    // racks) → guard unchanged.
-    if ((provider && !providerHasSynced) || scratchSeeded === false) return;
+    // Same seed gate as the pinned-module ensure above: defer until the rack
+    // has loaded so the default-wire seed can't resurrect a cable the user
+    // deleted before their stored latch arrives.
+    if (awaitingLoad) return;
     if (!seedShellDefaults) return; // ?seed=none — the empty-rack test fixture
     const plan = planDefaultWires(snapshot.nodes, snapshot.edges);
     if (!plan.latch) return;
@@ -2073,7 +2103,7 @@
   // the deterministic id converges racing clients on one Y.Map entry. Same seed
   // gate + non-tracked origin as the pinned ensure.
   $effect(() => {
-    if ((provider && !providerHasSynced) || scratchSeeded === false) return;
+    if (awaitingLoad) return;
     if (!seedShellDefaults) return; // ?seed=none — the empty-rack test fixture
     const mixer = patch.nodes[WCOL_MIXER_ID];
     if (!mixer) return; // wait for the pinned mixer (the latch home) to land
@@ -2117,7 +2147,7 @@
   // recorderbox spec additionally waits on a videoOut existing so its master-
   // video tap lands. Same seed gate + non-tracked origin as the pins.
   $effect(() => {
-    if ((provider && !providerHasSynced) || scratchSeeded === false) return;
+    if (awaitingLoad) return;
     if (!seedShellDefaults) return; // ?seed=none — the empty-rack test fixture
     const mixer = patch.nodes[WCOL_MIXER_ID];
     if (!mixer) return; // wait for the pinned mixer (the latch home + wire source)
@@ -2769,7 +2799,7 @@
   // be lane members now, so free ones clear the lanes like anything else.)
   $effect(() => {
     const laneTopY = wcolLaneTopY; // dependency: re-run when lanes grow/shrink
-    if ((provider && !providerHasSynced) || scratchSeeded === false) return;
+    if (awaitingLoad) return;
     const candidates: ModuleBoxLike[] = [];
     for (const n of snapshot.nodes) {
       if (n.type === 'cadillac') continue;
@@ -3014,7 +3044,7 @@
     // passes above; `sweepClipMedia` additionally refuses an empty live set
     // outright (defence in depth for routes with neither signal, e.g. the
     // pre-attach `/` collab-test canvas).
-    if (!((provider && !providerHasSynced) || scratchSeeded === false)) {
+    if (!awaitingLoad) {
       void sweepClipMedia(referencedClipMediaIds(snapshot.nodes));
     }
   });

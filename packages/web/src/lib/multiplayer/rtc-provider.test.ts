@@ -10,6 +10,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { createPatch } from '$lib/graph/store';
+import { planPinnedSpawns, type PinnedNodeLike } from '$lib/graph/workflow-pins';
 import { RtcProvider } from './rtc-provider';
 import { Reassembler } from './rtc-wire';
 
@@ -263,8 +265,7 @@ class FakePC {
 
 // ---- helpers ----------------------------------------------------------------
 
-function join(name: string, seed?: (doc: Y.Doc) => void): Tab {
-  const doc = new Y.Doc();
+function join(name: string, seed?: (doc: Y.Doc) => void, doc: Y.Doc = new Y.Doc()): Tab {
   seed?.(doc);
   const provider = new RtcProvider({
     signalUrl: 'ws://rendezvous.test', roomId: 'fake-mesh-room', key: 'fake-mesh-link-key-0123456789', document: doc,
@@ -469,5 +470,139 @@ describe('asking for the rack, over a fake mesh', () => {
       hasRack(x) && snap(x).links.every((l) => l.asked && l.synced));
     expect(snap(x).holdsRack).toBe(true);
     expect(snap(x).askedEveryone).toBe(1);
+  });
+});
+
+// ---- holding the rack, as the page reads it ----------------------------------
+//
+// The rack page writes its default modules only once this tab holds the rack
+// (Canvas.svelte, "the rack is in"). `synced` turns true on the first answer,
+// which may come from someone still fetching the rack; `holdsRack` and the
+// 'rack' event are what the page waits on.
+
+describe('holding the rack, as the page reads it', () => {
+  it('a lone creator holds the rack at its welcome, without waiting out the ask fallback', async () => {
+    // Only the provider's own timers are fake and none is advanced: a hold
+    // that came from the 6 s fallback could not happen here.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const owner = join('owner', seedRack);
+    let fired = 0;
+    owner.provider.on('rack', () => { fired += 1; });
+    expect(owner.provider.holdsRack).toBe(false);
+    await until('the owner holds the rack', () => owner.provider.holdsRack);
+    expect(fired).toBe(1);
+    expect(owner.provider.synced).toBe(true);
+    expect(snap(owner).askedEveryone).toBe(0);
+  });
+
+  it('a newcomer answered first by someone still fetching the rack holds it only once the rack is in', async () => {
+    const [owner, c1, c2] = await roomWith(2);
+    for (const c of [owner, c1, c2]) net.hold(c.name, 'c3');
+    const c3 = join('c3', seedOwn('c3'));
+    await until('c3 is linked to everyone', () => c3.provider.connectedPeers.length === 3);
+
+    for (const c of [owner, c1, c2]) net.gate('x', c.name);
+    const x = join('x');
+    const hadRackWhenFired: boolean[] = [];
+    x.provider.on('rack', () => { hadRackWhenFired.push(hasRack(x)); });
+    await until('c3 has answered x', () => x.provider.role === 'observer' && !!linkTo(x, c3)?.synced);
+    // `synced` is what it always was; `holdsRack` is not fooled.
+    expect(x.provider.synced).toBe(true);
+    expect(x.provider.holdsRack).toBe(false);
+    expect(hadRackWhenFired).toEqual([]);
+
+    for (const c of [c2, owner, c1]) net.ungate('x', c.name);
+    for (const c of [owner, c1, c2]) net.release(c.name, 'c3');
+    await until('x holds the rack', () => x.provider.holdsRack);
+    expect(hadRackWhenFired).toEqual([true]);
+  });
+});
+
+// ---- a newcomer's first writes, on the real store -----------------------------
+//
+// Before this fix every tab on /r/<room> wrote its default modules at mount,
+// into an empty copy, before it had the room's rack (CI run 50812619105: each
+// tab logged "ensured pinned modules" before its welcome). These are fixed ids
+// (`pinned-<type>`). The first two tests measure what that did to the room;
+// the third is the order the page uses now.
+
+type Store = ReturnType<typeof createPatch>;
+const MIXER = 'pinned-mixmstrs';
+
+/** The writes of the rack page's pinned ensure (Canvas.svelte, "WORKFLOW MODE
+ *  P1"): every pinned module this copy lacks, at its fixed id. A stand-in for
+ *  the transport seam; rack-share.spec.ts runs the page's own. */
+function ensurePinned(s: Store): number {
+  const missing = planPinnedSpawns(Object.values(s.patch.nodes) as PinnedNodeLike[]);
+  s.ydoc.transact(() => {
+    for (const spec of missing) {
+      if (s.patch.nodes[spec.id]) continue;
+      s.patch.nodes[spec.id] = {
+        id: spec.id, type: spec.type, domain: spec.domain, position: { x: 24, y: 24 }, params: {}, data: { pinned: true },
+      };
+    }
+  });
+  return missing.length;
+}
+
+const masterVolume = (s: Store) => s.patch.nodes[MIXER]?.params?.master_volume;
+/** The document holds an item its own client wrote. */
+const wroteAnything = (doc: Y.Doc) => doc.store.clients.has(doc.clientID);
+
+/** A room whose owner has turned its pinned mixer down to 0.42. */
+async function roomWithOwnMixer(ownerClientId: number): Promise<{ owner: Tab; room: Store }> {
+  const room = createPatch();
+  room.ydoc.clientID = ownerClientId;
+  ensurePinned(room);
+  room.patch.nodes[MIXER]!.params.master_volume = 0.42;
+  const owner = join('owner', undefined, room.ydoc);
+  await until('the owner holds the rack', () => owner.provider.synced);
+  return { owner, room };
+}
+
+async function answeredEachOther(a: Tab, b: Tab): Promise<void> {
+  await until(`${a.name} and ${b.name} have answered each other`, () => !!linkTo(a, b)?.synced && !!linkTo(b, a)?.synced);
+}
+
+describe('a newcomer\'s first writes, on the real store', () => {
+  it('measured: defaults written before the rack replace the room\'s own when the newcomer\'s client id is higher', async () => {
+    const { owner, room } = await roomWithOwnMixer(1_000);
+    const s = createPatch();
+    s.ydoc.clientID = 0xffffffff;
+    expect(ensurePinned(s)).toBeGreaterThan(0);
+    const x = join('x', undefined, s.ydoc);
+    await answeredEachOther(owner, x);
+    // The owner's change is gone on both, because the newcomer's whole node won.
+    expect(masterVolume(room)).toBeUndefined();
+    expect(masterVolume(s)).toBeUndefined();
+  });
+
+  it('measured: with a lower client id the same writes lose, so the harm is a coin flip on random ids', async () => {
+    const { owner, room } = await roomWithOwnMixer(0xfffffff0);
+    const s = createPatch();
+    s.ydoc.clientID = 1_000;
+    expect(ensurePinned(s)).toBeGreaterThan(0);
+    const x = join('x', undefined, s.ydoc);
+    await answeredEachOther(owner, x);
+    expect(masterVolume(room)).toBe(0.42);
+    expect(masterVolume(s)).toBe(0.42);
+    // It still sent them: the room's copy now carries the newcomer's items.
+    expect(room.ydoc.store.clients.has(1_000)).toBe(true);
+  });
+
+  it('seeding once the newcomer holds the rack, and only what is missing, leaves the room alone', async () => {
+    const { owner, room } = await roomWithOwnMixer(1_000);
+    const s = createPatch();
+    s.ydoc.clientID = 0xffffffff;
+    const x = join('x', undefined, s.ydoc);
+    let wrote: number | null = null;
+    x.provider.on('rack', () => { wrote = ensurePinned(s); });
+    await until('x holds the rack', () => x.provider.holdsRack);
+    await answeredEachOther(owner, x);
+    expect(wrote).toBe(0);
+    expect(masterVolume(room)).toBe(0.42);
+    expect(masterVolume(s)).toBe(0.42);
+    expect(wroteAnything(s.ydoc)).toBe(false);
+    expect(room.ydoc.store.clients.has(s.ydoc.clientID)).toBe(false);
   });
 });
