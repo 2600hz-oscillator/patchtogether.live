@@ -610,9 +610,13 @@ export function makeDefaultObjMaterial(modelId = DEFAULT_MODEL_ID): ToyboxObjMat
 }
 
 /** Media metadata for a 'video' layer (VIDEOBOX-style). The video bytes are
- *  NOT synced (videos are large + local-file); only the filename rides the
- *  Y.Doc so rack-mates see "{name}" + the card prompts each peer to pick their
- *  own copy. The card owns the <video> element. */
+ *  NOT synced (videos are large + local-file). What rides the Y.Doc is the
+ *  filename, so rack-mates see "{name}", and since #2470 also `handleId`: the
+ *  id the bytes are stored under in THIS browser's IndexedDB video file store,
+ *  so the file comes back after a reload and a video look can swap it. A peer
+ *  whose browser does not hold that id picks their own copy. `handleId` is
+ *  declared on `ToyboxLayerVideoFileMeta` in `$lib/graph/toybox-layers.ts`,
+ *  not here: the engine never reads it. The card owns the <video> element. */
 export interface ToyboxVideoMeta {
   /** Source filename, surfaced in the card UI. */
   name: string | null;
@@ -624,8 +628,9 @@ export interface ToyboxVideoMeta {
  *           the rack (e.g. ACIDWARP / CAMERA / another module's video out). The
  *           cable provides the feed; no local file needed.
  *   - 'file': a local-file <video> player (VIDEOBOX-style: the card owns the
- *           element + object-URL; only the filename rides the Y.Doc). The #603
- *           default behaviour.
+ *           element + object-URL; the filename and the stored-file id ride the
+ *           Y.Doc, the bytes stay in this browser's IndexedDB video file store
+ *           — see {@link ToyboxVideoMeta}). The #603 default behaviour.
  *   - 'camera': the device webcam streamed into the same card-owned <video>
  *           (getUserMedia → srcObject), pumped through the same uploader.
  *   - 'layerIn': the LAYER INPUT feedback tap — whatever node output is wired
@@ -679,7 +684,9 @@ export interface ToyboxLayer {
   objSrc?: string | null;
   /** CUSTOM OBJ: source filename, surfaced in the card UI. */
   objName?: string | null;
-  /** VIDEO layer: local-file metadata (filename). The bytes are not synced. */
+  /** VIDEO layer: local-file metadata (filename, plus the stored-file
+   *  `handleId` the UI writes — see {@link ToyboxVideoMeta}). The bytes are not
+   *  synced. */
   videoMeta?: ToyboxVideoMeta;
   /** VIDEO layer: where the texture comes from — a patched feed ('inA'/'inB'),
    *  a local file ('file'), the webcam ('camera'), or the LAYER INPUT feedback
