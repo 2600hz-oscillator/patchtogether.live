@@ -4,7 +4,9 @@
   // Each filled encoder is a proxied Knob onto the SOURCE module's live param
   // (pointers, not copies — see $lib/graph/maschine-control.ts). Each screen
   // has a picker: the legends for its four encoders, or a video module to
-  // preview. An empty encoder is still a PLACE and is drawn and named.
+  // preview. Under the picker, a small copy of what that screen of the device
+  // shows (./MaschineScreenThumb). An empty encoder is still a PLACE and is
+  // drawn and named.
 
   import Knob from '$lib/ui/controls/Knob.svelte';
   import { patch } from '$lib/graph/store';
@@ -29,6 +31,7 @@
   import { resolveControlColor } from '$lib/graph/control-color';
   import { maschineScreenTitle } from '$lib/ui/modules/maschine-cell-actions';
   import { boardName, emptyEncoderName, screenPickerName } from './maschine-board-model';
+  import MaschineScreenThumb from './MaschineScreenThumb.svelte';
 
   let { nodeId }: { nodeId: string } = $props();
   const engineCtx = useEngine();
@@ -167,6 +170,7 @@
           {/each}
         </select>
       </div>
+      <MaschineScreenThumb screen={s.index} />
       <div class="mc-row">
         {#each s.encoders as c (c.slot)}
           <!-- svelte-ignore a11y_no_static_element_interactions — pointer plumbing only: stops the

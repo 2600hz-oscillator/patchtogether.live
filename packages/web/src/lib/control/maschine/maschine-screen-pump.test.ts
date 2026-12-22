@@ -48,6 +48,7 @@ function rig(opts: { videoNodes?: string[]; transport?: MaschineVideoTransport }
     closed: false,
   };
   let linkUp = true;
+  const told: Array<{ screen: number; jpeg: Uint8Array }> = [];
   const pump = new MaschineScreenPump<{ screen: number; picture: string | null }>(
     {
       engine: () => engine,
@@ -60,12 +61,14 @@ function rig(opts: { videoNodes?: string[]; transport?: MaschineVideoTransport }
         }),
       link: () => (linkUp ? link : null),
       now: () => clock,
+      onSent: (screen, jpeg) => told.push({ screen, jpeg }),
     },
     2,
   );
   return {
     pump,
     sent,
+    told,
     leases,
     advance: (ms: number) => {
       clock += ms;
@@ -295,5 +298,24 @@ describe('maschineFitRect', () => {
 
   it('fills the visible area for an unreadable source size', () => {
     expect(maschineFitRect(0, 0)).toEqual({ x: 0, y: 0, w: 480, h: 270 });
+  });
+});
+
+describe('maschine screen pump — the face hears what went out', () => {
+  it('tells onSent the exact JPEG of each frame sent, and nothing for a discarded one', async () => {
+    const r = rig();
+    r.pump.setSources(['vid-a', null]);
+    r.pump.tick();
+    await r.encodeAll();
+    expect(r.told).toHaveLength(1);
+    expect(r.told[0].screen).toBe(0);
+    expect([...r.sent[0].packet.subarray(MASCHINE_FRAME_HEADER_BYTES)]).toEqual([...r.told[0].jpeg]);
+    // A frame whose source changed while it was encoding is discarded, unseen.
+    r.pump.onAck(0, readMaschineFrameHeader(r.sent[0].packet)!.seq, MaschineFrameResult.Shown);
+    r.advance(1000);
+    r.pump.tick();
+    r.pump.setSources(['vid-b', null]);
+    await r.encodeAll();
+    expect(r.told).toHaveLength(1);
   });
 });

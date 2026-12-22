@@ -29,6 +29,7 @@ import {
   maschineSurfaceState,
   turnEncoder,
   type MaschineScreenState,
+  type MaschineSlotState,
   type ResolvedMaschineSlot,
 } from './maschine-surface';
 
@@ -64,6 +65,7 @@ export class MaschineController {
   private readonly feedback = new MaschineFeedback();
   private readonly held = new Map<string, { value: number; at: number }>();
   private screens: MaschineScreenState[] = [];
+  private slots: Array<MaschineSlotState | null> = [];
 
   constructor(private readonly seams: MaschineControllerSeams) {}
 
@@ -77,10 +79,17 @@ export class MaschineController {
     return this.screens;
   }
 
+  /** What each encoder's legend shows (null = empty), as last sent to the
+   *  device. Empty until the device is ready. */
+  get slotStates(): ReadonlyArray<MaschineSlotState | null> {
+    return this.slots;
+  }
+
   start(): void {
     this.feedback.reset();
     this.held.clear();
     this.screens = [];
+    this.slots = [];
     this.setStatus('handshaking');
     this.seams.send(frameHello());
   }
@@ -89,6 +98,7 @@ export class MaschineController {
     this.feedback.reset();
     this.held.clear();
     this.screens = [];
+    this.slots = [];
     this.setStatus('idle');
   }
 
@@ -126,6 +136,7 @@ export class MaschineController {
       resolveScreenTitle: (m) => this.seams.resolveScreenTitle(m),
     });
     this.screens = state.screens;
+    this.slots = state.slots;
     return this.feedback.sync(state, (f) => this.seams.send(f));
   }
 

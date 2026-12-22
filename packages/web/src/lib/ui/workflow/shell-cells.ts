@@ -263,7 +263,11 @@ import {
   chromaconsolePushAll,
 } from '$lib/ui/modules/chromaconsole-cell-actions';
 import { electraSendToDevice } from '$lib/ui/modules/electra-cell-actions';
-import { maschineConnect } from '$lib/ui/modules/maschine-cell-actions';
+import { maschineConnect, maschineConnectButtonWords } from '$lib/ui/modules/maschine-cell-actions';
+import {
+  MASCHINE_CONNECT_LABEL,
+  MASCHINE_CONNECT_TITLE,
+} from '$lib/ui/modules/maschineControl/maschine-board-model';
 import { readSurfaceData, setSurfaceLocked } from '$lib/graph/control-surface';
 import { outToLaunchConnect } from '$lib/ui/modules/out-to-launch-cell-actions';
 import { timelordeFaceTap } from '$lib/ui/modules/timelorde/face-tap';
@@ -431,6 +435,21 @@ export interface ShellActionCell {
   kind: 'action';
   label: string;
   title?: string;
+  /**
+   * Words that follow a live outcome, for a button that is also its own
+   * status: MASCHINE CONTROL's CONNECT says "Connecting…", "Connected",
+   * "No Maschine found" (owner ruling 2026-12-22, "Yes, wording as shown").
+   * Read in the template, so it must be reactive by itself (a
+   * `createSubscriber` read in the session module). It replaces `label` and
+   * `title` and may colour the button: `tone` 'ok' once working, 'warn' when
+   * the player has something to do.
+   *
+   * ⚠ AT REST IT MUST RETURN `label`. Like a file cell's status line, every
+   * other wording is the RESULT of a press, absent on a fresh plate; the
+   * resting-text ruling governs the fresh plate, and the shell-cells test pins
+   * the resting words to the caption.
+   */
+  words?: () => { label: string; title: string; tone?: 'ok' | 'warn' };
   /** Press semantics. Omitted = 'trigger' (the one-shot shape). */
   mode?: 'trigger' | 'gate';
   /** REQUIRED — how the parity sweep proves the press was not a no-op. */
@@ -3599,16 +3618,19 @@ const SHELL_CELLS: Record<string, Record<string, ShellCell>> = {
   // MASCHINE CONTROL — electraControl's sibling, and the same one-cell shape for
   // the same reason: every other affordance on the surface proxies a param on
   // ANOTHER node. CONNECT opens the session with a Maschine+ running our
-  // daemon; the session is owned by `$lib/ui/modules/maschine-cell-actions`,
-  // not by a component, so it outlives the surface that started it.
+  // daemon, and its words follow the session (`words`). The session is owned
+  // by `$lib/ui/modules/maschine-cell-actions`, not by a component, so it
+  // outlives the surface that started it.
   maschineControl: {
     'maschine-connect-button-{n}': {
       kind: 'action',
-      label: 'Connect Maschine',
-      title: 'Connect to a Maschine+ running the patchtogether app over USB, and show this board on its knobs and screens. Asks for MIDI access the first time.',
+      label: MASCHINE_CONNECT_LABEL,
+      title: MASCHINE_CONNECT_TITLE,
       mode: 'trigger',
       probe: { effect: { kind: 'audition', seam: 'engine-message' } },
       onFire: (nodeId) => { maschineConnect(nodeId); },
+      // The button says how the connection is going (owner ruling 2026-12-22).
+      words: maschineConnectButtonWords,
     },
   },
 

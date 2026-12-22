@@ -185,6 +185,9 @@ interface Sim {
   modes: Record<number, number>;
   frames: number[];
   times: number[][];
+  /** Mean grey level of each frame's middle, decoded in the page as frames
+   *  arrive: `index` is the frame's arrival number on its screen. */
+  levels: Array<Array<{ index: number; level: number }>>;
   last: Array<SimFrame | null>;
   sockets: number;
   errors: string[];
@@ -203,6 +206,7 @@ async function installSimulatedMaschine(page: Page, socket: 'open' | 'refuse') {
       modes: {},
       frames: [0, 0],
       times: [[], []],
+      levels: [[], []],
       last: [null, null],
       sockets: 0,
       errors: [],
@@ -228,6 +232,14 @@ async function installSimulatedMaschine(page: Page, socket: 'open' | 'refuse') {
     const ascii = (d: Uint8Array, from: number, to: number) =>
       String.fromCharCode(...Array.from(d.subarray(from, to)));
 
+    /** The same middle region `meanLevel` reads off the engine. */
+    function middleLevel(ctx: OffscreenCanvasRenderingContext2D, w: number, h: number) {
+      const px = ctx.getImageData(Math.round(w * 0.3), Math.round(h * 0.15), Math.round(w * 0.4), Math.round(h * 0.6)).data;
+      let sum = 0;
+      for (let i = 0; i < px.length; i += 4) sum += (px[i] + px[i + 1] + px[i + 2]) / 3;
+      return sum / (px.length / 4);
+    }
+
     function receivePacket(bytes: Uint8Array, transport: SimFrame['transport']) {
       if (bytes[0] !== 0x50 || bytes[1] !== 0x54 || bytes[2] !== 0x4d || bytes[3] !== 0x46) {
         sim.errors.push('packet without PTMF magic');
@@ -240,8 +252,20 @@ async function installSimulatedMaschine(page: Page, socket: 'open' | 'refuse') {
       if (jpeg.length !== length) sim.errors.push(`payload ${jpeg.length} bytes, header says ${length}`);
       if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) sim.errors.push('payload is not a JPEG');
       const at = performance.now();
+      const index = sim.frames[screen];
       sim.frames[screen]++;
       sim.times[screen].push(at);
+      // Decode here, as the frame arrives, so the test waits for the picture it
+      // means ("a frame of B reached the device") instead of a frame count.
+      createImageBitmap(new Blob([jpeg.slice()], { type: 'image/jpeg' })).then(
+        (bmp) => {
+          const c = new OffscreenCanvas(bmp.width, 270);
+          const ctx = c.getContext('2d')!;
+          ctx.drawImage(bmp, 0, 0);
+          sim.levels[screen].push({ index, level: middleLevel(ctx, c.width, c.height) });
+        },
+        () => sim.errors.push(`frame ${index} on screen ${screen} is not a decodable JPEG`),
+      );
       sim.last[screen] = {
         seq: v.getUint8(10),
         width: v.getUint16(6, true),
@@ -401,19 +425,126 @@ async function waitForParam(
   );
 }
 
-/** Frames per second on `screen`, from the arrival times the device recorded
- *  in the page, over frames `from`..end. Throws on too few samples, so a pump
- *  that never sent and one that is paced cannot print the same answer. */
-async function measuredFps(page: Page, screen: number, from: number, minSamples: number) {
-  return await page.evaluate(
-    ([s, start, min]) => {
-      const t = (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.times[s].slice(start);
-      if (t.length < min) throw new Error(`only ${t.length} frames on screen ${s} (needed ${min})`);
-      const span = t[t.length - 1] - t[0];
-      return { fps: ((t.length - 1) * 1000) / span, samples: t.length, spanMs: span };
+/**
+ * Wait, inside the page, for a frame on `screen` (arrival number `from` or
+ * later) whose picture is nearer `want` than `other` — or for `budget` such
+ * frames to have arrived without one, which is the failure path. Bounded by
+ * frames, not time: a slow renderer only makes it slower. Returns every level
+ * decoded from `from` on, for the assertion and its message.
+ */
+async function waitForFrameLike(
+  page: Page,
+  screen: number,
+  from: number,
+  want: number,
+  other: number,
+  budget: number,
+) {
+  await page.waitForFunction(
+    ([s, start, w, o, n]) => {
+      const seen = (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.levels[s].filter(
+        (l) => l.index >= start,
+      );
+      return seen.some((l) => Math.abs(l.level - w) < Math.abs(l.level - o)) || seen.length >= n;
     },
-    [screen, from, minSamples] as const,
+    [screen, from, want, other, budget] as const,
   );
+  return await page.evaluate(
+    ([s, start]) => {
+      const sim = (globalThis as unknown as { __maschineSim: Sim }).__maschineSim;
+      const levels = sim.levels[s].filter((l) => l.index >= start).map((l) => l.level);
+      const t = sim.times[s].slice(start);
+      return { levels, spanMs: t.length > 1 ? t[t.length - 1] - t[0] : 0 };
+    },
+    [screen, from] as const,
+  );
+}
+
+const CONNECT = '[data-cell-key="maschine-connect-button-{n}"]';
+
+/** The dock's CONNECT button words and tone, and each screen copy's state. */
+async function readFace(page: Page) {
+  return await page.evaluate((connect) => {
+    const dock = document.querySelector('[data-testid="dock-full-view"]');
+    const cell = dock?.querySelector(connect);
+    const button = cell?.querySelector('button');
+    const thumbs = [0, 1].map((i) => {
+      const t = dock?.querySelector(`[data-testid="maschine-control-screen-thumb-${i}"]`);
+      return {
+        kind: t?.getAttribute('data-kind') ?? null,
+        name: t?.getAttribute('aria-label') ?? null,
+        img: !!t?.querySelector('img'),
+        text: (t?.textContent ?? '').replace(/\s+/g, ' ').trim(),
+      };
+    });
+    return {
+      label: (button?.textContent ?? '').trim(),
+      title: button?.getAttribute('title') ?? null,
+      tone: cell?.getAttribute('data-tone') ?? null,
+      thumbs,
+    };
+  }, CONNECT);
+}
+
+/** Wait, inside the page, until the dock's CONNECT button says `label`. */
+async function waitForConnectLabel(page: Page, label: string) {
+  await page.waitForFunction(
+    ([connect, want]) =>
+      document.querySelector(`[data-testid="dock-full-view"] ${connect} button`)?.textContent?.trim() === want,
+    [CONNECT, label] as const,
+  );
+}
+
+/**
+ * Wait, inside the page, until the small copy of `screen` shows a loaded
+ * picture nearer `want` than `other`, or until `budget` more frames have
+ * reached the device without that (the failure path). Returns the copy's
+ * level, measured on the same middle region as the device's frames.
+ */
+async function waitForThumbLike(
+  page: Page,
+  screen: number,
+  want: number,
+  other: number,
+  budget: number,
+) {
+  const level = () =>
+    page.evaluate((s) => {
+      const img = document.querySelector(
+        `[data-testid="dock-full-view"] [data-testid="maschine-control-screen-thumb-${s}"] img`,
+      ) as HTMLImageElement | null;
+      if (!img || !img.complete || !img.naturalWidth) return null;
+      const c = new OffscreenCanvas(img.naturalWidth, 270);
+      const ctx = c.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const w = c.width;
+      const h = c.height;
+      const px = ctx.getImageData(Math.round(w * 0.3), Math.round(h * 0.15), Math.round(w * 0.4), Math.round(h * 0.6)).data;
+      let sum = 0;
+      for (let i = 0; i < px.length; i += 4) sum += (px[i] + px[i + 1] + px[i + 2]) / 3;
+      return sum / (px.length / 4);
+    }, screen);
+  const start = (await readSim(page)).frames[screen];
+  await page.waitForFunction(
+    ([s, w, o, until]) => {
+      const sim = (globalThis as unknown as { __maschineSim: Sim }).__maschineSim;
+      if (sim.frames[s] >= until) return true;
+      const img = document.querySelector(
+        `[data-testid="dock-full-view"] [data-testid="maschine-control-screen-thumb-${s}"] img`,
+      ) as HTMLImageElement | null;
+      if (!img || !img.complete || !img.naturalWidth) return false;
+      const c = new OffscreenCanvas(img.naturalWidth, 270);
+      const ctx = c.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const px = ctx.getImageData(Math.round(c.width * 0.3), Math.round(c.height * 0.15), Math.round(c.width * 0.4), Math.round(c.height * 0.6)).data;
+      let sum = 0;
+      for (let i = 0; i < px.length; i += 4) sum += (px[i] + px[i + 1] + px[i + 2]) / 3;
+      const l = sum / (px.length / 4);
+      return Math.abs(l - w) < Math.abs(l - o);
+    },
+    [screen, want, other, start + budget] as const,
+  );
+  return await level();
 }
 
 async function pressConnect(page: Page) {
@@ -422,38 +553,24 @@ async function pressConnect(page: Page) {
   return board;
 }
 
-/** Mean grey level over the middle of a picture: the last frame the device got
- *  on `screen`, or a video module's own output through the engine. Both read
- *  the same middle region (inside the fitted picture for 4:3 and wider). */
-async function meanLevel(page: Page, from: { screen: number } | { nodeId: string }) {
-  return await page.evaluate(async (f) => {
-    const mean = (ctx: OffscreenCanvasRenderingContext2D, w: number, h: number) => {
-      const x = Math.round(w * 0.3);
-      const y = Math.round(h * 0.15);
-      const px = ctx.getImageData(x, y, Math.round(w * 0.4), Math.round(h * 0.6)).data;
-      let sum = 0;
-      for (let i = 0; i < px.length; i += 4) sum += (px[i] + px[i + 1] + px[i + 2]) / 3;
-      return sum / (px.length / 4);
-    };
-    if ('screen' in f) {
-      const s = (globalThis as unknown as { __maschineSim: Sim }).__maschineSim;
-      const frame = s.last[f.screen];
-      if (!frame) throw new Error(`no frame on screen ${f.screen}`);
-      const bmp = await createImageBitmap(new Blob([Uint8Array.from(frame.jpeg)], { type: 'image/jpeg' }));
-      const c = new OffscreenCanvas(bmp.width, 270);
-      const ctx = c.getContext('2d')!;
-      ctx.drawImage(bmp, 0, 0);
-      return mean(ctx, c.width, c.height);
-    }
+/** Mean grey level over the middle of a video module's own output, read
+ *  through the engine — the region the simulated device reads off each frame. */
+async function meanLevel(page: Page, nodeId: string) {
+  return await page.evaluate((id) => {
     const ve = (globalThis as unknown as {
       __engine: () => { getDomain: (d: string) => { canvas: HTMLCanvasElement; blitOutputToDrawingBuffer: (id: string) => void } };
     }).__engine().getDomain('video');
-    ve.blitOutputToDrawingBuffer(f.nodeId);
-    const c = new OffscreenCanvas(ve.canvas.width, ve.canvas.height);
+    ve.blitOutputToDrawingBuffer(id);
+    const w = ve.canvas.width;
+    const h = ve.canvas.height;
+    const c = new OffscreenCanvas(w, h);
     const ctx = c.getContext('2d')!;
     ctx.drawImage(ve.canvas, 0, 0);
-    return mean(ctx, c.width, c.height);
-  }, from);
+    const px = ctx.getImageData(Math.round(w * 0.3), Math.round(h * 0.15), Math.round(w * 0.4), Math.round(h * 0.6)).data;
+    let sum = 0;
+    for (let i = 0; i < px.length; i += 4) sum += (px[i] + px[i + 1] + px[i + 2]) / 3;
+    return sum / (px.length / 4);
+  }, nodeId);
 }
 
 test('simulated device: turning an encoder moves the assigned param, and the device shows its name and value', async ({ page }) => {
@@ -497,6 +614,20 @@ test('simulated device: turning an encoder moves the assigned param, and the dev
   );
   // ...and the control: the param on the OTHER encoder did not move.
   expect(await readParam(page, 'adsr-1', 'decay')).toBe(decay0);
+  // The small copy of the left screen draws what the device was told: the
+  // names and the new value (owner ruling 2026-12-22).
+  const told = await readSim(page);
+  await page.waitForFunction(
+    (want) =>
+      (document.querySelector('[data-testid="dock-full-view"] [data-testid="maschine-control-screen-thumb-0"]')
+        ?.textContent ?? '').includes(want),
+    told.values[0],
+  );
+  const copy = (await readFace(page)).thumbs[0];
+  expect(copy.kind).toBe('legends');
+  expect(copy.text).toContain(told.legends[0]);
+  expect(copy.text).toContain(told.legends[1]);
+  expect(copy.text).toContain(told.values[0]);
   expect((await readSim(page)).errors).toEqual([]);
 });
 
@@ -511,44 +642,67 @@ test('simulated device: a screen gets frames of its assigned video module, and f
     { id: 'shapes-a', type: 'shapes', position: { x: 60, y: 60 }, domain: 'video', params: { zoom: 0.3 } },
     { id: 'shapes-b', type: 'shapes', position: { x: 60, y: 420 }, domain: 'video', params: { zoom: 10 } },
   ]);
-  const levelA = await meanLevel(page, { nodeId: 'shapes-a' });
-  const levelB = await meanLevel(page, { nodeId: 'shapes-b' });
+  const levelA = await meanLevel(page, 'shapes-a');
+  const levelB = await meanLevel(page, 'shapes-b');
   // Precondition: if the two sources looked alike, this test could not tell
   // which one a frame came from.
   expect(Math.abs(levelA - levelB), `A ${levelA.toFixed(1)} vs B ${levelB.toFixed(1)}`).toBeGreaterThan(25);
+  const nearer = (l: number, want: number, other: number) => Math.abs(l - want) < Math.abs(l - other);
+  const said = (seen: { levels: number[]; spanMs: number }) =>
+    `frames ${seen.levels.map((l) => l.toFixed(0)).join(', ')} over ${seen.spanMs.toFixed(0)} ms; ` +
+    `A ${levelA.toFixed(1)}, B ${levelB.toFixed(1)}`;
 
-  const board = await pressConnect(page);
+  // At rest the face is as it was before the session existed: the button says
+  // its caption, and both screen copies are dark and empty.
+  const board = await openBoard(page);
+  const rest = await readFace(page);
+  expect(rest).toMatchObject({ label: 'Connect Maschine', tone: null });
+  expect(rest.thumbs).toEqual([
+    { kind: 'dark', name: 'Left screen on the Maschine: not connected', img: false, text: '' },
+    { kind: 'dark', name: 'Right screen on the Maschine: not connected', img: false, text: '' },
+  ]);
+
+  await board.locator(`${CONNECT} button`).click();
+  // The button says how the connection is going (owner ruling 2026-12-22).
+  await waitForConnectLabel(page, 'Connected');
+  expect(await readFace(page)).toMatchObject({
+    label: 'Connected',
+    title: 'Connected. Screens get video over the USB cable.',
+    tone: 'ok',
+  });
+
   await board.locator('[data-testid="maschine-control-screen-pick-0"]').selectOption('shapes-a');
-  await waitForFrames(page, 0, 4);
+  const onA = await waitForFrameLike(page, 0, 0, levelA, levelB, 6);
+  expect(onA.levels.some((l) => nearer(l, levelA, levelB)), said(onA)).toBe(true);
+  // The small copy under the picker shows that same picture; the other
+  // screen's copy draws its legends.
+  const thumbA = await waitForThumbLike(page, 0, levelA, levelB, 6);
+  expect(thumbA !== null && nearer(thumbA, levelA, levelB), `copy ${thumbA}; ${said(onA)}`).toBe(true);
+  const face = await readFace(page);
+  expect(face.thumbs[0]).toMatchObject({ kind: 'frame', name: 'Left screen on the Maschine: showing SHAPES', img: true });
+  expect(face.thumbs[1]).toMatchObject({ kind: 'legends', name: 'Right screen on the Maschine: showing the encoder names', img: false });
 
   const first = await readSim(page);
   expect(first.last[0]).toMatchObject({ width: 480, height: 272, transport: 'websocket' });
   expect(first.modes).toEqual({ 0: 1, 1: 0 });
   // The other screen is on legends and gets nothing.
   expect(first.frames[1]).toBe(0);
-  const onA = await meanLevel(page, { screen: 0 });
-  expect(
-    Math.abs(onA - levelA),
-    `frame ${onA.toFixed(1)}, A ${levelA.toFixed(1)}, B ${levelB.toFixed(1)}`,
-  ).toBeLessThan(Math.abs(onA - levelB));
 
-  // Point the screen at the other module: the frames follow.
-  const sent = (await readSim(page)).frames[0];
+  // Point the screen at the other module: the frames follow. A frame of A
+  // already on its way when the switch lands may still arrive, so this waits
+  // for the first frame of B within a budget of frames.
+  const sent = first.frames[0];
   await board.locator('[data-testid="maschine-control-screen-pick-0"]').selectOption('shapes-b');
-  await waitForFrames(page, 0, sent + 6);
-  const onB = await meanLevel(page, { screen: 0 });
-  expect(
-    Math.abs(onB - levelB),
-    `frame ${onB.toFixed(1)}, A ${levelA.toFixed(1)}, B ${levelB.toFixed(1)}`,
-  ).toBeLessThan(Math.abs(onB - levelA));
+  const onB = await waitForFrameLike(page, 0, sent, levelB, levelA, 6);
+  expect(onB.levels.some((l) => nearer(l, levelB, levelA)), said(onB)).toBe(true);
+  const thumbB = await waitForThumbLike(page, 0, levelB, levelA, 6);
+  expect(thumbB !== null && nearer(thumbB, levelB, levelA), `copy ${thumbB}; ${said(onB)}`).toBe(true);
 
-  // Paced, not one frame per display frame. The exact 15 fps cap is pinned by
-  // the unit test with a controlled clock; here the device only sees ARRIVALS,
-  // which jitter by however long each JPEG took to encode, so the bound is the
-  // one that still tells a capped pump (15) from an uncapped one (60). Measured
-  // after the switch only: a new source is sent at once, by design.
-  const pace = await measuredFps(page, 0, sent + 1, 5);
-  expect(pace.fps, `${pace.samples} frames over ${pace.spanMs.toFixed(0)} ms after the switch`).toBeLessThanOrEqual(20);
+  // ⚠ NO PACE CHECK HERE, deliberately. This test used to bound the arrival
+  // rate (<= 20 fps), and CI showed it cannot see pacing at all: on run
+  // 51054458356 the CI renderer delivered 4 frames in 7.7 s, far below the
+  // 15 fps cap, so an uncapped pump would have passed it too. The cap is pinned
+  // with a controlled clock in maschine-screen-pump.test.ts instead.
   expect((await readSim(page)).errors).toEqual([]);
 });
 

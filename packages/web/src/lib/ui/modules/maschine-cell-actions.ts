@@ -20,6 +20,7 @@
 // ($lib/control/maschine/maschine-screen-pump.ts) sends each screen's assigned
 // video module, rate-limited and one frame in flight, once the device is ready.
 
+import { createSubscriber } from 'svelte/reactivity';
 import { patch } from '$lib/graph/store';
 import type { ModuleNode } from '$lib/graph/types';
 import { webMidiSupported } from '$lib/audio/midi-access';
@@ -64,7 +65,12 @@ import {
   type MaschineVideoTransport,
   type WebSocketCtor,
 } from '$lib/control/maschine/maschine-video-link';
-import { MASCHINE_SCREENS } from '$lib/graph/maschine-control';
+import { MASCHINE_SCREENS, encodersOfScreen } from '$lib/graph/maschine-control';
+import {
+  maschineConnectWords as connectWordsFor,
+  type MaschineConnectWords,
+  type MaschineThumbKind,
+} from '$lib/ui/modules/maschineControl/maschine-board-model';
 import { recordAudition } from '$lib/ui/modules/audition-ledger';
 import { drawPreviewDownscaled } from '$lib/ui/modules/preview-downscale';
 
@@ -312,6 +318,93 @@ function notify(): void {
   for (const l of listeners) l();
 }
 
+// ── What the face reads ──────────────────────────────────────────────────
+//
+// The CONNECT button's words and each screen's small copy (owner rulings
+// 2026-12-22). The session keeps them whether or not a face is mounted; a face
+// only reads them. Reads go through `createSubscriber`, so a component
+// re-renders when the session changes, and a plain caller (a unit test) just
+// gets the current value.
+
+/** The JPEG last sent to each screen, and a count that moves with it. */
+const lastSent: Array<{ jpeg: Uint8Array; n: number } | null> = [];
+/** Told when a frame goes out or the legends the device shows change. */
+const viewListeners = new Set<() => void>();
+
+function notifyView(): void {
+  for (const l of viewListeners) l();
+}
+
+const subscribeFace = createSubscriber((update) => {
+  listeners.add(update);
+  viewListeners.add(update);
+  return () => {
+    listeners.delete(update);
+    viewListeners.delete(update);
+  };
+});
+
+/** The CONNECT button's words right now. */
+export function maschineConnectButtonWords(): MaschineConnectWords {
+  subscribeFace();
+  return connectWordsFor(status, maschineVideoTransport());
+}
+
+export interface MaschineScreenLegend {
+  label: string;
+  text: string;
+  colorHex: string;
+}
+
+export interface MaschineScreenView {
+  kind: MaschineThumbKind;
+  /** The JPEG last sent, when `kind` is 'frame' and one has gone out. */
+  jpeg: Uint8Array | null;
+  /** Moves each time `jpeg` does. */
+  frameNo: number;
+  /** The source's title, when `kind` is 'frame'. */
+  title: string | null;
+  /** The four legends under this screen, in encoder order (null = empty). */
+  legends: Array<MaschineScreenLegend | null>;
+}
+
+/** What one screen of the device shows, as the session last told it. Dark
+ *  unless connected. */
+export function maschineScreenView(screen: number): MaschineScreenView {
+  subscribeFace();
+  const dark: MaschineScreenView = { kind: 'dark', jpeg: null, frameNo: 0, title: null, legends: [] };
+  if (status !== 'ready' || !controller) return dark;
+  const state = controller.screenStates[screen];
+  if (!state) return dark;
+  if (state.sourceId) {
+    const sent = lastSent[screen] ?? null;
+    return { kind: 'frame', jpeg: sent?.jpeg ?? null, frameNo: sent?.n ?? 0, title: state.title, legends: [] };
+  }
+  const slots = controller.slotStates;
+  const legends = encodersOfScreen(screen).map((slot) => {
+    const s = slots[slot];
+    return s ? { label: s.label, text: s.text, colorHex: s.colorHex } : null;
+  });
+  return { kind: 'legends', jpeg: null, frameNo: 0, title: null, legends };
+}
+
+function frameSent(screen: number, jpeg: Uint8Array): void {
+  lastSent[screen] = { jpeg, n: (lastSent[screen]?.n ?? 0) + 1 };
+  notifyView();
+}
+
+let viewPending = false;
+/** The device was told something (a legend, a value, a screen mode). Many go
+ *  out per refresh, so the face hears once per microtask. */
+function controlSent(): void {
+  if (viewPending) return;
+  viewPending = true;
+  queueMicrotask(() => {
+    viewPending = false;
+    notifyView();
+  });
+}
+
 function setStatus(next: MaschineLinkStatus): void {
   if (next === status) return;
   status = next;
@@ -369,7 +462,9 @@ export function maschineDisconnect(): void {
   release = null;
   controller?.stop();
   controller = null;
+  lastSent.length = 0;
   setStatus('idle');
+  notifyView();
 }
 
 function sessionStatus(s: MaschineSessionStatus): void {
@@ -445,7 +540,10 @@ export function maschineConnect(
         resolveSlot: liveResolveSlot,
         resolveScreenTitle: maschineScreenTitle,
         deliver: liveDeliver,
-        send: (frame) => link.send(frame),
+        send: (frame) => {
+          link.send(frame);
+          controlSent();
+        },
         now: () => performance.now(),
         onStatus: sessionStatus,
         onFrameAck: (screen, seq, result) => pump?.onAck(screen, seq, result),
@@ -459,6 +557,7 @@ export function maschineConnect(
           encode: video.encode,
           link: currentVideoLink,
           now: video.now,
+          onSent: frameSent,
         },
         MASCHINE_SCREENS,
       );
@@ -487,6 +586,7 @@ export function __test_setMaschineAccess(fake: MidiFullAccessLike | null): void 
 export function __resetMaschineLink(): void {
   maschineDisconnect();
   listeners.clear();
+  viewListeners.clear();
   testAccess = null;
   surfaces.length = 0;
 }

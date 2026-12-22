@@ -42,10 +42,13 @@ import {
   maschineVideoStats,
   maschineVideoTick,
   maschineVideoTransport,
+  maschineConnectButtonWords,
+  maschineScreenView,
   selectMaschinePorts,
   type MaschineLinkSeam,
   type MaschineVideoSeam,
 } from './maschine-cell-actions';
+import { MASCHINE_CONNECT_LABEL, MASCHINE_CONNECT_TITLE } from './maschineControl/maschine-board-model';
 
 const MID = 'maschine-action-test';
 const SRC = 'maschine-action-src';
@@ -404,5 +407,107 @@ describe('maschineConnect — screens', () => {
     maschineDisconnect();
     expect(video.leases.get(VID)).toBe(0);
     expect(maschineVideoTransport()).toBeNull();
+  });
+});
+
+describe('maschineConnect — what the face shows (owner rulings 2026-12-22)', () => {
+  it('the CONNECT button says its caption at rest', () => {
+    expect(maschineConnectButtonWords()).toEqual({ label: MASCHINE_CONNECT_LABEL, title: MASCHINE_CONNECT_TITLE });
+  });
+
+  it('the CONNECT button follows each outcome in the approved words', async () => {
+    const words = () => maschineConnectButtonWords();
+    expect(maschineConnect(MID, { midiAvailable: () => false, open: async () => 'no-device' })).toBe(false);
+    expect(words()).toMatchObject({ label: 'MIDI not allowed', tone: 'warn' });
+
+    await connect(createSimulatedMaschine({ portName: 'Some Other Controller' }));
+    expect(words()).toMatchObject({ label: 'No Maschine found', tone: 'warn' });
+
+    await connect(createSimulatedMaschine({ version: MASCHINE_PROTOCOL_VERSION + 1 }));
+    expect(words()).toMatchObject({ label: 'Update needed', tone: 'warn' });
+
+    await connect(createSimulatedMaschine({ answersHello: false }));
+    expect(words()).toEqual({ label: 'Connecting…', title: 'Waiting for the Maschine+ to answer.' });
+    maschineHelloExpired();
+    expect(words()).toMatchObject({ label: 'Maschine not ready', tone: 'warn' });
+    expect(words().title).toMatch(/isn't running the patchtogether app/);
+
+    await connect(createSimulatedMaschine());
+    expect(words()).toEqual({
+      label: 'Connected',
+      title: 'Connected. Screens get video over the USB cable.',
+      tone: 'ok',
+    });
+
+    maschineDisconnect();
+    expect(words()).toEqual({ label: MASCHINE_CONNECT_LABEL, title: MASCHINE_CONNECT_TITLE });
+  });
+
+  it('says frames go over MIDI when the video socket will not open', async () => {
+    await connect(createSimulatedMaschine({ socketOpens: false }));
+    expect(maschineConnectButtonWords()).toMatchObject({ label: 'Connected', tone: 'ok' });
+    expect(maschineConnectButtonWords().title).toMatch(/over MIDI, which is slower/);
+  });
+
+  it('each screen copy is dark until connected', async () => {
+    assignScreen(MID, 0, VID);
+    expect(maschineScreenView(0).kind).toBe('dark');
+    expect(maschineScreenView(1).kind).toBe('dark');
+    const sim = createSimulatedMaschine({ answersHello: false });
+    await connect(sim);
+    expect(maschineScreenView(0).kind).toBe('dark');
+  });
+
+  it('a video screen copy holds the exact bytes last sent, and follows a change of source', async () => {
+    const sim = createSimulatedMaschine();
+    assignScreen(MID, 0, VID);
+    const video = await connect(sim);
+    expect(maschineScreenView(0)).toMatchObject({ kind: 'frame', jpeg: null, frameNo: 0 });
+    await video.frame();
+    const one = maschineScreenView(0);
+    expect(one.kind).toBe('frame');
+    expect(one.frameNo).toBe(1);
+    expect([...(one.jpeg ?? [])]).toEqual([...(sim.lastFrame(0)?.payload ?? [])]);
+    expect(dec.decode(one.jpeg!.subarray(2, -2))).toBe(VID);
+
+    assignScreen(MID, 0, VID2);
+    maschineRefresh();
+    await video.frame();
+    const two = maschineScreenView(0);
+    expect(two.frameNo).toBe(2);
+    expect(dec.decode(two.jpeg!.subarray(2, -2))).toBe(VID2);
+    expect([...two.jpeg!]).toEqual([...(sim.lastFrame(0)?.payload ?? [])]);
+    // The other screen is on legends.
+    expect(maschineScreenView(1).kind).toBe('legends');
+  });
+
+  it('a legends screen copy shows the names, values and colours the device was told', async () => {
+    const sim = createSimulatedMaschine();
+    assignEncoder(MID, 4, SRC, SRC_PARAM);
+    await connect(sim);
+    const view = maschineScreenView(1);
+    expect(view.kind).toBe('legends');
+    expect(view.legends).toHaveLength(4);
+    const told = sim.slots.get(4);
+    expect(view.legends[0]).toEqual({ label: told?.label, text: told?.text, colorHex: expect.any(String) });
+    expect(view.legends.slice(1)).toEqual([null, null, null]);
+    // A turn moves the value the copy shows, as it moves the device's.
+    const before = view.legends[0]?.text;
+    // (The value text is rounded for the panel, so the turn is a long one.)
+    for (let i = 0; i < 10; i++) sim.turn(4, 8);
+    maschineRefresh();
+    expect(maschineScreenView(1).legends[0]?.text).toBe(sim.slots.get(4)?.text);
+    expect(maschineScreenView(1).legends[0]?.text).not.toBe(before);
+  });
+
+  it('goes dark again on disconnect', async () => {
+    const sim = createSimulatedMaschine();
+    assignScreen(MID, 0, VID);
+    const video = await connect(sim);
+    await video.frame();
+    expect(maschineScreenView(0).jpeg).not.toBeNull();
+    maschineDisconnect();
+    expect(maschineScreenView(0)).toMatchObject({ kind: 'dark', jpeg: null });
+    expect(maschineScreenView(1).kind).toBe('dark');
   });
 });

@@ -68,6 +68,9 @@ export interface MaschinePumpDeps<C = unknown> {
   link(): MaschineVideoLink | null;
   /** Milliseconds, monotonic. */
   now(): number;
+  /** Told the JPEG bytes of each frame as it goes to the device, so the face
+   *  can show the exact picture last sent. Optional. */
+  onSent?(screen: number, jpeg: Uint8Array): void;
 }
 
 export interface MaschineScreenStats {
@@ -250,6 +253,7 @@ export class MaschineScreenPump<C = unknown> {
     s.stats.sent++;
     s.stats.bytes += bytes.length;
     link.send(screen, seq, packet);
+    this.deps.onSent?.(screen, bytes);
   }
 
   private ensureLease(s: ScreenSlot, engine: MaschinePumpEngine): void {
