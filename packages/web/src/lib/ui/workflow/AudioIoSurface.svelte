@@ -4,7 +4,7 @@
   // this panel is where they live).
   //
   // REUSE OVER DUPLICATION: the panel hosts each module's REAL faceplate
-  // through DockCardHost — the P2.5a PLAIN-MOUNT pattern the M/E/C drawers use
+  // through DockCardHost — the P2.5a PLAIN-MOUNT pattern parked rail cards use
   // (natural size via ResizeObserver, independent 50–150% zoom, NO SvelteFlow
   // host). The previous single-node <SvelteFlow> hosts fired their one-shot
   // fitView at mount — while the panel was hidden (opacity:0, per the #1068
@@ -75,7 +75,7 @@
   }: Props = $props();
 
   // Independent per-column zoom — LOCAL panel state (the pinned pair has no
-  // dock entry), stepping the same discrete 50–150% ladder the drawers use.
+  // dock entry), stepping the same discrete 50–150% ladder every docked surface uses.
   let inScale = $state(1);
   let outScale = $state(1);
 
