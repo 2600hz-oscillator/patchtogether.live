@@ -44,9 +44,71 @@ const greetingState = (p: Peer): Promise<{ seamArmed: boolean; regreets: number 
     };
   });
 
-async function open(browser: Browser, url: string, opts: { loseFirstGreeting?: boolean } = {}): Promise<Peer> {
+/** The largest Yjs client id: this tab's writes win every same-key tie. */
+const HIGHEST_CLIENT_ID = 0xffffffff;
+
+/** Give the room document this context opens a chosen Yjs client id, and
+ *  note in the page the moment this tab first writes anything into it. The
+ *  store hands each new document to `window.__ydoc` when that name exists,
+ *  before anything is written into it; this catches the hand-off. */
+async function useClientId(ctx: BrowserContext, clientId: number): Promise<void> {
+  await ctx.addInitScript((id) => {
+    interface Doc {
+      clientID: number;
+      store: { clients: Map<number, unknown> };
+      on(event: 'update', fn: () => void): void;
+      off(event: 'update', fn: () => void): void;
+    }
+    const w = window as unknown as {
+      __provider?: { holdsRack?: boolean };
+      __firstOwnWrite?: { holdsRack: boolean } | null;
+    };
+    w.__firstOwnWrite = null;
+    let doc: Doc | undefined;
+    Object.defineProperty(window, '__ydoc', {
+      configurable: true,
+      get: () => doc,
+      set: (next: Doc | undefined) => {
+        if (next && next !== doc && location.pathname.startsWith('/r/')) {
+          next.clientID = id;
+          // Every update, local or arriving, lands here; the first one after
+          // which the document holds an item of this tab's own is its first write.
+          const onUpdate = () => {
+            if (!next.store.clients.has(next.clientID)) return;
+            w.__firstOwnWrite = { holdsRack: w.__provider?.holdsRack === true };
+            next.off('update', onUpdate);
+          };
+          next.on('update', onUpdate);
+        }
+        doc = next;
+      },
+    });
+  }, clientId);
+}
+
+/** In this tab's copy, the root maps ('nodes', 'edges', …) that hold an item
+ *  written by `clientId`. Yjs keeps every item under the id of its writer. */
+const rootsWrittenBy = (p: Peer, clientId: number): Promise<string[]> =>
+  p.page.evaluate((id) => {
+    interface Item { parent?: { _item?: Item | null } | null }
+    const doc = (window as unknown as {
+      __ydoc: { share: Map<string, unknown>; store: { clients: Map<number, Item[]> } };
+    }).__ydoc;
+    const roots = new Set<string>();
+    for (const item of doc.store.clients.get(id) ?? []) {
+      let type = item.parent;
+      while (type?._item) type = type._item.parent;
+      for (const [name, root] of doc.share) if (root === type) roots.add(name);
+    }
+    return [...roots].sort();
+  }, clientId);
+
+async function open(
+  browser: Browser, url: string, opts: { loseFirstGreeting?: boolean; clientId?: number } = {},
+): Promise<Peer> {
   const ctx = await browser.newContext();
   if (opts.loseFirstGreeting) await loseFirstGreeting(ctx);
+  if (opts.clientId !== undefined) await useClientId(ctx, opts.clientId);
   const page = await ctx.newPage();
   await page.goto(url);
   return { ctx, page };
@@ -87,11 +149,33 @@ const expectNode = (p: Peer, id: string) => expect.poll(() => hasNode(p, id), PO
 const openLinks = (p: Peer): Promise<number> =>
   p.page.evaluate(() => (window as unknown as { __provider: { connectedPeers: string[] } }).__provider.connectedPeers.length);
 
-interface LinkView { clientId: number | null; asked: boolean; synced: boolean; answerBytes: number; hears: number[] | null; passedOn: number }
-const transport = (p: Peer): Promise<{ askedEveryone: number; links: LinkView[] }> =>
+interface LinkView { id: string; clientId: number | null; asked: boolean; synced: boolean; answerBytes: number; hears: number[] | null; passedOn: number }
+const transport = (p: Peer): Promise<{ askedEveryone: number; holdsRack: boolean; links: LinkView[] }> =>
   p.page.evaluate(() => (window as unknown as {
-    __provider: { debugSnapshot(): { askedEveryone: number; links: LinkView[] } };
+    __provider: { debugSnapshot(): { askedEveryone: number; holdsRack: boolean; links: LinkView[] } };
   }).__provider.debugSnapshot());
+
+interface RoomNode { position: { x: number; y: number }; params: Record<string, number>; data?: Record<string, unknown> }
+
+/** What a person sees of three default modules: the master level, whether
+ *  RECORDERBOX is there, and where SYNESTHESIA sits. */
+const roomView = (p: Peer) =>
+  p.page.evaluate(() => {
+    const nodes = (window as unknown as { __patch: { nodes: Record<string, RoomNode | undefined> } }).__patch.nodes;
+    return {
+      masterVolume: nodes['pinned-mixmstrs']?.params?.master_volume ?? null,
+      recorderbox: 'workflow-recorderbox' in nodes,
+      synesthesiaX: nodes['workflow-synesthesia']?.position?.x ?? null,
+    };
+  });
+
+/** Let the page draw `n` frames: effects queued by the last change have run. */
+const frames = (p: Peer, n: number): Promise<void> =>
+  p.page.evaluate((count) => new Promise<void>((resolve) => {
+    let i = 0;
+    const tick = () => (++i >= count ? resolve() : requestAnimationFrame(tick));
+    requestAnimationFrame(tick);
+  }), n);
 
 const presenceClientId = (p: Peer): Promise<number> =>
   p.page.evaluate(() => (window as unknown as { __provider: { awareness: { clientID: number } } }).__provider.awareness.clientID);
@@ -197,6 +281,97 @@ test.describe('@collab shared rack over WebRTC', () => {
       await expectNode(owner, 'from-guest');
       await addNode(owner, 'from-owner');
       await expectNode(guest, 'from-owner');
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  // Owner, 2026-12-21: "someone joining a shared room writes their default
+  // modules before they've received the room's rack — fix and add test".
+  //
+  // Every rack page writes its default modules (the pinned mixer and friends,
+  // the video-area trio) at fixed ids. A newcomer used to write them at once,
+  // into an empty copy, before it had the room's rack: CI run 50812619105
+  // logged "ensured pinned modules" before "[rtc] welcome" on all six tabs.
+  // Two writes to one id that never saw each other are settled by Yjs client
+  // id, and the higher one stays. Client ids are random, so about half the
+  // time the newcomer's fresh defaults replaced the room's own. This test gives
+  // the newcomer the highest client id there is, so it is always that half.
+  test('a newcomer leaves the room\'s own default modules as the room has them', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      // The creator, alone, still gets the default rack, and not by waiting
+      // out the "nobody answered" fallback.
+      const { owner, url } = await shareFromScratch(browser);
+      peers.push(owner);
+      await owner.page.waitForFunction(() => {
+        const n = (window as unknown as { __patch?: { nodes: Record<string, { data?: { videoZonePlaced?: boolean } }> } }).__patch?.nodes;
+        return !!n?.['pinned-mixmstrs'] && !!n['workflow-recorderbox']
+          && n['workflow-synesthesia']?.data?.videoZonePlaced === true;
+      }, undefined, { timeout: SYNC_BUDGET_MS });
+      expect((await transport(owner)).askedEveryone).toBe(0);
+      // Its clock is the pinned one, not a second one dropped on the canvas.
+      expect(await owner.page.evaluate(() =>
+        Object.entries((window as unknown as { __patch: { nodes: Record<string, { type: string }> } }).__patch.nodes)
+          .filter(([, n]) => n.type === 'timelorde').map(([id]) => id))).toEqual(['pinned-timelorde']);
+
+      // The owner makes the defaults their own: turns the master down, moves
+      // SYNESTHESIA, deletes RECORDERBOX.
+      await owner.page.evaluate(() => {
+        const w = window as unknown as {
+          __patch: {
+            nodes: Record<string, RoomNode>;
+            edges: Record<string, { source: { nodeId: string }; target: { nodeId: string } }>;
+          };
+          __ydoc: { transact: (fn: () => void) => void };
+        };
+        w.__ydoc.transact(() => {
+          w.__patch.nodes['pinned-mixmstrs'].params.master_volume = 0.42;
+          const syn = w.__patch.nodes['workflow-synesthesia'];
+          syn.position = { x: syn.position.x + 4_320, y: syn.position.y };
+          for (const [id, e] of Object.entries(w.__patch.edges)) {
+            if (e.source.nodeId === 'workflow-recorderbox' || e.target.nodeId === 'workflow-recorderbox') delete w.__patch.edges[id];
+          }
+          delete w.__patch.nodes['workflow-recorderbox'];
+        });
+      });
+      await frames(owner, 3);
+      const ownersVersion = await roomView(owner);
+      expect(ownersVersion).toEqual({ masterVolume: 0.42, recorderbox: false, synesthesiaX: expect.any(Number) });
+
+      const guest = await open(browser, url, { clientId: HIGHEST_CLIENT_ID });
+      peers.push(guest);
+      await expect(badge(guest)).toHaveAttribute('data-role', 'collaborator', { timeout: SYNC_BUDGET_MS });
+      expect(await guest.page.evaluate(() => (window as unknown as { __ydoc: { clientID: number } }).__ydoc.clientID))
+        .toBe(HIGHEST_CLIENT_ID);
+
+      // Done joining: the guest holds the rack, the owner has the guest's
+      // answer to its question (everything the guest had written by then),
+      // and both pages have drawn since, so their seeding passes have run.
+      await expect.poll(async () => (await transport(guest)).holdsRack, POLL).toBe(true);
+      const guestPeerId = await guest.page.evaluate(() =>
+        (window as unknown as { __provider: { localPeerId: string } }).__provider.localPeerId);
+      await expect.poll(async () => (await transport(owner)).links.find((l) => l.id === guestPeerId)?.synced ?? false, POLL)
+        .toBe(true);
+      await frames(guest, 3);
+      await frames(owner, 3);
+
+      // The room still has the owner's version, on both pages. (Soft, so a
+      // failure reports every one of these, not only the first.)
+      expect.soft(await roomView(owner), 'the owner\'s page').toEqual(ownersVersion);
+      expect.soft(await roomView(guest), 'the guest\'s page').toEqual(ownersVersion);
+
+      // And directly. The guest wrote nothing until it held the rack (null:
+      // it never wrote at all; the client id above shows the watch was on).
+      // What it may write after, its own display list under 'settings', is
+      // its own to write. Nothing it wrote reached the modules or the cables.
+      const firstWrite = await guest.page.evaluate(() =>
+        (window as unknown as { __firstOwnWrite: { holdsRack: boolean } | null }).__firstOwnWrite);
+      expect.soft(firstWrite?.holdsRack ?? true, 'the guest wrote into the room before it held the rack').toBe(true);
+      for (const p of [owner, guest]) {
+        const roots = await rootsWrittenBy(p, HIGHEST_CLIENT_ID);
+        expect.soft(roots.filter((r) => r === 'nodes' || r === 'edges'), `guest items in modules or cables, on the ${p === owner ? 'owner' : 'guest'}'s copy`).toEqual([]);
+      }
     } finally {
       await closeAll(peers);
     }
