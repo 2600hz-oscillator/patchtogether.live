@@ -174,7 +174,6 @@ packages/web/src/lib/audio/     audio engine + module registry + AudioModuleDefs
 packages/web/src/lib/video/     video engine + module registry + VideoModuleDefs
 packages/dsp        Faust .dsp + TS AudioWorklets → built to packages/dsp/dist
 packages/signal     WebRTC rendezvous Worker: seats + sealed handshakes (ADR-021)
-packages/server     VESTIGIAL — the retired Hocuspocus relay (not deployed)
 db/                 Neon Postgres schema (apply in order)
 art/                Audio Regression Tests (offline render → FFT/PCM assertions)
 e2e/                Playwright end-to-end tests (full app, real Web Audio + WebGL2)

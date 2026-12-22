@@ -148,6 +148,13 @@ machinery. Removed because they could only fail: the relay deploy jobs, the
 relay handshake smoke, the database-reachability smoke, the `/r/[id]` server
 load.
 
+Update 2026-12-21: `packages/server`, its Dockerfile, the `fly.*.toml` files,
+`scripts/sync-secrets.sh` and the relay handshake smoke script were deleted
+from the tree. This was a recommendation made during the dependency-upgrade
+wave (the relay's leftovers held `@hocuspocus/server` and `@clerk/backend`
+behind latest); the owner approved that upgrade list as a whole ("i want all of
+them, sequenced sanely"). The Clerk routes went earlier, in v1.5.2.
+
 ## Verification
 
 - `packages/signal/src/room.test.ts` — seat arithmetic.

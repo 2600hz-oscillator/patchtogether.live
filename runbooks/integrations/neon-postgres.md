@@ -5,7 +5,8 @@
 > The saved-rackspace code that is left (`packages/web/src/lib/server/`, the
 > test-only seeding route, `db/schema/`) is not used by the live site;
 > `/api/health?deep=1` still probes the database if `DATABASE_URL` is set. The
-> rest of this page is history.
+> relay side (`packages/server`) and `task sync-secrets` were deleted on
+> 2026-12-21. The rest of this page is history.
 
 **What it is:** Neon is serverless Postgres. **Dashboard:** <https://console.neon.tech>.
 

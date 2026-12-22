@@ -1,5 +1,11 @@
 # patchtogether.live persistence
 
+> **Retired 2026-12-18 (ADR-021).** Racks are no longer saved on a server. The
+> relay half described below (`@patchtogether.live/server`, `packages/server`)
+> was deleted on 2026-12-21. The web half (`packages/web/src/lib/server/`) and
+> `db/schema/` are still in the tree; CI applies the schema for the web's DB
+> tests. The rest of this page is history.
+
 Stage B1+ stores rackspaces and Yjs document snapshots in **Neon Postgres**, accessed by:
 
 - **SvelteKit web** (`@patchtogether.live/web`) on Cloudflare Workers — `@neondatabase/serverless`'s **HTTP** `neon` template tag (Workers can't drive raw `pg` sockets or the package's own WebSocket Pool — see the why-not section).
