@@ -25,6 +25,9 @@
 // RENDER LEASES. A screen holds a render lease on its source for as long as it
 // is assigned, so the source keeps drawing when its tile is off-screen or
 // collapsed — the same reason a projector holds one (node-present-registry).
+// Unlike a projector's, it is a cap-keeping lease (MASCHINE_PUMP_LEASE): a
+// projector shows every frame, this pump samples at most 15 a second, so it
+// must not take the whole engine off its frame cap.
 
 import {
   MASCHINE_SEQ_MOD,
@@ -47,8 +50,16 @@ export interface MaschinePumpEngine {
   blitOutputToDrawingBuffer(nodeId: string): void;
   /** Null when the node has no output picture (a sink, or not in the engine). */
   outputTexture(nodeId: string): unknown;
-  acquireRenderLease(nodeId: string): () => void;
+  /** `opts` is the engine's RenderLeaseOptions (structurally, so this pure
+   *  module needs no engine import). */
+  acquireRenderLease(nodeId: string, opts?: { keepFrameCap?: boolean }): () => void;
 }
+
+/** The lease each screen holds on its module: it keeps the module rendering
+ *  while its tile is off screen, but leaves the engine on its frame cap. An
+ *  ordinary lease would make the whole engine render every display frame for
+ *  a picture this pump samples at most MASCHINE_VIDEO.maxFps times a second. */
+export const MASCHINE_PUMP_LEASE = { keepFrameCap: true } as const;
 
 /** Where the picture goes inside the 480×272 frame. */
 export interface MaschineFitRect {
@@ -261,7 +272,7 @@ export class MaschineScreenPump<C = unknown> {
     this.releaseLease(s);
     if (!s.source) return;
     try {
-      s.release = engine.acquireRenderLease(s.source);
+      s.release = engine.acquireRenderLease(s.source, MASCHINE_PUMP_LEASE);
       s.leased = s.source;
     } catch {
       s.release = null;
