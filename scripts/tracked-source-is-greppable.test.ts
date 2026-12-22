@@ -74,6 +74,7 @@ const BINARY_EXTENSIONS: { ext: string; why: string }[] = [
   { ext: '.woff2', why: 'compressed webfont binaries' },
   { ext: '.zip', why: 'archive fixture for the cold-load perf e2e' },
   { ext: '.syx', why: 'MIDI System Exclusive dump — DX7 patch bank fixture' },
+  { ext: '.jpg', why: 'raster images — the TOYBOX picture surfaces (packages/web/static/toybox/pictures/)' },
 ];
 
 /** grep's ACTUAL binary rule, and the whole subject of this gate: a NUL byte,
