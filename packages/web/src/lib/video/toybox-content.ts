@@ -501,9 +501,10 @@ export interface ToyboxObjMaterial {
   /** OPTIONAL picture surface: the id of a CC0 photo texture
    *  (toybox-pictures.ts TOYBOX_PICTURES) wrapped round the mesh by triplanar
    *  mapping and lit by the matcap look. Chosen from the PICTURES group of the
-   *  SURFACE select, which sets surfaceSource to -1 at the same time; a layer
-   *  surface (surfaceSource set) wins if both are present. undefined or an
-   *  unknown id = no picture. */
+   *  SURFACE select, which sets surfaceSource to -1 at the same time. If
+   *  hand-edited data carries both, a layer surface that is drawing this frame
+   *  wins; one the engine cannot use (a cycle, an unwired LAYER INPUT) leaves
+   *  the picture showing. undefined or an unknown id = no picture. */
   surfacePicture?: string;
   /** OPTIONAL blend amount (0..1) of the sampled surface texture over the
    *  matcap. undefined → 1 (full texture replace-over-matcap) when a valid
