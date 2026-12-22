@@ -33,7 +33,7 @@ name: CI
 # Job shape (as of 2026-08-17):
 #
 #   typecheck       ~30 s  | independent setup
-#   unit            ~90 s  | independent setup (server + web vitest)
+#   unit            ~90 s  | independent setup (dsp + signal + web vitest)
 #   dsp-build       ~1-2 min | compiles Faust worklets ONCE → dsp-dist artifact
 #                            | (cache hit ~10 s); art/build/e2e/collab/
 #                            | vrt-strict-shard `needs:` it + restore
@@ -171,7 +171,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Install + run actionlint (pinned)
         run: |
           VER=1.7.12
@@ -216,13 +216,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Flox
         uses: flox/install-flox-action@v2
 
       - name: Cache npm
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.npm
           key: ${{ runner.os }}-deps-${{ hashFiles('package-lock.json') }}
@@ -240,7 +240,7 @@ jobs:
       # partial hit would restore a tree that does not match package-lock.json.
       # A lockfile change must be a clean miss and a full install.
       - name: Cache node_modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             node_modules
@@ -264,13 +264,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Flox
         uses: flox/install-flox-action@v2
 
       - name: Cache npm + Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -280,7 +280,7 @@ jobs:
             ${{ runner.os }}-deps-
 
       - name: Cache .svelte-kit
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: packages/web/.svelte-kit
           key: ${{ runner.os }}-svelte-kit-${{ hashFiles('packages/web/svelte.config.js', 'packages/web/src/routes/**', 'packages/web/package.json') }}
@@ -296,7 +296,7 @@ jobs:
       # partial hit would restore a tree that does not match package-lock.json.
       # A lockfile change must be a clean miss and a full install.
       - name: Cache node_modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             node_modules
@@ -310,9 +310,9 @@ jobs:
         run: flox activate -- task typecheck
 
   # -----------------------------------------------------------------------
-  # unit — `task test` (server + web vitest). ~45 s of work; ~120 s with
-  # setup. Most server tests use an in-memory Hocuspocus harness and don't
-  # need a DB, BUT the joinRackspace capacity-race test
+  # unit — `task test` (dsp + signal + web vitest, plus the scripts lane).
+  # ~45 s of work; ~120 s with setup. Most tests don't need a DB, BUT the
+  # joinRackspace capacity-race test
   # (packages/web/src/lib/server/rackspaces-capacity.test.ts) speaks REAL
   # Postgres via a pg-pool shim to prove pg_advisory_xact_lock actually
   # holds. Per memory `feedback_collab_tests_vacuous_without_db` that test
@@ -352,7 +352,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # ── POSTGRES IS A STEP, NOT A `services:` BLOCK (#1828) ───────────────
       #
@@ -397,7 +397,7 @@ jobs:
         uses: flox/install-flox-action@v2
 
       - name: Cache npm + Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -407,7 +407,7 @@ jobs:
             ${{ runner.os }}-deps-
 
       - name: Cache .svelte-kit
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: packages/web/.svelte-kit
           key: ${{ runner.os }}-svelte-kit-${{ hashFiles('packages/web/svelte.config.js', 'packages/web/src/routes/**', 'packages/web/package.json') }}
@@ -423,7 +423,7 @@ jobs:
       # partial hit would restore a tree that does not match package-lock.json.
       # A lockfile change must be a clean miss and a full install.
       - name: Cache node_modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             node_modules
@@ -439,7 +439,7 @@ jobs:
       - name: Apply DB schema (for capacity-race test)
         run: flox activate -- scripts/apply-db-schema.sh "$PG_TEST_URL"
 
-      - name: Run unit tests (server + web)
+      - name: Run unit tests (dsp + signal + web + scripts)
         run: flox activate -- task test
 
   # -----------------------------------------------------------------------
@@ -464,7 +464,7 @@ jobs:
       # giving the test the real float32 buffers (not the ~130-byte pointer
       # files, which fail with "not a multiple of 4 — truncated or corrupt").
       - name: Checkout (LFS objects restored from cache below)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           lfs: false
 
@@ -472,7 +472,7 @@ jobs:
         uses: flox/install-flox-action@v2
 
       - name: Cache npm + Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -487,7 +487,7 @@ jobs:
       # downloads nothing; a MISS fetches only the changed objects, then this
       # cache repopulates for the next run.
       - name: Cache git-LFS objects (ART baselines)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .git/lfs
           key: ${{ runner.os }}-lfs-art-${{ hashFiles('art/baselines/**/*.f32', 'art/baselines/**/*.wav') }}
@@ -500,7 +500,7 @@ jobs:
       # Restore the worklet dist built once by dsp-build, BEFORE `task art`
       # (whose dsp:build dep then no-ops via the .dsp-srchash status guard).
       - name: Download DSP dist artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsp-dist
           path: packages/dsp/dist
@@ -516,7 +516,7 @@ jobs:
       # partial hit would restore a tree that does not match package-lock.json.
       # A lockfile change must be a clean miss and a full install.
       - name: Cache node_modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             node_modules
@@ -541,7 +541,7 @@ jobs:
       # Cost: ~20-30 s (setup-python is a cached tool; the regen itself is 0.2 s).
       # ---------------------------------------------------------------------
       - name: Set up Python (ART fingerprint drift gate)
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -589,13 +589,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Flox
         uses: flox/install-flox-action@v2
 
       - name: Cache npm + Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -605,7 +605,7 @@ jobs:
             ${{ runner.os }}-deps-
 
       - name: Cache .svelte-kit
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: packages/web/.svelte-kit
           key: ${{ runner.os }}-svelte-kit-${{ hashFiles('packages/web/svelte.config.js', 'packages/web/src/routes/**', 'packages/web/package.json') }}
@@ -617,7 +617,7 @@ jobs:
       # the Clerk #464 RCA). The dsp dist is the same artifact the prod compile
       # would produce, and `vite build` still bundles it.
       - name: Download DSP dist artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsp-dist
           path: packages/dsp/dist
@@ -633,7 +633,7 @@ jobs:
       # partial hit would restore a tree that does not match package-lock.json.
       # A lockfile change must be a clean miss and a full install.
       - name: Cache node_modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             node_modules
@@ -729,13 +729,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Flox
         uses: flox/install-flox-action@v2
 
       - name: Cache npm + Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -749,7 +749,7 @@ jobs:
       # below skips the Faust compile; a MISS recompiles + repopulates.
       - name: Cache DSP dist
         id: cache-dsp-dist
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: packages/dsp/dist
           key: ${{ runner.os }}-dsp-dist-${{ hashFiles('packages/dsp/src/**', 'packages/dsp/scripts/**', 'packages/dsp/package.json', '.flox/env/manifest.toml') }}
@@ -765,7 +765,7 @@ jobs:
       # partial hit would restore a tree that does not match package-lock.json.
       # A lockfile change must be a clean miss and a full install.
       - name: Cache node_modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             node_modules
@@ -784,7 +784,7 @@ jobs:
 
       # Publish the dist for every downstream job to download via needs:.
       - name: Upload DSP dist artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dsp-dist
           path: packages/dsp/dist
@@ -877,7 +877,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # lfs:false ON PURPOSE. build-web bakes ONLY the ~8 blood/** game
           # assets; the other ~470 LFS objects are VRT/ART TEST fixtures the
@@ -911,7 +911,7 @@ jobs:
         uses: flox/install-flox-action@v2
 
       - name: Cache npm + Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -921,7 +921,7 @@ jobs:
             ${{ runner.os }}-deps-
 
       - name: Cache .svelte-kit
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: packages/web/.svelte-kit
           key: ${{ runner.os }}-svelte-kit-${{ hashFiles('packages/web/svelte.config.js', 'packages/web/src/routes/**', 'packages/web/package.json') }}
@@ -937,7 +937,7 @@ jobs:
       # wrong. `cache/restore` (read-only) so this job never races dsp-build's
       # save. See the job header for the full argument.
       - name: Restore DSP dist from cache (same key as dsp-build)
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: packages/dsp/dist
           key: ${{ runner.os }}-dsp-dist-${{ hashFiles('packages/dsp/src/**', 'packages/dsp/scripts/**', 'packages/dsp/package.json', '.flox/env/manifest.toml') }}
@@ -953,7 +953,7 @@ jobs:
       # partial hit would restore a tree that does not match package-lock.json.
       # A lockfile change must be a clean miss and a full install.
       - name: Cache node_modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             node_modules
@@ -1006,7 +1006,7 @@ jobs:
       # cloudflare adapter leaves empty for the preview path. Upload that tree;
       # the static DOOM/skifree assets are inside output/client/.
       - name: Upload web preview bundle artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: web-preview-dist
           path: packages/web/.svelte-kit/output
@@ -1101,7 +1101,7 @@ jobs:
       # wavetables under static/wavetables/ are ordinary blobs (not LFS). So
       # skip the LFS payload entirely.
       - name: Checkout (no LFS — functional e2e serves the prebuilt bundle)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           lfs: false
 
@@ -1118,7 +1118,7 @@ jobs:
         uses: flox/install-flox-action@v2
 
       - name: Cache npm + Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -1145,7 +1145,7 @@ jobs:
       # partial hit would restore a tree that does not match package-lock.json.
       # A lockfile change must be a clean miss and a full install.
       - name: Cache node_modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             node_modules
@@ -1162,7 +1162,7 @@ jobs:
       # harness still references it for a few specs, so keep it on disk. Cheap
       # download; no per-shard Faust compile.
       - name: Download DSP dist artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsp-dist
           path: packages/dsp/dist
@@ -1174,7 +1174,7 @@ jobs:
       # static assets (vite build copied static/ into output/client/), so this
       # shard no longer builds WASM or fetches the WAD.
       - name: Download web preview bundle artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: web-preview-dist
           path: packages/web/.svelte-kit/output
@@ -1330,7 +1330,7 @@ jobs:
 
       - name: Upload blob report (shard ${{ matrix.shard }})
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: blob-report-${{ matrix.shard }}
           # Default blob-report location is the workspace root for the
@@ -1422,7 +1422,7 @@ jobs:
       # inspectable without replaying the blob locally (#1502).
       - name: Upload report-audit artifact (shard ${{ matrix.shard }})
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-report-audit-${{ matrix.shard }}
           path: e2e-report-audit-${{ matrix.shard }}.json
@@ -1431,7 +1431,7 @@ jobs:
 
       - name: Upload Playwright test-results on failure (shard ${{ matrix.shard }})
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-test-results-shard-${{ matrix.shard }}
           path: e2e/test-results
@@ -1507,7 +1507,7 @@ jobs:
       # LFS payload — this is the multi-context functional lane, not a
       # baseline consumer.
       - name: Checkout (no LFS — @collab serves the prebuilt bundle)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           lfs: false
 
@@ -1524,7 +1524,7 @@ jobs:
         uses: flox/install-flox-action@v2
 
       - name: Cache npm + Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -1534,7 +1534,7 @@ jobs:
             ${{ runner.os }}-deps-
 
       - name: Cache .svelte-kit
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: packages/web/.svelte-kit
           key: ${{ runner.os }}-svelte-kit-${{ hashFiles('packages/web/svelte.config.js', 'packages/web/src/routes/**', 'packages/web/package.json') }}
@@ -1550,7 +1550,7 @@ jobs:
       # partial hit would restore a tree that does not match package-lock.json.
       # A lockfile change must be a clean miss and a full install.
       - name: Cache node_modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             node_modules
@@ -1563,7 +1563,7 @@ jobs:
       # Restore the worklet dist built once by dsp-build — needed at runtime
       # alongside the downloaded preview bundle, exactly like the e2e shards.
       - name: Download DSP dist artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsp-dist
           path: packages/dsp/dist
@@ -1603,7 +1603,7 @@ jobs:
       # them from here; the cache-gated DOOM/WAD steps above remain for the C-side
       # lockstep-barrier oracle, which builds + runs DOOM independently.
       - name: Download web preview bundle artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: web-preview-dist
           path: packages/web/.svelte-kit/output
@@ -1693,7 +1693,7 @@ jobs:
       # matches the e2e shards' blobs.
       - name: Upload Playwright HTML report (@collab)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: collab-playwright-report
           # `playwright test --reporter=html` writes to playwright-report/ in
@@ -1706,7 +1706,7 @@ jobs:
 
       - name: Upload Playwright test-results on failure (@collab)
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-test-results-collab
           path: e2e/test-results
@@ -1753,7 +1753,7 @@ jobs:
 
     steps:
       - name: Checkout (no LFS — serves the prebuilt bundle)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           lfs: false
 
@@ -1770,7 +1770,7 @@ jobs:
         uses: flox/install-flox-action@v2
 
       - name: Cache npm + Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -1790,7 +1790,7 @@ jobs:
       # partial hit would restore a tree that does not match package-lock.json.
       # A lockfile change must be a clean miss and a full install.
       - name: Cache node_modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             node_modules
@@ -1801,13 +1801,13 @@ jobs:
         run: flox activate -- task setup
 
       - name: Download DSP dist artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsp-dist
           path: packages/dsp/dist
 
       - name: Download web preview bundle artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: web-preview-dist
           path: packages/web/.svelte-kit/output
@@ -1888,7 +1888,7 @@ jobs:
 
       - name: Upload Playwright test-results on failure (webgl-smoke)
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-test-results-webgl-smoke
           path: e2e/test-results
@@ -1940,7 +1940,7 @@ jobs:
     # aggregator `if`). No `continue-on-error`. See webgl-attestation-semaphore.md.
     steps:
       - name: Checkout (no LFS — only needs source + ci-webgl-attest/)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           lfs: false
 
@@ -1972,7 +1972,7 @@ jobs:
       # running jobs share: those also cache ~/.cache/ms-playwright (~1 GB of
       # browser binaries), and these three jobs never launch a browser.
       - name: Cache npm (attest jobs never launch a browser — no ms-playwright)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.npm
           key: ${{ runner.os }}-npm-attest-${{ hashFiles('package-lock.json') }}
@@ -1990,7 +1990,7 @@ jobs:
       # partial hit would restore a tree that does not match package-lock.json.
       # A lockfile change must be a clean miss and a full install.
       - name: Cache node_modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             node_modules
@@ -2058,7 +2058,7 @@ jobs:
       BEHAVIORAL_AUDIO_CAPTURES: '9'
     steps:
       - name: Checkout (no LFS — serves the prebuilt bundle)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           lfs: false
       # Postgres as a STEP, not a `services:` block (#1828). A service
@@ -2073,7 +2073,7 @@ jobs:
       - name: Install Flox
         uses: flox/install-flox-action@v2
       - name: Cache npm + Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -2082,7 +2082,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-deps-
       - name: Cache .svelte-kit
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: packages/web/.svelte-kit
           key: ${{ runner.os }}-svelte-kit-${{ hashFiles('packages/web/svelte.config.js', 'packages/web/src/routes/**', 'packages/web/package.json') }}
@@ -2097,7 +2097,7 @@ jobs:
       # partial hit would restore a tree that does not match package-lock.json.
       # A lockfile change must be a clean miss and a full install.
       - name: Cache node_modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             node_modules
@@ -2107,12 +2107,12 @@ jobs:
       - name: Install workspace deps + Playwright Chromium
         run: flox activate -- task setup
       - name: Download DSP dist artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsp-dist
           path: packages/dsp/dist
       - name: Download web preview bundle artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: web-preview-dist
           path: packages/web/.svelte-kit/output
@@ -2458,13 +2458,13 @@ jobs:
 
     steps:
       - name: Checkout (LFS objects fetched below)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           lfs: false
 
       - name: Cache git-LFS objects (VRT baselines)
         id: lfs-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .git/lfs
           key: ${{ runner.os }}-lfs-vrt-${{ hashFiles('e2e/vrt/__screenshots__/**/*.png') }}
@@ -2608,7 +2608,7 @@ jobs:
       # bandwidth cut. The strict subset still needs the real PNG bytes for its
       # faceplate comparisons.
       - name: Checkout (LFS objects restored from cache below)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           lfs: false
 
@@ -2616,7 +2616,7 @@ jobs:
         uses: flox/install-flox-action@v2
 
       - name: Cache npm + Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -2626,7 +2626,7 @@ jobs:
             ${{ runner.os }}-deps-
 
       - name: Cache .svelte-kit
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: packages/web/.svelte-kit
           key: ${{ runner.os }}-svelte-kit-${{ hashFiles('packages/web/svelte.config.js', 'packages/web/src/routes/**', 'packages/web/package.json') }}
@@ -2638,7 +2638,7 @@ jobs:
       # today, so the sharing is now only across THIS job's 4 shards — still the
       # point of the cache (one LFS fetch, four consumers), just narrower.
       - name: Cache git-LFS objects (VRT baselines)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .git/lfs
           key: ${{ runner.os }}-lfs-vrt-${{ hashFiles('e2e/vrt/__screenshots__/**/*.png') }}
@@ -2666,7 +2666,7 @@ jobs:
       # partial hit would restore a tree that does not match package-lock.json.
       # A lockfile change must be a clean miss and a full install.
       - name: Cache node_modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             node_modules
@@ -2680,7 +2680,7 @@ jobs:
       # vrt:strict` (whose dsp:build dep then no-ops via the .dsp-srchash
       # status guard).
       - name: Download DSP dist artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsp-dist
           path: packages/dsp/dist
@@ -2812,7 +2812,7 @@ jobs:
       # run is one nobody refreshes.
       - name: Upload harvested per-test timings (shard ${{ matrix.shard }})
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vrt-strict-timings-${{ matrix.shard }}
           path: vrt-strict-timings-shard-${{ matrix.shard }}.json
@@ -2820,7 +2820,7 @@ jobs:
 
       - name: Upload Playwright VRT-strict test-results (actual + diff PNGs)
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vrt-strict-test-results-${{ matrix.shard }}
           path: e2e/vrt/test-results
@@ -2828,7 +2828,7 @@ jobs:
 
       - name: Upload Playwright VRT-strict report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vrt-strict-playwright-report-${{ matrix.shard }}
           path: e2e/vrt/report
@@ -2872,7 +2872,7 @@ jobs:
 
       - name: Upload accept-candidates manifest (shard ${{ matrix.shard }})
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vrt-accept-candidates-${{ matrix.shard }}
           path: vrt-accept-candidates-${{ matrix.shard }}.json
@@ -2945,12 +2945,16 @@ jobs:
       pull-requests: write   # upsert the gallery-link comment
     steps:
       - name: Checkout (scripts + root deps only — the OLD side comes from the artifacts)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
+          # setup-node v5 and later turn npm caching on by themselves once
+          # package.json has a `packageManager` field. v4 never cached here,
+          # and this job holds a deploy token, so keep caching off.
+          package-manager-cache: false
 
       # sharp + pixelmatch at the root, same as vrt-changeset-gallery.yml —
       # no workspace build, no browser, no flox needed for a pure-node job.
@@ -2958,13 +2962,13 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Download this run's accept candidates
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: vrt-accept-candidates-*
           path: vrt-accept-dl/candidates
 
       - name: Download this run's strict test-results (actual + expected PNGs)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: vrt-strict-test-results-*
           path: vrt-accept-dl/results
@@ -2997,7 +3001,7 @@ jobs:
       - name: Deploy gallery to Cloudflare Pages
         id: deploy
         if: steps.build.outputs.count != '0'
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -3023,7 +3027,7 @@ jobs:
       # reviews committed baseline changes, this one reviews a red run.
       - name: Upsert PR comment with accept-gallery link
         if: steps.build.outputs.count != '0'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           GALLERY_URL: ${{ steps.url.outputs.url }}
           COUNT: ${{ steps.build.outputs.count }}

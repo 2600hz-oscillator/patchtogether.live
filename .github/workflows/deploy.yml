@@ -11,7 +11,7 @@ name: Deploy
 #
 # Why this shape?
 # - PR previews keep the existing per-PR isolated URL on the autotest project
-#   so test Clerk env + Hocuspocus stub still work for review.
+#   so a reviewer gets the same gated, autotest-shaped site.
 # - Every merge to main fans out to autotest + dev so both stay in sync with
 #   what's about to ship — these are the dog-food / agent-testing surfaces.
 # - Prod is gated by an explicit version bump (PR that bumps `package.json:.version`)
@@ -25,7 +25,8 @@ name: Deploy
 #
 # The Hocuspocus relay on Fly was retired 2026-12-18 with login (owner
 # direction: anonymous shared racks over WebRTC). Its deploy jobs are gone
-# from this file; packages/server and the fly.*.toml files are vestigial.
+# from this file, and its code (packages/server) and Fly configs
+# (fly.*.toml) were deleted from the repo on 2026-12-21.
 #
 # Required GitHub secrets:
 #   CLOUDFLARE_API_TOKEN  — Pages: Edit AND Workers Scripts: Edit (the Worker
@@ -45,12 +46,12 @@ name: Deploy
 # ⚠️  PER-PROJECT CF PAGES ENV VARS MUST BE `secret_text`, NOT `plain_text`.
 # `wrangler pages deploy` (every deploy step below) CLEARS plain-text project
 # env vars on each deploy; `secret_text` vars persist. This applies to ALL
-# per-project vars — BETA_GATE_PASS, DATABASE_URL, the Clerk keys, INVITE_SECRET,
+# per-project vars — BETA_GATE_PASS, DATABASE_URL, INVITE_SECRET,
 # PUBLIC_SENTRY_DSN, etc. A plain_text BETA_GATE_PASS once got wiped by a prod
 # deploy → the runtime beta gate turned itself off → prod served HTTP 200 with
 # NO auth (silently open). Set every var via Dashboard → project → Settings →
 # Variables and Secrets → "Encrypt" (or `wrangler pages secret put`, which is
-# always secret_text; see scripts/sync-secrets.sh). The "Verify beta gate is up"
+# always secret_text). The "Verify beta gate is up"
 # step after each gated deploy below asserts HTTP 401 at `/` and FAILS the deploy
 # if the gate is down — a safety net for exactly this class of regression.
 #
@@ -110,7 +111,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check CI run for ${{ github.sha }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -138,7 +139,7 @@ jobs:
       bumped: ${{ steps.diff.outputs.bumped }}
       version: ${{ steps.diff.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - id: diff
@@ -184,10 +185,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { lfs: true }
       - uses: flox/install-flox-action@v2
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.npm
           key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json') }}
@@ -255,7 +256,7 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_RELEASE: ${{ steps.appver.outputs.v }}
         run: flox activate -- bash scripts/sentry-release.sh
-      - uses: cloudflare/wrangler-action@v3
+      - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -289,10 +290,10 @@ jobs:
       pull-requests: write
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { lfs: true }
       - uses: flox/install-flox-action@v2
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.npm
           key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json') }}
@@ -362,7 +363,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PREVIEW_BETA_GATE_PASS: ${{ secrets.PREVIEW_BETA_GATE_PASS }}
         run: flox activate -- bash scripts/cf-set-preview-beta-gate.sh
-      - uses: cloudflare/wrangler-action@v3
+      - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -399,7 +400,7 @@ jobs:
       # No LFS / no build — just the cleanup script (curl + jq, both present on
       # GitHub-hosted runners). flox keeps it in lockstep with the repo standard
       # and guarantees the toolchain; the script is tolerant if anything's absent.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: flox/install-flox-action@v2
       - name: Delete preview deployments for pr-${{ github.event.pull_request.number }}
         continue-on-error: true
@@ -426,10 +427,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { lfs: true }
       - uses: flox/install-flox-action@v2
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.npm
           key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json') }}
@@ -487,7 +488,7 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_RELEASE: ${{ steps.appver.outputs.v }}
         run: flox activate -- bash scripts/sentry-release.sh
-      - uses: cloudflare/wrangler-action@v3
+      - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -513,10 +514,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { lfs: true }
       - uses: flox/install-flox-action@v2
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.npm
           key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json') }}
@@ -573,7 +574,7 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_RELEASE: ${{ steps.appver.outputs.v }}
         run: flox activate -- bash scripts/sentry-release.sh
-      - uses: cloudflare/wrangler-action@v3
+      - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -608,9 +609,9 @@ jobs:
       BETA_GATE_USER: beta
       BETA_GATE_PASS: ${{ secrets.AUTOTEST_BETA_GATE_PASS }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: flox/install-flox-action@v2
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -628,7 +629,7 @@ jobs:
       - run: flox activate -- task test:emit-manifest
       - run: flox activate -- task ci:smoke:live
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: live-smoke-report
           path: e2e/playwright-report

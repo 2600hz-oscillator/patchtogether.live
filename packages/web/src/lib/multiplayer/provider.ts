@@ -3,7 +3,8 @@
 // Since 2026-12-18 this is WebRTC (rtc-provider.ts): peers hold the document
 // between them and a small rendezvous service (packages/signal) introduces
 // them. There is no login and no relay. The Hocuspocus relay client this file
-// used to construct is gone from the web bundle; packages/server is vestigial.
+// used to construct is gone from the web bundle, and packages/server was
+// deleted on 2026-12-21.
 //
 // Connection lifecycle: the caller (`/r/[id]/+page.svelte`, or the e2e hook in
 // +layout.svelte) attaches on mount and calls `provider.destroy()` on unmount.

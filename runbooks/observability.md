@@ -1,7 +1,10 @@
 # Observability
 
-The relay exposes two HTTP endpoints, runs a memory alarm, and is backstopped by a
-GitHub Actions cron probe. Optional BetterStack adds faster paging on top.
+The live tiers are the web app on Cloudflare Pages and the rendezvous Worker
+(`packages/signal`) on Cloudflare Workers. The web app's `/api/health` reports
+on both. The Hocuspocus relay this page used to centre on was retired on
+2026-12-18 (ADR-021) and its code (`packages/server`) deleted on 2026-12-21; the
+relay endpoints, memory alarm and error guards it described went with it.
 
 ## Endpoints
 
@@ -17,63 +20,26 @@ curl https://dev.patchtogether.live/api/health
 
 Reports (shape; verify current fields in `packages/web/src/routes/api/health/+server.ts`):
 
-- `INVITE_SECRET` fingerprint (length + short SHA-256 prefix — used to confirm web
-  and relay share the same secret)
+- `deps.signal` — the web app's probe of its tier's rendezvous Worker
+- `INVITE_SECRET` fingerprint (length + short SHA-256 prefix). It was used to
+  confirm web and relay shared the same secret; with the relay gone nothing
+  compares it today.
 
-### Relay tier — `GET /health` and `GET /metrics`
+### Relay tier — retired
 
-Source: `packages/server/src/http-introspection.ts`.
-
-```sh
-curl https://patchtogether-server-dev.fly.dev/health    # {ok, boot_id, persist}
-curl https://patchtogether-server-dev.fly.dev/metrics   # JSON snapshot
-```
-
-`/health` returns `{ ok: true, boot_id, persist: 'postgres' | 'memory' }`.
-`persist: 'memory'` on a prod relay means it's serving a **non-persistent** rack —
-a misconfiguration to catch.
-
-`/metrics` returns a JSON snapshot including (verify exact fields in the source):
-
-| Field | Meaning |
-| --- | --- |
-| `ts` | timestamp |
-| `boot_id` | per-process id; flips on restart (observability keys on this) |
-| `rss_mb`, `heap_used_mb` | memory |
-| `conns`, `rooms` | live WebSocket connections / active rackspaces |
-| `persist_writes_per_min` | snapshot persistence rate |
-| `persist_mode` | `postgres` or `memory` |
-| `relay_uncaught_exceptions`, `relay_unhandled_rejections` | process error counters |
-
-## Memory alarm
-
-Every 30 s the relay checks RSS against two thresholds (defaults; tunable via Fly
-secrets without a redeploy):
-
-| Threshold | Default | Effect |
-| --- | --- | --- |
-| `RELAY_MEM_WARN_MB` | 384 | logs a `warn` line every 30 s |
-| `RELAY_MEM_CRIT_MB` | 480 | logs an `error` line; live-smoke opens a GH issue |
-
-```sh
-flox activate -- flyctl secrets set RELAY_MEM_WARN_MB=384 RELAY_MEM_CRIT_MB=480 -a patchtogether-server-dev
-```
-
-> The 256 MB Fly machines have 512 MB total, so these defaults leave a small
-> margin before the OOM-killer. If you scale to larger machines, **retune** the
-> thresholds or the warning becomes useless.
-
-Process error guards (`packages/server/src/relay-error-handlers.ts`) catch
-uncaught exceptions / unhandled rejections, emit a tagged log line
-(`event=relay_uncaught_exception boot_id=…`), bump a counter, and keep the process
-up. To find these in logs:
-
-```sh
-flox activate -- flyctl logs -a patchtogether-server-dev | grep -E 'relay_uncaught_exception|relay_unhandled_rejection'
-flox activate -- flyctl logs -a patchtogether-server-dev | grep '\[relay-alarm\]'
-```
+The relay's `/health` and `/metrics` endpoints, its RSS memory alarm
+(`RELAY_MEM_WARN_MB` / `RELAY_MEM_CRIT_MB`) and its process error guards lived
+in `packages/server`, which was deleted on 2026-12-21. There is no relay tier to
+probe.
 
 ## Live-smoke-alert workflow
+
+> **Disabled.** The workflow is `disabled_manually` in GitHub (last run
+> 2026-11-09). Its probe script still curls the retired relay (`[2/3]` `/health`
+> and `[3/3]` `/metrics`), so turning it back on as-is would open relay alerts
+> for a service that no longer exists. Remove those two probes from
+> `scripts/live-smoke-alert.sh`, and their ids from `KNOWN_CHECK_IDS` in
+> `scripts/alert-issues.mjs`, before re-enabling it.
 
 `.github/workflows/live-smoke-alert.yml` runs on a cron (~every 10 min) and probes
 the dev web `/api/health` + relay `/health` and `/metrics`. It keeps **exactly one
@@ -132,9 +98,11 @@ probe come from repo secrets (`DEV_BETA_GATE_PASS`, etc.) — see
 
 ## Deploy-time smoke
 
-After an autotest deploy, `deploy.yml`'s `smoke-live` job runs `@smoke`-tagged e2e
-+ `scripts/anon-handshake-smoke.mjs` against the live URL to catch
-`INVITE_SECRET` drift and broken auth immediately. See [deployment.md](deployment.md).
+After an autotest deploy, `deploy.yml`'s `smoke-live` job runs the `@smoke`-tagged
+e2e (`task ci:smoke:live`) against the live URL. (It used to run
+`scripts/anon-handshake-smoke.mjs` too, to catch `INVITE_SECRET` drift between
+web and relay; that script was deleted with the relay.) See
+[deployment.md](deployment.md).
 
 ## Chaos fuzzing
 
@@ -150,6 +118,12 @@ path for both dev and prod, on top of the GitHub Actions backstop. As of
 `/health`, relay `/metrics`, and a `/metrics` keyword monitor on
 `alert_state":"ok`) plus **2 heartbeats** (relay dev + relay prod, 60 s period /
 240 s grace). All were `up` at last check.
+
+> **Relay monitors are stale.** Six of those monitors and both heartbeats
+> watched the relay, which was retired on 2026-12-18. This repo cannot see
+> Better Stack, so whether they have been removed is not known from here; if
+> they still exist they watch a service that is gone. Removing them is a manual
+> step for the owner.
 
 Cadence is **180 s** for the six relay monitors and **1800 s** for the two
 `/api/health` monitors — the latter deliberately slow so the poll does not keep

@@ -23,10 +23,9 @@ compatibility_flags = ["nodejs_compat"]
 # BETA_GATE_PASS, DATABASE_URL (below), INVITE_SECRET,
 # PUBLIC_SENTRY_DSN, etc. — MUST be set as `secret_text` (the "Encrypt" toggle
 # in Dashboard → project → Settings → Variables and Secrets, or any
-# `wrangler pages secret put`, which is always secret_text — see
-# scripts/sync-secrets.sh). `wrangler pages deploy` (used by
-# .github/workflows/deploy.yml) silently CLEARS plain_text project vars on
-# every deploy, while secret_text vars persist. A plain_text BETA_GATE_PASS
+# `wrangler pages secret put`, which is always secret_text). `wrangler pages
+# deploy` (used by .github/workflows/deploy.yml) silently CLEARS plain_text
+# project vars on every deploy, while secret_text vars persist. A plain_text BETA_GATE_PASS
 # once got wiped by a prod deploy → the runtime beta gate (hooks.server.ts)
 # turned itself off → prod served HTTP 200 with NO auth (silently open).
 # deploy.yml now runs scripts/assert-beta-gate.sh after each gated deploy to

@@ -11,7 +11,7 @@ thanks to DSP-artifact deduplication.
 | **Deploy** | `deploy.yml` | push to main, PR, `workflow_dispatch` | Web (CF Pages) + rendezvous Worker; main deploys dev/autotest; a version bump or a manual dispatch ships prod (the only prod path today) |
 | **Daily prod** | `daily-prod-deploy.yml` | **disabled in GitHub** (was: nightly cron, `workflow_dispatch`) | was: deploy the latest fully-green main SHA to production. Ships nothing while disabled |
 | **VRT update** | `vrt-update.yml` | `workflow_dispatch` | author the single Linux VRT baseline set |
-| **Live smoke** | `live-smoke-alert.yml` | cron (~10 min), `workflow_dispatch` | probe dev web + relay; open GH issue on sustained unhealth |
+| **Live smoke** | `live-smoke-alert.yml` | **disabled in GitHub** (was: cron ~10 min, `workflow_dispatch`) | probe dev web + relay; open GH issue on sustained unhealth. Its relay probes target the retired relay; drop them before re-enabling |
 | **Flake check 3×** | `flake-check-3x.yml` | `workflow_dispatch` | run ONE test 3× with `retries=0` to prove stability |
 | **Behavioral flake purge** | `behavioral-flake-purge.yml` | push to `behavioral-purge/**`, dispatch | shard×pass matrix to find unstable behavioral tests |
 | **E2E flake purge** | `e2e-flake-purge.yml` | push to `e2e-purge/**`, dispatch | shard×pass matrix to find unstable e2e specs |

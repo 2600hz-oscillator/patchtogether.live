@@ -61,7 +61,17 @@ A Cloudflare Worker with one Durable Object per room. It does two things:
   creator plus three), everyone after that is an observer in a queue, and a
   freed seat goes to the head of the queue. The creator has no lasting
   privilege; their seat is an ordinary seat. The queue is bounded at twelve
-  (an engineering default to bound sockets per room, not an owner ruling).
+  (an engineering default, not an owner ruling). That bounds seats. It does
+  not by itself bound sockets: see Limits.
+- **Limits.** Added 2026-12-19 after a review found none beyond the seat
+  count (one room accepted 8,000 sockets that never said hello; one observer
+  pushed 38,300 messages a second at a collaborator). A room holds at most 24
+  sockets and accepts new ones at a bounded rate; a socket that has not said
+  hello within ten seconds is closed; a socket that sends a binary, oversize
+  or non-JSON frame, or sends faster than its allowance, is closed and its
+  seat freed. The numbers live in `packages/signal/src/limits.ts` and are
+  engineering defaults. They bound one room. They do not bound how many rooms
+  one client opens, which needs a limit by address in front of the Worker.
 - **Introductions.** It forwards WebRTC handshake messages between named peers.
 
 It never receives rack data. The handshakes it forwards are sealed (AES-GCM)
@@ -147,6 +157,13 @@ relay), `fly.*.toml`, Clerk sign-in/sign-up/dashboard routes and
 machinery. Removed because they could only fail: the relay deploy jobs, the
 relay handshake smoke, the database-reachability smoke, the `/r/[id]` server
 load.
+
+Update 2026-12-21: `packages/server`, its Dockerfile, the `fly.*.toml` files,
+`scripts/sync-secrets.sh` and the relay handshake smoke script were deleted
+from the tree. This was a recommendation made during the dependency-upgrade
+wave (the relay's leftovers held `@hocuspocus/server` and `@clerk/backend`
+behind latest); the owner approved that upgrade list as a whole ("i want all of
+them, sequenced sanely"). The Clerk routes went earlier, in v1.5.2.
 
 ## Verification
 

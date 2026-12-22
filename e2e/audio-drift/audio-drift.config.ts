@@ -51,12 +51,14 @@ export default defineConfig({
     },
   ],
 
-  // For local-target runs, boot the SvelteKit + Hocuspocus stack just like
-  // the main playwright.config.ts does. The audio-drift harness needs both
-  // to do its multi-context Yjs sync.
+  // For local-target runs, boot the SvelteKit app + the rendezvous Worker
+  // (packages/signal) just like the main playwright.config.ts does. The
+  // audio-drift harness needs both to do its multi-context Yjs sync: the two
+  // contexts find each other through the Worker and then sync over WebRTC.
+  // (This used to boot the Hocuspocus relay on :1235; the relay was retired
+  // 2026-12-18 and its package deleted.)
   //
-  // DATABASE_URL fallback: the Hocuspocus server's onLoadDocument throws if
-  // DATABASE_URL is unset (no graceful fresh-doc fallback). We default to the
+  // DATABASE_URL: passed to the web dev server only. We default to the
   // Flox-provided local Postgres on port 54320. Override via env to point at
   // a different DB.
   webServer: IS_LOCAL_TARGET
@@ -85,24 +87,16 @@ export default defineConfig({
           },
         },
         {
-          command: 'npm run dev -w packages/server',
+          // ws://localhost:1236 — the web app's default VITE_SIGNAL_URL.
+          command: 'npm run dev -w packages/signal',
           // Config file is at e2e/audio-drift/audio-drift.config.ts, so '../..'
           // resolves to the workspace root where npm workspaces are anchored.
           cwd: '../..',
-          port: 1235,
-          // Reuse if up: avoids needless restart between local runs. The
-          // task wrapper passes DATABASE_URL down to the started servers
-          // (see Taskfile.yml). If a previously-started server is missing
-          // DATABASE_URL, kill it manually and re-run.
+          url: 'http://127.0.0.1:1236/health',
           reuseExistingServer: !process.env.CI,
           stdout: 'pipe',
           stderr: 'pipe',
-          timeout: 60_000,
-          env: {
-            DATABASE_URL:
-              process.env.DATABASE_URL ??
-              'postgresql://postgres:dev@localhost:54320/patchtogether_dev',
-          },
+          timeout: 120_000,
         },
       ]
     : undefined,

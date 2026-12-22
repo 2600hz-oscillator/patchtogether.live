@@ -22,3 +22,14 @@ flox activate -- npm test -w packages/signal
 The Worker is exercised for real (over raw WebSockets, and by browsers doing
 WebRTC through it) in `e2e/tests/signal-room.spec.ts` and
 `e2e/tests/rack-share.spec.ts`.
+
+## Limits
+
+`src/limits.ts` holds what one client may make a room do: how many sockets a
+room holds, how fast it accepts new ones, how long a socket may stay silent
+before its hello, the largest frame, and each socket's message allowance. A
+client that breaks one is closed (codes 4002 to 4004). They are tested with
+plain sockets in `e2e/tests/signal-limits.spec.ts`, each beside a control that
+stayed inside the limit.
+
+They bound one room. Nothing here limits how many rooms one address opens.

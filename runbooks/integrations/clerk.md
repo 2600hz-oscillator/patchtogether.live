@@ -4,10 +4,11 @@
 > shared by link. The web app no longer has a Clerk handler, the `/dashboard`,
 > `/sign-in` and `/sign-up` pages, or the user-scoped API routes, and it reads
 > neither Clerk key. The `svelte-clerk` and `@clerk/testing` packages went with
-> the dependency update in #2457. What is left: the retired relay in
-> `packages/server` (which still lists `@clerk/backend`), and the Clerk keys still
-> set on the Cloudflare projects and in the Clerk dashboard. The rest of this page
-> is history.
+> the dependency update in #2457, and `@clerk/backend` went when the retired
+> relay (`packages/server`) was deleted on 2026-12-21. What is left: the Clerk
+> keys still set on the Cloudflare projects and in the Clerk dashboard. The rest
+> of this page is history, and the relay paths and `task sync-secrets` it names no
+> longer exist.
 
 **What it is:** Clerk provides authentication and identity (session JWTs).
 **Dashboard:** <https://dashboard.clerk.com>.
