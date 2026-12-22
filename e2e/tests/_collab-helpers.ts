@@ -21,9 +21,10 @@ import type { Browser, Page, BrowserContext } from '@playwright/test';
 // preview, two browser contexts all share 2–4 vCPU). A flat short budget
 // (4s/5s/8s) on the `expect.poll(...)` that waits for B to see A's change then
 // times out on a slow-but-correct sync → the whole spec eventually trips its
-// test timeout. The relay is already isolated PER CI JOB (Playwright boots its
-// own `npm run dev -w packages/server` on :1235 + a per-job Postgres service),
-// so there is no shared-relay contention to remove — the fix is to give every
+// test timeout. Each CI job already boots its OWN servers (today Playwright
+// starts the web server and the rendezvous Worker, `npm run dev -w
+// packages/signal`; the Hocuspocus relay it used to start here was deleted on
+// 2026-12-21), so there is no shared-server contention to remove — the fix is to give every
 // cross-context CONVERGENCE poll a generous, DETERMINISTIC budget so a correct
 // sync that arrives late still passes, while a genuinely-broken sync (never
 // converges) still fails at the budget.

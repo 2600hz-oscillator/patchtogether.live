@@ -1,5 +1,11 @@
 # Better Stack setup — decided stack
 
+> **Relay retired.** The Hocuspocus relay this plan monitors was retired on
+> 2026-12-18 (ADR-021) and its code (`packages/server`) deleted on 2026-12-21.
+> Its `/health`, `/metrics` and heartbeat steps below no longer have a target,
+> and the `flyctl` commands point at retired Fly apps. Only the web
+> `/api/health` monitors still watch something live.
+
 Status: **manual user step**. The code is the foundation (probes + `/metrics` +
 request-id access logs + env-gated Sentry + GH Actions backstop); the steps below
 wire the external services on top.
