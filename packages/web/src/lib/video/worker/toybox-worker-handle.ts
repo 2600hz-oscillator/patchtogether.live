@@ -58,6 +58,7 @@ import {
 } from '$lib/video/toybox-content';
 import { buildProjectorViewProj, projectorFromMaterial } from '$lib/video/toybox-projective';
 import { MATCAP_GLSL } from '$lib/video/toybox-matcap';
+import { PICTURE_GLSL, createPictureTextures, getPicture } from '$lib/video/toybox-pictures';
 import {
   ensureCustomShaderMeta,
   resolveLayerContent,
@@ -127,12 +128,18 @@ out vec3 vNormal;
 out vec2 vUv;
 out vec3 vWorldPos;
 out vec3 vObjPos;
+// >>> PICTURE (inserted; toybox-pictures.test.ts pins the text outside these markers)
+out vec3 vObjNormal;
+// <<< PICTURE
 void main() {
   vNormal = normalize(uNormalMat * aNormal);
   vUv = aUv;
   vec4 world = uModel * vec4(aPos, 1.0);
   vWorldPos = world.xyz;
   vObjPos = (aPos - uMeshCenter) * uMeshScale;
+  // >>> PICTURE
+  vObjNormal = aNormal;
+  // <<< PICTURE
   gl_Position = uMVP * vec4(aPos, 1.0);
 }`;
 
@@ -142,6 +149,11 @@ in vec3 vNormal;
 in vec2 vUv;
 in vec3 vWorldPos;
 in vec3 vObjPos;
+// >>> PICTURE (inserted; toybox-pictures.test.ts pins the text outside these markers)
+in vec3 vObjNormal;
+uniform int uUsePicture;
+uniform float uPictureTile;
+// <<< PICTURE
 out vec4 outColor;
 uniform int uMatcap;
 uniform vec3 uTint;
@@ -152,6 +164,9 @@ uniform int uProjMode;
 uniform mat4 uProjVP;
 uniform vec3 uProjEye;
 ${MATCAP_GLSL}
+// >>> PICTURE
+${PICTURE_GLSL}
+// <<< PICTURE
 void main() {
   vec3 n = normalize(vNormal);
   vec2 muv = n.xy * 0.5 + 0.5;
@@ -177,6 +192,12 @@ void main() {
       outc = mix(mat, surf, mixAmt);
     }
   }
+  // >>> PICTURE
+  if (uUsePicture == 1) {
+    vec3 pic = pictureTriplanar(uSurface, vObjPos, vObjNormal, uPictureTile);
+    outc = mix(mat, pictureLit(pic, mat), clamp(uSurfaceMix, 0.0, 1.0));
+  }
+  // <<< PICTURE
   outColor = vec4(outc * uTint, 1.0);
 }`;
 
@@ -754,6 +775,11 @@ export function createToyboxWorkerHandle(
   const uProjMode = gl.getUniformLocation(objProgram, 'uProjMode');
   const uProjVP = gl.getUniformLocation(objProgram, 'uProjVP');
   const uProjEye = gl.getUniformLocation(objProgram, 'uProjEye');
+  const uUsePicture = gl.getUniformLocation(objProgram, 'uUsePicture');
+  const uPictureTile = gl.getUniformLocation(objProgram, 'uPictureTile');
+  // PICTURE surfaces: fetched in THIS realm the first time a layer draws one
+  // (fetch + createImageBitmap work in a worker), uploaded once per context.
+  const pictures = createPictureTextures(gl);
 
   const meshes = new Map<string, GpuMesh>();
   const inflightModel = new Set<string>();
@@ -1047,11 +1073,16 @@ export function createToyboxWorkerHandle(
     if (uMeshScale) g.uniform1f(uMeshScale, m.frameScale);
     if (uTint) g.uniform3f(uTint, mat.tintR, mat.tintG, mat.tintB);
     const useSurf = safeSource >= 0 && safeSource < LAYER_COUNT && safeSource !== i;
+    // PICTURE surface: only when no layer surface is in use; plain look until loaded.
+    const picture = useSurf ? undefined : getPicture(mat.surfacePicture);
+    const picTex = picture ? pictures.get(picture) : null;
     g.activeTexture(g.TEXTURE0);
-    g.bindTexture(g.TEXTURE_2D, useSurf ? layerTargets[safeSource]!.texture : dummyTex);
+    g.bindTexture(g.TEXTURE_2D, useSurf ? layerTargets[safeSource]!.texture : (picTex ?? dummyTex));
     if (uSurface) g.uniform1i(uSurface, 0);
     if (uUseSurface) g.uniform1i(uUseSurface, useSurf ? 1 : 0);
-    if (uSurfaceMix) g.uniform1f(uSurfaceMix, useSurf ? (typeof mat.surfaceMix === 'number' ? mat.surfaceMix : 1) : 0);
+    if (uSurfaceMix) g.uniform1f(uSurfaceMix, useSurf || picTex ? (typeof mat.surfaceMix === 'number' ? mat.surfaceMix : 1) : 0);
+    if (uUsePicture) g.uniform1i(uUsePicture, picTex ? 1 : 0);
+    if (uPictureTile) g.uniform1f(uPictureTile, picture?.tile ?? 1);
     const projective = useSurf && mat.surfaceMode === 'projective';
     if (uProjMode) g.uniform1i(uProjMode, projective ? 1 : 0);
     if (projective) {
@@ -1477,6 +1508,7 @@ export function createToyboxWorkerHandle(
         gl.deleteBuffer(m.ibo);
       }
       meshes.clear();
+      pictures.dispose();
     },
   };
 

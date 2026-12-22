@@ -38,6 +38,7 @@ import {
 } from '$lib/video/toybox-content';
 import { resolveLayerContent } from '$lib/video/toybox-custom-assets';
 import { LAYER_INPUT_SOURCE } from '$lib/video/toybox-combine-graph';
+import { getPicture } from '$lib/video/toybox-pictures';
 
 /** The valid VIDEO-source values (kept in sync with ToyboxVideoSource). */
 const VIDEO_SOURCES: readonly ToyboxVideoSource[] = ['inA', 'inB', 'file', 'camera', 'layerIn'];
@@ -194,12 +195,13 @@ export function setLayerMatcap(nodeId: string, index: number, matcap: number): v
  * mesh. Scalar in-place set. We PRESERVE the -2 sentinel (don't floor negatives
  * to -1): -2 is a real, meaningful selection, and the engine resolves it via
  * layerInputWanted; any OTHER negative / non-finite value still normalises to -1
- * (MATCAP).
+ * (MATCAP). Any picture surface is cleared: the SURFACE select holds one choice.
  */
 export function setLayerSurfaceSource(nodeId: string, index: number, source: number): void {
   ydoc.transact(() => {
     const mat = ensureMaterial(nodeId, index);
     if (!mat) return;
+    if (mat.surfacePicture !== undefined) delete mat.surfacePicture;
     if (!Number.isFinite(source)) {
       mat.surfaceSource = -1;
     } else if (source === LAYER_INPUT_SOURCE) {
@@ -207,6 +209,21 @@ export function setLayerSurfaceSource(nodeId: string, index: number, source: num
     } else {
       mat.surfaceSource = source >= 0 ? source : -1;
     }
+  }, LOCAL_ORIGIN);
+}
+
+/**
+ * Pick a PICTURE surface (toybox-pictures.ts) for an OBJ layer: stores the
+ * picture id and sets surfaceSource back to -1, since the SURFACE select holds
+ * one choice. An unknown id clears the picture instead (plain MATCAP look).
+ */
+export function setLayerSurfacePicture(nodeId: string, index: number, pictureId: string): void {
+  ydoc.transact(() => {
+    const mat = ensureMaterial(nodeId, index);
+    if (!mat) return;
+    mat.surfaceSource = -1;
+    if (getPicture(pictureId)) mat.surfacePicture = pictureId;
+    else if (mat.surfacePicture !== undefined) delete mat.surfacePicture;
   }, LOCAL_ORIGIN);
 }
 

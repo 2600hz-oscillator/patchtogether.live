@@ -89,6 +89,12 @@
     type ToyboxSurfaceMode,
     type ToyboxVideoSource,
   } from '$lib/video/toybox-content';
+  import {
+    TOYBOX_PICTURES,
+    parseSurfaceSelectValue,
+    pictureSelectValue,
+    surfaceSelectValue,
+  } from '$lib/video/toybox-pictures';
   import { resolveLayerContent } from '$lib/video/toybox-custom-assets';
   import type { VideoEngine, PreviewBlitOptions } from '$lib/video/engine';
   import { VIDEO_RES } from '$lib/video/engine';
@@ -191,6 +197,7 @@
     setLayerModel,
     setLayerMatcap,
     setLayerSurfaceSource,
+    setLayerSurfacePicture,
     setLayerSurfaceMode,
     setLayerMaterialField,
     setLayerImage as setLayerImageData,
@@ -503,7 +510,9 @@
   /** Pick the OBJ's SURFACE source: 'MATCAP' (-1) or another layer's rendered
    *  output (a layer INDEX 0..LAYER_COUNT-1) UV-mapped onto the mesh. */
   function onSurfaceChange(ev: Event) {
-    setLayerSurfaceSource(id, activeLayer, parseInt((ev.target as HTMLSelectElement).value, 10));
+    const choice = parseSurfaceSelectValue((ev.target as HTMLSelectElement).value);
+    if ('picture' in choice) setLayerSurfacePicture(id, activeLayer, choice.picture);
+    else setLayerSurfaceSource(id, activeLayer, choice.source);
     bumpRev();
   }
 
@@ -2852,14 +2861,16 @@
          UV-mapped onto the mesh. We offer every layer EXCEPT the active one (a
          layer can't texture itself — the engine guards self/cycle anyway). The
          option VALUE is the 0-indexed layer index; the LABEL is 1-indexed to
-         match the LAYER tabs. -->
+         match the LAYER tabs. The PICTURES group (toybox-pictures.ts) wraps a
+         photo texture round the model, lit by the MATCAP look; its values are
+         "picture:<id>" so they never collide with the numeric ones. -->
     <div class="content-row">
       <label class="content-label" for={`toybox-surface-${id}`}>SURFACE</label>
       <select
         id={`toybox-surface-${id}`}
         class="content-select"
         data-testid="toybox-surface-select"
-        value={String(currentMaterial.surfaceSource ?? -1)}
+        value={surfaceSelectValue(currentMaterial)}
         onchange={onSurfaceChange}
       >
         <option value="-1">MATCAP</option>
@@ -2873,6 +2884,11 @@
             <option value={String(i)}>LAYER {i + 1}</option>
           {/if}
         {/each}
+        <optgroup label="PICTURES">
+          {#each TOYBOX_PICTURES as pic (pic.id)}
+            <option value={pictureSelectValue(pic.id)}>{pic.label}</option>
+          {/each}
+        </optgroup>
       </select>
     </div>
 
