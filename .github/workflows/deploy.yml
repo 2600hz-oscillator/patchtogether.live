@@ -290,10 +290,10 @@ jobs:
       pull-requests: write
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { lfs: true }
       - uses: flox/install-flox-action@v2
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.npm
           key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json') }}
@@ -363,7 +363,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PREVIEW_BETA_GATE_PASS: ${{ secrets.PREVIEW_BETA_GATE_PASS }}
         run: flox activate -- bash scripts/cf-set-preview-beta-gate.sh
-      - uses: cloudflare/wrangler-action@v3
+      - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -400,7 +400,7 @@ jobs:
       # No LFS / no build — just the cleanup script (curl + jq, both present on
       # GitHub-hosted runners). flox keeps it in lockstep with the repo standard
       # and guarantees the toolchain; the script is tolerant if anything's absent.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: flox/install-flox-action@v2
       - name: Delete preview deployments for pr-${{ github.event.pull_request.number }}
         continue-on-error: true
