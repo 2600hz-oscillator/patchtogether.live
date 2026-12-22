@@ -54,7 +54,7 @@ jobs:
       # materialize as REAL bytes (not the ~130-byte LFS pointer files — those
       # don't decode and would render the gallery useless).
       - name: Checkout PR head (full history + LFS baselines)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           lfs: true
@@ -73,9 +73,13 @@ jobs:
         run: git lfs pull --include "e2e/vrt/__screenshots__/**" || true
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
+          # setup-node v5 and later turn npm caching on by themselves once
+          # package.json has a `packageManager` field. v4 never cached here,
+          # and this job holds a deploy token, so keep caching off.
+          package-manager-cache: false
 
       # Only the root deps are needed (sharp + pixelmatch). `npm install` at the
       # repo root is enough — no workspace build, no Playwright browser.
@@ -107,7 +111,7 @@ jobs:
       - name: Deploy gallery to Cloudflare Pages
         id: deploy
         if: steps.build.outputs.count != '0'
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -136,7 +140,7 @@ jobs:
       # else create). Idempotent across pushes so we don't spam the PR.
       - name: Upsert PR comment with gallery link
         if: steps.build.outputs.count != '0'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           GALLERY_URL: ${{ steps.url.outputs.url }}
           COUNT: ${{ steps.build.outputs.count }}

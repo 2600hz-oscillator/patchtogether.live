@@ -211,7 +211,7 @@ jobs:
     # what makes that non-optional.
     steps:
       - name: Checkout ${{ inputs.ref }} (LFS for VRT baseline PNGs)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           lfs: true
@@ -257,7 +257,7 @@ jobs:
         uses: flox/install-flox-action@v2
 
       - name: Cache npm + Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -417,7 +417,7 @@ jobs:
 
       - name: Upload this shard's baselines
         if: ${{ success() || failure() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vrt-baselines-shard-${{ matrix.shard }}
           path: /tmp/vrt-shard-out/e2e/vrt/__screenshots__
@@ -451,7 +451,7 @@ jobs:
       sha: ${{ steps.commit.outputs.sha }}
     steps:
       - name: Checkout ${{ inputs.ref }} (LFS for VRT baseline PNGs)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           lfs: true
@@ -464,7 +464,7 @@ jobs:
       # shards can never have rendered the same scene, so no download can
       # clobber another shard's PNG.
       - name: Download every shard's baselines
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: vrt-baselines-shard-*
           merge-multiple: true
@@ -596,7 +596,7 @@ jobs:
       # and a rebased branch runs the new workflow with the new script. The two
       # can never be mismatched, because they arrive together.
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
