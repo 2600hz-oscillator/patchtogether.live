@@ -580,6 +580,42 @@ interface SlotPlan {
   inputs: string[];
 }
 
+/** How many rolled content layers planSlots can place: the slots locks leave
+ *  free, less the ones patched video ports will claim. It mirrors planSlots'
+ *  claiming exactly (a port already carried by a locked video layer claims
+ *  nothing; a claim needs a free slot).
+ *
+ *  Every build rolls AT MOST this many content layers, so the dice never draw
+ *  for a layer planSlots would throw away. That matters because what a
+ *  content roll draws depends on the catalog (which entry is picked, how many
+ *  params it has, whether a model names its own look): with no room, a roll
+ *  spends draws only on the graph, so adding content or looks cannot re-roll
+ *  the graph of a fully locked patch. */
+function contentRoom(ctx: ToyboxRandomContext, locks: LockPlan): number {
+  let free = LAYER_COUNT - locks.layers.size;
+  for (const port of ['inA', 'inB'] as const) {
+    if (!ctx.videoIn[port]) continue;
+    const carried = [...locks.layers.values()].some((l) => l.kind === 'video' && l.videoSource === port);
+    if (!carried && free > 0) free--;
+  }
+  return Math.max(0, free);
+}
+
+/** How many content layers a build wants, `lo..hi` — drawn only when the room
+ *  can tell the answers apart (room > lo); otherwise every answer places
+ *  `room` layers, so no draw is spent. */
+function rollCount(rng: ToyboxRng, room: number, lo: number, hi: number): number {
+  return room > lo ? rollInt(rng, lo, hi) : room;
+}
+
+/** Roll `n` content layers, but only as many as there is room for: draws for
+ *  layer i happen only when layer i will be placed. */
+function rollUpTo(room: number, n: number, rollOne: (i: number) => ToyboxLayer): ToyboxLayer[] {
+  const out: ToyboxLayer[] = [];
+  for (let i = 0; i < Math.min(room, n); i++) out.push(rollOne(i));
+  return out;
+}
+
 /** Place locked layers, then context video, then `want` rolled content layers
  *  into free indexes; order the fold base-first (live base preferred). */
 function planSlots(
@@ -712,9 +748,9 @@ export const TOYBOX_ARCHETYPES: readonly ToyboxArchetype[] = [
     build(rng, ctx, assets, locks) {
       const base = baseGenPool(assets);
       const any = genPool(assets);
-      const n = rollInt(rng, 2, 3);
-      const content = [rollGenLayer(rng, base)];
-      for (let i = 1; i < n; i++) content.push(rollGenLayer(rng, any.length ? any : base));
+      const room = contentRoom(ctx, locks);
+      const n = rollCount(rng, room, 2, 3);
+      const content = rollUpTo(room, n, (i) => rollGenLayer(rng, i === 0 || !any.length ? base : any));
       return buildChainFamily(
         rng, ctx, locks, content,
         { blendPool: ['fade', 'over'], midPool: MID_POOL, midChance: 0.3 },
@@ -728,8 +764,9 @@ export const TOYBOX_ARCHETYPES: readonly ToyboxArchetype[] = [
     weight: 1.2,
     build(rng, ctx, assets, locks) {
       const base = baseGenPool(assets);
-      const content = [rollGenLayer(rng, base)];
-      if (rng() < 0.4) content.push(rollGenLayer(rng, base));
+      const room = contentRoom(ctx, locks);
+      const content = rollUpTo(room, 1, () => rollGenLayer(rng, base));
+      if (room > 1 && rng() < 0.4) content.push(rollGenLayer(rng, base));
       const built = buildChainFamily(
         rng, ctx, locks, content,
         { blendPool: ['fade', 'over'], midPool: ['tile', 'mirror'], midChance: 0.25 },
@@ -760,12 +797,13 @@ export const TOYBOX_ARCHETYPES: readonly ToyboxArchetype[] = [
     build(rng, ctx, assets, locks) {
       const base = baseGenPool(assets);
       const fx = fxPool(assets);
-      const n = rollInt(rng, 2, 3);
-      const content: ToyboxLayer[] = [rollGenLayer(rng, base)];
-      for (let i = 1; i < n; i++) {
+      const room = contentRoom(ctx, locks);
+      const n = rollCount(rng, room, 2, 3);
+      const content = rollUpTo(room, n, (i) => {
+        if (i === 0) return rollGenLayer(rng, base);
         const pool = fx.length > 0 && rng() < 0.3 ? fx : base;
-        content.push(rollGenLayer(rng, pool));
-      }
+        return rollGenLayer(rng, pool);
+      });
       return buildChainFamily(
         rng, ctx, locks, content,
         { blendPool: ['lumakey', 'lumakey', 'over'], midPool: MID_POOL, midChance: 0.25 },
@@ -780,10 +818,11 @@ export const TOYBOX_ARCHETYPES: readonly ToyboxArchetype[] = [
     build(rng, ctx, assets, locks) {
       if (assets.models.length === 0) throw new RollError('obj-scene: no models');
       const base = baseGenPool(assets);
+      const room = contentRoom(ctx, locks);
       const content: ToyboxLayer[] = [];
       // Backdrop only when no live feed will claim the base slot.
-      if (!ctx.videoIn.inA && !ctx.videoIn.inB) content.push(rollGenLayer(rng, base));
-      content.push(rollObjLayer(rng, assets.models));
+      if (!ctx.videoIn.inA && !ctx.videoIn.inB && content.length < room) content.push(rollGenLayer(rng, base));
+      if (content.length < room) content.push(rollObjLayer(rng, assets.models));
       return buildChainFamily(
         rng, ctx, locks, content,
         { blendPool: ['over'], blendOverrides: { amount: [0.75, 1] } },
@@ -797,8 +836,9 @@ export const TOYBOX_ARCHETYPES: readonly ToyboxArchetype[] = [
     weight: 0.9,
     build(rng, ctx, assets, locks) {
       const base = baseGenPool(assets);
-      const content = [rollGenLayer(rng, base)];
-      if (rng() < 0.4) content.push(rollGenLayer(rng, base));
+      const room = contentRoom(ctx, locks);
+      const content = rollUpTo(room, 1, () => rollGenLayer(rng, base));
+      if (room > 1 && rng() < 0.4) content.push(rollGenLayer(rng, base));
       return buildChainFamily(
         rng, ctx, locks, content,
         { blendPool: ['fade', 'over'] },
@@ -814,12 +854,20 @@ export const TOYBOX_ARCHETYPES: readonly ToyboxArchetype[] = [
       const frags = fragPool(assets);
       if (frags.length === 0) throw new RollError('frag-post: no FRAG content');
       const base = baseGenPool(assets);
-      const frag = rollGenLayer(rng, frags);
-      const tapped = rng() < 0.25;
-      if (tapped) frag.sceneInputSource = 'layer-input';
+      const room = contentRoom(ctx, locks);
+      const backdrop = !ctx.videoIn.inA && !ctx.videoIn.inB;
+      // The backdrop takes the first free slot, so the FRAG fits only past it;
+      // a FRAG with no slot is not rolled at all (nor is its tap).
+      let frag: ToyboxLayer | null = null;
+      let tapped = false;
+      if (room > (backdrop ? 1 : 0)) {
+        frag = rollGenLayer(rng, frags);
+        tapped = rng() < 0.25;
+        if (tapped) frag.sceneInputSource = 'layer-input';
+      }
       const content: ToyboxLayer[] = [];
-      if (!ctx.videoIn.inA && !ctx.videoIn.inB) content.push(rollGenLayer(rng, base));
-      content.push(frag);
+      if (backdrop && room > 0) content.push(rollGenLayer(rng, base));
+      if (frag) content.push(frag);
       const built = buildChainFamily(
         rng, ctx, locks, content,
         { blendPool: ['fade'], blendOverrides: { amount: [0.6, 0.9] } },
@@ -844,9 +892,9 @@ export const TOYBOX_ARCHETYPES: readonly ToyboxArchetype[] = [
     build(rng, ctx, assets, locks) {
       const base = baseGenPool(assets);
       const any = genPool(assets);
-      const n = rollInt(rng, 3, 4);
-      const content = [rollGenLayer(rng, base)];
-      for (let i = 1; i < n; i++) content.push(rollGenLayer(rng, any.length ? any : base));
+      const room = contentRoom(ctx, locks);
+      const n = rollCount(rng, room, 3, 4);
+      const content = rollUpTo(room, n, (i) => rollGenLayer(rng, i === 0 || !any.length ? base : any));
       const { layers, activeIdxs } = planSlots(rng, ctx, locks, content);
       const { g, inputs } = seedGraph(locks, activeIdxs);
       if (inputs.length < 2) {
@@ -878,8 +926,9 @@ export const TOYBOX_ARCHETYPES: readonly ToyboxArchetype[] = [
     weight: 0.8,
     build(rng, ctx, assets, locks) {
       const base = baseGenPool(assets);
-      const n = rollInt(rng, 3, 4);
-      const content = Array.from({ length: n }, () => rollGenLayer(rng, base));
+      const room = contentRoom(ctx, locks);
+      const n = rollCount(rng, room, 3, 4);
+      const content = rollUpTo(room, n, () => rollGenLayer(rng, base));
       const { layers, activeIdxs } = planSlots(rng, ctx, locks, content);
       const { g, inputs } = seedGraph(locks, activeIdxs);
       const feeds = inputs.slice(0, 4);
@@ -918,7 +967,7 @@ function buildFallback(
     throw new Error('TOYBOX randomize: no content assets available');
   }
   const content: ToyboxLayer[] = [];
-  if (base.length > 0) content.push(rollGenLayer(rng, base), rollGenLayer(rng, base));
+  if (base.length > 0) content.push(...rollUpTo(contentRoom(ctx, locks), 2, () => rollGenLayer(rng, base)));
   const { layers, activeIdxs } = planSlots(rng, ctx, locks, content);
   const { g, inputs } = seedGraph(locks, activeIdxs);
   const acc = foldInputs(g, rng, inputs, {

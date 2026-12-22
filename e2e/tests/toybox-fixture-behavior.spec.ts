@@ -13,6 +13,15 @@
 // an ENGINE change re-rolls one into a non-computable shape, the fold
 // returns null and the test fails LOUDLY asking for a re-pin — a conscious
 // re-scan, never a silent skip.
+//
+// Re-scanned 2026-12-22 for GRAPH-STRUCTURE-THROUGH-PIXELS (3026 → 3028):
+// a roll with every slot locked no longer draws for the content layers it
+// throws away (toybox-random.ts `contentRoom`), which is an intended change
+// to what those seeds roll. Before it, ADDING CONTENT to the manifest moved
+// these seeds (the 2026-12 shader wave turned 3026 into a one-op graph).
+// Now a fully locked roll is the same whatever the catalog holds, pinned by
+// toybox-random.test.ts "no room for content ⇒ the catalog cannot move the
+// roll", so only a change to the roll engine itself can move them.
 
 import { test, expect } from '@playwright/test';
 import { openToyboxFaceTab } from './_helpers';
@@ -128,7 +137,7 @@ test.describe('toybox fixture-based app behavior — exact pixels', () => {
     test.setTimeout(180_000);
     await spawnWithFixtures(page);
     const shapes: string[] = [];
-    for (const seed of [3026, 3027]) {
+    for (const seed of [3027, 3028]) {
       await seedPatch(
         page,
         [
