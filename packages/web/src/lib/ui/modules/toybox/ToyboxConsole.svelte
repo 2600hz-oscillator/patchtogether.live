@@ -68,7 +68,7 @@
     DEFAULT_CONTENT_ID,
     DEFAULT_MODEL_ID,
     LAYER_COUNT,
-    MATCAP_STYLES,
+    MATCAP_LABELS,
     MAX_CUSTOM_SOURCE_BYTES,
     utf8ByteLength,
     ensureToyboxCatalog,
@@ -298,7 +298,6 @@
   let catalog: ToyboxContent[] = $state([]);
   let models: ToyboxModel[] = $state([]);
   let presets: ToyboxPreset[] = $state([]);
-  const MATCAP_LABELS = ['CHROME', 'CLAY', 'NEON'];
   onMount(() => {
     void (async () => {
       await ensureToyboxCatalog();
@@ -2844,8 +2843,8 @@
         value={String(currentMaterial.matcap)}
         onchange={onMatcapChange}
       >
-        {#each Array(MATCAP_STYLES) as _, i (i)}
-          <option value={String(i)}>{MATCAP_LABELS[i] ?? `STYLE ${i}`}</option>
+        {#each MATCAP_LABELS as label, i (i)}
+          <option value={String(i)}>{label}</option>
         {/each}
       </select>
     </div>

@@ -1,7 +1,7 @@
 // Phase-6 manifest-PRESET validation. Reads the REAL static manifest
 // (packages/web/static/toybox/manifest.json) and asserts every bundled preset
 // is structurally sound + self-contained:
-//   - 31 presets, with the expected ids,
+//   - exactly the expected preset ids, in manifest order,
 //   - each references ONLY bundled content / models (no dangling ids),
 //   - each combine field is a valid GRAPH ({nodes,edges}) that topo-sorts
 //     cleanly to a wired OUTPUT (so it renders, not black),
@@ -51,7 +51,7 @@ const modelIds = new Set(manifest.models.map((m) => m.id));
 const materialParamIds = new Set(MATERIAL_PARAMS.map((p) => p.id));
 
 describe('TOYBOX manifest presets', () => {
-  it('declares exactly the 31 expected presets', () => {
+  it('declares exactly the expected presets, in order', () => {
     expect(presets.map((p) => p.id)).toEqual([
       'plasma-dissolve',
       'cow-on-camera',
@@ -84,6 +84,9 @@ describe('TOYBOX manifest presets', () => {
       'electric-knot',
       'spinning-clef',
       'inshallah-sky',
+      'glass-and-gold',
+      'wooden-cow',
+      'blueprint-teapot',
     ]);
   });
 

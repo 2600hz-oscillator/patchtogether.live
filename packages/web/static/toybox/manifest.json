@@ -1878,6 +1878,134 @@
         "cv2": { "target": "layer", "layer": 1, "param": "material:rotY" },
         "cv3": { "target": "layer", "layer": 1, "param": "material:spin" }
       }
+    },
+    {
+      "id": "glass-and-gold",
+      "label": "GLASS AND GOLD",
+      "note": "COMPLETE OBJ scene showing two of the added surface looks: a GOLD torus knot (OBJ, layer 0) turning inside a big GLASS sphere (OBJ, layer 1), over the STAR FIELD (GEN, layer 2). Two luma keys: the glass ball over the stars, then the gold knot over that, so the knot reads as sitting inside the ball. OUTPUT = lk2. cv3 spins the knot, cv1 → glass ball SCALE, cv5 → star SPEED.",
+      "layers": [
+        {
+          "kind": "obj", "contentId": null, "params": {},
+          "material": {
+            "modelId": "torus-knot",
+            "rotX": 0.4, "rotY": 0.3, "rotZ": 0.2,
+            "scale": 0.62, "spin": 0.5, "matcap": 3,
+            "tintR": 1.0, "tintG": 1.0, "tintB": 1.0
+          }
+        },
+        {
+          "kind": "obj", "contentId": null, "params": {},
+          "material": {
+            "modelId": "sphere",
+            "rotX": 0.0, "rotY": 0.0, "rotZ": 0.0,
+            "scale": 1.35, "spin": 0.1, "matcap": 8,
+            "tintR": 1.0, "tintG": 1.0, "tintB": 1.0
+          }
+        },
+        { "kind": "gen", "contentId": "star-field", "params": { "density": 10, "speed": 0.4, "warp": 0.3 } },
+        { "kind": "off", "contentId": null, "params": {} }
+      ],
+      "combine": {
+        "nodes": [
+          { "id": "src0", "kind": "source", "layer": 0, "x": 14, "y": 14 },
+          { "id": "src1", "kind": "source", "layer": 1, "x": 14, "y": 66 },
+          { "id": "src2", "kind": "source", "layer": 2, "x": 14, "y": 118 },
+          { "id": "src3", "kind": "source", "layer": 3, "x": 14, "y": 170 },
+          { "id": "lk1", "kind": "lumakey", "x": 120, "y": 92, "params": { "amount": 0.05, "soft": 0.1, "invert": 0 } },
+          { "id": "lk2", "kind": "lumakey", "x": 200, "y": 40, "params": { "amount": 0.05, "soft": 0.1, "invert": 0 } },
+          { "id": "out", "kind": "output", "x": 286, "y": 40 }
+        ],
+        "edges": [
+          { "id": "e0", "from": "src2", "to": "lk1", "toPort": "in0" },
+          { "id": "e1", "from": "src1", "to": "lk1", "toPort": "in1" },
+          { "id": "e2", "from": "lk1", "to": "lk2", "toPort": "in0" },
+          { "id": "e3", "from": "src0", "to": "lk2", "toPort": "in1" },
+          { "id": "e4", "from": "lk2", "to": "out", "toPort": "in0" }
+        ]
+      },
+      "cvRoutes": {
+        "cv3": { "target": "layer", "layer": 0, "param": "material:spin" },
+        "cv1": { "target": "layer", "layer": 1, "param": "material:scale" },
+        "cv5": { "target": "layer", "layer": 2, "param": "speed" }
+      }
+    },
+    {
+      "id": "wooden-cow",
+      "label": "WOODEN COW",
+      "note": "COMPLETE OBJ scene showing the WOOD surface look: SPOT THE COW (OBJ, layer 1) carved from wood — the growth rings are a solid texture in the model's own space, so they turn with the cow instead of sliding over it — drifting over the FLIGHTY SKY daytime clouds (GEN, layer 0), luma-keyed. OUTPUT = the lumakey composite. cv3 spins the cow, cv2 → cloud COVER, cv4 → cow TINT R.",
+      "layers": [
+        { "kind": "gen", "contentId": "flighty-sky", "params": { "speed": 0.3, "cover": 0.45, "sun": 0.6 } },
+        {
+          "kind": "obj", "contentId": null, "params": {},
+          "material": {
+            "modelId": "spot",
+            "rotX": 0.25, "rotY": 0.8, "rotZ": 0.0,
+            "scale": 1.0, "spin": 0.35, "matcap": 9,
+            "tintR": 1.0, "tintG": 1.0, "tintB": 1.0
+          }
+        },
+        { "kind": "off", "contentId": null, "params": {} },
+        { "kind": "off", "contentId": null, "params": {} }
+      ],
+      "combine": {
+        "nodes": [
+          { "id": "src0", "kind": "source", "layer": 0, "x": 14, "y": 14 },
+          { "id": "src1", "kind": "source", "layer": 1, "x": 14, "y": 66 },
+          { "id": "src2", "kind": "source", "layer": 2, "x": 14, "y": 118 },
+          { "id": "src3", "kind": "source", "layer": 3, "x": 14, "y": 170 },
+          { "id": "lk1", "kind": "lumakey", "x": 120, "y": 40, "params": { "amount": 0.05, "soft": 0.1, "invert": 0 } },
+          { "id": "out", "kind": "output", "x": 286, "y": 40 }
+        ],
+        "edges": [
+          { "id": "e0", "from": "src0", "to": "lk1", "toPort": "in0" },
+          { "id": "e1", "from": "src1", "to": "lk1", "toPort": "in1" },
+          { "id": "e2", "from": "lk1", "to": "out", "toPort": "in0" }
+        ]
+      },
+      "cvRoutes": {
+        "cv3": { "target": "layer", "layer": 1, "param": "material:spin" },
+        "cv2": { "target": "layer", "layer": 0, "param": "cover" },
+        "cv4": { "target": "layer", "layer": 1, "param": "material:tintR" }
+      }
+    },
+    {
+      "id": "blueprint-teapot",
+      "label": "BLUEPRINT TEAPOT",
+      "note": "COMPLETE OBJ scene showing the BLUEPRINT surface look: the UTAH TEAPOT (OBJ, layer 0) drawn as a blue technical drawing — a grid laid on the model in its own space plus a pale outline — turning over warm orange NOISE FBM clouds (GEN, layer 1), luma-keyed, so the blue drawing stands out. OUTPUT = the lumakey composite. cv3 spins the teapot, cv1 → cloud WARP, cv5 → teapot SCALE.",
+      "layers": [
+        {
+          "kind": "obj", "contentId": null, "params": {},
+          "material": {
+            "modelId": "teapot",
+            "rotX": 0.25, "rotY": 1.4, "rotZ": 0.0,
+            "scale": 1.5, "spin": 0.4, "matcap": 11,
+            "tintR": 1.0, "tintG": 1.0, "tintB": 1.0
+          }
+        },
+        { "kind": "gen", "contentId": "noise-fbm", "params": { "scale": 2, "speed": 0.3, "warp": 0.6 } },
+        { "kind": "off", "contentId": null, "params": {} },
+        { "kind": "off", "contentId": null, "params": {} }
+      ],
+      "combine": {
+        "nodes": [
+          { "id": "src0", "kind": "source", "layer": 0, "x": 14, "y": 14 },
+          { "id": "src1", "kind": "source", "layer": 1, "x": 14, "y": 66 },
+          { "id": "src2", "kind": "source", "layer": 2, "x": 14, "y": 118 },
+          { "id": "src3", "kind": "source", "layer": 3, "x": 14, "y": 170 },
+          { "id": "lk1", "kind": "lumakey", "x": 120, "y": 40, "params": { "amount": 0.05, "soft": 0.1, "invert": 0 } },
+          { "id": "out", "kind": "output", "x": 286, "y": 40 }
+        ],
+        "edges": [
+          { "id": "e0", "from": "src1", "to": "lk1", "toPort": "in0" },
+          { "id": "e1", "from": "src0", "to": "lk1", "toPort": "in1" },
+          { "id": "e2", "from": "lk1", "to": "out", "toPort": "in0" }
+        ]
+      },
+      "cvRoutes": {
+        "cv3": { "target": "layer", "layer": 0, "param": "material:spin" },
+        "cv1": { "target": "layer", "layer": 1, "param": "warp" },
+        "cv5": { "target": "layer", "layer": 0, "param": "material:scale" }
+      }
     }
   ]
 }
