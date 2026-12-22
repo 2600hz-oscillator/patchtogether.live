@@ -1,15 +1,23 @@
-// DOCK FULL-VIEW PANE ✕ — the owner split-view close-button fix. Every pane
-// of the bottom-drawer full-view (single AND 50/50 split) must show a
-// clearly VISIBLE close button on the drawer chrome itself (the RACKLINE
-// .win-ctrls trio in the title bar), in BOTH the front faceplate state and
-// the flipped rear-card state — in addition to the lane tile's CLOSE
-// pill.
+// DOCK PANE ✕ — the owner split-view close-button fix. Every pane of the
+// bottom dock (one pane, or several side by side) must show a clearly
+// VISIBLE close button on the pane's own chrome (the RACKLINE .win-ctrls
+// trio in the title bar), in BOTH the front faceplate state and the flipped
+// rear-card state — in addition to the lane tile's CLOSE pill.
 //
 // THE REGRESSION THIS PINS: the ✕ always existed in the DOM, but the whole
 // title bar lived inside .faceplate-scroll whose content carries the kit's
-// 900px min-width — in a half-width split pane the bar scrolled sideways
-// with the content and the ✕ sat past the pane's right edge (the owner
-// screenshot: clipped "REA…" chip, no close visible on either pane).
+// 900px min-width — in a pane narrower than its content the bar scrolled
+// sideways with the content and the ✕ sat past the pane's right edge (the
+// owner screenshot: clipped "REA…" chip, no close visible on either pane).
+//
+// ⚠ WHEN A PANE IS NARROWER THAN ITS CONTENT CHANGED ON 2026-12-21. It used
+// to be "whenever two panes are open": the dock squeezed them to half its
+// width each. Owner ruling: panes are never squeezed — the ROW scrolls
+// sideways instead — so a pane is only narrower than its content when it is
+// wider than the WINDOW. The pane-fixed chrome is asserted in both situations
+// below: beside another pane (where the row scrolls and the chrome travels
+// with its pane), and capped at a narrowed window (where the content scrolls
+// under chrome that must stay put — the original regression).
 // Playwright's click() auto-scrolls the target into view, so a bare
 // visible+click assertion CANNOT catch this — every check here is a
 // GEOMETRIC one: the ✕'s bounding box must sit fully inside its own pane's
@@ -115,23 +123,19 @@ test.describe('dock full-view pane ✕ — visible chrome in every state (?shell
     await expect(page.getByTestId('dock-full-view')).toHaveCount(0);
   });
 
-  test('A+B split: EACH pane shows its own ✕ — front, after sideways scroll, and flipped', async ({
+  test('A+B side by side: EACH pane shows its own ✕ — front, with the content scrolled under it, and flipped', async ({
     page,
   }) => {
     await gotoShellWorkflow(page);
     // ⚠ PANE B IS `dx7` AND THAT IS THE WHOLE SETUP — it used to be `adsr`.
-    // The scroll leg below needs a pane whose CONTENT genuinely exceeds a
-    // half-width pane. It used to get that for free from a defect: every
-    // curated face was forced to 900 px by `.faceplate-body`'s min-width, so
-    // even adsr (measured 259 px of real content) overflowed. With the plate
-    // content-sized (#1796) adsr simply FITS, `scrollWidth === clientWidth`,
-    // and the leg asserted a condition the layout no longer produces.
-    //
-    // dx7 is the widest face in the roster (measured 1139 px of content
-    // against a ~620 px half-pane), so the overflow is REAL rather than
-    // manufactured — which makes this a stronger pin than before, not a
-    // weaker one: it now exercises the case where a pane genuinely cannot
-    // show everything, which is the case the pane-fixed chrome exists for.
+    // The scroll leg below needs a pane whose CONTENT genuinely exceeds its
+    // pane. It first got that for free from a defect: every curated face was
+    // forced to 900 px by `.faceplate-body`'s min-width, so even adsr
+    // (measured 259 px of real content) overflowed a half-width pane. With the
+    // plate content-sized (#1796) only a genuinely wide face did, hence dx7.
+    // Since 2026-12-21 panes are never squeezed at all, so even dx7 only
+    // exceeds its pane when the WINDOW is narrower than it is — which the
+    // second half of this test arranges, and MEASURES rather than assumes.
     await spawnPatch(page, [
       { id: 'm1', type: 'vca', position: { x: 30, y: 40 } },
       { id: 'm2', type: 'dx7', position: { x: 250, y: 40 } },
@@ -139,15 +143,44 @@ test.describe('dock full-view pane ✕ — visible chrome in every state (?shell
     await openFullView(page, 'm1');
     await openFullView(page, 'm2');
     const drawer = page.getByTestId('dock-fullview-drawer');
+    const row = page.getByTestId('dock-panes-scroll');
     await expect(drawer).toHaveAttribute('data-pane-count', '2');
 
-    // FRONT, both half-width panes: each ✕ inside ITS OWN half.
-    await expectCloseInsidePane(page, 'm1', 'split/front/left');
-    await expectCloseInsidePane(page, 'm2', 'split/front/right');
+    /** Bring a pane on screen the way a player does — by scrolling the ROW —
+     *  so its ✕ can be hit-tested where it really is. */
+    const bringIntoView = async (id: string) => {
+      await paneOf(page, id).evaluate((el) => el.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+      await settle(page);
+    };
 
-    // CHROME IS PANE-FIXED: scrolling pane B's content sideways must NOT
-    // move its ✕ (pre-fix the bar scrolled with the content and the ✕ lived
-    // past the pane edge; this is the direct regression pin).
+    // FRONT, both panes at their own width: each ✕ inside ITS OWN pane.
+    await bringIntoView('m1');
+    await expectCloseInsidePane(page, 'm1', 'row/front/left');
+    await bringIntoView('m2');
+    await expectCloseInsidePane(page, 'm2', 'row/front/right');
+
+    // THE CHROME TRAVELS WITH ITS PANE when the ROW scrolls: the ✕ keeps its
+    // place relative to its own pane.
+    const offsetIn = async (id: string) => {
+      const p = (await paneOf(page, id).boundingBox())!;
+      const x = (await closeOf(page, id).boundingBox())!;
+      return Math.round(p.x + p.width - (x.x + x.width));
+    };
+    const rowTravel = await row.evaluate((el) => el.scrollWidth - el.clientWidth);
+    if (rowTravel > 1) {
+      const inset = await offsetIn('m2');
+      await row.evaluate((el) => {
+        el.scrollLeft = 0;
+      });
+      await settle(page);
+      expect(await offsetIn('m2'), 'the ✕ stays put inside its pane while the row scrolls').toBe(inset);
+    }
+
+    // CHROME IS PANE-FIXED: scrolling pane B's CONTENT sideways must NOT move
+    // its ✕ (pre-fix the bar scrolled with the content and the ✕ lived past
+    // the pane edge; this is the direct regression pin). The window is
+    // narrowed below the pane's own width so the pane is capped and its
+    // content has somewhere to scroll.
     //
     // ⚠ IT IS ALSO THE PIN FOR A `max-width` ON `.faceplate-body`. Clamping the
     // body to the pane does not shrink its children — they overflow INSIDE the
@@ -156,6 +189,16 @@ test.describe('dock full-view pane ✕ — visible chrome in every state (?shell
     // controls become unreachable rather than scrollable. `scrollable === true`
     // below is what catches that; it was verified by re-adding the clamp and
     // watching this line go red.
+    const natural = (await paneOf(page, 'm2').boundingBox())!.width;
+    const narrow = Math.round(natural * 0.7);
+    await page.setViewportSize({ width: narrow, height: page.viewportSize()!.height });
+    await expect
+      .poll(async () => (await paneOf(page, 'm2').boundingBox())!.width, {
+        message: 'PRECONDITION: the wide pane is capped at the narrowed window',
+      })
+      .toBeLessThanOrEqual(narrow);
+    await bringIntoView('m2');
+    await expectCloseInsidePane(page, 'm2', 'capped/front/right');
     const before = (await closeOf(page, 'm2').boundingBox())!;
     const scrolled = await paneOf(page, 'm2')
       .locator('.faceplate-scroll')
@@ -163,23 +206,24 @@ test.describe('dock full-view pane ✕ — visible chrome in every state (?shell
         el.scrollLeft = 150;
         return { scrollable: el.scrollWidth > el.clientWidth, scrollLeft: el.scrollLeft };
       });
-    expect(scrolled.scrollable, 'half-width pane content still has sideways travel').toBe(true);
+    expect(scrolled.scrollable, 'a pane capped below its content still has sideways travel').toBe(true);
     expect(scrolled.scrollLeft, 'pane B content scrolled').toBeGreaterThan(0);
     const after = (await closeOf(page, 'm2').boundingBox())!;
     expect(Math.abs(after.x - before.x), 'the ✕ did not move with the content').toBeLessThanOrEqual(1);
-    await expectCloseInsidePane(page, 'm2', 'split/front/right/scrolled');
+    await expectCloseInsidePane(page, 'm2', 'capped/front/right/scrolled');
 
-    // FLIPPED split (the owner screenshot state): BOTH rear panes carry a
-    // visible ✕; the REAR·PATCH chip never displaces or clips it.
+    // FLIPPED (the owner screenshot state): BOTH rear panes carry a visible
+    // ✕; the REAR·PATCH chip never displaces or clips it.
     await pressFlipKey(page);
     await expect(drawer).toHaveAttribute('data-fullview-flipped', 'true');
     for (const id of ['m1', 'm2'] as const) {
-      await expect(paneOf(page, id).getByTestId('rear-card')).toBeVisible();
-      await expectCloseInsidePane(page, id, `split/rear/${id}`);
+      await expect(paneOf(page, id).getByTestId('rear-card')).toBeAttached();
+      await bringIntoView(id);
+      await expectCloseInsidePane(page, id, `row/rear/${id}`);
     }
   });
 
-  test('flipped split: LEFT ✕ closes left only → survivor remains (still flipped); its ✕ closes the view', async ({
+  test('flipped, two panes: LEFT ✕ closes left only → survivor remains (still flipped); its ✕ closes the view', async ({
     page,
   }) => {
     await gotoShellWorkflow(page);

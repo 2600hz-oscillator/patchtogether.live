@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visualScaleOf } from '$lib/ui/dock/dock-zoom';
   import './_clipplayer-face.css';
   import { untrack } from 'svelte';
   import ClipplayerAudioPanel from './ClipplayerAudioPanel.svelte';
@@ -299,7 +300,14 @@
     const row = editFocusRow(rows, editFocusMidi(clip));
     const rowEl = row < 0 ? null : el.querySelector<HTMLElement>(`[data-roll-row="${row}"]`);
     if (!rowEl) return false;
-    const top = rowEl.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+    // ZOOM. The two rects are in SCREEN px; `scrollTop`, `offsetHeight`,
+    // `clientHeight` and `scrollHeight` are in LAYOUT px. In a zoomed dock pane
+    // those differ by the pane's scale, so the on-screen distance is divided by
+    // it before it is added to a scroll offset — otherwise the roll opens
+    // above the clip at 75% and below it at 125%.
+    const zoom = visualScaleOf(el).y;
+    const top =
+      (rowEl.getBoundingClientRect().top - el.getBoundingClientRect().top) / zoom + el.scrollTop;
     el.scrollTop = scrollTopForRow(top, rowEl.offsetHeight, el.clientHeight, el.scrollHeight);
     return true;
   }

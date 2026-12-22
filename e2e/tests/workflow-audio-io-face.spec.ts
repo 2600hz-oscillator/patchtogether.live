@@ -74,7 +74,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { REGISTRY } from './_registry';
-import { canvasPane } from './_helpers';
+import { canvasPane, spawnPatch } from './_helpers';
 import { BOOT_MS, SLOW_BOOT_TEST_TIMEOUT_MS } from '../_helpers/boot-budget';
 
 // Cold boot on the DEFAULT shell (faceplates + the seeded video zone) is the
@@ -98,11 +98,16 @@ const OCCUPANTS = [
 ] as const;
 
 /**
- * The POSITIVE control's subject. `pinned-mixmstrs` is the drawer's pinned
- * singleton — the same occupant CLASS as the two above (canvas-hidden, tray is
- * its only surface, `pinned: true`) and the same `DockCardHost` `face` branch —
- * and it is migrated, so it is the one place this file can watch the arm it
- * exists to protect actually render.
+ * The POSITIVE control's subject: a `mixmstrs` a player PARKED in a rail.
+ *
+ * ⚠ IT USED TO BE `pinned-mixmstrs` IN THE `m` TRAY — a third pinned,
+ * canvas-hidden occupant of the same `DockCardHost` `face` branch. Owner,
+ * 2026-12-21: the mixer "should just open as a dock module like anything else
+ * does", so `m` opens a pane (`DockFullView`) and no longer goes through this
+ * host at all. The control's JOB is unchanged — watch the shared host's face
+ * arm render through a route that is NOT the 🎧 panel — and a parked card is
+ * the other route that host has. It is not canvas-hidden (it leaves a stub),
+ * which does not matter to what is being controlled for: the host.
  *
  * NAMED, with its precondition asserted loudly rather than assumed: if
  * mixmstrs ever stops being migrated this file must say so by name instead of
@@ -110,8 +115,8 @@ const OCCUPANTS = [
  */
 const FACE_CONTROL = {
   type: 'mixmstrs',
-  nodeId: 'pinned-mixmstrs',
-  why: 'the drawer’s pinned singleton — same occupant class, same DockCardHost face branch, and migrated today',
+  nodeId: 'parked-mix',
+  why: 'a card parked in a rail — the same DockCardHost face branch by a different route, and migrated today',
 } as const;
 
 /** MIGRATED, read off the artifact rather than typed here. `strictFace` is
@@ -179,7 +184,7 @@ test.describe('workflow · the 🎧 audio-I/O panel honours the migration rule (
   }) => {
     const errors = collectErrors(page);
     await gotoDefaultShell(page);
-    await waitForPins(page, [...OCCUPANTS.map((o) => o.nodeId), FACE_CONTROL.nodeId]);
+    await waitForPins(page, [...OCCUPANTS.map((o) => o.nodeId)]);
     const panel = await openAudioIoPanel(page);
 
     for (const occ of OCCUPANTS) {
@@ -214,35 +219,37 @@ test.describe('workflow · the 🎧 audio-I/O panel honours the migration rule (
 
     // ── POSITIVE CONTROL: the face arm of this very rule, on this very host ──
     //
-    // A THIRD occupant of the same class (pinned, canvas-hidden), reached
-    // through a DIFFERENT route — the `m` drawer rather than the 🎧 panel — so
-    // this file still fails if the shared host stops rendering faceplates for a
-    // reason specific to one panel's plumbing rather than to the host.
+    // A THIRD occupant of the same host, reached through a DIFFERENT route — a
+    // rail a player parked it in, rather than the 🎧 panel — so this file still
+    // fails if the shared host stops rendering faceplates for a reason specific
+    // to one panel's plumbing rather than to the host.
     expect(
       isFaced(FACE_CONTROL.type),
       `the face-arm control is '${FACE_CONTROL.type}' (${FACE_CONTROL.why}). It is no longer ` +
         `migrated, so this file has lost its only leg that exercises the face arm — pick another ` +
-        `PINNED migrated occupant rather than deleting the control.`,
+        `migrated, dockable module rather than deleting the control.`,
     ).toBe(true);
 
-    // Close the 🎧 menu, then open the pinned drawer with its keymap.
+    // Close the 🎧 menu, then park a mixer in the top rail through the same
+    // function the node menu's "Dock to top rail" calls.
     await page.getByTestId('workflow-topbar-slot-audio-io').click();
     await expect(panel).toHaveAttribute('data-open', 'false');
-    // (500,560): the old (500,380) lands on slot-repacked zone chrome
-    // (SYNESTHESIA's patch-trigger) and opens a PatchPanel as a side effect —
-    // see workflow-drawer-face `openTray`.
-    await canvasPane(page).click({ position: { x: 500, y: 560 } });
-    await page.keyboard.press('m');
-    const drawer = page.getByTestId('dock-zone-bottom');
-    await expect(drawer).toBeVisible();
-    const controlCard = drawer.locator(`[data-dock-card="${FACE_CONTROL.nodeId}"]`);
+    await spawnPatch(page, [{ id: FACE_CONTROL.nodeId, type: FACE_CONTROL.type, position: { x: 300, y: 200 } }]);
+    await expect(page.locator(`.svelte-flow__node[data-id="${FACE_CONTROL.nodeId}"]`)).toBeVisible();
+    await page.evaluate((id) => {
+      (globalThis as unknown as { __dock: { dock: (id: string, zone: string) => void } }).__dock.dock(id, 'top');
+    }, FACE_CONTROL.nodeId);
+    const controlCard = page
+      .getByTestId('dock-rail-top')
+      .locator(`.dock-card[data-dock-card="${FACE_CONTROL.nodeId}"]`);
     await expect(controlCard).toBeVisible();
     const controlShell = controlCard.locator('[data-testid="module-shell"]');
     await expect(
       controlShell,
-      `POSITIVE CONTROL: a pinned MIGRATED occupant must render its face through DockCardHost, ` +
-        `reached from the drawer rather than from the 🎧 panel.`,
+      `POSITIVE CONTROL: a parked MIGRATED module must render its face through DockCardHost, ` +
+        `reached from a rail rather than from the 🎧 panel.`,
     ).toBeVisible();
+    await expect(controlShell).toHaveAttribute('data-shell-type', FACE_CONTROL.type);
     await expect(controlShell).toHaveAttribute('data-shell-view', 'drawer');
 
     expect(realErrors(errors), `pageerrors: ${errors.join(' | ')}`).toEqual([]);

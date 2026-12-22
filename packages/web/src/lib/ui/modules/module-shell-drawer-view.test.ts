@@ -66,7 +66,7 @@ function dockFullComparisons(src: string): string[] {
  *
  * `jackRail` is the single question in this component whose answer really is
  * "everything except the full view": `DockFullView` owns a better patch surface
- * (flip-to-`RearCard`), the lane and the tray do not. Exempting the DECLARATION
+ * (flip-to-`RearCard`), the lane and a parked card do not. Exempting the DECLARATION
  * — not the file, and not the identifier — means a second, un-named
  * `view !== 'dock-full'` anywhere else still reddens, and means the exemption
  * itself goes red if the declaration is renamed or deleted (asserted below).
@@ -74,9 +74,9 @@ function dockFullComparisons(src: string): string[] {
 const SANCTIONED = {
   what: "let jackRail = $derived(view !== 'dock-full')",
   why:
-    'the JACK RAIL is the one thing the lane and the pinned tray share and the ' +
-    'full view deliberately drops — the full view has RearCard instead, the tray ' +
-    'has no title bar to hang one on.',
+    'the JACK RAIL is the one thing the lane and a parked card share and the ' +
+    'full view deliberately drops — the full view has RearCard instead, a parked ' +
+    'card has no title bar to hang one on.',
   pattern: /let\s+jackRail\s*=\s*\$derived\(\s*view\s*!==\s*'dock-full'\s*\);?/,
 } as const;
 
@@ -105,7 +105,7 @@ describe('ModuleShell: the faceplate question is `view !== lane`, never `=== doc
       'each of these is a site where the DRAWER view falls into the LANE branch. ' +
         "Use `faceplateView` (isFaceplateView — `view !== 'lane'`) for the " +
         "faceplate/tile question, or `jackRail` (`view !== 'dock-full'`) for the " +
-        'jack-rail one. If you genuinely need "the full view and not the tray", ' +
+        'jack-rail one. If you genuinely need "the full view and not a parked card", ' +
         'say so with a NAMED derived flag and add it here.',
     ).toEqual([]);
   });
