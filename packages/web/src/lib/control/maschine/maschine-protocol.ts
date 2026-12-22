@@ -1,21 +1,28 @@
-// MASCHINE CONTROL — the wire protocol between the app and OUR firmware daemon
-// on the Maschine+. PURE: bytes in, bytes out, no Web MIDI, no DOM.
+// MASCHINE CONTROL — the wire protocol between the app and OUR daemon on the
+// Maschine+. PURE: bytes in, bytes out, no Web MIDI, no WebSocket, no DOM.
 //
 // We own both ends, so this file IS the specification the daemon implements.
-// Bump `MASCHINE_PROTOCOL_VERSION` on any incompatible change; the app refuses
-// to drive a device that reports a different one.
+// The prose version, for the daemon's authors, is docs/maschine-protocol.md;
+// when the two disagree this file wins and the doc is fixed. Bump
+// `MASCHINE_PROTOCOL_VERSION` on any incompatible change; the app refuses to
+// drive a device that reports a different one.
 //
 // TWO PLANES
 //
-//   CONTROL — USB MIDI, channel 1.
+//   CONTROL — USB MIDI, channel 1, on the Maschine+'s own MIDI gadget port.
 //     device → app   relative CC, one per encoder (two's complement, 7-bit:
-//                    1..63 = clockwise, 65..127 = counter-clockwise).
+//                    1..63 = clockwise, 65..127 = counter-clockwise), the
+//                    HELLO reply, and one FRAME ACK per video frame.
 //     app → device   SysEx, below. The device holds NO param knowledge: the app
 //                    sends each encoder's label, colour, position (14-bit) and
 //                    already-formatted value text, and the device draws them.
 //
-//   VIDEO — a bulk byte stream (transport chosen per rig; see
-//     maschine-device). One self-describing packet per frame per screen.
+//   VIDEO — one self-describing 'PTMF' packet per frame per screen, carried by
+//     a WebSocket to the daemon over USB Ethernet (MASCHINE_VIDEO_WS_URL), or,
+//     when that socket cannot be opened, chunked into SysEx on the control port.
+//     The device answers every frame with a FRAME ACK on the control plane, and
+//     the app keeps at most MASCHINE_VIDEO.inFlight frames outstanding per
+//     screen: a frame that cannot go now is dropped, never queued.
 //
 // SysEx framing: F0 7D 'P' 'T' 'M' <cmd> <payload…> F7. 0x7D is the MIDI
 // non-commercial manufacturer id; the 'PTM' signature keeps us clear of other
@@ -25,8 +32,18 @@
 
 export const MASCHINE_PROTOCOL_VERSION = 1;
 
-/** Substring of the MIDI port name our gadget advertises. */
-export const MASCHINE_PORT_NAME = 'PT Maschine';
+/** Substrings (case-insensitive) of the MIDI port names the device shows up
+ *  under. The Maschine+'s own USB gadget is named "MASCHINE Plus" by NI, and a
+ *  STOCK Maschine+ shows up under the same name — so a name match only finds a
+ *  candidate. The HELLO handshake is what tells our daemon from the stock
+ *  firmware: nothing else is sent until a matching HELLO reply arrives.
+ *  "PT Maschine" is kept for a daemon that names its own gadget. */
+export const MASCHINE_PORT_NAMES: readonly string[] = ['MASCHINE Plus', 'PT Maschine'];
+
+/** How long CONNECT waits for the HELLO reply before saying no daemon answered.
+ *  The session keeps listening afterwards, so a daemon that starts late still
+ *  connects. */
+export const MASCHINE_HELLO_TIMEOUT_MS = 2000;
 
 export const MASCHINE_MIDI_CHANNEL = 0; // channel 1, zero-based
 
@@ -50,6 +67,20 @@ export const MaschineCmd = {
   SlotClear: 0x12,
   /** app → device: <screen> <mode> <title ascii…>. */
   ScreenMode: 0x20,
+  /** app → device, video fallback: <screen> <seq> <chunk msb lsb>
+   *  <count msb lsb> <8-to-7 packed slice of one PTMF packet…>. */
+  FrameChunk: 0x30,
+  /** device → app: <screen> <seq> <result>. One per video frame, on the
+   *  control plane whichever way the frame came. */
+  FrameAck: 0x31,
+} as const;
+
+/** What happened to a frame, in a FRAME ACK. */
+export const MaschineFrameResult = {
+  /** The frame is on the panel. */
+  Shown: 0,
+  /** The device threw it away (undecodable, incomplete, or superseded). */
+  Dropped: 1,
 } as const;
 
 export const MaschineScreenMode = {
@@ -159,7 +190,8 @@ export function frameScreenMode(
 
 export type MaschineRxEvent =
   | { kind: 'encoder'; slot: number; delta: number }
-  | { kind: 'hello'; version: number };
+  | { kind: 'hello'; version: number }
+  | { kind: 'frameAck'; screen: number; seq: number; result: number };
 
 /** Two's-complement 7-bit relative CC → signed detents. 0 and 64 are no-ops. */
 export function decodeRelative(value: number): number {
@@ -185,8 +217,22 @@ export function decodeMaschineMessage(
     if (data[CMD_AT] === MaschineCmd.HelloReply) {
       return { kind: 'hello', version: data[PAYLOAD_AT] & 0x7f };
     }
+    if (data[CMD_AT] === MaschineCmd.FrameAck && data.length >= PAYLOAD_AT + 4) {
+      return {
+        kind: 'frameAck',
+        screen: data[PAYLOAD_AT] & 0x7f,
+        seq: data[PAYLOAD_AT + 1] & 0x7f,
+        result: data[PAYLOAD_AT + 2] & 0x7f,
+      };
+    }
   }
   return null;
+}
+
+/** device → app: the FRAME ACK. The app never sends this; it is here so the
+ *  simulated device and the byte-vector tests use the one definition. */
+export function frameFrameAck(screen: number, seq: number, result: number): Uint8Array {
+  return frameMaschineSysex(MaschineCmd.FrameAck, [screen, seq, result]);
 }
 
 // ──────────────────────────── decoders the daemon mirrors ────────────────────────────
@@ -201,7 +247,16 @@ export type MaschineTxMessage =
   | { cmd: 'slotLegend'; slot: number; rgb: [number, number, number]; label: string }
   | { cmd: 'slotValue'; slot: number; position: number; text: string }
   | { cmd: 'slotClear'; slot: number }
-  | { cmd: 'screenMode'; screen: number; mode: number; title: string };
+  | { cmd: 'screenMode'; screen: number; mode: number; title: string }
+  | {
+      cmd: 'frameChunk';
+      screen: number;
+      seq: number;
+      index: number;
+      count: number;
+      /** The slice, already unpacked back to 8-bit bytes. */
+      bytes: Uint8Array;
+    };
 
 export function decodeMaschineSysex(data: ArrayLike<number>): MaschineTxMessage | null {
   if (data.length < PAYLOAD_AT + 1) return null;
@@ -243,6 +298,16 @@ export function decodeMaschineSysex(data: ArrayLike<number>): MaschineTxMessage 
         mode: data[p + 1],
         title: bytesToAscii(data, p + 2, end),
       };
+    case MaschineCmd.FrameChunk:
+      if (end < p + 6) return null;
+      return {
+        cmd: 'frameChunk',
+        screen: data[p],
+        seq: data[p + 1],
+        index: (data[p + 2] << 7) | data[p + 3],
+        count: (data[p + 4] << 7) | data[p + 5],
+        bytes: unpack7to8(data, p + 6, end),
+      };
     default:
       return null;
   }
@@ -250,6 +315,38 @@ export function decodeMaschineSysex(data: ArrayLike<number>): MaschineTxMessage 
 
 // ──────────────────────────── video plane ────────────────────────────
 //
+// THE NUMBERS, IN ONE PLACE. Everything the pump, the transports and the
+// daemon must agree on about a picture lives in MASCHINE_VIDEO.
+
+export const MASCHINE_VIDEO = {
+  /** One display, in pixels — the panel's native size. */
+  width: 480,
+  height: 272,
+  /** Rows 270–271 are hidden by the case, so the picture is fitted into the
+   *  top 270 rows and the last two are left black. */
+  visibleHeight: 270,
+  /** The most frames per second the app sends to ONE screen. */
+  maxFps: 15,
+  /** The same over the SysEx fallback, which shares the control port with the
+   *  encoder values. A guess until it is measured on the device. */
+  sysexMaxFps: 5,
+  /** Frames sent to one screen and not yet acknowledged. A frame that cannot be
+   *  sent because this many are outstanding is dropped, never queued. */
+  inFlight: 1,
+  /** How long the app waits for a FRAME ACK before it stops counting that
+   *  frame as outstanding (a lost ack must not freeze a screen). */
+  ackTimeoutMs: 250,
+  /** JPEG quality for `canvas.toBlob`. The panel is RGB565, so anything finer
+   *  is thrown away by the driver. */
+  jpegQuality: 0.6,
+} as const;
+
+/** The daemon's video socket over USB Ethernet. Binary messages; the app sends
+ *  exactly one PTMF packet per message (the daemon also accepts packets split
+ *  or joined across messages, resyncing on the magic). The daemon checks the
+ *  page's Origin against its own allowlist. */
+export const MASCHINE_VIDEO_WS_URL = 'ws://192.168.99.1:7177/ptm';
+
 // One packet per frame per screen, little-endian:
 //
 //   0   4  magic 'PTMF'
@@ -257,15 +354,20 @@ export function decodeMaschineSysex(data: ArrayLike<number>): MaschineTxMessage 
 //   5   1  format (MaschineFrameFormat)
 //   6   2  width
 //   8   2  height
-//   10  4  payload byte length
-//   14  …  payload
+//   10  1  seq (0..127, per screen, wraps; echoed by the FRAME ACK)
+//   11  1  reserved, 0
+//   12  4  payload byte length
+//   16  …  payload
 //
 // A length-prefixed header makes the stream self-delimiting on a transport with
-// no message boundaries (a bulk endpoint, a TCP socket) and lets the daemon
-// resynchronise on the magic after a dropped byte.
+// no message boundaries and lets the daemon resynchronise on the magic after a
+// dropped byte.
 
 export const MASCHINE_FRAME_MAGIC = [0x50, 0x54, 0x4d, 0x46] as const; // 'PTMF'
-export const MASCHINE_FRAME_HEADER_BYTES = 14;
+export const MASCHINE_FRAME_HEADER_BYTES = 16;
+/** Frame sequence numbers are 7-bit so the same value fits a SysEx chunk and
+ *  the FRAME ACK unchanged. */
+export const MASCHINE_SEQ_MOD = 128;
 
 export const MaschineFrameFormat = {
   Jpeg: 1,
@@ -278,6 +380,7 @@ export interface MaschineFrameHeader {
   format: number;
   width: number;
   height: number;
+  seq: number;
   length: number;
 }
 
@@ -286,6 +389,7 @@ export function packMaschineFrame(
   format: MaschineFrameFormatValue,
   width: number,
   height: number,
+  seq: number,
   payload: Uint8Array,
 ): Uint8Array {
   const out = new Uint8Array(MASCHINE_FRAME_HEADER_BYTES + payload.length);
@@ -295,7 +399,9 @@ export function packMaschineFrame(
   view.setUint8(5, format);
   view.setUint16(6, width, true);
   view.setUint16(8, height, true);
-  view.setUint32(10, payload.length, true);
+  view.setUint8(10, seq & 0x7f);
+  view.setUint8(11, 0);
+  view.setUint32(12, payload.length, true);
   out.set(payload, MASCHINE_FRAME_HEADER_BYTES);
   return out;
 }
@@ -314,6 +420,113 @@ export function readMaschineFrameHeader(
     format: view.getUint8(5),
     width: view.getUint16(6, true),
     height: view.getUint16(8, true),
-    length: view.getUint32(10, true),
+    seq: view.getUint8(10),
+    length: view.getUint32(12, true),
   };
+}
+
+// ──────────────────────────── video over SysEx (fallback) ────────────────────────────
+//
+// When the socket cannot be opened, the same PTMF packet goes over the control
+// port, cut into slices of MASCHINE_SYSEX_CHUNK_BYTES, each slice 8-to-7 packed:
+//
+//   F0 7D 'P' 'T' 'M' 30 <screen> <seq> <chunk msb> <chunk lsb>
+//                        <count msb> <count lsb> <packed slice…> F7
+//
+// chunk is 0-based, count is the number of chunks in this frame; both 14-bit,
+// seven bits per byte, high byte first. The daemon reassembles the chunks of
+// one (screen, seq), keeps only the newest seq per screen, and drops a frame
+// that is still incomplete when another seq starts.
+//
+// 8-to-7 PACKING: each group of up to seven bytes becomes one byte holding
+// their top bits (bit i = top bit of byte i of the group), followed by the
+// group's bytes with their top bit cleared. A final short group of k bytes
+// becomes k + 1 bytes. So n bytes pack to n + ceil(n / 7).
+
+/** Raw PTMF bytes per SysEx chunk, before packing (packed: 293 bytes). */
+export const MASCHINE_SYSEX_CHUNK_BYTES = 256;
+
+export function pack8to7(bytes: ArrayLike<number>): number[] {
+  const out: number[] = [];
+  for (let g = 0; g < bytes.length; g += 7) {
+    const n = Math.min(7, bytes.length - g);
+    let high = 0;
+    for (let i = 0; i < n; i++) high |= ((bytes[g + i] >> 7) & 1) << i;
+    out.push(high);
+    for (let i = 0; i < n; i++) out.push(bytes[g + i] & 0x7f);
+  }
+  return out;
+}
+
+/** The inverse of `pack8to7`, over `packed[from..to)`. */
+export function unpack7to8(packed: ArrayLike<number>, from = 0, to = packed.length): Uint8Array {
+  const out: number[] = [];
+  for (let g = from; g < to; g += 8) {
+    const high = packed[g] & 0x7f;
+    const n = Math.min(7, to - g - 1);
+    for (let i = 0; i < n; i++) out.push((packed[g + 1 + i] & 0x7f) | (((high >> i) & 1) << 7));
+  }
+  return Uint8Array.from(out);
+}
+
+/** One PTMF packet as the SysEx messages that carry it, in order. */
+export function chunkMaschineFrame(screen: number, seq: number, packet: Uint8Array): Uint8Array[] {
+  const count = Math.max(1, Math.ceil(packet.length / MASCHINE_SYSEX_CHUNK_BYTES));
+  const out: Uint8Array[] = [];
+  for (let index = 0; index < count; index++) {
+    const slice = packet.subarray(
+      index * MASCHINE_SYSEX_CHUNK_BYTES,
+      (index + 1) * MASCHINE_SYSEX_CHUNK_BYTES,
+    );
+    out.push(
+      frameMaschineSysex(MaschineCmd.FrameChunk, [
+        screen,
+        seq & 0x7f,
+        (index >> 7) & 0x7f,
+        index & 0x7f,
+        (count >> 7) & 0x7f,
+        count & 0x7f,
+        ...pack8to7(slice),
+      ]),
+    );
+  }
+  return out;
+}
+
+/** The daemon's half of the fallback, for the simulated device and the tests:
+ *  feed it decoded chunks, get back a whole PTMF packet when one completes.
+ *  Keeps only the newest seq per screen, as the daemon does. */
+export class MaschineChunkAssembler {
+  private frames = new Map<
+    number,
+    { seq: number; count: number; got: number; parts: Array<Uint8Array | null> }
+  >();
+
+  push(chunk: { screen: number; seq: number; index: number; count: number; bytes: Uint8Array }): Uint8Array | null {
+    let f = this.frames.get(chunk.screen);
+    if (!f || f.seq !== chunk.seq || f.count !== chunk.count) {
+      f = {
+        seq: chunk.seq,
+        count: chunk.count,
+        got: 0,
+        parts: Array.from({ length: chunk.count }, () => null),
+      };
+      this.frames.set(chunk.screen, f);
+    }
+    if (chunk.index < 0 || chunk.index >= f.count) return null;
+    if (f.parts[chunk.index] === null) f.got++;
+    f.parts[chunk.index] = chunk.bytes;
+    if (f.got < f.count) return null;
+    this.frames.delete(chunk.screen);
+    let total = 0;
+    for (const p of f.parts) total += p?.length ?? 0;
+    const out = new Uint8Array(total);
+    let at = 0;
+    for (const p of f.parts) {
+      if (!p) continue;
+      out.set(p, at);
+      at += p.length;
+    }
+    return out;
+  }
 }

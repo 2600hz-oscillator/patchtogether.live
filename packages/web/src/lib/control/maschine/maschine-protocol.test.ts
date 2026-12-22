@@ -4,10 +4,20 @@ import {
   MASCHINE_FRAME_HEADER_BYTES,
   MASCHINE_LABEL_MAX,
   MASCHINE_POSITION_MAX,
+  MASCHINE_PORT_NAMES,
+  MASCHINE_SYSEX_CHUNK_BYTES,
+  MASCHINE_VIDEO,
+  MASCHINE_VIDEO_WS_URL,
+  MaschineChunkAssembler,
   MaschineCmd,
   MaschineFrameFormat,
+  MaschineFrameResult,
   MaschineScreenMode,
   asciiBytes,
+  chunkMaschineFrame,
+  frameFrameAck,
+  pack8to7,
+  unpack7to8,
   decodeMaschineMessage,
   decodeMaschineSysex,
   decodeRelative,
@@ -147,23 +157,39 @@ describe('maschine protocol — inbound', () => {
 });
 
 describe('maschine protocol — video frames', () => {
-  it('packs a self-describing header ahead of the payload', () => {
+  it('packs a self-describing 16-byte header ahead of the payload (byte vector)', () => {
     const payload = Uint8Array.from([0xff, 0xd8, 0xff, 0xd9]);
-    const packet = packMaschineFrame(1, MaschineFrameFormat.Jpeg, 480, 272, payload);
-    expect(packet.length).toBe(MASCHINE_FRAME_HEADER_BYTES + payload.length);
+    const packet = packMaschineFrame(1, MaschineFrameFormat.Jpeg, 480, 272, 5, payload);
+    expect(MASCHINE_FRAME_HEADER_BYTES).toBe(16);
+    expect([...packet]).toEqual([
+      0x50, 0x54, 0x4d, 0x46, // 'PTMF'
+      0x01, // screen
+      0x01, // format: JPEG
+      0xe0, 0x01, // width 480, little-endian
+      0x10, 0x01, // height 272
+      0x05, // seq
+      0x00, // reserved
+      0x04, 0x00, 0x00, 0x00, // payload length 4
+      0xff, 0xd8, 0xff, 0xd9,
+    ]);
     expect(readMaschineFrameHeader(packet)).toEqual({
       screen: 1,
       format: MaschineFrameFormat.Jpeg,
       width: 480,
       height: 272,
+      seq: 5,
       length: 4,
     });
-    expect([...packet.slice(MASCHINE_FRAME_HEADER_BYTES)]).toEqual([...payload]);
+  });
+
+  it('keeps seq to seven bits so it fits a SysEx chunk and the ack unchanged', () => {
+    const packet = packMaschineFrame(0, MaschineFrameFormat.Jpeg, 480, 272, 130, new Uint8Array(0));
+    expect(readMaschineFrameHeader(packet)?.seq).toBe(2);
   });
 
   it('reads a header at an offset inside a larger stream', () => {
-    const a = packMaschineFrame(0, MaschineFrameFormat.Jpeg, 480, 272, new Uint8Array(3));
-    const b = packMaschineFrame(1, MaschineFrameFormat.Jpeg, 480, 272, new Uint8Array(5));
+    const a = packMaschineFrame(0, MaschineFrameFormat.Jpeg, 480, 272, 0, new Uint8Array(3));
+    const b = packMaschineFrame(1, MaschineFrameFormat.Jpeg, 480, 272, 1, new Uint8Array(5));
     const stream = new Uint8Array(a.length + b.length);
     stream.set(a, 0);
     stream.set(b, a.length);
@@ -174,5 +200,121 @@ describe('maschine protocol — video frames', () => {
   it('refuses a short buffer and a wrong magic', () => {
     expect(readMaschineFrameHeader(new Uint8Array(4))).toBeNull();
     expect(readMaschineFrameHeader(new Uint8Array(MASCHINE_FRAME_HEADER_BYTES))).toBeNull();
+  });
+
+  it('keeps the picture numbers the device agreed to', () => {
+    expect(MASCHINE_VIDEO.width).toBe(480);
+    expect(MASCHINE_VIDEO.height).toBe(272);
+    expect(MASCHINE_VIDEO.visibleHeight).toBeLessThanOrEqual(MASCHINE_VIDEO.height);
+    expect(MASCHINE_VIDEO.maxFps).toBeLessThanOrEqual(15);
+    expect(MASCHINE_VIDEO.inFlight).toBe(1);
+    expect(MASCHINE_VIDEO_WS_URL).toBe('ws://192.168.99.1:7177/ptm');
+  });
+});
+
+describe('maschine protocol — 8-to-7 packing', () => {
+  it('packs a group of seven with their top bits first (byte vector)', () => {
+    expect(pack8to7([0x80, 0x01, 0xff, 0x7f, 0x00, 0x81, 0x40])).toEqual([
+      0b0100101, // top bits of bytes 0, 2 and 5
+      0x00, 0x01, 0x7f, 0x7f, 0x00, 0x01, 0x40,
+    ]);
+  });
+
+  it('packs a short last group into k + 1 bytes (byte vector)', () => {
+    expect(pack8to7([0xff, 0xd8, 0xff, 0xd9, 0x00, 0x10, 0x4a, 0x46, 0x49])).toEqual([
+      0b0001111, 0x7f, 0x58, 0x7f, 0x59, 0x00, 0x10, 0x4a,
+      0b0000000, 0x46, 0x49,
+    ]);
+  });
+
+  it('round-trips every byte value and every length', () => {
+    const all = Uint8Array.from({ length: 256 }, (_, i) => i);
+    for (let n = 0; n <= 20; n++) {
+      const slice = all.subarray(256 - n);
+      const packed = pack8to7(slice);
+      expect(packed.length).toBe(n + Math.ceil(n / 7));
+      expect(packed.every((b) => b < 0x80)).toBe(true);
+      expect([...unpack7to8(packed)]).toEqual([...slice]);
+    }
+    expect([...unpack7to8(pack8to7(all))]).toEqual([...all]);
+  });
+});
+
+describe('maschine protocol — video over SysEx', () => {
+  it('frames a one-chunk packet (byte vector)', () => {
+    const packet = Uint8Array.from([0x50, 0x54, 0x4d, 0x46, 0x80]);
+    const chunks = chunkMaschineFrame(1, 9, packet);
+    expect(chunks).toHaveLength(1);
+    expect([...chunks[0]]).toEqual([
+      0xf0, 0x7d, 0x50, 0x54, 0x4d, MaschineCmd.FrameChunk,
+      0x01, // screen
+      0x09, // seq
+      0x00, 0x00, // chunk 0
+      0x00, 0x01, // of 1
+      0b10000, 0x50, 0x54, 0x4d, 0x46, 0x00, // packed slice
+      0xf7,
+    ]);
+  });
+
+  it('does not collide with any other PTM command', () => {
+    const values = Object.values(MaschineCmd);
+    expect(new Set(values).size).toBe(values.length);
+    expect(MaschineCmd.FrameChunk).toBe(0x30);
+    expect(MaschineCmd.FrameAck).toBe(0x31);
+  });
+
+  it('cuts a real-sized packet into ordered chunks that reassemble exactly', () => {
+    const payload = Uint8Array.from({ length: 1000 }, (_, i) => (i * 37) & 0xff);
+    const packet = packMaschineFrame(0, MaschineFrameFormat.Jpeg, 480, 272, 3, payload);
+    const chunks = chunkMaschineFrame(0, 3, packet);
+    expect(chunks).toHaveLength(Math.ceil(packet.length / MASCHINE_SYSEX_CHUNK_BYTES));
+    const asm = new MaschineChunkAssembler();
+    let whole: Uint8Array | null = null;
+    chunks.forEach((c, i) => {
+      expect(c.slice(1, -1).every((b) => b < 0x80)).toBe(true);
+      const msg = decodeMaschineSysex(c);
+      expect(msg?.cmd).toBe('frameChunk');
+      if (msg?.cmd !== 'frameChunk') return;
+      expect(msg.index).toBe(i);
+      expect(msg.count).toBe(chunks.length);
+      whole = asm.push(msg);
+      if (i < chunks.length - 1) expect(whole).toBeNull();
+    });
+    expect([...(whole ?? [])]).toEqual([...packet]);
+  });
+
+  it('writes chunk index and count as two 7-bit bytes, high first', () => {
+    const packet = new Uint8Array(MASCHINE_SYSEX_CHUNK_BYTES * 200);
+    const chunks = chunkMaschineFrame(0, 0, packet);
+    const last = decodeMaschineSysex(chunks[chunks.length - 1]);
+    expect(last).toMatchObject({ cmd: 'frameChunk', index: 199, count: 200 });
+    expect([...chunks[199].slice(8, 12)]).toEqual([0x01, 0x47, 0x01, 0x48]);
+  });
+
+  it('drops an incomplete frame when a newer seq starts on the same screen', () => {
+    const asm = new MaschineChunkAssembler();
+    const old = chunkMaschineFrame(0, 1, new Uint8Array(600)).map((c) => decodeMaschineSysex(c));
+    const next = chunkMaschineFrame(0, 2, new Uint8Array(10)).map((c) => decodeMaschineSysex(c));
+    if (old[0]?.cmd !== 'frameChunk' || next[0]?.cmd !== 'frameChunk') throw new Error('bad chunk');
+    expect(asm.push(old[0])).toBeNull();
+    expect(asm.push(next[0])?.length).toBe(10);
+    if (old[1]?.cmd !== 'frameChunk') throw new Error('bad chunk');
+    expect(asm.push(old[1])).toBeNull();
+  });
+});
+
+describe('maschine protocol — frame ack and port names', () => {
+  it('decodes a frame ack from the device (byte vector)', () => {
+    const ack = frameFrameAck(1, 9, MaschineFrameResult.Shown);
+    expect([...ack]).toEqual([0xf0, 0x7d, 0x50, 0x54, 0x4d, 0x31, 0x01, 0x09, 0x00, 0xf7]);
+    expect(decodeMaschineMessage(ack, 8)).toEqual({ kind: 'frameAck', screen: 1, seq: 9, result: 0 });
+  });
+
+  it('refuses a truncated frame ack', () => {
+    expect(decodeMaschineMessage([0xf0, 0x7d, 0x50, 0x54, 0x4d, 0x31, 0x01, 0xf7], 8)).toBeNull();
+  });
+
+  it("names NI's own gadget, which a stock Maschine+ shares", () => {
+    expect(MASCHINE_PORT_NAMES).toContain('MASCHINE Plus');
   });
 });

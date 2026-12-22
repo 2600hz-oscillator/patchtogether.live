@@ -1,7 +1,7 @@
 // MASCHINE CONTROL — data model + helpers (MVP).
 //
 // A sibling of electra-control.ts, laid out for the Maschine+ running our
-// custom firmware: EIGHT encoder slots (four under each 480×272 display) and
+// custom firmware: EIGHT encoder slots (four under each display) and
 // TWO assignable screens.
 //
 //   slots    "0".."7" → a POINTER to another module's control, the same
@@ -32,9 +32,9 @@ export const MASCHINE_ENCODERS = 8;
 export const MASCHINE_SCREENS = 2;
 /** Encoders under one display. */
 export const MASCHINE_ENCODERS_PER_SCREEN = MASCHINE_ENCODERS / MASCHINE_SCREENS;
-/** One display, in pixels. */
-export const MASCHINE_SCREEN_WIDTH = 480;
-export const MASCHINE_SCREEN_HEIGHT = 272;
+// A display's pixel size, frame rate and the rest of the picture numbers are
+// wire facts and live in one place: MASCHINE_VIDEO in
+// $lib/control/maschine/maschine-protocol.ts.
 
 export const MASCHINE_SCREEN_LABELS: readonly string[] = ['LEFT', 'RIGHT'];
 

@@ -11,6 +11,7 @@ import {
   MaschineCmd,
   MaschineScreenMode,
   decodeMaschineSysex,
+  frameFrameAck,
   frameMaschineSysex,
 } from './maschine-protocol';
 import {
@@ -77,6 +78,7 @@ function rig(initial: MaschineControlData | null = {}) {
   const store: Record<string, number> = {};
   const delivered: Array<{ key: string; value: number }> = [];
   const statuses: MaschineSessionStatus[] = [];
+  const acks: Array<{ screen: number; seq: number; result: number }> = [];
   const state = { data: initial, clock: 0, storeLags: false };
   const controller = new MaschineController({
     data: () => state.data,
@@ -98,9 +100,10 @@ function rig(initial: MaschineControlData | null = {}) {
     send: (frame) => device.receive(frame),
     now: () => state.clock,
     onStatus: (s) => statuses.push(s),
+    onFrameAck: (screen, seq, result) => acks.push({ screen, seq, result }),
   });
   device.controller = controller;
-  return { device, controller, store, delivered, statuses, state };
+  return { device, controller, store, delivered, statuses, state, acks };
 }
 
 const bound: MaschineControlData = { slots: { '2': { moduleId: 'flt', paramId: 'cutoff' } } };
@@ -270,5 +273,21 @@ describe('MaschineController — following the rack', () => {
     controller.refresh();
     controller.refresh();
     expect(device.received).toBe(before);
+  });
+});
+
+describe('MaschineController — frame acks', () => {
+  it('hands a frame ack to the pump once the device is ready, and not before', () => {
+    const r = rig();
+    r.device.version = MASCHINE_PROTOCOL_VERSION + 1;
+    r.controller.start();
+    r.controller.onMessage(frameFrameAck(0, 3, 0));
+    expect(r.acks).toEqual([]);
+
+    const ready = rig();
+    ready.controller.start();
+    ready.controller.onMessage(frameFrameAck(1, 7, 1));
+    expect(ready.acks).toEqual([{ screen: 1, seq: 7, result: 1 }]);
+    expect(ready.delivered).toEqual([]);
   });
 });

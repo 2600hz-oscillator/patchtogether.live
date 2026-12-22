@@ -259,8 +259,8 @@ const SUBSCRIBER_LEDGER: Record<string, SubscriberRow> = {
     ports: 'named-device',
     device: 'name-match',
     channel: 'none',
-    messages: 'relative CC on channel 1 in the encoder range (CC 14..21) and 7D "PTM"-tagged sysex (the hello reply); everything else is dropped by decodeMaschineMessage',
-    why: 'scoped to the ONE connected input whose name contains "PT Maschine" (our firmware\'s gadget name, selectMaschinePorts()), and attach()ed to that input only. No fallback to other inputs: with no such port the connect ends in no-device. Nothing is routed until the device answers HELLO with the matching protocol version, so a foreign device on a same-named port is never driven and its CCs never reach a param.',
+    messages: 'relative CC on channel 1 in the encoder range (CC 14..21) and 7D "PTM"-tagged sysex (the hello reply and the video frame acks); everything else is dropped by decodeMaschineMessage',
+    why: 'scoped to the ONE connected input whose name contains "MASCHINE Plus" (NI\'s own gadget name) or "PT Maschine" (MASCHINE_PORT_NAMES, selectMaschinePorts()), and attach()ed to that input only. No fallback to other inputs: with no such port the connect ends in no-device. A STOCK Maschine+ shares the name, so nothing is routed until the device answers HELLO with the matching protocol version: a stock unit, or a foreign device on a same-named port, is never driven and its CCs never reach a param.',
   },
   'control/push2/push2-device.svelte.ts': {
     ports: 'own-port',

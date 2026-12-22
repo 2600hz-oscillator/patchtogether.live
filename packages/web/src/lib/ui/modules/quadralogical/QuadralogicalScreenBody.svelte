@@ -64,6 +64,7 @@
   import { makeMidiAssignable } from '$lib/ui/controls/midi-assignable.svelte';
   import { setBindingName } from '$lib/graph/control-surface';
   import { setSlotName } from '$lib/graph/electra-control';
+  import { setEncoderName } from '$lib/graph/maschine-control';
   import {
     quadralogicalDef,
     quadWeights,
@@ -266,6 +267,11 @@
   function assignAxisToElectra(electraId: string, slot: number): void {
     ctxMidi.assignElectra(electraId, slot);
     setSlotName(electraId, slot, AXIS_NAME[ctxAxis]);
+  }
+  // The Maschine's encoders take the same friendly name, for the same reason.
+  function assignAxisToMaschine(maschineId: string, slot: number): void {
+    ctxMidi.assignMaschine(maschineId, slot);
+    setEncoderName(maschineId, slot, AXIS_NAME[ctxAxis]);
   }
 
   function openAxisMenu(axis: 'x' | 'y', ev: MouseEvent): void {
@@ -532,6 +538,9 @@
   electras={ctxMidi.electras}
   onassignelectra={assignAxisToElectra}
   onclearelectra={ctxMidi.clearElectra}
+  maschines={ctxMidi.maschines}
+  onassignmaschine={assignAxisToMaschine}
+  onclearmaschine={ctxMidi.clearMaschine}
   automationRecorded={ctxMidi.automationRecorded}
   onclearautomation={ctxMidi.clearAutomation}
 />

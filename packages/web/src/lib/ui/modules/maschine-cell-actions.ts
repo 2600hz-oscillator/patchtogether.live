@@ -6,15 +6,19 @@
 // `maschineConnect`. The session it starts is owned HERE, not by a component,
 // so it survives the dock collapsing or the surface unmounting.
 //
-// WHAT IS LIVE AND WHAT IS INJECTED. `MaschineLinkSeam` is the hardware edge:
-// open sysex-capable MIDI, find our device's ports, send and receive. Tests and
-// the simulated device replace it; everything above it (handshake, encoder
-// routing, feedback) is the real `MaschineController`.
+// WHAT IS LIVE AND WHAT IS INJECTED. `MaschineLinkSeam` is the MIDI edge (open
+// sysex-capable MIDI, find the device's ports, send and receive) and
+// `MaschineVideoSeam` is the picture edge (the video engine, the 2-D capture,
+// the JPEG encoder, the WebSocket constructor, the frame ticker). Tests and the
+// simulated device replace them; everything above them (handshake, encoder
+// routing, feedback, the frame pump) is the shipping code.
 //
-// The control plane only. Video frames need a bulk transport that is a per-rig
-// choice (see $lib/control/maschine/maschine-protocol.ts); the session exposes
-// which sources each screen wants through `maschineScreenSources()` for the
-// frame pump to consume.
+// VIDEO. CONNECT also opens the daemon's video socket (MASCHINE_VIDEO_WS_URL),
+// inside the click, because Chrome asks for "local network" access behind a
+// user gesture. Until that socket is open — or if it never opens — frames go
+// as SysEx on the control port instead. The frame pump
+// ($lib/control/maschine/maschine-screen-pump.ts) sends each screen's assigned
+// video module, rate-limited and one frame in flight, once the device is ready.
 
 import { patch } from '$lib/graph/store';
 import type { ModuleNode } from '$lib/graph/types';
@@ -27,19 +31,42 @@ import { deliverValueToGraph } from '$lib/midi/graph-param-dispatch';
 import { resolveSurfaceParam } from '$lib/graph/control-surface-params';
 import { resolveControlColor } from '$lib/graph/control-color';
 import { getVideoModuleDef } from '$lib/video/module-registry';
+import type { VideoEngine } from '$lib/video/engine';
+import { getActiveEngine } from '$lib/audio/engine-ref';
+import { isVideoCableType } from '$lib/graph/types';
 import {
   MASCHINE_CONTROL_TYPE,
   listMaschineControls,
   readMaschineData,
   type MaschineControlData,
 } from '$lib/graph/maschine-control';
-import { MASCHINE_PORT_NAME } from '$lib/control/maschine/maschine-protocol';
+import {
+  MASCHINE_HELLO_TIMEOUT_MS,
+  MASCHINE_PORT_NAMES,
+  MASCHINE_VIDEO,
+} from '$lib/control/maschine/maschine-protocol';
 import {
   MaschineController,
   type MaschineSessionStatus,
 } from '$lib/control/maschine/maschine-controller';
 import type { ResolvedMaschineSlot } from '$lib/control/maschine/maschine-surface';
+import {
+  MaschineScreenPump,
+  type MaschineFitRect,
+  type MaschineFrameSource,
+  type MaschinePumpEngine,
+  type MaschineScreenStats,
+} from '$lib/control/maschine/maschine-screen-pump';
+import {
+  createSysexVideoLink,
+  openWebSocketVideoLink,
+  type MaschineVideoLink,
+  type MaschineVideoTransport,
+  type WebSocketCtor,
+} from '$lib/control/maschine/maschine-video-link';
+import { MASCHINE_SCREENS } from '$lib/graph/maschine-control';
 import { recordAudition } from '$lib/ui/modules/audition-ledger';
+import { drawPreviewDownscaled } from '$lib/ui/modules/preview-downscale';
 
 /** How often the session re-reads the rack and sends deltas. Matches the
  *  Electra feedback rate; an idle tick sends nothing. */
@@ -51,6 +78,9 @@ export type MaschineLinkStatus =
   | 'ready'
   | 'no-midi-access'
   | 'no-device'
+  /** A port with the device's name is there, but nothing answered HELLO —
+   *  most likely a Maschine+ running NI's own software, not our daemon. */
+  | 'no-answer'
   | 'version-mismatch';
 
 // ──────────────────────────── the hardware edge ────────────────────────────
@@ -68,7 +98,9 @@ export interface MaschineLinkSeam {
 }
 
 export function isMaschinePortName(name: string | null | undefined): boolean {
-  return typeof name === 'string' && name.toLowerCase().includes(MASCHINE_PORT_NAME.toLowerCase());
+  if (typeof name !== 'string') return false;
+  const lower = name.toLowerCase();
+  return MASCHINE_PORT_NAMES.some((n) => lower.includes(n.toLowerCase()));
 }
 
 /** Pick our device's input and output out of a MIDI access. PURE. */
@@ -143,7 +175,7 @@ export function maschineScreenTitle(moduleId: string): string | null {
   const node = patch.nodes[moduleId] as ModuleNode | undefined;
   if (!node) return null;
   const def = getVideoModuleDef(node.type);
-  if (!def || !def.outputs.some((o) => o.type === 'video')) return null;
+  if (!def || !def.outputs.some((o) => isVideoCableType(o.type))) return null;
   return (def.label ?? node.type).toUpperCase();
 }
 
@@ -155,12 +187,114 @@ function liveDeliver(moduleId: string, paramId: string, value: number): void {
   resolveSurfaceParam(patch.nodes[moduleId] as ModuleNode | undefined, paramId)?.set(value);
 }
 
+// ──────────────────────────── the picture edge ────────────────────────────
+
+export interface MaschineVideoSeam {
+  engine(): MaschinePumpEngine | null;
+  capture(screen: number, source: MaschineFrameSource, fit: MaschineFitRect): unknown | null;
+  encode(captured: unknown): Promise<Uint8Array | null>;
+  /** The WebSocket constructor, or null where there is none. */
+  WebSocket(): WebSocketCtor | null;
+  /** Run `fn` once per display frame until the returned stop is called. */
+  everyFrame(fn: () => void): () => void;
+  /** Milliseconds, monotonic — the pump's rate limit and ack timeout. */
+  now(): number;
+}
+
+/** The live video engine, or null on an audio-only boot or before the engine. */
+function liveVideoEngine(): MaschinePumpEngine | null {
+  const host = getActiveEngine();
+  if (!host) return null;
+  let ve: VideoEngine | undefined;
+  try {
+    ve = host.getDomain<VideoEngine>('video');
+  } catch {
+    return null;
+  }
+  if (
+    !ve ||
+    typeof ve.blitOutputToDrawingBuffer !== 'function' ||
+    typeof ve.acquireRenderLease !== 'function' ||
+    typeof ve.outputTexture !== 'function'
+  ) {
+    return null;
+  }
+  return ve as unknown as MaschinePumpEngine;
+}
+
+type ScreenSurface = OffscreenCanvas | HTMLCanvasElement;
+const surfaces: Array<ScreenSurface | null> = [];
+
+function screenSurface(screen: number): ScreenSurface | null {
+  let c = surfaces[screen] ?? null;
+  if (c) return c;
+  if (typeof OffscreenCanvas !== 'undefined') {
+    c = new OffscreenCanvas(MASCHINE_VIDEO.width, MASCHINE_VIDEO.height);
+  } else if (typeof document !== 'undefined') {
+    c = document.createElement('canvas');
+    c.width = MASCHINE_VIDEO.width;
+    c.height = MASCHINE_VIDEO.height;
+  } else {
+    return null;
+  }
+  surfaces[screen] = c;
+  return c;
+}
+
+const LIVE_VIDEO: MaschineVideoSeam = {
+  engine: liveVideoEngine,
+  capture(screen, source, fit) {
+    const c = screenSurface(screen);
+    const ctx = c?.getContext('2d', { alpha: false }) as CanvasRenderingContext2D | null | undefined;
+    if (!c || !ctx) return null;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, MASCHINE_VIDEO.width, MASCHINE_VIDEO.height);
+    drawPreviewDownscaled(ctx, source as unknown as CanvasImageSource, fit.x, fit.y, fit.w, fit.h);
+    return c;
+  },
+  async encode(captured) {
+    const c = captured as ScreenSurface;
+    const type = 'image/jpeg';
+    const quality = MASCHINE_VIDEO.jpegQuality;
+    const blob =
+      'convertToBlob' in c
+        ? await c.convertToBlob({ type, quality })
+        : await new Promise<Blob | null>((r) => c.toBlob(r, type, quality));
+    return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+  },
+  WebSocket: () => (typeof WebSocket === 'function' ? (WebSocket as unknown as WebSocketCtor) : null),
+  now: () => performance.now(),
+  everyFrame(fn) {
+    if (typeof requestAnimationFrame !== 'function') return () => {};
+    let id = 0;
+    let running = true;
+    const loop = () => {
+      if (!running) return;
+      fn();
+      id = requestAnimationFrame(loop);
+    };
+    id = requestAnimationFrame(loop);
+    return () => {
+      running = false;
+      cancelAnimationFrame(id);
+    };
+  },
+};
+
 // ──────────────────────────── the session ────────────────────────────
 
 let status: MaschineLinkStatus = 'idle';
 let controller: MaschineController | null = null;
 let release: (() => void) | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
+let helloTimer: ReturnType<typeof setTimeout> | null = null;
+let pump: MaschineScreenPump | null = null;
+let stopFrames: (() => void) | null = null;
+let sysexLink: MaschineVideoLink | null = null;
+let socketLink: MaschineVideoLink | null = null;
+/** Bumped on every connect and disconnect, so a socket that opens after the
+ *  session it was opened for has ended is closed rather than adopted. */
+let generation = 0;
 const listeners = new Set<() => void>();
 
 export function maschineLinkStatus(): MaschineLinkStatus {
@@ -174,10 +308,14 @@ export function onMaschineLink(fn: () => void): () => void {
   };
 }
 
+function notify(): void {
+  for (const l of listeners) l();
+}
+
 function setStatus(next: MaschineLinkStatus): void {
   if (next === status) return;
   status = next;
-  for (const l of listeners) l();
+  notify();
 }
 
 /** The video module each screen should be streaming (null = legends). Empty
@@ -186,14 +324,47 @@ export function maschineScreenSources(): Array<string | null> {
   return (controller?.screenStates ?? []).map((s) => s.sourceId);
 }
 
+/** Which way frames are going right now, or null when none can go. */
+export function maschineVideoTransport(): MaschineVideoTransport | null {
+  return currentVideoLink()?.transport ?? null;
+}
+
+/** What one screen has been sent since it was last pointed somewhere. */
+export function maschineVideoStats(screen: number): MaschineScreenStats | null {
+  return pump?.stats(screen) ?? null;
+}
+
+function currentVideoLink(): MaschineVideoLink | null {
+  if (socketLink && !socketLink.closed) return socketLink;
+  return sysexLink && !sysexLink.closed ? sysexLink : null;
+}
+
 /** Re-read the rack now instead of waiting for the next tick. */
 export function maschineRefresh(): number {
   return controller?.refresh() ?? 0;
 }
 
+/** One pass of the frame pump, as the frame ticker runs it. */
+export function maschineVideoTick(): void {
+  if (!pump) return;
+  pump.setSources(status === 'ready' ? maschineScreenSources() : []);
+  pump.tick();
+}
+
 export function maschineDisconnect(): void {
+  generation++;
   if (timer !== null) clearInterval(timer);
   timer = null;
+  if (helloTimer !== null) clearTimeout(helloTimer);
+  helloTimer = null;
+  stopFrames?.();
+  stopFrames = null;
+  pump?.stop();
+  pump = null;
+  socketLink?.close();
+  socketLink = null;
+  sysexLink?.close();
+  sysexLink = null;
   release?.();
   release = null;
   controller?.stop();
@@ -206,17 +377,27 @@ function sessionStatus(s: MaschineSessionStatus): void {
   else if (s === 'version-mismatch') setStatus('version-mismatch');
 }
 
+/** The HELLO wait ran out. The session keeps listening, so a daemon that starts
+ *  late still connects. */
+export function maschineHelloExpired(): void {
+  helloTimer = null;
+  if (status === 'connecting') setStatus('no-answer');
+}
+
 /**
  * Connect to the device and start driving it. Returns true when a connection
  * attempt was started. `opts.tick` is false in unit tests, which call
- * `maschineRefresh()` themselves instead of running a timer.
+ * `maschineRefresh()`, `maschineVideoTick()` and `maschineHelloExpired()`
+ * themselves instead of running timers.
  */
 export function maschineConnect(
   nodeId: string,
   seam: MaschineLinkSeam = LIVE_LINK,
-  opts: { recordPress?: boolean; tick?: boolean } = {},
+  opts: { recordPress?: boolean; tick?: boolean; video?: MaschineVideoSeam } = {},
 ): boolean {
   const recordPress = opts.recordPress !== false;
+  const video = opts.video ?? LIVE_VIDEO;
+  const ticking = opts.tick !== false;
   if (status === 'connecting') return false;
   if (!seam.midiAvailable()) {
     if (recordPress) recordAudition({ nodeId, seam: 'engine-message', delivered: false });
@@ -225,10 +406,31 @@ export function maschineConnect(
   }
   if (recordPress) recordAudition({ nodeId, seam: 'engine-message', delivered: true });
   maschineDisconnect();
+  const gen = generation;
   setStatus('connecting');
+
+  // The video socket opens INSIDE the click (Chrome's local-network prompt).
+  void openWebSocketVideoLink({
+    WebSocket: video.WebSocket(),
+    onClosed: () => {
+      if (gen !== generation) return;
+      socketLink = null;
+      notify();
+    },
+  }).then((link) => {
+    if (!link) return;
+    if (gen !== generation) {
+      link.close();
+      return;
+    }
+    socketLink = link;
+    notify();
+  });
+
   void seam
     .open()
     .then((link) => {
+      if (gen !== generation) return;
       if (link === 'no-midi-access' || link === 'no-device') {
         setStatus(link);
         return;
@@ -241,16 +443,30 @@ export function maschineConnect(
         send: (frame) => link.send(frame),
         now: () => performance.now(),
         onStatus: sessionStatus,
+        onFrameAck: (screen, seq, result) => pump?.onAck(screen, seq, result),
       });
       controller = session;
+      sysexLink = createSysexVideoLink((frame) => link.send(frame));
+      pump = new MaschineScreenPump(
+        {
+          engine: video.engine,
+          capture: video.capture,
+          encode: video.encode,
+          link: currentVideoLink,
+          now: video.now,
+        },
+        MASCHINE_SCREENS,
+      );
       release = link.listen((data) => session.onMessage(data));
       session.start();
-      if (opts.tick !== false) {
+      if (ticking) {
         timer = setInterval(() => session.refresh(), MASCHINE_REFRESH_MS);
+        helloTimer = setTimeout(maschineHelloExpired, MASCHINE_HELLO_TIMEOUT_MS);
+        stopFrames = video.everyFrame(maschineVideoTick);
       }
     })
     .catch(() => {
-      setStatus('no-midi-access');
+      if (gen === generation) setStatus('no-midi-access');
     });
   return true;
 }
@@ -267,4 +483,5 @@ export function __resetMaschineLink(): void {
   maschineDisconnect();
   listeners.clear();
   testAccess = null;
+  surfaces.length = 0;
 }

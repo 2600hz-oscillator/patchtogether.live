@@ -55,6 +55,8 @@ export interface MaschineControllerSeams {
   /** Milliseconds, monotonic. */
   now(): number;
   onStatus?(status: MaschineSessionStatus): void;
+  /** The device's FRAME ACK for a video frame (see the frame pump). */
+  onFrameAck?(screen: number, seq: number, result: number): void;
 }
 
 export class MaschineController {
@@ -107,6 +109,10 @@ export class MaschineController {
       return;
     }
     if (this.status !== 'ready') return;
+    if (ev.kind === 'frameAck') {
+      this.seams.onFrameAck?.(ev.screen, ev.seq, ev.result);
+      return;
+    }
     this.turn(ev.slot, ev.delta);
   }
 
