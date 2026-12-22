@@ -14,16 +14,17 @@
 //   2. controls are scale-proof (Knob/Fader drag deltas are pure
 //      clientX/clientY — verified in the recommendation's audit).
 //
-// The PINNED M/E/C trio stays drawer-only permanently (owner Q2) — their
-// pinned instances never appear here because docking targets CANVAS nodes;
-// additional (non-pinned) instances of the same types ARE dockable.
+// The PINNED M/E/C trio is never parked in a rail (owner Q2) — each opens as
+// a dock PANE from its own key, and its pinned instance never appears here
+// because docking targets CANVAS nodes; additional (non-pinned) instances of
+// the same types ARE dockable.
 
 /** Module types offered "Dock to …" in workflow racks. */
 export const DOCKABLE_TYPES: ReadonlySet<string> = new Set([
   'kria',
   'cartesian',
   'score',
-  // Mixers / levels (non-pinned instances; the pinned MIXMSTRS is drawer-only).
+  // Mixers / levels (non-pinned instances; the pinned MIXMSTRS is a pane on `m`).
   'mixer',
   'mixmstrs',
   'attenumix',

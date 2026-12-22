@@ -63,7 +63,9 @@ function unbuiltDspAssetUrl(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [unbuiltDspAssetUrl(), svelte({ hot: false })],
+  // vite-plugin-svelte 7 removed the `hot` option (it now warns "invalid plugin
+  // option `hot`" and ignores it); `compilerOptions.hmr` is its replacement.
+  plugins: [unbuiltDspAssetUrl(), svelte({ compilerOptions: { hmr: false } })],
   resolve: {
     alias: {
       $lib: resolve(__dirname, 'src/lib'),

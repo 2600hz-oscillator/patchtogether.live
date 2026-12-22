@@ -824,23 +824,30 @@ export function laneBodyPlan(
 //                   every page) and NO `PatchPanel`, because that host owns a
 //                   better patch surface — the flip-to-`RearCard` jack field on
 //                   its own title bar.
-//   * 'drawer'    — a `DockCardHost` rail card, i.e. the pinned `m`/`e` tray:
-//                   the full faceplate AND the `PatchPanel` lane rail. That
-//                   combination exists for exactly one reason — the tray host
+//   * 'drawer'    — a `DockCardHost` card: a module the player PARKED in a
+//                   dock rail, and the topbar's AUDIO IN / AUDIO OUT panel.
+//                   The full faceplate AND the `PatchPanel` lane rail. That
+//                   combination exists for exactly one reason — this host
 //                   has NO title bar, so it has no flip-to-`RearCard`, so
 //                   without the shell's own jack rail (and the
 //                   `.card-back-panel` it puts in the tile, which the
 //                   canvas-wide rear view reveals through the ancestor-generic
 //                   `.rear-view .rl-tile:has(> .patch-panel-host >
-//                   .card-back-panel)` rule) the tray would have NO JACKS AT
-//                   ALL. Two shipped specs patch `masterL` out of and `ch1L`
-//                   into that drawer.
+//                   .card-back-panel)` rule) the card would have NO JACKS AT
+//                   ALL.
+//
+//                   (The name is historical. It was introduced for the pinned
+//                   `m`/`e` tray, #1739. That tray is gone — owner request
+//                   2026-12-21: the mixer and Electra Control open as
+//                   'dock-full' panes like every other module — but the view
+//                   it needed is exactly what a parked card needs, so the
+//                   member stays.)
 //
 // ⚠ THE DOCK-vs-LANE QUESTION IS `view !== 'lane'`, NEVER `view === 'dock-full'`.
 // Every band/tier/hero decision keyed off `'dock-full'` is really asking "is
 // this the full faceplate?", and the answer is yes on both dock surfaces. A
-// re-typed `=== 'dock-full'` is a silent default: the drawer would fall back to
-// the LANE branch and paint a 6-of-91-control plate.
+// re-typed `=== 'dock-full'` is a silent default: a parked card would fall back
+// to the LANE branch and paint a 6-of-91-control plate.
 export type ShellView = 'lane' | 'dock-full' | 'drawer';
 
 /** TRUE on the surfaces that paint the FULL faceplate (both dock hosts). The
@@ -896,8 +903,8 @@ export function dockFullViewHeadPlan(args: {
   /** The resolved extension exports the `fullViewBody` slot. */
   hasExtensionBody: boolean;
 }): DockFullViewHeadPlan {
-  // `isFaceplateView`, not `=== 'dock-full'`: the pinned drawer paints the same
-  // full faceplate and wants the same head precedence (#1739).
+  // `isFaceplateView`, not `=== 'dock-full'`: a card parked in a rail paints the
+  // same full faceplate and wants the same head precedence (#1739).
   const dock = isFaceplateView(args.view);
   const extBody = dock && args.hasExtensionBody;
   return {
@@ -960,8 +967,8 @@ export function faceMonitorPlan(args: {
   /** `node.data.hideControls` — the persisted, collab-synced player choice. */
   hidden: boolean;
 }): FaceMonitorPlan {
-  // `isFaceplateView`, not `=== 'dock-full'`: the pinned drawer paints the same
-  // full faceplate and owes the same affordance (#1739), the same reason
+  // `isFaceplateView`, not `=== 'dock-full'`: a card parked in a rail paints the
+  // same full faceplate and owes the same affordance (#1739), the same reason
   // `dockFullViewHeadPlan` collapses the union here.
   const available = isFaceplateView(args.view) && args.declared && args.extBody;
   return { available, bandsHidden: available && args.hidden };

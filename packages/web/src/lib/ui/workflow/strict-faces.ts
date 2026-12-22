@@ -1231,26 +1231,24 @@ export const STRICT_FACES: ReadonlySet<string> = new Set<string>([
   // THE FACEPLATE QUEUE · Q7 — the full mixer (2026-08-15). 91 params, 111
   // input ports: 1.86x the previous largest face (pentemelodica, 49 cells).
   //
-  // ⚠ THE PROMOTION SURFACE IS SMALLER THAN THE RULE SAYS, AND IT WAS TRACED
-  // RATHER THAN ASSUMED. `shell-cells.ts:995` and the module-faceplates skill
-  // both state the promotion rule as "migrated(type) removes the pre-promotion
-  // surface from the lane AND the dock". That is true of the dock FULL-VIEW
-  // (`DockFullView.svelte:317-340`, gated on the `migrated` prop passed at
-  // `Canvas.svelte:8359`) and FALSE of the pinned DRAWER — `DockCardHost.svelte`
-  // resolves `nodeTypes[node.type]` at `:62`/`:167` with no `migrated` input at
-  // all. The `m` key routes to `dockStore.toggle('bottom', 'pinned-mixmstrs')`
-  // (`Canvas.svelte:1570` via `DRAWER_KEY_TO_PINNED`, `workflow-pins.ts:138`),
-  // i.e. through `DockRail` → `DockCardHost`. And `pinned-mixmstrs` is
-  // canvas-hidden (`Canvas.svelte:2489`), so it has no lane tile, no EXPAND
-  // pill, and cannot reach `DockFullView` at all outside the e2e hook.
+  // ⚠ CORRECTED 2026-12-21 — THE NOTE THAT STOOD HERE DESCRIBED A TRAY THAT NO
+  // LONGER EXISTS. It said the `m` key routed to a separate pinned tray
+  // (`dockStore.toggle('bottom', 'pinned-mixmstrs')` → `DockRail` →
+  // `DockCardHost`), that the tray was BYTE-IDENTICAL before and after this
+  // promotion, and that the always-on `pinned-mixmstrs` "cannot reach
+  // `DockFullView` at all outside the e2e hook". All three stopped being true
+  // in two steps: #1739 made the tray paint this face (`view='drawer'`), and
+  // the owner's request of 2026-12-21 removed the tray altogether — `m` now
+  // calls `dockStore.toggleFullView('pinned-mixmstrs')`, the same seam as a
+  // module's Expand pill, so the always-on mixer IS a `DockFullView` pane
+  // (`DOCK_KEY_TO_PINNED` in `workflow-pins.ts`; the dock-key handler in
+  // `Canvas.svelte`).
   //
-  // So promoting mixmstrs changes exactly two surfaces, both on NON-PINNED
-  // instances (the submixes and parallel buses the def explicitly supports):
-  // the lane tile (placeholder → ModuleShell) and that instance's dock
-  // full-view (MixmstrsCard → ModuleShell). The always-on `m` drawer is
-  // BYTE-IDENTICAL before and after. That asymmetry is a real gap in the rule
-  // as written, not a property of this module, and it is filed as its own
-  // issue rather than papered over here.
+  // What is true today: this face has ONE dock surface, the pane, for the
+  // pinned mixer and for every other instance alike (the submixes and parallel
+  // buses the def explicitly supports), plus the lane tile for the instances
+  // that have one. A mixer the player PARKS in a rail (right-click → Dock to
+  // …) paints the same face through `DockCardHost`.
   //
   // ⚠ THE AUDIT FOUND FOUR MEASURED FACTS AND THE FACE PUBLISHES ALL FOUR.
   // Eighteen of ninety-one controls are BIT-EXACTLY inert on a factory-fresh
@@ -4872,17 +4870,22 @@ export const STRICT_FACES: ReadonlySet<string> = new Set<string>([
   // each argued "there is no tier to lose" — they rendered `'placeholder'`
   // already. That is NOT true here: this module rendered `'legacy'`, so it had a
   // real tier. What makes the promotion a gain anyway is WHERE THE MODULE LIVES.
-  // It is the `E` of the M/E/C pin trio with `surface: 'drawer'`, spawned into
-  // every workflow rackspace with `data.pinned` and CANVAS-HIDDEN — so its
-  // always-on instance has no lane tile at all, and its drawer mounts
-  // `<ModuleShell view='drawer'>`. `dockFullViewHeadPlan` gates the extension
-  // body on `isFaceplateView(view)` = `view !== 'lane'` — "the pinned drawer
-  // paints the same full faceplate and wants the same head precedence (#1739)" —
-  // so the board paints there at full width and the 192 px tile arithmetic that
-  // refused controlSurface never applies to the instance every user has. (That
-  // refusal is itself now history — controlSurface promoted onto a `tileBody`
-  // + Expand, see its entry below — but the drawer argument here never needed
-  // it.)
+  // It is the `E` of the M/E/C pin trio, spawned into every workflow rackspace
+  // with `data.pinned` and CANVAS-HIDDEN — so its always-on instance has no
+  // lane tile at all, and the only place it is drawn is its dock surface.
+  // `dockFullViewHeadPlan` gates the extension body on `isFaceplateView(view)`
+  // = `view !== 'lane'`, so the board paints there at full width and the 192 px
+  // tile arithmetic that refused controlSurface never applies to the instance
+  // every user has. (That refusal is itself now history — controlSurface
+  // promoted onto a `tileBody` + Expand, see its entry below — but the argument
+  // here never needed it.)
+  //
+  // ⚠ CORRECTED 2026-12-21: that dock surface was a pinned TRAY
+  // (`surface: 'drawer'`, `<ModuleShell view='drawer'>`) when this was
+  // written. Owner ruling 4 of that date moved `e` to an ordinary pane —
+  // `<ModuleShell view='dock-full'>` in `DockFullView` — the same as the
+  // mixer's `m`. The reasoning above is unchanged by the move: `'dock-full'`
+  // is a faceplate view exactly as `'drawer'` is.
   //
   // The residual is a SECOND, user-spawned canvas instance, which IS reachable
   // (`graph/cap.ts` excludes the pin from `maxInstances` counting, so the palette
@@ -5721,8 +5724,10 @@ export const STRICT_FACES: ReadonlySet<string> = new Set<string>([
   // cameraInput, the same shape): a docked promoted module painting its
   // pre-promotion card. `pinned` is no longer part of the rule, so a docked
   // node's rail occupant is the face and the board is one Expand away, exactly
-  // as it is from the lane. With 3+ surfaces, boards beyond
-  // `MAX_FULLVIEW_PANES = 2` evict each other in the full view.
+  // as it is from the lane. (This used to add that with 3+ surfaces the
+  // boards evicted each other, because the dock held two panes at most. The
+  // limit is gone — owner request 2026-12-21 — so every board can be open at
+  // once and the dock scrolls sideways.)
   //
   // ZERO ATTEST: a meta def — no engine node, no basis file, and both bodies
   // are DOM with no drawing surface. CONTRACT MOVED: `controlFamilies` ARE

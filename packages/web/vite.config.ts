@@ -280,7 +280,8 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
   },
-  // Default esbuild minification. Faust's worklet stitching that previously
+  // Default minification: Oxc for JS and Lightning CSS for CSS since Vite 8
+  // (esbuild did both before). Faust's worklet stitching that previously
   // broke under minification is now sidestepped by pre-bundling the worklet
   // at DSP build time (packages/dsp/scripts/build-worklet.mjs); the parent
   // thread still uses @grame/faustwasm's MonoAudioWorkletNode wrapper but

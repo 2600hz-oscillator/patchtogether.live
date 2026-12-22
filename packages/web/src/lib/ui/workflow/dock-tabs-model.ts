@@ -113,16 +113,15 @@ export interface DockTab {
  *
  * ⚠ `view` IS PART OF THE ANSWER, NOT A FILTER THE CALLER APPLIES (#1739). The
  * file header's whole argument is that a RAIL WITH NO MATCHING HIDE, OR A HIDE
- * WITH NO RAIL, IS A BLANK FACEPLATE — which is exactly what the pinned `m`
- * tray would be. `DockCardHost` has no title bar and paints no tab rail, so a
- * `'drawer'` face is NEVER tabbed however many bands it has: it renders as the
- * one scrolling column its host can actually scroll (`.dock-rail-cards` is
- * `overflow:auto`, and the drawer is drag-resizable). Answering it here rather
- * than at the shell's hide site is the same single-authority argument the
- * header already makes for the two full-view consumers.
+ * WITH NO RAIL, IS A BLANK FACEPLATE — which is exactly what a card parked in
+ * a dock rail would be. `DockCardHost` has no title bar and paints no tab
+ * rail, so a `'drawer'` face is NEVER tabbed however many bands it has: it
+ * renders as the one scrolling column its host can actually scroll
+ * (`.dock-rail-cards` is `overflow:auto`, and the rail is drag-resizable).
+ * Answering it here rather than at the shell's hide site is the same
+ * single-authority argument the header already makes for the two full-view
+ * consumers.
  *
- * Today's pinned occupant (mixmstrs, 4 bands) is under the threshold either
- * way, so this is currently a NO-OP on the live roster — which is why
  * `dock-tabs-model.test.ts` drives the drawer arm at a band count ABOVE the
  * threshold, where the two answers actually differ.
  */
@@ -133,8 +132,8 @@ export function dockTabPlan(
 ): DockTab[] | null {
   if (view === 'drawer') return null;
   if (!bands || !bands.length) return null;
-  // ⚠ THE OPT-IN IS CHECKED AFTER THE `drawer` ARM, DELIBERATELY. The pinned
-  // tray paints no rail at all, so a forced-tabs face there would be a hide
+  // ⚠ THE OPT-IN IS CHECKED AFTER THE `drawer` ARM, DELIBERATELY. A parked
+  // card's host paints no rail at all, so a forced-tabs face there would be a hide
   // with no rail — the blank faceplate this file exists to prevent. The opt-in
   // overrides the THRESHOLD, never the host's ability to show a rail.
   if (!faceForcesTabs(def) && bands.length < DOCK_TAB_MIN_BANDS) return null;
@@ -181,7 +180,7 @@ export function dockBandVisible(
  * ⚠ IT TAKES THE TAB ROSTER, NOT JUST THE DEF, for the reason this file exists:
  * one authority. `tabs` is `dockTabPlan`'s answer, so "fitted" can only ever be
  * true of a rail that is actually painted. A def that declares the field but is
- * not railed here (the pinned drawer, or a face under the threshold with no
+ * not railed here (a parked rail card, or a face under the threshold with no
  * `tabbed`) answers false, and the caller renders exactly what it did before.
  *
  * What "fitted" means is CSS (`.tabrail[data-rail='fit']` in `_dock-faceplate.css`): tabs
