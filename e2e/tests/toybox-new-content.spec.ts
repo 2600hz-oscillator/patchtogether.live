@@ -248,3 +248,106 @@ test.describe('TOYBOX new content — FRAG shaders transform the layer below', (
     expect(errors.filter((e) => !e.includes('AudioContext')), 'no GLSL/console errors across all FRAGs').toEqual([]);
   });
 });
+
+// The OBJ models this project makes itself (scripts/toybox-models/generate.mjs).
+// The unit test (toybox-made-models.test.ts) owns the file rules (finite, unit
+// normals, faces in range, centred, size); this proves each one FETCHES, PARSES
+// and DRAWS through the real engine as a lit shape that sits in the frame — and
+// that each draws its OWN shape (the silhouette changes from model to model, so
+// a model that failed to load cannot pass on the previous model's pixels).
+const MADE_MODELS = ['cat', 'music-note', 'treble-clef', 'inshallah'];
+
+test.describe('TOYBOX made-here models draw', () => {
+  test('cat, music note, treble clef and inshallah each draw a lit, framed silhouette', async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+
+    await spawnToybox(page);
+
+    const seen: string[] = [];
+    for (const modelId of MADE_MODELS) {
+      await page.evaluate(
+        ({ modelId }) => {
+          const w = globalThis as unknown as STGlobal & { __madeModelSig?: string };
+          w.__madeModelSig = '';
+          w.__toyboxFreeze?.();
+          w.__ydoc.transact(() => {
+            const n = w.__patch.nodes['tb'];
+            if (!n) return;
+            if (!n.data) n.data = {};
+            n.data.layers = [
+              {
+                kind: 'obj',
+                contentId: null,
+                params: {},
+                // Fixed pose (spin 0) so every poll draws the same frame.
+                material: {
+                  modelId, rotX: 0.3, rotY: 0.6, rotZ: 0, scale: 1, spin: 0,
+                  matcap: 0, tintR: 1, tintG: 1, tintB: 1,
+                },
+              },
+              { kind: 'off', contentId: null, params: {} },
+              { kind: 'off', contentId: null, params: {} },
+              { kind: 'off', contentId: null, params: {} },
+            ];
+          });
+        },
+        { modelId },
+      );
+
+      // Page-side: render a frozen frame per poll and measure the lit
+      // silhouette. Ready = lit AND the same silhouette on two polls in a row
+      // (the async OBJ fetch + parse + upload has landed).
+      const handle = await page.waitForFunction(
+        () => {
+          const w = globalThis as unknown as STGlobal & { __madeModelSig?: string };
+          w.__toyboxFreeze?.(1.0);
+          const c = document.querySelector('[data-testid="toybox-canvas"], [data-testid="toybox-face-canvas"]') as HTMLCanvasElement | null;
+          const d = c?.getContext('2d')?.getImageData(0, 0, c.width, c.height).data;
+          if (!c || !d) return null;
+          let lit = 0, x0 = c.width, x1 = -1, y0 = c.height, y1 = -1;
+          for (let y = 0; y < c.height; y++) {
+            for (let x = 0; x < c.width; x++) {
+              const i = (y * c.width + x) * 4;
+              if (d[i]! > 16 || d[i + 1]! > 16 || d[i + 2]! > 16) {
+                lit++;
+                if (x < x0) x0 = x;
+                if (x > x1) x1 = x;
+                if (y < y0) y0 = y;
+                if (y > y1) y1 = y;
+              }
+            }
+          }
+          const total = c.width * c.height;
+          if (lit <= total * 0.02) return null;
+          const sig = `${lit}:${x0},${y0},${x1},${y1}`;
+          const prev = w.__madeModelSig;
+          w.__madeModelSig = sig;
+          if (prev !== sig) return null;
+          return {
+            sig,
+            litFrac: lit / total,
+            cx: (x0 + x1) / 2 / c.width,
+            cy: (y0 + y1) / 2 / c.height,
+            touchesEdge: x0 === 0 || y0 === 0 || x1 === c.width - 1 || y1 === c.height - 1,
+          };
+        },
+        undefined,
+        { timeout: 30_000 },
+      );
+      const s = (await handle.jsonValue())!;
+      // A framed model: lit but not a full-frame fill, centred, inside the frame.
+      expect(s.litFrac, `${modelId} lit fraction`).toBeGreaterThan(0.02);
+      expect(s.litFrac, `${modelId} is a silhouette, not a fill`).toBeLessThan(0.6);
+      expect(Math.abs(s.cx - 0.5), `${modelId} centred across`).toBeLessThan(0.1);
+      expect(Math.abs(s.cy - 0.5), `${modelId} centred down`).toBeLessThan(0.1);
+      expect(s.touchesEdge, `${modelId} fits inside the frame`).toBe(false);
+      expect(seen, `${modelId} draws its own shape`).not.toContain(s.sig);
+      seen.push(s.sig);
+    }
+
+    expect(errors.filter((e) => !e.includes('AudioContext')), 'no console errors across the made models').toEqual([]);
+  });
+});
