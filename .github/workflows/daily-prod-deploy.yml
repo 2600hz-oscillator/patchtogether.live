@@ -67,7 +67,7 @@ jobs:
       found: ${{ steps.scan.outputs.found }}
       changed: ${{ steps.scan.outputs.changed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 60
@@ -157,12 +157,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.find-green.outputs.sha }} # the fully-green commit, not HEAD
           lfs: true
       - uses: flox/install-flox-action@v2
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.npm
           key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json') }}
@@ -214,7 +214,7 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_RELEASE: ${{ steps.appver.outputs.v }}
         run: flox activate -- bash scripts/sentry-release.sh
-      - uses: cloudflare/wrangler-action@v3
+      - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -242,7 +242,7 @@ jobs:
       # fully-green commit, which is typically an ANCESTOR of main HEAD, not HEAD
       # itself. A depth-1 checkout only has HEAD, so `git tag <olderSHA>` failed
       # with "cannot update ref … nonexistent object" (the 2026-07-20 prod run).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { ref: main, fetch-depth: 0 }
       - name: Move prod-deployed tag → ${{ needs.find-green.outputs.short }}
         env:

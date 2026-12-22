@@ -148,15 +148,27 @@ test('Shift-click ties selected notes into a solid, audible held bar', async ({ 
   expect(await notes(page)).toHaveLength(0);
 });
 
+// One step at 120 BPM with stepDiv 1.
+const STEP_S = 0.25;
+// With its captured length stripped, a note replays the legacy duty: a whole
+// number of steps (round(gateLen) steps minus 2 ms), or the GATE share of one
+// step. A hold that ends near a step line sounds the same either way, so the
+// test can only tell them apart if the hold ends well between two step lines.
+// Each key is released only while the time held is at least this many steps
+// from the nearest step line. If a slow runner misses that window, the key
+// stays down until the next one; it never lets go on the line. (PR #2479,
+// e2e shard 5: a 0.35 s hold ran on to 0.4967 s, which is 1.987 steps. The
+// legacy duty for 2 steps is 0.498 s, so the two differed by 1.3 ms.)
+const OFF_GRID_STEPS = 0.3;
+
 test('KEYS records exact holds and stabs, replaying their lengths through mono and poly voices', async ({ page, rack, errorWatch }) => {
   test.setTimeout(60000);
   await buildChain(page);
   expect(await page.evaluate(() => (window as unknown as TestWindow).__launchpadTestInstallSingle('cp'))).toBe(true);
-  const captured = await page.evaluate(async () => {
+  const captured = await page.evaluate(async ({ stepMs, offGrid }) => {
     const w = window as unknown as TestWindow;
     const sim = w.__launchpadSingleSim;
     const engine = w.__engine();
-    const ctx = engine.getDomain('audio').ctx;
     const waitUntil = (condition: () => boolean) => new Promise<void>((resolve, reject) => {
       const start = performance.now();
       const frame = () => {
@@ -171,16 +183,26 @@ test('KEYS records exact holds and stabs, replaying their lengths through mono a
     sim.press(2, 0); sim.release(2, 0); // Overdub keeps the recording open.
     sim.press(1, 0); sim.release(1, 0); // Queue record starts transport.
     const elapsed: { min: number; max: number }[] = [];
-    for (const [step, hold] of [[2, 0.35], [6, 0.075]]) {
+    // True when `ms` held is at least `offGrid` steps from the nearest step line.
+    const offStepLine = (ms: number) => {
+      const fraction = (ms / stepMs) % 1;
+      return fraction >= offGrid && fraction <= 1 - offGrid;
+    };
+    // A hold of at least 1.4 steps, then a stab of at least 0.3 steps.
+    for (const [step, holdSteps] of [[2, 1.4], [6, 0.3]]) {
       await waitUntil(() => engine.read(w.__patch.nodes.cp, 'currentStep:0') === step);
-      const start = ctx.currentTime;
       // Capture timestamps are sampled inside the synchronous MIDI handlers.
       // Bracket each dispatch: measuring only before it wrongly counts setup
       // work as held time, which varies under CI load.
       const onBefore = performance.now();
       sim.press(0, 1);
       const onAfter = performance.now();
-      await waitUntil(() => ctx.currentTime - start >= hold);
+      // Time the hold on the clock the handlers sample, and let go only
+      // between step lines, from either end of the press bracket.
+      await waitUntil(() => {
+        const now = performance.now();
+        return now - onAfter >= holdSteps * stepMs && offStepLine(now - onAfter) && offStepLine(now - onBefore);
+      });
       const offBefore = performance.now();
       sim.release(0, 1);
       const offAfter = performance.now();
@@ -189,10 +211,10 @@ test('KEYS records exact holds and stabs, replaying their lengths through mono a
     sim.press(0, 0); sim.release(0, 0); // Finish the take.
     w.__ydoc.transact(() => { w.__patch.nodes.tl.params.running = 0; });
     return { elapsed, steps: JSON.parse(JSON.stringify(w.__patch.nodes.cp.data.clips['0'].steps)) as RecordedNote[] };
-  });
+  }, { stepMs: STEP_S * 1000, offGrid: OFF_GRID_STEPS });
   expect(captured.steps).toHaveLength(2);
   captured.steps.forEach((note, i) => {
-    const seconds = note.gateLen! * 0.25;
+    const seconds = note.gateLen! * STEP_S;
     const bounds = captured.elapsed[i];
     expect(seconds, JSON.stringify({ note, bounds })).toBeGreaterThanOrEqual(bounds.min - 1e-9);
     expect(seconds, JSON.stringify({ note, bounds })).toBeLessThanOrEqual(bounds.max + 1e-9);
@@ -201,7 +223,7 @@ test('KEYS records exact holds and stabs, replaying their lengths through mono a
   expect(actual.samples).toBeGreaterThan(0);
   expect(actual.silencePeak, JSON.stringify(actual)).toBeLessThan(0.00001);
   for (const channel of actual.durations) {
-    channel.forEach((duration, i) => expect(Math.abs(duration - captured.steps[i].gateLen! * 0.25), JSON.stringify(actual)).toBeLessThan(0.025));
+    channel.forEach((duration, i) => expect(Math.abs(duration - captured.steps[i].gateLen! * STEP_S), JSON.stringify(actual)).toBeLessThan(0.025));
   }
   // Permanent defect control: strip capture metadata to exercise the old GATE duty behavior.
   await page.evaluate(() => {
@@ -214,8 +236,15 @@ test('KEYS records exact holds and stabs, replaying their lengths through mono a
   const legacy = await playbackDurations(page, 2);
   for (const channel of legacy.durations) channel.forEach((duration, i) => {
     const steps = captured.steps[i].lengthSteps;
-    const expected = steps > 1 ? steps * 0.25 - 0.002 : 0.025;
+    const expected = steps > 1 ? steps * STEP_S - 0.002 : 0.1 * STEP_S; // GATE 0.1
     expect(Math.abs(duration - expected), JSON.stringify(legacy)).toBeLessThan(0.015);
   });
-  expect(Math.abs(actual.durations[0][0] - legacy.durations[0][0]), 'probe distinguishes captured duration from legacy duty').toBeGreaterThan(0.04);
+  // Every note, on the mono and the poly voice, sounds its captured length and
+  // not the legacy duty. The release window above keeps every pair at least
+  // 50 ms apart however late the release lands (the closest pair is a 0.3-step
+  // stab against the 0.1-step GATE duty), so this does not depend on runner
+  // speed.
+  actual.durations.forEach((channel, ch) => channel.forEach((duration, i) => {
+    expect(Math.abs(duration - legacy.durations[ch][i]), `probe distinguishes captured duration from legacy duty: ${JSON.stringify({ ch, note: captured.steps[i], actual: actual.durations, legacy: legacy.durations })}`).toBeGreaterThan(0.04);
+  }));
 });

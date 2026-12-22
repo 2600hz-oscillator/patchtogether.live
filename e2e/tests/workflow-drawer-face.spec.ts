@@ -72,7 +72,7 @@
 // in prose only in the bare form, as here (collab / capacity).
 
 import { test, expect, type Page } from '@playwright/test';
-import { spawnPatch } from './_helpers';
+import { readPaneScrollUndo, revealInPane, spawnPatch, watchPaneScrollUndo } from './_helpers';
 import { pressFlipKey } from './_flip-key';
 import { BOOT_MS, SLOW_BOOT_TEST_TIMEOUT_MS } from '../_helpers/boot-budget';
 
@@ -945,6 +945,23 @@ test.describe('workflow · `m` opens the mixer as an ordinary dock pane', () => 
   // round and leaves the canvas facing forward while a pane is open, so the
   // canvas end of the cable is that module's own patch menu — the same commit
   // seam (`patchpanel:carrycommit`), reached from the side the player can see.
+  //
+  // ⚠ AND THAT MODULE MUST BE ONE THE PLAYER CAN SEE. At the dock's default
+  // (XL) height the mixer pane covers the lower canvas, and with it the VCA's
+  // patch rail where these tests spawn it. A bare `.click()` on the rail met
+  // "faceplate-bar … intercepts pointer events", retried, and scrolled
+  // `.svelte-flow` (overflow hidden, but scrollable from script) until the rail
+  // came out from under the pane — 214 px in CI job 157308577343. xyflow undoes
+  // any scroll of that wrapper on its next scroll event (`_helpers.ts`, above
+  // `revealInPane`). Playwright checks only the FIRST event against the target,
+  // so when the undo landed between the press and the release, the release and
+  // the click went to the canvas, the rail's menu never opened, and the chrome
+  // was "element(s) not found". A passing run had only won that race.
+  //
+  // So: pan the flow (the canvas's own scroll model — what a player's drag
+  // does) until the rail sits in the strip ABOVE the dock, then prove that no
+  // browser scroll of the canvas happened. The page-side recorder must read
+  // `[]`; anything else means this click is racing again.
   /** Commit the carried cable on a canvas module's port, through its patch menu. */
   async function commitOnCanvasPort(
     page: Page,
@@ -952,7 +969,10 @@ test.describe('workflow · `m` opens the mixer as an ordinary dock pane', () => 
     rail: 'inputs' | 'outputs',
     portId: string,
   ): Promise<void> {
-    await page.locator(`.svelte-flow__node[data-id="${nodeId}"] [data-testid="patch-trigger"]`).click();
+    const trigger = page.locator(`.svelte-flow__node[data-id="${nodeId}"] [data-testid="patch-trigger"]`);
+    await revealInPane(page, trigger, 24, { above: page.getByTestId('dock-fullview-drawer') });
+    await watchPaneScrollUndo(page);
+    await trigger.click();
     const chrome = page.locator(`[data-patch-panel-chrome="${nodeId}"]`);
     await expect(chrome).toHaveAttribute('aria-hidden', 'false');
     const row = chrome.locator(`[data-testid="patch-panel-port-row"][data-port-id="${portId}"]`);
@@ -963,6 +983,13 @@ test.describe('workflow · `m` opens the mixer as an ordinary dock pane', () => 
     }
     await expect(row).toBeVisible();
     await row.click();
+    // Read AFTER the row click: its "stable" check waits on animation frames,
+    // and a scroll event (and xyflow's undo) fires on a frame, so a scroll the
+    // trigger click caused has been recorded by now.
+    expect(
+      await readPaneScrollUndo(page),
+      'the canvas end was clicked where a player can see it: no browser scroll of the canvas for xyflow to undo',
+    ).toEqual([]);
   }
 
   test('REAR CARD (Tab) of the `m` pane: patch OUT of masterL → a canvas module', async ({ page }) => {

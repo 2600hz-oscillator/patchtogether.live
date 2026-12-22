@@ -2,7 +2,7 @@ name: CI
 
 # Runs the full PR-gate suite (typecheck + unit + ART + Playwright E2E) on every
 # push to main and every PR targeting main. The whole pipeline executes inside
-# the project's Flox environment so the toolchain (Node 22.22.2, Faust 2.85.5,
+# the project's Flox environment so the toolchain (Node 22.24.0, Faust 2.85.5,
 # esbuild, go-task, git-lfs, gh) matches what developers run locally.
 #
 # ── 2026-08-17: NINE NON-GATING JOBS DELETED ────────────────────────────────
@@ -33,7 +33,7 @@ name: CI
 # Job shape (as of 2026-08-17):
 #
 #   typecheck       ~30 s  | independent setup
-#   unit            ~90 s  | independent setup (server + web vitest)
+#   unit            ~90 s  | independent setup (dsp + signal + web vitest)
 #   dsp-build       ~1-2 min | compiles Faust worklets ONCE → dsp-dist artifact
 #                            | (cache hit ~10 s); art/build/e2e/collab/
 #                            | vrt-strict-shard `needs:` it + restore
@@ -310,9 +310,9 @@ jobs:
         run: flox activate -- task typecheck
 
   # -----------------------------------------------------------------------
-  # unit — `task test` (server + web vitest). ~45 s of work; ~120 s with
-  # setup. Most server tests use an in-memory Hocuspocus harness and don't
-  # need a DB, BUT the joinRackspace capacity-race test
+  # unit — `task test` (dsp + signal + web vitest, plus the scripts lane).
+  # ~45 s of work; ~120 s with setup. Most tests don't need a DB, BUT the
+  # joinRackspace capacity-race test
   # (packages/web/src/lib/server/rackspaces-capacity.test.ts) speaks REAL
   # Postgres via a pg-pool shim to prove pg_advisory_xact_lock actually
   # holds. Per memory `feedback_collab_tests_vacuous_without_db` that test
@@ -439,7 +439,7 @@ jobs:
       - name: Apply DB schema (for capacity-race test)
         run: flox activate -- scripts/apply-db-schema.sh "$PG_TEST_URL"
 
-      - name: Run unit tests (server + web)
+      - name: Run unit tests (dsp + signal + web + scripts)
         run: flox activate -- task test
 
   # -----------------------------------------------------------------------
@@ -2945,12 +2945,16 @@ jobs:
       pull-requests: write   # upsert the gallery-link comment
     steps:
       - name: Checkout (scripts + root deps only — the OLD side comes from the artifacts)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
+          # setup-node v5 and later turn npm caching on by themselves once
+          # package.json has a `packageManager` field. v4 never cached here,
+          # and this job holds a deploy token, so keep caching off.
+          package-manager-cache: false
 
       # sharp + pixelmatch at the root, same as vrt-changeset-gallery.yml —
       # no workspace build, no browser, no flox needed for a pure-node job.
@@ -2958,13 +2962,13 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Download this run's accept candidates
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: vrt-accept-candidates-*
           path: vrt-accept-dl/candidates
 
       - name: Download this run's strict test-results (actual + expected PNGs)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: vrt-strict-test-results-*
           path: vrt-accept-dl/results
@@ -2997,7 +3001,7 @@ jobs:
       - name: Deploy gallery to Cloudflare Pages
         id: deploy
         if: steps.build.outputs.count != '0'
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -3023,7 +3027,7 @@ jobs:
       # reviews committed baseline changes, this one reviews a red run.
       - name: Upsert PR comment with accept-gallery link
         if: steps.build.outputs.count != '0'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           GALLERY_URL: ${{ steps.url.outputs.url }}
           COUNT: ${{ steps.build.outputs.count }}

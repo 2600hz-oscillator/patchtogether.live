@@ -19,37 +19,35 @@ If you are taking over operations cold, here are the five things to know.
 
 ### 1. Where the app runs (tier map)
 
-| Tier | Web (Cloudflare Pages) | Relay (Fly.io Hocuspocus) | DB branch |
-| --- | --- | --- | --- |
-| **prod** | `patchtogether.live` (project `patchtogether-live`) | `patchtogether-server.fly.dev` | Neon `production` branch |
-| **dev** | `dev.patchtogether.live` (project `patchtogether-live-dev`) | `patchtogether-server-dev.fly.dev` | Neon `dev` branch |
-| **autotest** | `autotest.patchtogether.live` (project `patchtogether-live-autotest`) | `patchtogether-server-autotest.fly.dev` | Neon `autotest` branch |
-| **PR preview** | `pr-<N>.patchtogether-live-autotest.pages.dev` | shares autotest relay | shares autotest branch |
+| Tier | Web (Cloudflare Pages) | Rendezvous Worker (`packages/signal`) |
+| --- | --- | --- |
+| **prod** | `patchtogether.live` (project `patchtogether-live`) | the prod Worker |
+| **dev** | `dev.patchtogether.live` (project `patchtogether-live-dev`) | the dev Worker |
+| **autotest** | `autotest.patchtogether.live` (project `patchtogether-live-autotest`) | the autotest Worker |
+| **PR preview** | `pr-<N>.patchtogether-live-autotest.pages.dev` | shares the autotest Worker |
 
 The browser does **all** the audio/video DSP locally (WebAudio + WASM). The
-server side is thin: static SvelteKit on Cloudflare + a stateful Yjs relay on Fly
-+ Postgres on Neon. See [architecture.md](architecture.md).
+server side is thin: static SvelteKit on Cloudflare + a small rendezvous Worker
+that introduces browsers to each other; shared racks then sync browser to
+browser over WebRTC. The Fly relay and the Neon database were retired on
+2026-12-18 (ADR-021), and the relay's code was deleted on 2026-12-21. See
+[architecture.md](architecture.md).
 
 ### 2. How to deploy each tier by hand
 
 Deploys are normally automatic (see [deployment.md](deployment.md)), but to do it
-manually you need `wrangler` (CF Pages) and `flyctl` (Fly) authenticated, plus
-the per-tier build-time vars. Every command runs inside Flox: `flox activate -- …`.
+manually you need `wrangler` authenticated, plus the per-tier build-time vars.
+Every command runs inside Flox: `flox activate -- …`.
 
 ```sh
-# WEB (Cloudflare Pages) — from packages/web, after npm install + build:
-#   VITE_SERVER_WS_URL must point at the matching relay tier (baked at build time)
+# RENDEZVOUS WORKER first — prints the wss URL the web build must bake:
+bash .github/scripts/deploy-signal.sh <prod|dev|autotest>
+
+# WEB (Cloudflare Pages) — from packages/web, after npm install + build with
+#   VITE_SIGNAL_URL set to the URL the Worker deploy printed:
 wrangler pages deploy .svelte-kit/cloudflare --project-name=patchtogether-live          --branch=main   # prod
 wrangler pages deploy .svelte-kit/cloudflare --project-name=patchtogether-live-dev      --branch=dev    # dev
 wrangler pages deploy .svelte-kit/cloudflare --project-name=patchtogether-live-autotest --branch=main   # autotest
-
-# RELAY (Fly) — from workspace root:
-flyctl deploy --config fly.prod.toml     --remote-only   # prod
-flyctl deploy --config fly.dev.toml      --remote-only   # dev
-flyctl deploy --config fly.autotest.toml --remote-only   # autotest
-
-# AFTER every relay deploy — VERIFY EXACTLY ONE MACHINE (split-brain guard):
-flyctl machines list -a patchtogether-server | wc -l
 ```
 
 Full step-by-step, including the version-bump-gates-prod rule and rollback, is in
@@ -59,19 +57,15 @@ Full step-by-step, including the version-bump-gates-prod rule and rollback, is i
 
 ```sh
 # Web tier (no auth needed on /api/health):
-curl https://dev.patchtogether.live/api/health         # version, status, INVITE_SECRET fingerprint
-
-# Relay tier:
-curl https://patchtogether-server-dev.fly.dev/health   # {ok, boot_id, persist}
-curl https://patchtogether-server-dev.fly.dev/metrics  # rss_mb, conns, rooms, persist rate, error counters
-
-# Relay logs:
-flyctl logs -a patchtogether-server-dev
+curl https://dev.patchtogether.live/api/health         # version, status, deps.signal
 ```
 
-A cron workflow (`live-smoke-alert.yml`) probes dev every ~10 min and opens a
-GitHub issue if the relay is unhealthy or memory-critical. See
-[observability.md](observability.md).
+`deps.signal` in that response is the web app's probe of its tier's rendezvous
+Worker. There is no relay tier any more.
+
+The cron workflow `live-smoke-alert.yml` is **disabled** in GitHub (last run
+2026-11-09). Its script still probes the retired relay, so it needs those probes
+removed before it is turned back on. See [observability.md](observability.md).
 
 ### 4. Who the external providers are
 
@@ -97,11 +91,11 @@ There is **no secret value in this repo.** Secrets live in two places:
 (Fly.io per-app secrets also exist, but the relay apps are retired.)
 
 The operator's local **source of truth** is `~/.config/patchtogether/cf.env`
-(gitignored, never committed). `scripts/sync-secrets.sh` reads it and pushes the
-secrets that used to be kept in step between the relay and the web app
-(`INVITE_SECRET`, `CLERK_SECRET_KEY`, `DATABASE_URL`) to both Fly and Cloudflare.
-With login and the relay retired it is no longer part of a deploy. Full
-inventory: [secrets-and-accounts.md](secrets-and-accounts.md).
+(gitignored, never committed). `scripts/sync-secrets.sh`, which pushed the
+secrets the relay and the web app had to share to both Fly and Cloudflare, was
+deleted with the relay on 2026-12-21. Set a Cloudflare Pages secret with
+`wrangler pages secret put` (always `secret_text`). Full inventory:
+[secrets-and-accounts.md](secrets-and-accounts.md).
 
 ---
 
@@ -120,7 +114,7 @@ inventory: [secrets-and-accounts.md](secrets-and-accounts.md).
 | [secrets-and-accounts.md](secrets-and-accounts.md) | Table of every secret/env var (values redacted) + every external account |
 | [integrations/cloudflare.md](integrations/cloudflare.md) | Cloudflare Pages deep dive |
 | [integrations/clerk.md](integrations/clerk.md) | Clerk sign-in (retired in v1.5.2; kept as history) |
-| [integrations/fly.md](integrations/fly.md) | Fly relay (Hocuspocus), retired 2026-12-18; kept as history |
+| [integrations/fly.md](integrations/fly.md) | Fly relay (Hocuspocus), retired 2026-12-18, code deleted 2026-12-21; kept as history |
 | [integrations/neon-postgres.md](integrations/neon-postgres.md) | Neon Postgres, retired 2026-12-18; kept as history |
 
 ---

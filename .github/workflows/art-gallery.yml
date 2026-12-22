@@ -58,7 +58,7 @@ jobs:
       # scoped `git lfs pull` below (the ci.yml `art` job pattern), which cuts
       # repeated full-payload LFS downloads.
       - name: Checkout (LFS objects restored from cache below)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           lfs: false
 
@@ -66,7 +66,7 @@ jobs:
         uses: flox/install-flox-action@v2
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -74,10 +74,10 @@ jobs:
         run: python3 -m pip install --upgrade numpy matplotlib
 
       - name: Setup Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Cache npm
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.npm
           key: ${{ runner.os }}-deps-${{ hashFiles('package-lock.json') }}
@@ -87,7 +87,7 @@ jobs:
       # Cache the git-LFS object store keyed on the ART baseline file contents
       # (mirrors the ci.yml `art` job). HIT → `git lfs pull` is a near-no-op.
       - name: Cache git-LFS objects (ART baselines)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .git/lfs
           key: ${{ runner.os }}-lfs-art-${{ hashFiles('art/baselines/**/*.f32', 'art/baselines/**/*.wav') }}
@@ -159,10 +159,10 @@ jobs:
           HTML
 
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: docs
 
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
