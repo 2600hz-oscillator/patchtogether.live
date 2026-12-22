@@ -185,8 +185,9 @@ async function writePlaying(page: Page, nodeId: string, next: boolean): Promise<
 /** Load the AV fixture into a specific VIDEOVARISPEED via its dock full-view
  *  pane (the transport face is `fullViewBody`; the picker and the state
  *  attributes — on `videovarispeed-face-body` — live only there) and start
- *  playback via the data layer. Pane-scoped throughout: panes are LRU'd, so
- *  each load opens its own pane and finishes inside it. */
+ *  playback via the data layer. Pane-scoped throughout: every load opens its
+ *  own pane beside the ones already open (the dock has no pane limit), so each
+ *  one finishes inside the pane it opened. */
 async function loadAndPlay(page: Page, nodeId: string): Promise<void> {
   await page.waitForFunction(
     () =>

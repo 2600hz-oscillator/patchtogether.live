@@ -53,7 +53,7 @@
 //     instrument cost more than the subject it measured, which is the exact
 //     shape CLAUDE.md's instrument rule warns about;
 //   * the rig itself spawned TWO toybox nodes (the heaviest module in the repo)
-//     plus two acidwarp evictors.
+//     plus two acidwarp dock occupants (then "evictors": see step 4).
 // CI runs this shard with FOUR Playwright workers on one runner, so ~1/4 the CPU
 // each: a ~900 ms probe becomes seconds, `expect.poll`'s callback outlives the
 // poll budget, and because Playwright cannot abort an in-flight callback the
@@ -83,9 +83,11 @@
 //   3. POSITIVE CONTROL — the identical probe with the real card mounted in the
 //      dock full-view. Leg 1 and leg 3 must AGREE, which is the causal claim in
 //      both directions.
-//   4. THE EVICTION TRIGGER — expand the subject, then expand a THIRD module,
-//      then close. The picture must survive every one of those transitions,
-//      including the ones the user never aimed at this node.
+//   4. CLOSED OUT OF A CROWD — expand the subject, expand two MORE modules
+//      (which must NOT close it: the dock's two-pane limit and its silent
+//      eviction are gone, owner 2026-12-21), close the subject's pane from
+//      between them, then close the rest. The picture must survive every one
+//      of those transitions.
 //   5. DELETE — the node leaves the graph and the registry sweeps it; no error,
 //      and a fresh node of the same id comes back with its content.
 //   6. THE PUMP — PICTUREBOX's ASSET GATE / ASSET PITCH cv inputs, driven with
@@ -483,13 +485,15 @@ test.describe('EXTRAS-channel producers are NODE-lifetime (#1720)', () => {
       page.on('pageerror', (e) => errors.push(e.message));
 
       const seeded = `extras-${type}`;
-      // Two cheap extra dock occupants, so opening them EVICTS the subject's
-      // pane: the dock holds MAX_FULLVIEW_PANES (2) and drops from the front.
+      // Two cheap extra dock occupants, opened BESIDE the subject's pane so
+      // the subject's pane can be closed out of a crowd (step 4). They used to
+      // be "evictors": the dock held two panes and dropped from the front. It
+      // has no limit now (owner 2026-12-21), so nothing is ever evicted.
       // ⚠ AUDIO modules on purpose (#1757). These were two `acidwarp` nodes —
       // pure-GPU generators — which meant the rig drew four GL nodes every frame
       // into a software rasterizer on CI, and the readback the probe does had to
-      // sync behind all of them. The eviction claim is about the DOCK, not about
-      // GL, so the occupants need not render anything.
+      // sync behind all of them. The claim is about the DOCK, not about GL, so
+      // the occupants need not render anything.
       const evictA = 'extras-evict-a';
       const evictB = 'extras-evict-b';
       await boot(page);
@@ -621,11 +625,13 @@ test.describe('EXTRAS-channel producers are NODE-lifetime (#1720)', () => {
         .toBe(true);
       const mounted = await probe(page, seeded);
 
-      // ── 4. THE EVICTION TRIGGER — the silent one ─────────────────────────
-      // The dock holds MAX_FULLVIEW_PANES(2) and drops from the FRONT, so
-      // expanding two OTHER modules evicts the subject's pane with no user
-      // action against this node at all. That is the trigger #1583 names as the
-      // one nobody notices, and it is the one a collapse-shaped test misses.
+      // ── 4. CLOSED OUT OF A CROWD ─────────────────────────────────────────
+      // ⚠ THIS STEP USED TO BE "THE EVICTION TRIGGER — the silent one": the
+      // dock held two panes and dropped from the FRONT, so expanding two OTHER
+      // modules took the subject's pane away with no action against this node.
+      // #1583 named that as the trigger nobody notices. It is gone — the dock
+      // has no limit (owner 2026-12-21) — so the first thing asserted here is
+      // that the two later expands leave the subject's pane OPEN.
       for (const other of [evictA, evictB]) {
         await page.evaluate((id) => {
           (
@@ -633,15 +639,32 @@ test.describe('EXTRAS-channel producers are NODE-lifetime (#1720)', () => {
           ).__openDockFullView(id);
         }, other);
       }
+      const subjectPane = page.locator(`[data-testid="dock-full-view"][data-fullview-node="${seeded}"]`);
+      await expect(page.locator('[data-testid="dock-full-view"]')).toHaveCount(3, { timeout: 30_000 });
       await expect(
-        page.locator(`[data-testid="dock-full-view"] [data-node-id="${seeded}"]`),
-        `${type}'s pane must actually have been EVICTED, or this leg proves nothing`,
+        subjectPane,
+        `NO EVICTION: ${type}'s pane must still be open after two other modules were expanded`,
+      ).toHaveCount(1);
+      await expect
+        .poll(async () => dominates(await readSettled(page, seeded), fixture.channel), {
+          message: `${type} must keep its picture with two more panes open beside it`,
+          timeout: SLOW_RENDER ? 60_000 : 30_000,
+        })
+        .toBe(true);
+      // The unmount the old trigger caused, by the only route left: close the
+      // SUBJECT's pane (its own ✕) while the other two stay open. The picture
+      // must survive its card going away in a dock that is still busy.
+      await subjectPane.getByTestId('faceplate-close').click();
+      await expect(
+        subjectPane,
+        `${type}'s pane must actually have CLOSED, or this leg proves nothing`,
       ).toHaveCount(0, { timeout: 20_000 });
+      await expect(page.locator('[data-testid="dock-full-view"]')).toHaveCount(2);
       await expect
         .poll(async () => dominates(await readSettled(page, seeded), fixture.channel), {
           message:
-            `${type} lost its picture when TWO OTHER nodes were expanded and evicted its ` +
-            'pane — no user action touched this node at all',
+            `${type} lost its picture when its pane was closed out from between two other ` +
+            'open panes',
           timeout: SLOW_RENDER ? 60_000 : 30_000,
         })
         .toBe(true);

@@ -18,6 +18,7 @@
   // DROP (the live-store-write-storm guard).
 
   import { onMount, onDestroy } from 'svelte';
+  import { portal } from '$lib/ui/menu-viewport-action';
   import { useEngine } from '$lib/audio/engine-context';
   import { nodeVersion } from '$lib/graph/node-versions.svelte';
   import type { ModuleNode } from '$lib/graph/types';
@@ -176,6 +177,13 @@
   let bars = $derived(Math.max(1, Math.ceil(arrangeLen / 4)));
 </script>
 
+<!-- PORTALED TO <body>. The overlay is `position: fixed; inset: 0` — it means
+     "cover the window". A transformed ancestor turns itself into the containing
+     block of a fixed descendant, and a ZOOMED dock pane is exactly that: at any
+     zoom but 100% this editor would open squeezed inside its own pane, scaled
+     with it. Out here it always covers the window, at its own size. The same
+     `portal` recipe every menu in a pane already uses. -->
+<div use:portal>
 <div
   class="editor-overlay nodrag nowheel"
   data-testid="cliparrange-editor"
@@ -284,6 +292,7 @@
       </p>
     </div>
   </div>
+</div>
 </div>
 
 <style>

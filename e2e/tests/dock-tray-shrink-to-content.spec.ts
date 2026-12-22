@@ -20,11 +20,17 @@
 //
 // ── The constraint this must not re-break ─────────────────────────────────────
 //
-// A half-width split pane must keep its title bar and ✕ reachable rather than dragging
+// A pane beside another pane must keep its title bar and ✕ reachable rather than dragging
 // them out of view — an owner-reported fix. Shrink-wrapping must not resurrect that: the
 // ✕ has to stay visible AND clickable in every pane, front and flipped. Re-breaking it is
 // worse than the wasted space, so it is asserted here in all four combinations rather
 // than assumed.
+//
+// ⚠ "BESIDE ANOTHER PANE" USED TO MEAN "SQUEEZED TO HALF THE DOCK". Since 2026-12-21
+// (owner ruling) panes are never squeezed: each keeps its own width and the ROW scrolls
+// sideways when they do not all fit. So a pane may legitimately start off-screen, and the
+// reachability claim becomes "once its pane is scrolled into view, the ✕ is on screen,
+// inside its pane, and hittable" — which is what the last test does, pane by pane.
 //
 // ⚠ THE MECHANISM BEHIND THAT CONSTRAINT CHANGED IN #1796, and this paragraph used to
 // name the old one: *"`.faceplate-body`'s 900 px min-width exists so a half-width split
@@ -231,10 +237,10 @@ test.describe('#1573 expanded tray hugs its content', () => {
   });
 
   for (const flipped of [false, true]) {
-    test(`split view: every pane's ✕ stays reachable (${flipped ? 'flipped' : 'front'})`, async ({ page }) => {
-      // THE REGRESSION THIS GUARDS: the 900px body min-width was added so a half-width
-      // split pane scrolls instead of pushing the ✕ off-screen. Shrink-wrapping must not
-      // bring that back. Asserted by CLICKABILITY, not visibility — an element can be
+    test(`two panes: every pane's ✕ stays reachable (${flipped ? 'flipped' : 'front'})`, async ({ page }) => {
+      // THE REGRESSION THIS GUARDS: the 900px body min-width was added so a pane narrower
+      // than its content scrolls instead of pushing the ✕ off-screen. Shrink-wrapping must
+      // not bring that back. Asserted by CLICKABILITY, not visibility — an element can be
       // painted and still be under something.
       test.setTimeout(120_000);
       await page.setViewportSize({ width: 900, height: 800 }); // deliberately cramped
@@ -267,24 +273,29 @@ test.describe('#1573 expanded tray hugs its content', () => {
       const g = await trayGeometry(page);
       expect(g.panes.length, 'both panes render').toBe(2);
 
-      // Panes stay inside the viewport — neither pushed off nor overlapping.
-      for (const [i, p] of g.panes.entries()) {
+      // Each pane in turn, brought on screen the way a player would — by scrolling
+      // the ROW. (In a 900 px window these two usually both fit, and then the
+      // scroll is a no-op; the test must not depend on that, because it is a fact
+      // about two modules' widths, not about the dock.)
+      const paneEls = page.getByTestId('dock-fullview-pane');
+      for (let i = 0; i < 2; i++) {
+        await paneEls.nth(i).evaluate((el) => el.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+        const p = (await trayGeometry(page)).panes[i];
+        // The pane is inside the viewport — neither pushed off nor cut at the edge.
         expect(p.left, `pane ${i} left edge is on-screen`).toBeGreaterThanOrEqual(0);
         expect(p.right, `pane ${i} right edge is on-screen (was the ✕-off-screen bug)`).toBeLessThanOrEqual(g.vw);
         expect(p.ctrlsVisible, `pane ${i} controls render`).toBe(true);
         expect(p.ctrlsInsetRight, `pane ${i}: ✕ sits inside its own tray`).toBeGreaterThanOrEqual(0);
-      }
 
-      // Every ✕ is actually hittable — Playwright's own actionability check, which
-      // accounts for occlusion, is the assertion.
-      const closes = page.getByTestId('faceplate-close');
-      await expect(closes).toHaveCount(2);
-      for (let i = 0; i < 2; i++) {
-        const box = await closes.nth(i).boundingBox();
+        // Its ✕ is actually hittable — a hit test, which accounts for occlusion.
+        const close = paneEls.nth(i).getByTestId('faceplate-close');
+        const box = await close.boundingBox();
         expect(box, `pane ${i} ✕ has a hit box`).not.toBeNull();
         const at = await whatIsAt(page, box!.x + box!.width / 2, box!.y + box!.height / 2);
         expect(at.inDrawer, `pane ${i} ✕ is covered by ${at.desc}`).toBe(true);
       }
+      const closes = page.getByTestId('faceplate-close');
+      await expect(closes).toHaveCount(2);
       // And it WORKS: closing one pane leaves exactly the other.
       await closes.first().click({ timeout: 10_000 });
       await expect(page.getByTestId('dock-fullview-pane')).toHaveCount(1, { timeout: 10_000 });

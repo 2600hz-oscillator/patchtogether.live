@@ -17,6 +17,7 @@ import { BOOT_MS } from '../_helpers/boot-budget';
 
 const SYN_ID = 'workflow-synesthesia';
 const CLIP_ID = 'pinned-clipplayer';
+const MIX_ID = 'pinned-mixmstrs';
 
 const paneFor = (page: Page, id: string) =>
   page.locator(`[data-testid="dock-fullview-pane"][data-pane-node="${id}"]`);
@@ -34,7 +35,7 @@ async function gotoRack(page: Page): Promise<void> {
       const w = globalThis as unknown as { __patch?: { nodes: Record<string, unknown> } };
       return !!w.__patch && ids.every((id) => !!w.__patch!.nodes[id]);
     },
-    ['pinned-mixmstrs', CLIP_ID, SYN_ID],
+    [MIX_ID, CLIP_ID, SYN_ID],
     { timeout: BOOT_MS },
   );
 }
@@ -86,11 +87,13 @@ test.describe('topbar: Global Hotkeys hint', () => {
     await expect(paneFor(page, CLIP_ID)).toBeVisible();
     await page.keyboard.press('c');
     await expect(drawer(page)).toHaveCount(0);
-    // [m] — the mixer, in the pinned bottom drawer.
+    // [m] — the mixer, as a pane like the others (owner 2026-12-21; it used to
+    // open a tray of its own).
     await page.keyboard.press('m');
-    await expect(page.getByTestId('dock-zone-bottom')).toBeVisible();
-    await page.keyboard.press('m');
+    await expect(paneFor(page, MIX_ID)).toBeVisible();
     await expect(page.getByTestId('dock-zone-bottom')).toHaveCount(0);
+    await page.keyboard.press('m');
+    await expect(drawer(page)).toHaveCount(0);
     // [s] — synesthesia, as a full-view pane.
     await page.keyboard.press('s');
     await expect(paneFor(page, SYN_ID)).toBeVisible();
