@@ -39,8 +39,9 @@
  *   3 MB raw PCM
  *     → ×4/3 for the base64 storage form  = 4 MB in `node.data.sample`
  *     → that is ONE opaque Yjs value, broadcast once per finished take
- *     → the relay warns at 16 MB per rack and crits at 24 MB
- *       (`packages/server/src/rack-accounting.ts` — `RELAY_RACK_WARN_MB`)
+ *     → the relay warned at 16 MB per rack and crit at 24 MB
+ *       (`RELAY_RACK_WARN_MB`; the relay and its rack accounting were
+ *       deleted with packages/server on 2026-12-21)
  *     → so ONE full-length recording is ≤25 % of the per-rack warn budget.
  *
  * At the shipped defaults (mono / 16-bit / 48 kHz = 96 000 B/s) that is
@@ -81,7 +82,7 @@ export const SAMSLOOP_RECORD_MAX_SECONDS = 60;
  * THE RACK BUDGET — the ceiling that actually governs, in BASE64 BYTES.
  *
  * ⚠ COUNTED IN BASE64, NOT RAW PCM, DELIBERATELY. The relay accounts Yjs
- * update bytes (`packages/server/src/rack-accounting.ts`), and what rides a Yjs
+ * update bytes (its rack accounting, deleted with packages/server), and what rides a Yjs
  * update is the base64 STRING in `node.data`, ~4/3 the size of the PCM. A
  * ledger denominated in raw bytes would under-count the thing being limited by
  * 33 % — measuring the wrong quantity is the failure this repo names

@@ -7,9 +7,16 @@ name: Live Smoke Alert
 #
 # Why this exists: per memory `project_observability_priority.md` the previous
 # relay OOM went UNALERTED — there was no probe of the Fly machine's resources
-# and no escalation when /health stopped responding. The matching /metrics
-# endpoint (packages/server/src/http-introspection.ts) is the source of the
-# rss_mb reading this workflow gates on.
+# and no escalation when /health stopped responding. The relay's /metrics
+# endpoint was the source of the rss_mb reading this workflow gates on.
+#
+# ⚠ STALE SINCE 2026-12-18: the Hocuspocus relay was retired (ADR-021) and its
+# code (packages/server) deleted on 2026-12-21. This workflow is disabled in
+# GitHub (last run 2026-11-09). Steps [2/3] and [3/3] of
+# scripts/live-smoke-alert.sh still curl the relay URL, so re-enabling this
+# workflow as-is would raise relay-health alerts for a service that no longer
+# exists. Drop those probes (and their KNOWN_CHECK_IDS in
+# scripts/alert-issues.mjs) before turning it back on.
 #
 # ── ONE ISSUE PER ALERT, NOT ONE PER RUN ───────────────────────────────────
 #
@@ -79,7 +86,7 @@ jobs:
       BETA_GATE_PASS: ${{ secrets.DEV_BETA_GATE_PASS }}
       BETA_GATE_USER: beta
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The probe runs EXACTLY ONCE. (It used to run twice — once to set the
       # step's exit code, once to capture stdout — which burned two round trips

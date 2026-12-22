@@ -32,7 +32,9 @@ supported route, and no server that holds a rack (ADR-021, 2026-12-18).
   reports (`.github/scripts/deploy-signal.sh`).
 
 The rest of this page predates that change. Sections about the relay, Clerk and
-Neon describe **vestigial** code.
+Neon describe **retired** systems, kept as history. The relay's code
+(`packages/server`) and its Fly configs (`fly.*.toml`) were deleted from the
+repo on 2026-12-21, so file paths into them below no longer resolve.
 
 ## Components
 
@@ -40,7 +42,7 @@ Neon describe **vestigial** code.
 | --- | --- | --- |
 | Web app | SvelteKit + Vite, `@sveltejs/adapter-cloudflare` | Cloudflare Pages (Workers runtime) |
 | Rendezvous service | Cloudflare Worker + one Durable Object per room (`packages/signal`) | Cloudflare Workers, one Worker per tier |
-| ~~Real-time relay~~ (retired) | Hocuspocus (Yjs CRDT over WebSocket) | was Fly.io; not deployed |
+| ~~Real-time relay~~ (retired) | Hocuspocus (Yjs CRDT over WebSocket) | was Fly.io; not deployed, code deleted 2026-12-21 |
 | ~~Database~~ (retired) | Postgres | was Neon — **one database**; web uses the pooled endpoint over the HTTP driver, relay uses the direct (non-pooled) endpoint over `pg`/TCP |
 | ~~Auth~~ (removed in v1.5.2) | Clerk (session JWTs) | was Clerk-hosted; the web app's handler, the `/dashboard`, `/sign-in` and `/sign-up` pages and the user-scoped API routes are deleted |
 | DSP | Faust `.dsp` → WASM + TS AudioWorklets | client browser |
@@ -113,14 +115,16 @@ Neon describe **vestigial** code.
 > investigation looking for a second database that does not exist**. The Fly
 > Managed Postgres stack was decommissioned when Neon landed (`db/README.md`).
 > The dead `FLY_PG_{DEV,AUTOTEST,PROD}_URL` keys still linger in `cf.env` holding
-> unreachable `*.flycast` DSNs; `scripts/sync-secrets.sh` no longer reads them
-> and refuses any non-Neon host.
+> unreachable `*.flycast` DSNs. `scripts/sync-secrets.sh`, which pushed the
+> relay's and the web app's secrets, was deleted with the relay on 2026-12-21.
 
 ### Key flows
 
 > **Retired 2026-12-18 (ADR-021).** Login, the Fly relay and the Neon database are
-> shut down and unsupported. What follows in this section describes vestigial
-> code that is still in the tree; nothing here is deployed.
+> shut down and unsupported. What follows in this section describes how the
+> retired system worked; nothing here is deployed. The relay's code was
+> deleted on 2026-12-21. The web-side pieces it names (`invites.ts`,
+> `lib/server/db.ts`) are still in the tree.
 
 - **Loading a rackspace** (`/r/<id>`): the SvelteKit route loader checks Clerk
   membership *or* an HMAC-verified anonymous invite code, then the browser opens a
@@ -154,12 +158,14 @@ Neon describe **vestigial** code.
 
 ## Tier domains (summary)
 
-| Tier | Web domain | Relay host |
+| Tier | Web domain | Rendezvous Worker |
 | --- | --- | --- |
-| prod | `patchtogether.live` | `patchtogether-server.fly.dev` |
-| dev | `dev.patchtogether.live` | `patchtogether-server-dev.fly.dev` |
-| autotest | `autotest.patchtogether.live` | `patchtogether-server-autotest.fly.dev` |
-| PR preview | `pr-<N>.patchtogether-live-autotest.pages.dev` | (shares the autotest rendezvous Worker) |
+| prod | `patchtogether.live` | the prod Worker |
+| dev | `dev.patchtogether.live` | the dev Worker |
+| autotest | `autotest.patchtogether.live` | the autotest Worker |
+| PR preview | `pr-<N>.patchtogether-live-autotest.pages.dev` | shares the autotest Worker |
+
+(Each tier used to have a Fly relay host as well. Those apps are retired.)
 
 Per-tier behavior and triggers: [deployment.md](deployment.md).
 
@@ -170,10 +176,8 @@ Per-tier behavior and triggers: [deployment.md](deployment.md).
 | Web server hooks (beta-gate, Clerk, headers) | `packages/web/src/hooks.server.ts` |
 | Web DB (Neon HTTP) | `packages/web/src/lib/server/db.ts` |
 | Anon invite HMAC | `packages/web/src/lib/server/invites.ts` |
-| Relay entry point | `packages/server/src/index.ts` |
-| Relay auth | `packages/server/src/auth.ts` |
-| Relay slot cap | `packages/server/src/capacity.ts` |
-| Relay DB (pg pool) | `packages/server/src/db.ts` |
-| Fly configs | `fly.prod.toml`, `fly.dev.toml`, `fly.autotest.toml` |
+| Rendezvous Worker | `packages/signal/src/worker.ts`, `packages/signal/src/room.ts` |
+| Rendezvous deploy | `.github/scripts/deploy-signal.sh`, `packages/signal/wrangler.toml` |
+| Shared-rack transport | `packages/web/src/lib/multiplayer/rtc-provider.ts` |
 | CF Pages config | `packages/web/wrangler.toml` |
 | DB schema | `db/schema/001_init.sql` … `008_snapshot_authority.sql` (008 adds authoritative snapshot generations, immutable object references, and deferred cleanup; append-only apart from 007, which DROPS `saved_groups` by owner decision; see `db/schema/`) |

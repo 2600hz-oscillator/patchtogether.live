@@ -117,6 +117,18 @@
   let offlineElapsed = $state(0); // ms; bumped to the threshold on timeout
   let graceElapsed = $state(false); // short grace so restoring never flashes
 
+  // ---- When the rack is in (Canvas `roomRackLoaded`) ----
+  // Canvas writes its default modules (pinned mixer, video-area trio, …) at
+  // fixed ids. Before this tab holds the room's rack those writes go into an
+  // empty copy and, sent on, replace the room's own versions about half the
+  // time (rack-load-gate.ts). So Canvas waits for both: this browser's saved
+  // copy of the room has loaded (whatever it found), and the provider holds
+  // the rack. A creator alone holds it at its welcome, so a new room still
+  // gets its defaults at once.
+  let localCopyLoaded = $state(false);
+  let providerHoldsRack = $state(false); // latched, like `providerSynced`
+  const roomRackLoaded = $derived(localCopyLoaded && providerHoldsRack);
+
   $effect(() => {
     if (!linkKey) return;
     // LOCAL REPLICA (before the provider): seed the freshly-bound Y.Doc
@@ -129,13 +141,19 @@
     // script survives an A→B navigation, so a stale latch would otherwise
     // mark B "ready-from-local" on a cold load.
     replicaSeeded = false;
+    localCopyLoaded = false;
+    providerHoldsRack = false;
+    let current = true;
     const replica = attachLocalReplica(data.rackspace.id, ydoc);
     // P1: only a real prior local copy ('seeded') clears "restoring" locally.
     // A 'fresh' / 'disabled' / 'cleared-corrupt' replica has nothing to
     // restore yet, so the page keeps waiting on the relay (the exact cold-
-    // load-with-slow-relay case the banner exists for).
+    // load-with-slow-relay case the banner exists for). Any result at all
+    // means the saved copy is done loading, which is what Canvas waits on.
     void replica.whenSeeded.then((result) => {
+      if (!current) return;
       if (result === 'seeded') replicaSeeded = true;
+      localCopyLoaded = true;
     });
     const p = attachProvider({
       rackspaceId: data.rackspace.id,
@@ -161,10 +179,12 @@
       roster = e.peers;
     };
     p.on('roster', onRoster as (payload: never) => void);
+    p.on('rack', () => { providerHoldsRack = true; });
     // Specs read seats and peer links off the live provider.
     if (testHooksEnabled()) (window as unknown as { __provider?: unknown }).__provider = p;
     provider = p;
     return () => {
+      current = false;
       p.destroy();
       provider = null;
       role = null;
@@ -702,6 +722,7 @@
           {audioGate}
           rackspaceId={data.rackspace.id}
           sharedRoom
+          {roomRackLoaded}
         />
       {/key}
     </div>

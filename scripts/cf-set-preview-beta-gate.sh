@@ -71,7 +71,7 @@ url="${API_BASE}/accounts/${ACCT}/pages/projects/${PROJECT}"
 # Build the PATCH body with jq so the secret value is JSON-escaped safely and
 # never expanded by the shell. We set ONLY deployment_configs.preview.env_vars
 # — a partial PATCH merges, leaving the Production scope + other preview vars
-# (INVITE_SECRET, CLERK_*, DATABASE_URL set by sync-secrets.sh) intact.
+# (INVITE_SECRET, DATABASE_URL, …) intact.
 body=$(jq -n --arg v "$PREVIEW_BETA_GATE_PASS" \
   '{deployment_configs:{preview:{env_vars:{BETA_GATE_PASS:{type:"secret_text",value:$v}}}}}')
 
