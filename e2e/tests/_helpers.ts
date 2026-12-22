@@ -125,8 +125,8 @@ async function revealWorkflowNodes(page: Page, ids: string[]): Promise<void> {
       if (onScreen && vp.zoom >= 0.4) return; // already interactable
 
       // Frame the injected card(s) near the UPPER-LEFT (not dead-center): tests
-      // often open a bottom drawer (C keymap → dock-zone-bottom) that covers the
-      // lower half, and the bottom-right holds the minimap/feedback overlays. A
+      // often open the bottom dock (a pane on C / M / E, or a parked card's rail)
+      // that covers the lower half, and the bottom-right holds the minimap/feedback overlays. A
       // centered card would be occluded; upper-left mirrors the historical
       // near-origin placement these pre-lanes tests were written against.
       const zoom = 0.6; // readable — cards render large enough to click reliably
@@ -221,9 +221,34 @@ export async function setFlowViewport(page: Page, vp: FlowViewport): Promise<voi
  * Fails loudly (never silently leaves the element outside) so a regression
  * reddens here, at the cause, instead of 30 s later as an interception by an
  * unrelated element.
+ *
+ * ⚠ "INSIDE THE PANE" IS NOT "VISIBLE" WHILE THE BOTTOM DOCK IS OPEN. The dock
+ * overlays the lower canvas, so a target can be inside the pane's box and still
+ * sit under the dock, where Playwright meets "… intercepts pointer events" and
+ * falls back to the very browser scroll this helper exists to avoid. Pass
+ * `opts.above` (the open dock) and the visible region becomes the part of the
+ * pane ABOVE that element's top edge. (Measured in CI job 157308577343: the
+ * mixer pane at its default XL height covered a VCA's patch rail, Playwright
+ * scrolled `.svelte-flow` by 214 px to expose it, xyflow undid that scroll
+ * between the press and the release, and the click never reached the rail.)
  */
-export async function revealInPane(page: Page, target: Locator, margin = 24): Promise<void> {
-  const geometry = (el: Element, m: number) => {
+export async function revealInPane(
+  page: Page,
+  target: Locator,
+  margin = 24,
+  opts: { above?: Locator } = {},
+): Promise<void> {
+  // The dock does not move when the flow pans, so its top edge is read once.
+  // A caller that names an occluder which is not on screen made a mistake:
+  // throw rather than quietly fall back to the whole pane.
+  let floor: number | null = null;
+  if (opts.above) {
+    const box = await opts.above.boundingBox();
+    if (!box) throw new Error('revealInPane: `opts.above` is not on screen, so there is nothing to clear');
+    floor = box.y;
+  }
+  const geometry = (el: Element, a: { m: number; floor: number | null }) => {
+    const m = a.m;
     // ⚠ SCOPED TO THE MAIN CANVAS — see MAIN_CANVAS below, and the identical
     // scoping already applied in `fitAllCards`. This was the LAST bare
     // `querySelector('.svelte-flow__pane')` in this file, and a bare one
@@ -255,7 +280,19 @@ export async function revealInPane(page: Page, target: Locator, margin = 24): Pr
       document.querySelector('.flow > .svelte-flow');
     if (!pane) return null;
     const r = el.getBoundingClientRect();
-    const p = pane.getBoundingClientRect();
+    const full = pane.getBoundingClientRect();
+    // The VISIBLE part of the pane: clipped at the occluder's top edge, if any.
+    const bottom = a.floor === null ? full.bottom : Math.min(full.bottom, a.floor);
+    const p = {
+      left: full.left,
+      right: full.right,
+      top: full.top,
+      bottom,
+      x: full.x,
+      y: full.y,
+      width: full.width,
+      height: bottom - full.top,
+    };
     return {
       inside:
         r.left >= p.left + m &&
@@ -278,7 +315,8 @@ export async function revealInPane(page: Page, target: Locator, margin = 24): Pr
     };
   };
 
-  const before = await target.evaluate(geometry, margin);
+  const arg = { m: margin, floor };
+  const before = await target.evaluate(geometry, arg);
   if (!before) throw new Error('revealInPane: no .svelte-flow pane on the page');
   if (before.inside) return;
 
@@ -288,12 +326,12 @@ export async function revealInPane(page: Page, target: Locator, margin = 24): Pr
   // Wait on the real signal — the box landing inside the pane — not on a
   // frame count or a sleep. Units are CSS px, stated in the message.
   await expect
-    .poll(async () => (await target.evaluate(geometry, margin))?.inside ?? false, {
+    .poll(async () => (await target.evaluate(geometry, arg))?.inside ?? false, {
       timeout: 5000,
       message:
         `revealInPane: after panning by (${Math.round(before.dx)}, ${Math.round(before.dy)}) CSS px ` +
         `the target is STILL outside the pane (target ${JSON.stringify(before.el)} vs ` +
-        `pane ${JSON.stringify(before.pane)}, margin ${margin} CSS px). Clicking it would ` +
+        `visible pane ${JSON.stringify(before.pane)}, margin ${margin} CSS px). Clicking it would ` +
         `depend on winning the scroll-undo race — see the block comment in _helpers.ts.`,
     })
     .toBe(true);
@@ -304,16 +342,19 @@ export async function revealInPane(page: Page, target: Locator, margin = 24): Pr
  * the accumulator lives in the page, so a starved main thread cannot make
  * "nothing scrolled" and "we never looked" identical).
  *
- * Installs a capture-phase scroll recorder on `.svelte-flow`. A non-empty
- * reading means SOMETHING needed the browser scroll that xyflow undoes, i.e.
- * the click was decided by a race. Verified to MOVE: with the reveal removed,
+ * Installs a capture-phase scroll recorder on the MAIN canvas's `.svelte-flow`
+ * (scoped like `revealInPane`: a bare `.svelte-flow` can resolve to a headless
+ * host's or the camera manager's flow, which never scrolls, and the recorder
+ * would read `[]` for a race it could not see). A non-empty reading means
+ * SOMETHING needed the browser scroll that xyflow undoes, i.e. the click was
+ * decided by a race. Verified to MOVE: with the reveal removed,
  * this recorder reads `[473, 0]` on an otherwise-GREEN local run of the
  * custom-scale spec — i.e. it reddens on the CAUSE while the symptom is hiding.
  */
 export async function watchPaneScrollUndo(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const w = document.querySelector('.svelte-flow') as HTMLElement | null;
-    if (!w) throw new Error('watchPaneScrollUndo: no .svelte-flow wrapper');
+    const w = document.querySelector('.flow > .svelte-flow') as HTMLElement | null;
+    if (!w) throw new Error('watchPaneScrollUndo: no main-canvas .svelte-flow wrapper');
     const seen: number[] = [];
     (globalThis as unknown as { __paneScrollUndo?: number[] }).__paneScrollUndo = seen;
     w.addEventListener('scroll', () => seen.push(Math.round(w.scrollTop)), { capture: true });

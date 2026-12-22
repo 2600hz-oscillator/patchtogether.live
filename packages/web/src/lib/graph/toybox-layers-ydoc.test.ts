@@ -22,11 +22,13 @@ import {
   setLayerModel,
   setLayerMatcap,
   setLayerSurfaceSource,
+  setLayerSurfacePicture,
   setLayerSurfaceMode,
   setLayerMaterialField,
   setLayerImage,
   setLayerShaderSource,
-  setLayerVideoName,
+  setLayerVideoFile,
+  clearLayerVideoHandle,
   setLayerVideoSource,
   setLayerSceneInputSource,
 } from './toybox-layers';
@@ -39,6 +41,7 @@ import {
   type ToyboxLayer,
 } from '$lib/video/toybox-content';
 import type { ModuleNode } from './types';
+import type { ToyboxLayerVideoFileMeta } from './toybox-layers';
 
 // Minimal manifest fixture: the real default content id (noise-fbm) + default
 // model id (spot) so the seed branches in setLayerKind resolve to real schemas.
@@ -240,6 +243,30 @@ describe('per-layer mutators retarget to layers[activeLayer]', () => {
     expect(() => setLayerSurfaceSource(TID, 0, LAYER_INPUT_SOURCE)).not.toThrow();
     expect(layers()[0]!.material!.surfaceSource).toBe(LAYER_INPUT_SOURCE);
   });
+
+  it('setLayerSurfacePicture stores a picture and clears the layer source; picking a source clears the picture', () => {
+    makeToybox();
+    setLayerKind(TID, 1, 'obj');
+    setLayerSurfaceSource(TID, 1, 0);
+    setLayerSurfacePicture(TID, 1, 'brick');
+    expect(layers()[1]!.material!.surfacePicture).toBe('brick');
+    expect(layers()[1]!.material!.surfaceSource).toBe(-1);
+    // A second write into the already-integrated material (in place, no throw).
+    setLayerSurfacePicture(TID, 1, 'mossy-rock');
+    expect(layers()[1]!.material!.surfacePicture).toBe('mossy-rock');
+    // An unknown id clears the picture (plain look) instead of storing junk.
+    setLayerSurfacePicture(TID, 1, 'not-a-picture');
+    expect(layers()[1]!.material!.surfacePicture).toBeUndefined();
+    // Any numeric SURFACE choice (layer, LAYER INPUT, MATCAP) clears the picture.
+    for (const src of [2, LAYER_INPUT_SOURCE, -1]) {
+      setLayerSurfacePicture(TID, 1, 'rust');
+      setLayerSurfaceSource(TID, 1, src);
+      expect(layers()[1]!.material!.surfacePicture, `source ${src}`).toBeUndefined();
+      expect(layers()[1]!.material!.surfaceSource).toBe(src);
+    }
+    // Other layers are untouched.
+    expect(layers()[0]!.material?.surfacePicture).toBeUndefined();
+  });
 });
 
 describe('real-Y.Doc in-place trap (second write to a synced layer)', () => {
@@ -302,16 +329,36 @@ describe('image / video input layer kinds (#39)', () => {
     expect(layers()[1]!.imageName).toBeNull();
   });
 
-  it('setLayerVideoName writes ONLY the filename (no bytes); replaces in place', () => {
+  it('setLayerVideoFile writes the filename + stored-file id (no bytes) and selects the file source, in place', () => {
     makeToybox();
     setLayerKind(TID, 2, 'video');
-    setLayerVideoName(TID, 2, 'clip.mp4');
+    setLayerVideoSource(TID, 2, 'camera');
+    setLayerVideoFile(TID, 2, 'clip.mp4', 'h-1');
     expect(layers()[2]!.videoMeta!.name).toBe('clip.mp4');
+    expect((layers()[2]!.videoMeta as ToyboxLayerVideoFileMeta).handleId).toBe('h-1');
+    expect(layers()[2]!.videoSource, 'a picked file selects the file source').toBe('file');
     // Second write mutates the now-synced videoMeta in place (no throw).
-    expect(() => setLayerVideoName(TID, 2, 'clip2.webm')).not.toThrow();
+    expect(() => setLayerVideoFile(TID, 2, 'clip2.webm', 'h-2')).not.toThrow();
     expect(layers()[2]!.videoMeta!.name).toBe('clip2.webm');
+    expect((layers()[2]!.videoMeta as ToyboxLayerVideoFileMeta).handleId).toBe('h-2');
+    // A file whose bytes were not stored must not keep the PREVIOUS file's id.
+    setLayerVideoFile(TID, 2, 'clip3.webm', null);
+    expect(layers()[2]!.videoMeta!.name).toBe('clip3.webm');
+    expect('handleId' in (layers()[2]!.videoMeta as object)).toBe(false);
     // No image bytes leaked onto a video layer.
     expect(layers()[2]!.imageBytes).toBeUndefined();
+  });
+
+  it('clearLayerVideoHandle drops the id only while the layer still names it', () => {
+    makeToybox();
+    setLayerKind(TID, 1, 'video');
+    setLayerVideoFile(TID, 1, 'a.webm', 'h-a');
+    // A late failure for an OLDER pick must not erase the newer file's id.
+    clearLayerVideoHandle(TID, 1, 'h-old');
+    expect((layers()[1]!.videoMeta as ToyboxLayerVideoFileMeta).handleId).toBe('h-a');
+    clearLayerVideoHandle(TID, 1, 'h-a');
+    expect('handleId' in (layers()[1]!.videoMeta as object)).toBe(false);
+    expect(layers()[1]!.videoMeta!.name, 'the name stays').toBe('a.webm');
   });
 });
 

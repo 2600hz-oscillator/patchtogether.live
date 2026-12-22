@@ -32,6 +32,8 @@
 // Block-size constant — Web Audio worklets always call with 128-sample
 // frames. The C++ uses BUFFER_SIZE=64 internally and chunks larger blocks.
 // We match the Web Audio convention.
+import { isDisposeMessage, dropFields } from './lib/worklet-dispose';
+
 const BUFFER_SIZE = 128;
 
 // LcgRandom + RandomBuffer (1:1 from DSP/LcgRandom.h + DSP/RandomBuffer.cpp)
@@ -1450,6 +1452,10 @@ class CloudseedProcessor extends AudioWorkletProcessor {
   }
 
   reverb: ReverbController;
+  // Set by the dispose message (the module was removed): the reverb and its
+  // delay lines (about 43 MB) are dropped and process() returns false so the
+  // browser can collect this processor. See lib/worklet-dispose.ts.
+  private disposed = false;
 
   constructor(options?: { processorOptions?: { seed?: number } }) {
     super();
@@ -1477,6 +1483,12 @@ class CloudseedProcessor extends AudioWorkletProcessor {
     this.reverb.setParameter(Param.LateDiffuseEnabled, 1);
     this.reverb.setParameter(Param.EqHighShelfEnabled, 1);
     this.port.onmessage = (ev: MessageEvent): void => {
+      if (this.disposed) return;
+      if (isDisposeMessage(ev.data)) {
+        this.disposed = true;
+        dropFields(this, ['reverb']);
+        return;
+      }
       const data = ev.data as { type?: string; id?: number; value?: number };
       if (!data) return;
       if (data.type === 'setParam' && typeof data.id === 'number' && typeof data.value === 'number') {
@@ -1492,6 +1504,7 @@ class CloudseedProcessor extends AudioWorkletProcessor {
     outputs: Float32Array[][],
     parameters: Record<string, Float32Array>,
   ): boolean {
+    if (this.disposed) return false;
     const inL = inputs[0]?.[0];
     const inR = inputs[1]?.[0];
     const outL = outputs[0]?.[0];

@@ -9,14 +9,13 @@
   // now (`electra-control-connect-{n}` in shell-cells.ts), which is what puts the
   // flash on the lane tile instead of behind a dock open.
   //
-  // ⚠ IT REACHES THE DRAWER, AND THAT IS THE FACT THE WHOLE PROMOTION RESTS ON.
+  // ⚠ IT REACHES THE DOCK, AND THAT IS THE FACT THE WHOLE PROMOTION RESTS ON.
   // `dockFullViewHeadPlan` gates `extBody` on `isFaceplateView(view)`, which is
-  // `view !== 'lane'` — and the comment at the site is explicit about why: "the
-  // pinned drawer paints the same full faceplate and wants the same head
-  // precedence (#1739)". electraControl is the `E` of the M/E/C pin trio with
-  // `surface: 'drawer'` and is canvas-hidden, so the drawer is the ONLY surface
-  // its always-on instance has. A body that did not paint there would have
-  // deleted the module for every workflow user.
+  // `view !== 'lane'`. electraControl is the `E` of the M/E/C pin trio and is
+  // canvas-hidden, so its dock surface — the pane `e` opens (a pinned tray
+  // until owner ruling 4 of 2026-12-21) — is the ONLY surface its always-on
+  // instance has. A body that did not paint there would have deleted the
+  // module for every workflow user.
   //
   // ⚠ PORTED, NOT REDESIGNED, and that is a design instruction rather than
   // laziness. Two renderers draw this one grid — this body and the Push 2's

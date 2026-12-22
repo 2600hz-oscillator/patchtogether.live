@@ -34,7 +34,7 @@ test.describe.configure({ timeout: SLOW_BOOT_TEST_TIMEOUT_MS });
 const GH_PAGES = 'https://2600hz-oscillator.github.io/patchtogether.live';
 
 test.describe('landing links', () => {
-  test('6 tiles + sign-in link are present with the right hrefs', async ({
+  test('5 tiles are present with the right hrefs; no sign-in or rackspaces link', async ({
     page,
   }) => {
     await page.goto('/');
@@ -44,19 +44,27 @@ test.describe('landing links', () => {
     // and there is one shell now.
     await expect(page.getByTestId('tile-new-rack')).toHaveAttribute('href', '/rack');
     await expect(page.getByTestId('tile-new-workflow-rack')).toHaveCount(0);
-    await expect(page.getByTestId('tile-rackspaces')).toHaveAttribute('href', '/dashboard');
     await expect(page.getByTestId('tile-modules')).toHaveAttribute('href', '/docs/modules');
     await expect(page.getByTestId('tile-art')).toHaveAttribute('href', `${GH_PAGES}/art/`);
     await expect(page.getByTestId('tile-docs')).toHaveAttribute('href', '/docs');
     await expect(page.getByTestId('tile-vrt')).toHaveAttribute('href', `${GH_PAGES}/vrt/`);
 
-    // Static header sign-in.
-    await expect(page.getByTestId('header-signin')).toHaveAttribute('href', '/sign-in');
-
-    // All tiles are actually rendered/visible.
-    for (const id of ['new-rack', 'rackspaces', 'modules', 'art', 'docs', 'vrt']) {
+    // All tiles are actually rendered/visible, and these five are ALL of them.
+    const TILE_IDS = ['new-rack', 'modules', 'art', 'docs', 'vrt'];
+    for (const id of TILE_IDS) {
       await expect(page.getByTestId(`tile-${id}`)).toBeVisible();
     }
+    await expect(page.getByTestId('landing-tiles').locator('a')).toHaveCount(TILE_IDS.length);
+
+    // Racks are shared by link and nobody signs in (owner direction
+    // 2026-12-19), so the landing offers neither "my rackspaces" nor
+    // "sign in". Asserted as ABSENCES, by test id AND by where the link
+    // goes, so a link that comes back under a new name still fails here.
+    await expect(page.getByTestId('tile-rackspaces')).toHaveCount(0);
+    await expect(page.getByTestId('header-signin')).toHaveCount(0);
+    await expect(
+      page.locator('a[href^="/dashboard"], a[href^="/sign-in"], a[href^="/sign-up"]'),
+    ).toHaveCount(0);
   });
 
   test('the NEW RACK tile navigates to the canvas', async ({ page }) => {

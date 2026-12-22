@@ -48,8 +48,11 @@ describe('AUDIO shared recording actions and hardware routing', () => {
     toggleClipplayerLaneRecArm(CP, 0);
     expect(data().recArm?.['0']).not.toBe(true);
     setClipplayerAudioTarget(CP, 0, 2);
-    expect(toggleClipplayerLaneRecArm(CP, 0)).toMatch(/Replace take/);
-    expect(toggleClipplayerLaneRecArm(CP, 0, 'stale-take')).toMatch(/Replace take/);
+    // The refusal names the controls that exist: REPLACE AND ARM on the Audio
+    // Recorder tab, and REPLACE on the Launchpad. (It used to name a "Replace
+    // take" button the screen no longer has.)
+    expect(toggleClipplayerLaneRecArm(CP, 0)).toMatch(/already has a take.*REPLACE AND ARM.*REPLACE on a Launchpad/);
+    expect(toggleClipplayerLaneRecArm(CP, 0, 'stale-take')).toMatch(/already has a take/);
     expect(toggleClipplayerLaneRecArm(CP, 0, 'take-original')).toBeNull();
     data().recRequest!['0'] = { slot: 2, recorderId: ydoc.clientID + 1 };
     expect(toggleClipplayerLaneRecArm(CP, 0)).toMatch(/another collaborator/);

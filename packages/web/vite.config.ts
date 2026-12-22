@@ -32,7 +32,8 @@ const APP_VERSION: string = require('../../package.json').version;
 
 // `src/lib/docs/module-docs.generated.ts` is a gitignored BUILD ARTIFACT (LoC
 // campaign row 4 — it used to be committed): the render module the prerendered
-// /docs/modules/[id] page + Canvas's has-docs check import. The sanctioned
+// /docs/modules/[id] page imports (the canvas reads `def.docs` instead; see
+// src/lib/docs/has-authored-docs.ts). The sanctioned
 // Taskfile paths (`task build` / `build:web` / `dev` / `typecheck`) regenerate
 // it via the `docs:ensure` dep, and the unit lane regenerates it via
 // vitest.setup.docs.ts + the module-docs-ensure spec. This plugin is the
@@ -279,7 +280,8 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
   },
-  // Default esbuild minification. Faust's worklet stitching that previously
+  // Default minification: Oxc for JS and Lightning CSS for CSS since Vite 8
+  // (esbuild did both before). Faust's worklet stitching that previously
   // broke under minification is now sidestepped by pre-bundling the worklet
   // at DSP build time (packages/dsp/scripts/build-worklet.mjs); the parent
   // thread still uses @grame/faustwasm's MonoAudioWorkletNode wrapper but

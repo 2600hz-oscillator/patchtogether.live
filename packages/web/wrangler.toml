@@ -20,13 +20,12 @@ compatibility_flags = ["nodejs_compat"]
 
 # ⚠️  PER-PROJECT ENV VARS MUST BE `secret_text`, NOT `plain_text`.
 # Every per-project Cloudflare Pages variable this app reads at runtime —
-# BETA_GATE_PASS, DATABASE_URL (below), the Clerk keys, INVITE_SECRET,
+# BETA_GATE_PASS, DATABASE_URL (below), INVITE_SECRET,
 # PUBLIC_SENTRY_DSN, etc. — MUST be set as `secret_text` (the "Encrypt" toggle
 # in Dashboard → project → Settings → Variables and Secrets, or any
-# `wrangler pages secret put`, which is always secret_text — see
-# scripts/sync-secrets.sh). `wrangler pages deploy` (used by
-# .github/workflows/deploy.yml) silently CLEARS plain_text project vars on
-# every deploy, while secret_text vars persist. A plain_text BETA_GATE_PASS
+# `wrangler pages secret put`, which is always secret_text). `wrangler pages
+# deploy` (used by .github/workflows/deploy.yml) silently CLEARS plain_text
+# project vars on every deploy, while secret_text vars persist. A plain_text BETA_GATE_PASS
 # once got wiped by a prod deploy → the runtime beta gate (hooks.server.ts)
 # turned itself off → prod served HTTP 200 with NO auth (silently open).
 # deploy.yml now runs scripts/assert-beta-gate.sh after each gated deploy to
@@ -46,11 +45,7 @@ compatibility_flags = ["nodejs_compat"]
 # solely for the faustwasm bundle's `await import("fs"|"url")` (above),
 # not for database sockets.
 
-# Clerk env vars are NOT in this file — we want different Clerk instances
-# per Pages project (test instance for autotest/dev/PR-preview, eventual
-# prod instance for patchtogether.live), and wrangler.toml [vars] applies
-# the same value to every project. Each project gets its own
-# PUBLIC_CLERK_PUBLISHABLE_KEY + CLERK_SECRET_KEY via the Cloudflare
-# dashboard's Variables and Secrets panel. Prod project: no Clerk env at
-# all until we promote to live keys (anonymous /  works; auth flows fail
-# loudly — by design until launch).
+# There are no login keys. The web app stopped reading
+# PUBLIC_CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY in v1.5.2, when the login
+# service was removed. Any still set on a Pages project are unused and can be
+# deleted in the Cloudflare dashboard.

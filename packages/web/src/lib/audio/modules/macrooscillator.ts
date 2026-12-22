@@ -860,7 +860,7 @@ export const macrooscillatorMath = {
 
 export const macrooscillatorDef: AudioModuleDef = {
   type: 'macrooscillator',
-  palette: { top: 'Audio modules', sub: 'VCOs' },
+  palette: { top: 'Audio modules', sub: 'Modular / complex' },
   domain: 'audio',
   label: 'macrooscillator',
   category: 'sources',

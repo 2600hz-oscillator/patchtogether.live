@@ -35,10 +35,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { lfs: true }
       - uses: flox/install-flox-action@v2
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.npm
           key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json') }}
@@ -62,13 +62,16 @@ jobs:
       - name: Materialize DOOM1.WAD from LFS (SHA-1 verified)
         run: bash .github/scripts/materialize-doom-wad.sh
       - run: flox activate -- task install
+      - name: Deploy rendezvous Worker (dev)
+        id: signal
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: flox activate -- bash .github/scripts/deploy-signal.sh dev
       - run: flox activate -- task build
         env:
-          # Same dev-tier Hocuspocus the regular dev deploy uses, so
-          # multiplayer rackspaces still work for in-progress video
-          # patches.
-          VITE_SERVER_WS_URL: wss://patchtogether-server-dev.fly.dev
-      - uses: cloudflare/wrangler-action@v3
+          VITE_SIGNAL_URL: ${{ steps.signal.outputs.url }}
+      - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

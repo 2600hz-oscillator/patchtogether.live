@@ -6,7 +6,7 @@
 //     module uses: open→onupgradeneeded→createObjectStore; transaction→
 //     objectStore→put/getAll/getAllKeys/count/clear; oncomplete/onerror.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   canonicalBloodName,
   putBloodFiles,
@@ -116,7 +116,12 @@ function makeFakeIndexedDB() {
   };
 }
 
-const g = globalThis as Record<string, unknown>;
+// indexedDB goes through vi.stubGlobal, and afterEach puts the real value
+// back. Deleting or overwriting it by hand leaks into whatever runs next in the
+// same process.
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('blood-data-store: canonicalBloodName', () => {
   it('uppercases the filename', () => {
@@ -132,7 +137,7 @@ describe('blood-data-store: canonicalBloodName', () => {
 
 describe('blood-data-store: missing-API fallbacks', () => {
   beforeEach(() => {
-    delete g.indexedDB;
+    vi.stubGlobal('indexedDB', undefined);
   });
 
   it('never throws when indexedDB is absent', async () => {
@@ -145,10 +150,7 @@ describe('blood-data-store: missing-API fallbacks', () => {
 
 describe('blood-data-store: with a fake IndexedDB', () => {
   beforeEach(() => {
-    g.indexedDB = makeFakeIndexedDB() as unknown as IDBFactory;
-  });
-  afterEach(() => {
-    delete g.indexedDB;
+    vi.stubGlobal('indexedDB', makeFakeIndexedDB());
   });
 
   it('round-trips files by canonical name (put → getAll)', async () => {

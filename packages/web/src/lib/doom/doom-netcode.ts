@@ -46,7 +46,7 @@
 // RTCPeerConnection + a mocked WASM Module/runtime. No real WebRTC ever runs
 // in vitest (that's slice 7's Playwright job).
 
-import type { HocuspocusProvider } from '@hocuspocus/provider';
+import type { CollabProvider } from '$lib/multiplayer/provider';
 import { decideHostRole } from './doom-host-authority';
 import { electionAwarenessSignature } from './doom-awareness-signature';
 import { bumpTiccmdWrite } from './doom-instrumentation';
@@ -309,7 +309,7 @@ interface RelayEnvelope {
 // ────────────────────────────────────────────────────────────────────────
 
 export interface DoomNetcodeOpts {
-  provider: HocuspocusProvider;
+  provider: CollabProvider;
   moduleId: string;
   localUserId: string;
   runtime: NetcodeRuntime;
@@ -328,7 +328,7 @@ export interface DoomNetcodeOpts {
 }
 
 export class DoomNetcode {
-  private readonly provider: HocuspocusProvider;
+  private readonly provider: CollabProvider;
   private readonly moduleId: string;
   private readonly localUserId: string;
   private readonly runtime: NetcodeRuntime;

@@ -59,7 +59,8 @@
 //     have to drop the CanvasSource convenience for. VBR + a good codec gets the
 //     bulk of the size-at-quality win without that complexity.
 
-import { canEncodeVideo as mbCanEncodeVideo, type VideoCodec } from 'mediabunny';
+import type { VideoCodec } from 'mediabunny';
+import { loadMediabunny } from './recorderbox-mediabunny';
 
 /** The user-facing quality/size tier. `high` is the DEFAULT — it preserves the
  *  pre-existing ~14 Mbps H.264 behavior exactly (no silent regression). */
@@ -138,8 +139,13 @@ const TIERS: Record<RecorderboxQuality, TierSpec> = {
  *  multiplied by this once a codec is chosen, so an HEVC take is smaller than the
  *  same tier's bitrate-factor alone would imply. Conservative values. (av1/vp9/
  *  vp8 kept for completeness of the VideoCodec map but are never preferred — see
- *  lever #1: software-only on Mac → audio glitches + un-importable by NLEs.) */
-const CODEC_EFFICIENCY: Record<VideoCodec, number> = {
+ *  lever #1: software-only on Mac → audio glitches + un-importable by NLEs.)
+ *
+ *  PARTIAL on purpose: Mediabunny's `VideoCodec` union grows (it gained
+ *  `prores` between 1.46.0 and 1.66.8 — an intra-frame mezzanine codec with no
+ *  meaningful "relative to H.264" figure). A codec with no entry takes the
+ *  `?? 1` at the one read site below; no tier prefers such a codec. */
+const CODEC_EFFICIENCY: Partial<Record<VideoCodec, number>> = {
   hevc: 0.65, // HEVC (H.265) ~ 35% smaller than H.264 — the preferred small-tier codec.
   avc: 1.0, // H.264 reference (the guaranteed hardware fallback).
   av1: 0.6, // AV1 ~ 40% smaller — but software-encoded; never preferred (see above).
@@ -172,6 +178,12 @@ export type CanEncodeVideoFn = (
   opts: { width: number; height: number; bitrate: number },
 ) => Promise<boolean>;
 
+/** The real probe: Mediabunny's canEncodeVideo, loaded on first use (see
+ *  recorderbox-mediabunny.ts). A failed load rejects, which the loop below
+ *  treats like any probe failure. */
+const defaultCanEncodeVideo: CanEncodeVideoFn = async (codec, opts) =>
+  (await loadMediabunny()).canEncodeVideo(codec, opts);
+
 /**
  * Resolve the encode PROFILE for a tier at a given recording resolution.
  *
@@ -190,7 +202,7 @@ export async function pickEncodeProfile(
   quality: RecorderboxQuality,
   width: number,
   height: number,
-  canEncode: CanEncodeVideoFn = mbCanEncodeVideo as unknown as CanEncodeVideoFn,
+  canEncode: CanEncodeVideoFn = defaultCanEncodeVideo,
 ): Promise<EncodeProfile> {
   const tier = TIERS[coerceQuality(quality)];
   const h264Target = Math.round(BASELINE_H264_BITRATE * tier.videoBitrateFactor);

@@ -1,6 +1,6 @@
 // THE SHELL, exercised on the /rack scratch canvas: WorkflowTopbar (File..
-// menu) + the left rail + the pinned M/E/C trio auto-spawned (drawer-only —
-// never canvas cards) + the bottom dock drawer toggles.
+// menu) + the left rail + the pinned M/E/C trio auto-spawned (dock-only —
+// never canvas cards) + the keys that open each one as a dock pane.
 //
 // This file used to have a second half asserting "dawless is unchanged" on a
 // bare /rack. That shell is DELETED, so those assertions are gone rather than
@@ -138,13 +138,13 @@ test.describe('workflow shell', () => {
 
     // The pinned trio lands in the patch graph…
     await waitForPinnedTrio(page);
-    // …but NEVER as canvas cards (drawer-only — Q3 reversible default).
+    // …but NEVER as canvas cards (dock-only — Q3 reversible default).
     for (const id of PINNED_IDS) {
       await expect(page.locator(`.svelte-flow__node[data-id="${id}"]`)).toHaveCount(0);
     }
   });
 
-  test('M / E toggle the bottom dock drawers with the FULL pinned card; one at a time; C opens the clip PANE; ESC closes', async ({ page }) => {
+  test('M / E / C each toggle their own dock PANE with the full faceplate; they open side by side; ESC closes them all', async ({ page }) => {
     await page.goto('/rack');
     await waitForPinnedTrio(page);
     // :visible — the workflow topbar's always-mounted audio-I/O card hosts
@@ -152,69 +152,52 @@ test.describe('workflow shell', () => {
     // FIRST .svelte-flow__pane in DOM order is hidden until that menu opens.
     await page.locator('.svelte-flow__pane:visible').first().waitFor({ state: 'visible' });
 
-    const drawer = page.getByTestId('dock-zone-bottom');
+    // Owner, 2026-12-21: the mixer "should just open as a dock module like
+    // anything else does" (and Electra Control with it). This test used to
+    // assert the opposite — "M / E toggle the bottom dock drawers … one at a
+    // time" — against `dock-zone-bottom`, a tray only those two keys opened.
+    // That tray is now only the rail for cards a player PARKS, so with nothing
+    // parked it must never appear, whatever key is pressed.
+    const tray = page.getByTestId('dock-zone-bottom');
+    const dock = page.getByTestId('dock-fullview-drawer');
+    const paneOf = (id: string) => page.locator(`[data-testid="dock-fullview-pane"][data-pane-node="${id}"]`);
+    /** A pane hosts the module's FACEPLATE — the same surface Expand opens. */
+    const expectFace = async (id: string, type: string) => {
+      await expect(paneOf(id)).toBeVisible();
+      const shell = paneOf(id).locator(`[data-testid="module-shell"][data-shell-node="${id}"]`);
+      await expect(shell).toBeVisible();
+      await expect(shell).toHaveAttribute('data-shell-type', type);
+      await expect(shell).toHaveAttribute('data-shell-view', 'dock-full');
+    };
 
-    // M → mixmstrs drawer, rendering the pinned card IN FULL (P2.5a: the
-    // real module surface PLAIN-mounts in the drawer via DockCardHost — no
-    // flow host, so it carries a data-dock-card marker, not a
-    // .svelte-flow__node wrapper. On the default shell the pinned occupant is
-    // the one that gets its FACE (#1739 — the tray is its only surface), so
-    // the host mounts a module-shell faceplate rather than the verbatim card.
+    // M → the mixer's pane.
     await page.keyboard.press('m');
-    await expect(drawer).toBeVisible();
-    await expect(drawer).toHaveAttribute('data-dock-type', 'mixmstrs');
-    await expect(
-      drawer
-        .locator(
-          '[data-dock-card="pinned-mixmstrs"] [data-testid="module-shell"], [data-dock-card="pinned-mixmstrs"] .mod-card, [data-dock-card="pinned-mixmstrs"] .card',
-        )
-        .first(),
-    ).toBeVisible();
+    await expectFace('pinned-mixmstrs', 'mixmstrs');
+    await expect(tray).toHaveCount(0);
 
-    // E while M is open → the electra drawer REPLACES it (one at a time).
+    // E while M is open → Electra opens BESIDE it (it used to replace it).
     await page.keyboard.press('e');
-    await expect(drawer).toHaveCount(1);
-    await expect(drawer).toHaveAttribute('data-dock-type', 'electraControl');
-    await expect(
-      drawer.locator('[data-dock-card="pinned-electraControl"]'),
-    ).toBeVisible();
+    await expectFace('pinned-electraControl', 'electraControl');
+    await expect(paneOf('pinned-mixmstrs'), '`e` does not close the mixer').toBeVisible();
+    await expect(dock).toHaveAttribute('data-pane-count', '2');
 
-    // E again → toggles closed.
+    // E again → closes only Electra.
     await page.keyboard.press('e');
-    await expect(drawer).toHaveCount(0);
+    await expect(paneOf('pinned-electraControl')).toHaveCount(0);
+    await expect(paneOf('pinned-mixmstrs')).toBeVisible();
 
-    // C → the built-in CLIP PLAYER as a dock FULL-VIEW PANE, not the pinned
-    // drawer (owner 2026-07-26: "opening clip player with c is same as
-    // expanding any other module" — so it can sit side-by-side with a module;
-    // the full behavior sweep lives in workflow-dock-occupancy.spec.ts). ESC
-    // still closes it.
-    //
-    // ⚠ THE OCCUPANT IS THE FACEPLATE NOW, NOT THE VERBATIM CARD, and the
-    // assertion changed with it rather than being relaxed. This line used to
-    // read `[data-dock-card="pinned-clipplayer"]` with the comment "the same
-    // real card mounts, just in the faceplate frame"; `clipplayer` was promoted
-    // and `DockFullView` switches on bare STRICT_FACES membership, so
-    // the pane mounts `<ModuleShell view="dock-full">` exactly as it does for
-    // every other promoted module. What this test is ABOUT is unchanged —
-    // occupancy: `c` opens a full-view PANE and not the exclusive pinned
-    // drawer — so it asserts the pane hosts the module's surface, whichever
-    // branch that surface comes from.
-    //
-    // ⚠ AND THE RENDERER FLAG NEVER CHANGED THAT (stated back when this test
-    // still booted the second renderer): the flag steered the CANVAS lane; the
-    // dock full view reads `migrated(type)` alone. Two different questions, one
-    // of which the URL did not answer.
+    // C → the built-in CLIP PLAYER, the same kind of pane (owner 2026-07-26:
+    // "opening clip player with c is same as expanding any other module"; the
+    // full behavior sweep lives in workflow-dock-occupancy.spec.ts).
     await page.keyboard.press('c');
-    const clipPane = page.locator(
-      '[data-testid="dock-fullview-pane"][data-pane-node="pinned-clipplayer"]',
-    );
-    await expect(clipPane).toBeVisible();
-    await expect(
-      clipPane.locator('[data-testid="module-shell"][data-shell-node="pinned-clipplayer"]'),
-    ).toBeVisible();
-    await expect(drawer).toHaveCount(0); // NOT the exclusive pinned drawer
+    await expectFace('pinned-clipplayer', 'clipplayer');
+    await expect(dock).toHaveAttribute('data-pane-count', '2');
+    await expect(tray).toHaveCount(0);
+
+    // ESC closes every pane.
     await page.keyboard.press('Escape');
-    await expect(page.getByTestId('dock-fullview-drawer')).toHaveCount(0);
+    await expect(dock).toHaveCount(0);
+    await expect(tray).toHaveCount(0);
   });
 
   test('M/E/C are inert while typing in an input / contenteditable', async ({ page }) => {
@@ -232,9 +215,9 @@ test.describe('workflow shell', () => {
       ce.textContent = 'edit me';
       document.body.appendChild(ce);
     });
-    // NB both bottom surfaces are asserted absent: `m`/`e` would open the
-    // pinned drawer, `c` the clip player's full-view pane — the typing guard
-    // has to silence ALL THREE.
+    // All three keys open a dock pane, so the pane dock is the surface the
+    // typing guard has to keep shut. (The bottom rail is asserted absent too:
+    // it is where `m`/`e` used to land.)
     await page.locator('#wf-typing-probe').click();
     await page.keyboard.type('mec');
     await expect(page.getByTestId('dock-zone-bottom')).toHaveCount(0);
@@ -252,7 +235,9 @@ test.describe('workflow shell', () => {
     // workflow-viewport-nav pattern) → activeElement returns to <body>.
     await page.locator('body').click({ position: { x: 5, y: 5 } });
     await page.keyboard.press('m');
-    await expect(page.getByTestId('dock-zone-bottom')).toBeVisible();
+    await expect(
+      page.locator('[data-testid="dock-fullview-pane"][data-pane-node="pinned-mixmstrs"]'),
+    ).toBeVisible();
   });
 
   test('pinned nodes refuse deletion; Clear keeps the trio', async ({ page }) => {

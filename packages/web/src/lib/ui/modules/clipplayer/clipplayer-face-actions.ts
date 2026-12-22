@@ -21,6 +21,8 @@
 
 import { patch, ydoc } from '$lib/graph/store';
 import { clipUndoTransact } from '$lib/control/clip-undo';
+import { getActiveEngine } from '$lib/audio/engine-ref';
+import { recallQueuedVideoLook } from '$lib/graph/video-looks-store';
 import {
   CLIP_LANES,
   SCENE_STRIDE,
@@ -189,7 +191,7 @@ export function toggleClipplayerLaneRecArm(
     if (active) return 'Wait for the current take to finish';
     if (!clip || (clip.kind !== 'note' && clip.kind !== 'audio')) return 'Choose an existing clip to record its audio layer';
     const take = readClipAudio(data, clipIndex(slot, lane));
-    if (take && take.mediaId !== replaceMediaId) return 'Use Replace take to replace this clip’s audio layer';
+    if (take && take.mediaId !== replaceMediaId) return 'This clip already has a take. Use REPLACE AND ARM on the Audio Recorder tab, or REPLACE on a Launchpad';
   }
   writeClipplayerData(nodeId, (d) => {
     // ⚠ MUTATE IN PLACE. `d` is a Y.Doc proxy; rebuilding the map and
@@ -336,6 +338,12 @@ export function launchClipplayerScene(nodeId: string, slot: number, immediate = 
   writeClipplayerData(nodeId, (d) => {
     applySceneLaunchWrite(d, slot, immediate);
   });
+  // The scene's VIDEO LOOK was queued together with the lanes. The clip engine
+  // is what brings a queued look on, and there is no engine until sound is
+  // switched on. Clips can wait for that; a look is picture, not sound, so it
+  // comes on here instead — the same rule the purple cell follows
+  // (`launchClipplayerVideoLook`).
+  if (!getActiveEngine()) recallQueuedVideoLook(nodeId);
 }
 
 /** Stop every lane (the panic button). */

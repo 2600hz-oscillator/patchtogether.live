@@ -1,14 +1,19 @@
 <script lang="ts">
-  // ClipplayerRatePanel — the `clipplayer-rate` family's cell: EIGHT per-lane
-  // clock-rate selects, one per instrument lane.
+  // ClipplayerRatePanel — the `clipplayer-rate` family's cell, and the rest of
+  // the SETUP tab's lane grid: the RATE row, drawn on the same columns as the
+  // COLOUR and VOICES rows above it (`ClipplayerMonoPanel`), and the DEVICES
+  // card underneath (owner-accepted design, 2026-12-19).
   //
-  // Each divides or multiplies that lane's step rate off the GLOBAL STEP grid
-  // (1/8 · 1/4 · 1/2 · 1 · 2x · 4x) — polyrhythms without leaving the surface.
-  // All lanes count from a shared phase origin (transport start or RST), so a
-  // divided lane stays locked to the others rather than drifting.
+  // ── RATE ────────────────────────────────────────────────────────────────
   //
-  // ⚠ EIGHT AT ONCE — the same argument the mono row makes: the reason to look
-  // at this control is to see which lanes are OFF the grid, which is a
+  // Each button divides or multiplies that lane's step rate off the GLOBAL
+  // STEP grid (1/8 · 1/4 · 1/2 · 1 · 2x · 4x) — polyrhythms without leaving
+  // the surface. All lanes count from a shared phase origin (transport start
+  // or RESET), so a divided lane stays locked to the others rather than
+  // drifting.
+  //
+  // ⚠ EIGHT AT ONCE — the same argument the voices row makes: the reason to
+  // look at this control is to see which lanes are OFF the grid, which is a
   // comparison across all eight.
   //
   // ⚠ THE ROSTER IS IMPORTED, NEVER RE-TYPED. `RATE_LABELS` is the same array
@@ -16,24 +21,54 @@
   // paints; a local copy would let this surface offer a division the clock does
   // not implement.
   //
-  // ⚠ A CYCLING BUTTON, WHERE THE CARD DRAWS A `<select>`, AND THE REASON IS
-  // THE GATE RATHER THAN TASTE. A panel cell declares an operability probe, and
-  // the sweep's only interactions are CLICK and DRAG — clicking a native
-  // `<select>` opens a menu the harness cannot commit, so a select row is a
-  // cell that cannot be proven alive. The gesture this becomes is not invented
-  // for the occasion: the def's own docs already describe the Launchpad deck's
-  // per-lane RATE row as "tap to cycle up", so the face and the hardware now
-  // perform the same gesture and the card keeps its dropdown. Shift-click (or
+  // ⚠ A CYCLING BUTTON, NOT A `<select>`, AND THE REASON IS THE GATE RATHER
+  // THAN TASTE. A panel cell declares an operability probe, and the sweep's
+  // only interactions are CLICK and DRAG — clicking a native `<select>` opens
+  // a menu the harness cannot commit, so a select row is a cell that cannot be
+  // proven alive. The Launchpad deck's per-lane RATE row is "tap to cycle up",
+  // so the face and the hardware perform the same gesture. Shift-click (or
   // right-click) cycles DOWN, so any of the six values is at most three clicks
   // away in either direction.
+  //
+  // ── DEVICES ─────────────────────────────────────────────────────────────
+  //
+  // Two controls that left the header because they are set once, not played:
+  //
+  //   · MONOME GRID — connect a monome grid over WebSerial and bind it to THIS
+  //     clip player; click again to release it. Disabled where the browser has
+  //     no WebSerial.
+  //   · RESET — send every playing lane back to step 1 and re-anchor the shared
+  //     rate-phase origin. ⚠ ITS MIDI BINDING IS DOCUMENTED AND PERSISTED (the
+  //     keys live in localStorage as `${nodeId}:reset`), so it stays wrapped in
+  //     the same `MidiAssignButton` on the same `paramId`. A bare button here
+  //     would silently orphan every saved binding. The module's `reset` trigger
+  //     INPUT is the engine's and is untouched by where this button sits.
+  //
+  // Neither is a shell cell: neither has a ParamDef, and neither has a gesture
+  // the operability sweep could prove on a fresh node (a serial port prompt;
+  // a nonce bump with nothing playing).
 
+  import './_clipplayer-face.css';
   import { patch } from '$lib/graph/store';
   import { nodeVersion } from '$lib/graph/node-versions.svelte';
   import type { ModuleNode } from '$lib/graph/types';
   import type { ClipPlayerData } from '$lib/audio/modules/clip-types';
   import { RATE_DEFAULT_INDEX, RATE_LABELS } from '$lib/audio/modules/clip-clock';
+  import MidiAssignButton from '$lib/ui/controls/MidiAssignButton.svelte';
+  import {
+    serialAvailable as gridSerialAvailable,
+    connect as gridConnect,
+    isConnected as gridIsConnected,
+    connectedRune as gridConnectedRune,
+  } from '$lib/control/monome/monome-device.svelte';
+  import {
+    bindGridToClip,
+    unbindGrid,
+    boundClipNode,
+    bindingRune,
+  } from '$lib/control/monome/monome-control.svelte';
   import { clipplayerLaneViews } from './clipplayer-face-model';
-  import { setClipplayerLaneRate } from './clipplayer-face-actions';
+  import { resetClipplayerLanes, setClipplayerLaneRate } from './clipplayer-face-actions';
 
   interface Props {
     nodeId: string;
@@ -51,12 +86,25 @@
     const n = RATE_LABELS.length;
     setClipplayerLaneRate(nodeId, lane, (cur + dir + n) % n);
   }
+
+  // ── monome GRID bind ─────────────────────────────────────────────────────
+  const gridSupported = gridSerialAvailable();
+  let gridBoundHere = $derived((bindingRune(), gridConnectedRune(), boundClipNode() === nodeId));
+  async function toggleGrid() {
+    if (boundClipNode() === nodeId) {
+      unbindGrid();
+      return;
+    }
+    const ok = await gridConnect();
+    if (ok || gridIsConnected()) bindGridToClip(nodeId);
+  }
 </script>
 
-<div class="lane-row" data-testid="clipplayer-face-rate-row" role="group" aria-label="channel clock rate">
+<div class="cpf-grid" data-testid="clipplayer-face-rate-row" role="group" aria-label="channel clock rate">
+  <span class="cpf-lab">rate</span>
   {#each lanes as l (l.lane)}
     <button
-      class="lane-rate"
+      class="cpf-cell rate"
       class:offgrid={l.rate !== RATE_DEFAULT_INDEX}
       style={`--lane-color:${l.color}`}
       title={`Ch ${l.lane + 1} clock rate — ×/÷ the STEP grid (now ${l.rateLabel}). Click to cycle up, shift- or right-click to cycle down.`}
@@ -73,29 +121,48 @@
   {/each}
 </div>
 
+<div class="cpf-card devices" data-testid="clipplayer-face-devices">
+  <h4>devices</h4>
+  <div class="cpf-row">
+    <button
+      class="cpf-btn"
+      class:on={gridBoundHere}
+      disabled={!gridSupported}
+      aria-pressed={gridBoundHere}
+      title={!gridSupported
+        ? 'monome grid needs WebSerial (Chromium only)'
+        : gridBoundHere
+          ? 'Disconnect monome grid'
+          : 'Connect a monome grid to launch clips'}
+      data-testid={`clipplayer-grid-${nodeId}`}
+      onclick={toggleGrid}>MONOME GRID{gridBoundHere ? ' · BOUND' : ''}</button
+    >
+    <span class="cpf-sp"></span>
+    <MidiAssignButton moduleId={nodeId} paramId="reset" label="RESET" momentary={false} onToggle={() => resetClipplayerLanes(nodeId)}>
+      <button
+        class="cpf-btn"
+        title="Reset all active clips to step 1 (re-anchors lane clock phase; queued launches keep). Right-click to MIDI-assign."
+        data-testid="clipplayer-reset"
+        onclick={() => resetClipplayerLanes(nodeId)}>RESET</button
+      >
+    </MidiAssignButton>
+  </div>
+</div>
+
 <style>
-  .lane-row {
-    display: grid;
-    grid-template-columns: repeat(8, 28px);
-    gap: 3px;
-  }
-  .lane-rate {
-    width: 28px;
-    height: 16px;
-    padding: 0;
-    font-size: 9px;
-    line-height: 1;
-    color: rgb(255 255 255 / 0.42);
-    background: rgb(255 255 255 / 0.04);
-    border: 1px solid rgb(255 255 255 / 0.1);
-    border-radius: 2px;
-    cursor: pointer;
-  }
   /* A lane that is NOT on the STEP grid is the whole reason to look at this
      row, so it is the state that gets the lane's colour. */
-  .lane-rate.offgrid {
+  .rate.offgrid {
     color: #fff;
     border-color: var(--lane-color);
     background: color-mix(in srgb, var(--lane-color) 26%, transparent);
+  }
+  /* The card is exactly as wide as the lane grid above it. */
+  .devices {
+    width: 100%;
+    margin-top: 4px;
+  }
+  .devices > :global(.cpf-row) {
+    margin-bottom: 0;
   }
 </style>

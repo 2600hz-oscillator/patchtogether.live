@@ -289,6 +289,12 @@ export const WHOLE_BAG_WRITES: readonly WholeBagEntry[] = [
     why: 'a TOYBOX LAYER is a plain record inside the toybox node’s own data, not a ModuleNode',
   },
   {
+    file: 'graph/video-looks.ts',
+    code: 'if (!live.params) live.params = {};',
+    kind: 'init',
+    why: 'bag initialisation on the live node before a video-look recall writes a saved knob into it (the write itself carries guard:allow-raw-write: a recall is programmatic and stays off the undo stack)',
+  },
+  {
     file: 'video/modules/outlines-sim.ts',
     code: 'this.params = p;',
     kind: 'not-a-node',

@@ -236,6 +236,14 @@ const FACE_FIELDS: Readonly<Record<string, FaceFieldRule>> = {
     role: 'section-label',
     why: 'Forces the dock TAB RAIL on below the band threshold. It adds no text of its own — the rail paints each band\'s own LABEL, which is a section label and already a permitted role; the flag only decides whether those labels appear as a rail or as headers down a column. ⚠ OWNER-INSTRUCTION ONLY per module: the named FACE_TAB_OPT_IN registry in dock-tabs-model.test.ts carries the instruction verbatim and refuses an undeclared adopter.',
   },
+  tabRail: {
+    role: 'none',
+    why: 'Which LAYOUT a rail that is already painted uses (`fit` = tabs share the faceplate width in one row). Geometry only: the rail paints the same band LABELS either way, under the role `tabbed` and `pages` already hold. It adds no text and cannot create a rail (`dockTabRailFit` reads the roster `dockTabPlan` returned).',
+  },
+  panelCaptions: {
+    role: 'control-caption',
+    why: 'Declares that a PANEL cell\'s caption is redundant under the face\'s own tab and section headings, and must not be painted. Like `bareCells` it can only REMOVE resting text, never add it: the only legal value is `false`, and the label it hides moves to the cell\'s `aria-label`, which is not painted.',
+  },
   rear: {
     role: 'section-label',
     why: 'Rear-card patch-field curation: section headings over jack groups. A heading is a SECTION LABEL, and the rear card is a different surface from the resting front face in any case.',

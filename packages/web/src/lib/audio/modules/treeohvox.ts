@@ -42,7 +42,7 @@ const loadedContexts = new WeakSet<BaseAudioContext>();
 
 export const treeohvoxDef: AudioModuleDef = {
   type: 'treeohvox',
-  palette: { top: 'Audio modules', sub: 'VCOs' },
+  palette: { top: 'Audio modules', sub: 'Full voices' },
   domain: 'audio',
   label: 'tree.oh.vox',
   category: 'sources',

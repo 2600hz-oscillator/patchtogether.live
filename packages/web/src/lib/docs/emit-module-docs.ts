@@ -1,5 +1,6 @@
 // NODE-ONLY writer for `module-docs.generated.ts` — the render module the
-// prerendered doc page (and Canvas's has-docs check) imports. The file is a
+// prerendered doc page imports (the canvas reads `def.docs` instead; see
+// has-authored-docs.ts). The file is a
 // BUILD ARTIFACT, not a committed source: it is regenerated from the live
 // registry's co-located `def.docs` fields by the docs:ensure seam and is
 // gitignored (see packages/web/.gitignore). The committed/PINNED artifact of

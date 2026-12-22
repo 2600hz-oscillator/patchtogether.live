@@ -192,3 +192,118 @@ describe('createVideoFrameUploader — lifecycle', () => {
     expect(up.uploadCount).toBe(2);
   });
 });
+
+// SAME-SOURCE HOLD. Chromium drops a playing element below HAVE_CURRENT_DATA
+// for the whole of a seek, and a looping element seeks back to 0 at every loop
+// point. The last frame is still the right picture then; before the hold, every
+// engine frame inside that gap painted the module's idle pattern (TOYBOX, CI run
+// 50938079544: the layer drew idle while its clip was playing). A NEW source
+// still goes idle until its own first frame.
+describe('createVideoFrameUploader — same-source hold', () => {
+  /** A fake element with the fields the hold reads, on source `src`. */
+  function onSource(src: string) {
+    const made = makeVideo(true);
+    const v = made.v as unknown as FakeVideo & {
+      currentSrc: string;
+      srcObject: unknown;
+      networkState: number;
+      error: unknown;
+    };
+    v.currentSrc = src;
+    v.srcObject = null;
+    v.networkState = 1; // NETWORK_IDLE
+    v.error = null;
+    return { ...made, f: v };
+  }
+
+  it('keeps the last frame while the same source seeks (a loop point)', () => {
+    const { gl } = makeGl();
+    const up = createVideoFrameUploader({ gl, width: W, height: H });
+    const { v, f, fire } = onSource('blob:y');
+    up.attach(v);
+    expect(up.uploadIfReady()).toBe(true);
+    expect(up.uploadCount).toBe(1);
+
+    f.readyState = 1; // HAVE_METADATA: mid-seek back to 0
+    expect(up.uploadIfReady()).toBe(true);
+    expect(up.uploadIfReady()).toBe(true);
+    expect(up.uploadCount).toBe(1); // held, not re-uploaded
+    expect(up.texture).not.toBeNull();
+
+    // The seek lands: the next decoded frame uploads as usual.
+    f.readyState = 4;
+    fire();
+    expect(up.uploadIfReady()).toBe(true);
+    expect(up.uploadCount).toBe(2);
+  });
+
+  it('goes idle on a NEW source until that source has a frame', () => {
+    const { gl } = makeGl();
+    const up = createVideoFrameUploader({ gl, width: W, height: H });
+    const { v, f } = onSource('blob:x');
+    up.attach(v);
+    expect(up.uploadIfReady()).toBe(true);
+
+    // The swap: same element, new src, re-attached (as the layer registry does).
+    f.currentSrc = 'blob:y';
+    f.readyState = 0;
+    f.networkState = 2; // NETWORK_LOADING
+    up.attach(v);
+    expect(up.uploadIfReady()).toBe(false);
+
+    f.readyState = 2;
+    expect(up.uploadIfReady()).toBe(true);
+    expect(up.uploadCount).toBe(2);
+  });
+
+  it('goes idle when the source is removed, errors, or becomes a stream', () => {
+    const cases: Array<(f: ReturnType<typeof onSource>['f']) => void> = [
+      (f) => { f.networkState = 0; }, // removeAttribute('src'); load()
+      (f) => { f.error = { code: 4 }; }, // MEDIA_ERR_SRC_NOT_SUPPORTED
+      (f) => { f.srcObject = {}; f.currentSrc = ''; }, // a camera stream
+    ];
+    for (const change of cases) {
+      const { gl } = makeGl();
+      const up = createVideoFrameUploader({ gl, width: W, height: H });
+      const { v, f } = onSource('blob:x');
+      up.attach(v);
+      expect(up.uploadIfReady()).toBe(true);
+      f.readyState = 1;
+      change(f);
+      expect(up.uploadIfReady()).toBe(false);
+    }
+  });
+
+  it('holds nothing across a detach or onto another element', () => {
+    const { gl } = makeGl();
+    const up = createVideoFrameUploader({ gl, width: W, height: H });
+    const a = onSource('blob:x');
+    up.attach(a.v);
+    expect(up.uploadIfReady()).toBe(true);
+
+    // Another element on the same URL is still a different element.
+    const b = onSource('blob:x');
+    b.f.readyState = 1;
+    up.attach(b.v);
+    expect(up.uploadIfReady()).toBe(false);
+
+    // Detach, then the first element again, mid-seek: nothing to hold.
+    up.attach(a.v);
+    expect(up.uploadIfReady()).toBe(true);
+    up.detach();
+    a.f.readyState = 1;
+    up.attach(a.v);
+    expect(up.uploadIfReady()).toBe(false);
+  });
+
+  it('an audio-only source (no video size) is idle, never a hold', () => {
+    const { gl } = makeGl();
+    const up = createVideoFrameUploader({ gl, width: W, height: H });
+    const { v, f } = onSource('blob:x');
+    up.attach(v);
+    expect(up.uploadIfReady()).toBe(true);
+    f.videoWidth = 0;
+    f.videoHeight = 0;
+    expect(up.uploadIfReady()).toBe(false);
+  });
+});

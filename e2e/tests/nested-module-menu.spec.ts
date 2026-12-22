@@ -20,16 +20,16 @@ test('nested palette: top-level rows render and are collapsed by default', async
   await expect(page.getByTestId('palette-top-hybrid')).toBeVisible();
 
   // Sub-categories aren't visible until the top is expanded.
-  await expect(page.getByTestId('palette-sub-vcos')).toHaveCount(0);
+  await expect(page.getByTestId('palette-sub-modular-complex')).toHaveCount(0);
   await expect(page.getByTestId('palette-item-analogVco')).toHaveCount(0);
 });
 
-test('nested palette: Audio modules → VCOs → spawn Analog VCO', async ({ page, rack }) => {
+test('nested palette: Audio modules → Modular / complex → spawn Analog VCO', async ({ page, rack }) => {
   await openModulePalette(page);
 
   await page.getByTestId('palette-top-audio-modules').click();
-  await expect(page.getByTestId('palette-sub-vcos')).toBeVisible();
-  await page.getByTestId('palette-sub-vcos').click();
+  await expect(page.getByTestId('palette-sub-modular-complex')).toBeVisible();
+  await page.getByTestId('palette-sub-modular-complex').click();
   await page.getByTestId('palette-item-analogVco').click();
 
   await expect(page.locator('.svelte-flow__node:has([data-shell-type="analogVco"])')).toHaveCount(1);

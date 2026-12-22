@@ -19,6 +19,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { makePrimitive, type BuiltinPrimitive } from './primitives';
 import { isShadertoySource } from './toybox-shadertoy';
+import { MATCAP_STYLES } from './toybox-content';
 
 const STATIC_ROOT = resolve(__dirname, '../../../static');
 const MANIFEST_PATH = join(STATIC_ROOT, 'toybox', 'manifest.json');
@@ -53,7 +54,7 @@ interface Manifest {
   shaders: Content[];
   gen: Content[];
   models: Model[];
-  presets?: Array<{ id: string }>;
+  presets?: Array<{ id: string; layers?: Array<{ kind: string; material?: { matcap?: unknown } }> }>;
 }
 
 const FAMILIES = new Set(['GEN', 'FX', 'FRAG']);
@@ -204,5 +205,32 @@ describe('TOYBOX manifest integrity (real static manifest)', () => {
       expect(typeof m.license, `${m.id}: license tag`).toBe('string');
       expect(m.license!.length, `${m.id}: non-empty license`).toBeGreaterThan(0);
     }
+  });
+
+  // A surface-look index outside the list would be silently clamped by the GL
+  // pass to a DIFFERENT look than the author picked — catch it here instead.
+  it('every model default look is a whole index inside the MATCAP list', () => {
+    for (const m of manifest.models) {
+      if (m.matcap === undefined) continue;
+      expect(Number.isInteger(m.matcap), `${m.id}: matcap ${m.matcap}`).toBe(true);
+      expect(m.matcap, `${m.id}: matcap`).toBeGreaterThanOrEqual(0);
+      expect(m.matcap, `${m.id}: matcap`).toBeLessThan(MATCAP_STYLES);
+    }
+  });
+
+  it('every preset OBJ layer names a whole look index inside the MATCAP list', () => {
+    let seen = 0;
+    for (const p of manifest.presets ?? []) {
+      for (const [i, layer] of (p.layers ?? []).entries()) {
+        if (layer.kind !== 'obj') continue;
+        const v = layer.material?.matcap;
+        expect(typeof v, `${p.id} layer ${i}: matcap`).toBe('number');
+        expect(Number.isInteger(v), `${p.id} layer ${i}: matcap ${String(v)}`).toBe(true);
+        expect(v as number).toBeGreaterThanOrEqual(0);
+        expect(v as number).toBeLessThan(MATCAP_STYLES);
+        seen++;
+      }
+    }
+    expect(seen, 'no preset carries an OBJ layer — the check above is vacuous').toBeGreaterThan(0);
   });
 });

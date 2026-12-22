@@ -46,8 +46,7 @@ export interface DuplicateOptions {
  *  - a fresh `id` (`{type}-{8charSlice}`) guaranteed not to collide with
  *    `existingIds` (regenerated up to 8 times before falling back to a
  *    UUID-suffixed id);
- *  - `data` deep-cloned via JSON round-trip (same approach as the
- *    reconciler's `snapshotNode` — see packages/web/src/lib/audio/reconciler.ts);
+ *  - `data` deep-cloned via JSON round-trip;
  *  - `params` shallow-cloned (Record<string, number> — primitive values
  *    only, so spread is sufficient);
  *  - `position` offset by DUPLICATE_OFFSET in both axes, OR
@@ -122,10 +121,9 @@ function randomSlice(): string {
 }
 
 /**
- * Deep-clone arbitrary `data` via JSON round-trip. Matches the approach
- * the reconciler uses (`snapshotNode` in lib/audio/reconciler.ts) — both
- * places need to produce a fully independent copy of node.data so that
- * mutations to one copy can't affect the other.
+ * Deep-clone arbitrary `data` via JSON round-trip, so that mutations to the
+ * duplicate's data can't affect the source's (the reconciler used to keep a
+ * clone made the same way; it no longer copies `data` at all).
  *
  * Limitations:
  *   - Loses functions, Map/Set, Date instances (becomes string), and

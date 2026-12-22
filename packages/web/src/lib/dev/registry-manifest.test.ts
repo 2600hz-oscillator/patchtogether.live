@@ -274,12 +274,57 @@ describe('registry manifest gate', () => {
     expect(manifestSourceFingerprint()).toBe(manifestSourceFingerprint());
   });
 
+  // ⚠ THE TIME LIMIT OF THE CONTROL BELOW IS WORKED OUT FROM THE BASIS SIZE.
+  //
+  // What the control costs: every fingerprint call hashes every basis byte, and
+  // the control makes one call per basis file plus two (the cached baseline and
+  // the real reader). So it hashes (files + 2) × bytes, which grows with the
+  // SQUARE of the module count. vitest's flat 5 s limit is a cliff that the
+  // basis walks toward, and a slow runner reaches it early.
+  //
+  // Measured on 2026-12-22, basis = 305 files, 8,210,760 bytes, so one run of
+  // the control hashes 307 × 8,210,760 = 2.52e9 bytes:
+  //   * an Apple Silicon Mac, Node 22.22.2: 876 ms (0.35 ns per hashed byte);
+  //   * CI, 1263 runs of this test in 46 CI runs (2026-12-21 to 2026-12-22):
+  //     median 1552 ms (0.62 ns), p99 2152 ms (0.85 ns), slowest pass 2177 ms
+  //     (0.86 ns);
+  //   * CI job 157318231437 (vrt-strict shard 1/12 of run 50956629762):
+  //     9587 ms (3.80 ns) and FAILED the 5 s limit. The whole vitest run there
+  //     took 33.6 s against 4.4 to 7.3 s on the nine sibling shards of the same
+  //     run, so that was a slow runner, not a bigger basis.
+  // The rate below is that slowest runner, and the margin is 2× because it is
+  // one sample. Today that gives about 19 s. It never goes below vitest's 5 s
+  // default.
+  //
+  // Why the work is not cut instead: nearly all of it is the per-file sha256 of
+  // the files that did NOT change. Reusing it would need a digest cache inside
+  // the staleness gate itself. `Hash.copy()` on the top-level hash would only
+  // save that hash's own input (34,890 bytes of 8.2 MB per call, under 0.5%).
+  const PERTURB_NS_PER_HASHED_BYTE = 3.8;
+  const PERTURB_MARGIN = 2;
+  const perturbFiles = manifestBasisFiles();
+  const perturbBasisBytes = perturbFiles.reduce(
+    (n, rel) => n + statSync(resolve(REPO_ROOT, rel)).size,
+    0,
+  );
+  const perturbHashedBytes = (perturbFiles.length + 2) * perturbBasisBytes;
+  const PERTURB_TIMEOUT_MS = Math.max(
+    5_000,
+    Math.ceil((perturbHashedBytes * PERTURB_NS_PER_HASHED_BYTE * PERTURB_MARGIN) / 1e6),
+  );
+
   it('PERMANENT CONTROL: perturbing ONE basis file moves the fingerprint', () => {
-    const files = manifestBasisFiles();
+    const files = perturbFiles;
     // Read the tree ONCE; perturb from memory. Re-reading per perturbation is
     // ~80k syscalls and cost 2.2 s of the unit lane for no extra coverage.
     const bytes = new Map(files.map((rel) => [rel, readFileSync(resolve(REPO_ROOT, rel))]));
     const readCached = (rel: string): Buffer => bytes.get(rel) as Buffer;
+    // The time limit was worked out from these same bytes. If they differ, the
+    // limit is for some other basis.
+    expect(
+      [...bytes.values()].reduce((n, b) => n + b.length, 0),
+      'the bytes read here must be the bytes the time limit was worked out from',
+    ).toBe(perturbBasisBytes);
 
     const baseline = manifestSourceFingerprint(readCached, files);
     expect(
@@ -306,7 +351,7 @@ describe('registry manifest gate', () => {
       'these basis files can change without moving the manifest fingerprint — ' +
         `the staleness gate in e2e/tests/_registry.ts is blind to them:\n  ${blind.join('\n  ')}`,
     ).toEqual([]);
-  });
+  }, PERTURB_TIMEOUT_MS);
 
   it('PERMANENT CONTROL: a file DROPPED from the basis moves the fingerprint', () => {
     const files = manifestBasisFiles();

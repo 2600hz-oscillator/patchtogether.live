@@ -808,7 +808,7 @@
   const PAIR_MAP_DECK: MapRow[] = [
     { what: 'deck hold-modifiers (R, row 0)', addr: 'EDIT · COPY · PASTE · P-REV · NOW — hold on R + tap a clip on L. BUF (col 4) = tap to clear the clipboard' },
     { what: 'deck globals (R top row)', addr: 'CC 91 = REC (ARRANGER RECORD arm) · 92 = SONG (SES⇄ARR) · 93 = TEMPO− · 94 = TEMPO+ · 96 = PLAY (transport) · 97 = ALL (stop-all) · 95 = SHIFT (editor ×8)' },
-    { what: 'automation arm (pair mode)', addr: 'R deck → AUDIO (column 5, second row from top) → AUTO row (fifth row from top), one pad per lane. This is the same automation arm as Clip Player Session / Channels; independent of audio arm' },
+    { what: 'automation arm (pair mode)', addr: 'R deck → AUDIO (column 5, second row from top) → AUTO row (fifth row from top), one pad per lane. This is the same automation arm as the AUTO row on Clip Player’s Audio Recorder tab; independent of audio arm' },
     { what: 'RESET / MONO / MUTE / RATE (R deck)', addr: 'row 1 col 2 = RESET · row 2 = MONO · row 3 = MUTE · row 4 = RATE (per lane) — identical to the single deck (single IS the R brain)' },
   ];
   const PAIR_MAP_EDITOR: MapRow[] = [
@@ -882,8 +882,8 @@
 {#snippet audioWorkflow()}
   <ol class="steps">
     <li><strong>Select the existing clip whose sound you want to capture</strong> without launching it. Pick <strong>1 / ENDLESS</strong>, then press <strong>ARM</strong>. The recorder fixes that same lane and slot at arming; later inspection cannot redirect it.</li>
-    <li>Launch that clip and press transport Play if stopped. Arming alone starts neither; it can wait while another clip plays. Capture renders the target’s notes and measures its own loop. <strong>1</strong> ends after one loop; <strong>ENDLESS</strong> finishes on that clip’s loop boundary after another ARM / FINISH press. During a one-loop take that press cancels the unfinished take. Use the on-screen status for readiness or refusal details.</li>
-    <li>Saving attaches the take and selects <strong>RECORDED on the same clip</strong>. <strong>PLAY TAKE</strong> queues that clip with its take; the source button switches <strong>NOTES / RECORDED</strong>. NOTES drives the voice; RECORDED plays the attached audio instead of generating notes. Automation continues in either source.</li>
+    <li>Launch that clip and press transport Play if stopped. Arming alone starts neither; it can wait while another clip plays. Capture renders the target’s notes and measures its own loop. <strong>1</strong> ends after one loop; <strong>ENDLESS</strong> finishes on that clip’s loop boundary after another ARM / FINISH press. During a one-loop take that press cancels the unfinished take. Use the status line on Clip Player’s Audio Recorder tab for readiness or refusal details.</li>
+    <li>Saving attaches the take and selects <strong>RECORDED on the same clip</strong>. <strong>PLAY TAKE</strong> queues that clip with its take; the source button switches <strong>NOTES / RECORDED</strong>. NOTES drives the voice; RECORDED plays the attached audio instead of generating notes. On screen, RECORDED is the AUDIO TAKE choice on Clip Player’s Edit tab. Automation continues in either source.</li>
     <li><strong>REPLACE TAKE twice</strong> confirms replacement of only that clip’s audio layer. Any other press cancels that confirmation. The old take remains until successful save; notes and automation stay intact. Copy the whole clip first to keep a version with the old take.</li>
   </ol>
   <p><strong>LEDs:</strong> amber flashes while armed; red means recording; alternating red/amber means finishing; purple marks a stopped clip with saved audio. Leaving AUDIO or unplugging the controller does not cancel capture. Finish from the Clip Player screen if needed. Leave the voice’s mixer input cables connected: recorded playback replaces live monitoring through the same MIXMSTRS channel.</p>
@@ -893,7 +893,7 @@
 <section class="hero" id="overview">
   <h1>Launchpad Mini Mk3</h1>
   <p class="lede">Connect one device for a switchable performance surface, or two for a live matrix beside a command deck. This guide covers the physical controls, gestures and LEDs of the <strong>launchpad control</strong> module.</p>
-  <p>Start with the <a href="/docs/modules/clipplayer#quick-start">Clip Player quick start</a> for sound wiring and clip playback. See that guide for <a href="/docs/modules/clipplayer#notes">note editing</a>, <a href="/docs/modules/clipplayer#audio">audio capture</a>, <a href="/docs/modules/clipplayer#automation">automation</a>, <a href="/docs/modules/clipplayer#scenes">scenes</a> and <a href="/docs/modules/clipplayer#song">arrangement and Song</a>. For Ableton hardware, use the separate <a href="/docs/modules/push2Control">Push 2 guide</a>.</p>
+  <p>Start with the <a href="/docs/modules/clipplayer#quick-start">Clip Player quick start</a> for sound wiring and clip playback. See that guide for <a href="/docs/modules/clipplayer#notes">note editing</a>, <a href="/docs/modules/clipplayer#audio">audio capture</a>, <a href="/docs/modules/clipplayer#automation">automation</a>, <a href="/docs/modules/clipplayer#scenes">scenes</a> and <a href="/docs/modules/clipplayer#song">arrangement and Print</a>. For Ableton hardware, use the separate <a href="/docs/modules/push2Control">Push 2 guide</a>.</p>
   <div class="rec-vocab">
     <h2>Choose the recording control for the job</h2>
     <dl>
@@ -1036,7 +1036,7 @@
       scene={gridRowScene}
       callouts={gridCallouts}
       accent={hex(RGB_SCENE)}
-      caption="GRID view (no shift). The 8×8 is the clip matrix, TRANSPOSED to match the on-screen card: each COLUMN is a channel/lane (1–8 left→right), each ROW is a clip slot (top row = slot 1). Clip states paint in each CHANNEL'S OWN colour: dim = loaded · solid = playing · flashing = queued-launch · flashing RED = queued-stop (red is the one semantic exception). Right column = ROW / scene launch (amber where the scene has clips, dark where empty; the top row flashes green — its scene holds the queued clip)."
+      caption="GRID view (no shift). The 8×8 is the clip matrix, TRANSPOSED to match the launch grid on Clip Player’s Play tab: each COLUMN is a channel/lane (1–8 left→right), each ROW is a clip slot (top row = slot 1). Clip states paint in each CHANNEL'S OWN colour: dim = loaded · solid = playing · flashing = queued-launch · flashing RED = queued-stop (red is the one semantic exception). Right column = ROW / scene launch (amber where the scene has clips, dark where empty; the top row flashes green — its scene holds the queued clip)."
     />
     <ul class="tight">
       <li><strong>Every channel's clip states glow in that channel's own colour</strong> (the colour you
@@ -1048,7 +1048,7 @@
         the next quantize boundary, then turns solid (playing). Tap the playing clip to
         queue a <strong>stop</strong> (flashes red until the boundary).</li>
       <li><strong>Columns are channels, rows are slots</strong> — the same orientation as the
-        Clip Player Session grid, so the pad you see lit is the clip you see on screen.</li>
+        launch grid on Clip Player’s Play tab, so the pad you see lit is the clip you see on screen.</li>
       <li><strong>Row / scene launch (right column):</strong> a grid <strong>row</strong> is one clip per
         channel — an Ableton-style scene / song section. Scene button <em>N</em> fires <strong>that row's
         slot across every channel that has a clip</strong> and <strong>stops</strong> the channels that
@@ -1366,7 +1366,7 @@
     <p class="tbd-banner">
       <strong>Reserved.</strong> The arrangement <em>engine</em> (ARRANGER RECORD — record + replay your live
       clip launches as a song) already exists, but this view has no launchpad UI yet: it's a lit-but-inert
-      placeholder. Everything below works <em>today</em> from Control Mode and the card.
+      placeholder. Everything below works <em>today</em> from Control Mode and Clip Player’s screen.
     </p>
     <LaunchpadDiagram
       top={permTop('arranger')}
@@ -1380,9 +1380,9 @@
         controls — <strong>REC</strong> (the ARRANGER RECORD arm, first pad on the second grid row; it
         pulses red while recording) and <strong>SONG</strong> (SESSION ⇄ ARRANGEMENT playback) right
         beside it. Flip to the <em>Control Mode</em> tab for the full picture.</li>
-      <li><strong>On the card:</strong> the red <strong>●</strong> in the ARRANGER cluster (with the
-        RPL/OVR replace-vs-overdub pill and the SES/ARR mode button, plus the full-window
-        <strong>ARR ⤢</strong> editor).</li>
+      <li><strong>On screen:</strong> the <strong>●</strong> in Clip Player’s header, on every tab. Its
+        Arrange tab has REPLACE / OVERDUB, the PLAYS FROM switch (SESSION / ARRANGEMENT) and the
+        full-window <strong>FULL EDITOR ⤢</strong>.</li>
       <li><strong>With two Launchpads:</strong> the pair deck's top-left <strong>REC</strong> button
         (CC 91) — see the <em>2 Launchpads → Deck</em> tab.</li>
     </ul>
@@ -1422,9 +1422,9 @@
       <li><strong>REC + SONG = ARRANGER RECORD:</strong> <strong>REC</strong> arms ARRANGER RECORD (it
         records your live clip <em>launches</em> — not notes, not knobs; the pad pulses red while
         recording), and <strong>SONG</strong> flips SESSION ⇄ ARRANGEMENT to replay the recorded song.
-        Same synced state as Clip Player’s <strong>●</strong> and SES/ARR buttons.</li>
+        Same synced state as the <strong>●</strong> in Clip Player’s header and PLAYS FROM on its Arrange tab.</li>
       <li><strong>AUDIO:</strong> column {AUDIO_ENTRY.x + 1}, row {8 - AUDIO_ENTRY.y} from the top. Opens target selection and audio capture; see the Audio tab.</li>
-      <li><strong>AUTO:</strong> hold SHIFT + lane 1–7’s top button; lane 8 uses the pad directly below SHIFT. This toggles the same lane arm as Clip Player’s Session AUTO row and Channels controls. See <a href="/docs/modules/clipplayer#automation">assignment, capture timing and clearing automation</a>.</li>
+      <li><strong>AUTO:</strong> hold SHIFT + lane 1–7’s top button; lane 8 uses the pad directly below SHIFT. This toggles the same lane arm as the AUTO row on Clip Player’s Audio Recorder tab. See <a href="/docs/modules/clipplayer#automation">assignment, capture timing and clearing automation</a>.</li>
     </ul>
     <h4>Control-mode colours</h4>
     {@render swatches3(SINGLE_CONTROL_COLORS)}
@@ -1449,9 +1449,9 @@
       <li><strong>Play the keyboard:</strong> CLIP → KEYS. This launches the selected clip. Play the middle six rows; tap QUEUE-REC to capture additively. EXIT stops capture first, then exits when idle.</li>
       <li><strong>Make a variation:</strong> return to Grid. HOLD SHIFT + COPY, release SHIFT, tap the source. HOLD SHIFT + PASTE, release SHIFT, tap a destination. HOLD GRID + that destination to edit while the previous clip keeps playing.</li>
       <li><strong>Perform scenes:</strong> press the Grid right column. Set scene repeats by <strong>HOLD GRID + HOLD the scene button</strong>, then tap a count. Use SHIFT + SCR▲ / SCR▼ to move the scene window.</li>
-      <li><strong>Capture sound:</strong> CONTROL → AUDIO; select your playing clip, choose 1 / ENDLESS and ARM. Saving attaches the take to that clip and selects RECORDED. Use NOTES / RECORDED to switch what the same clip plays.</li>
+      <li><strong>Capture sound:</strong> CONTROL → AUDIO; select your playing clip, choose 1 / ENDLESS and ARM. Saving attaches the take to that clip and selects RECORDED (AUDIO TAKE on screen). Use NOTES / RECORDED to switch what the same clip plays.</li>
       <li><strong>Capture controls:</strong> follow <a href="/docs/modules/clipplayer#automation">Assign to automation lane</a>, play its note clip, then HOLD SHIFT + the lane’s top button to arm AUTO. Disarm the same way.</li>
-      <li><strong>Capture the performance:</strong> use CONTROL → REC, perform launches in Grid, then CONTROL → REC to finish. SONG switches arrangement playback. Read <a href="/docs/modules/clipplayer#song">arrangement versus printed Song</a> before replacing or printing a take.</li>
+      <li><strong>Capture the performance:</strong> use CONTROL → REC, perform launches in Grid, then CONTROL → REC to finish. SONG switches arrangement playback. Read <a href="/docs/modules/clipplayer#song">arrangement versus Print</a> before replacing or printing a take.</li>
     </ol>
     <p>UNDO / REDO on the permanent row covers this single-device session’s persistent edits. Live launches are not undo entries. The pair has no equivalent dedicated undo buttons.</p>
   </div>
@@ -1505,7 +1505,7 @@
       scene={matrixScene}
       callouts={matrixMuteCallouts}
       accent={hex(RGB_MUTE_ON)}
-      caption="PAIR · UNIT L. Rows = the 8 instrument lanes (top→bottom, lane 1 is the top row; this is rotated relative to the on-screen Session grid), columns = the 8 clip slots. Tap a clip to launch it / stop its lane (next quantize boundary; hold NOW on R — a Deck hold, see the Deck tab — to fire instantly). Right column = scene launch (amber). TOP ROW = the 8 per-lane MUTE pads (numbered 1–8; orange = muted, dim = live)."
+      caption="PAIR · UNIT L. Rows = the 8 instrument lanes (top→bottom, lane 1 is the top row; this is rotated relative to the launch grid on Clip Player’s Play tab), columns = the 8 clip slots. Tap a clip to launch it / stop its lane (next quantize boundary; hold NOW on R — a Deck hold, see the Deck tab — to fire instantly). Right column = scene launch (amber). TOP ROW = the 8 per-lane MUTE pads (numbered 1–8; orange = muted, dim = live)."
     />
     <ul class="tight">
       <li><strong>Tap a loaded clip</strong> (dim blue) to <strong>launch</strong> — flashing green =
@@ -1558,7 +1558,7 @@
     <h4>Performance controls on the R deck</h4>
     <ul class="tight">
       <li><strong>RST (row 1, col 2):</strong> snap every playing lane back to step 1 — a shared re-sync
-        (the card RST / reset-gate field).</li>
+        (the RESET button on Clip Player’s Setup tab, and its reset gate input).</li>
       <li><strong>MONO row (row 2):</strong> per-lane MONO ⇄ POLY (teal = mono).</li>
       <li><strong>MUTE row (row 3):</strong> per-lane mute-in-place (orange = muted) — mirrors Unit L's top
         row (either surface toggles the same lane).</li>
@@ -1571,15 +1571,15 @@
     <p class="muted">
       ARRANGER RECORD captures your <strong>live clip-launch performance</strong> — which clips you fire,
       in which lanes, exactly when — and plays it back as a song. It records <em>launches</em>, not notes
-      or knob moves (that's CLIP RECORD), so the clips stay fully editable. Identical to Clip Player’s red
-      <strong>●</strong> + <strong>SES/ARR</strong> buttons (both write the same synced state).
+      or knob moves (that's CLIP RECORD), so the clips stay fully editable. Identical to the
+      <strong>●</strong> in Clip Player’s header and <strong>PLAYS FROM</strong> on its Arrange tab (both write the same synced state).
     </p>
     <ol class="steps">
       <li>Be in <strong>SESSION</strong> (SONG / CC 92 dim white) with the <strong>transport
         running</strong> (PLAY / CC 96) so song-time advances.</li>
       <li>Press <strong>REC</strong> (CC 91, top-left of the R deck) — it pulses red. In the default
-        <strong>REPLACE</strong> mode arming clears the previous take and restarts at bar 1; switch the
-        RPL/OVR pill in Clip Player for overdub-merge.</li>
+        <strong>REPLACE</strong> mode arming clears the previous take and restarts at bar 1; choose
+        OVERDUB on Clip Player’s Arrange tab for overdub-merge.</li>
       <li><strong>Perform on L</strong> — every launch/stop/scene is captured exactly when it applies
         (quantized launches on the boundary; NOW launches instantly).</li>
       <li>Press <strong>REC</strong> again to disarm. Press <strong>SONG</strong> (CC 92) to switch to
@@ -1647,7 +1647,7 @@
     <ol class="steps">
       <li>Press <strong>PICK</strong> (bottom-left on R), then your existing clip’s pad on L. That next pad selects it without launching; later L taps launch normally. Recording attaches audio to this same clip. Press PICK again to cancel before choosing.</li>
       <li>Use the desired lane’s <strong>ARM</strong>, <strong>1/∞</strong> and <strong>N/R</strong> pads on R. N/R switches NOTES / RECORDED for that lane’s selected clip. Lanes run left to right on R, even though they run top to bottom on L.</li>
-      <li><strong>PLAY / REPLACE</strong> act on the selected clip’s attached take. L shows slots 1–8; choose slots beyond that bank in Clip Player on screen, then use that lane on R.</li>
+      <li><strong>PLAY / REPLACE</strong> act on the selected clip’s attached take. L shows slots 1–8; choose a slot beyond that bank on Clip Player’s Edit tab (‹ and › step through every slot of the lane, Shift-click moves eight at a time), then use that lane on R.</li>
       <li><strong>AUTO</strong> (fifth grid row from top) toggles per-lane automation arm. Red = armed. It is separate from the AUDIO arm row. <strong>EXIT</strong> restores the ordinary R deck without stopping capture. R’s right-column stops keep their original order: lane 1 at the bottom through lane 8 at the top.</li>
     </ol>
     {@render audioWorkflow()}

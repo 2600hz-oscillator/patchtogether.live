@@ -485,21 +485,63 @@ chromakey param spillSuppress 0..1 linear default=0.5
 chromakey param threshold 0..1 linear default=0.5
 clap meta domain=audio
 clap in accent_in cv
+clap in air_cv cv param=air cvScale=linear
+clap in attack_cv cv param=attack cvScale=linear
+clap in body_cv cv param=body cvScale=linear
+clap in build_cv cv param=build cvScale=linear
+clap in burst_decay_cv cv param=burst_decay cvScale=log
+clap in ceiling_cv cv param=ceiling cvScale=linear
+clap in choke_in gate edge=gate
+clap in color_cv cv param=color cvScale=linear
+clap in crush_cv cv param=crush cvScale=linear
+clap in drive_cv cv param=drive cvScale=linear
+clap in glue_cv cv param=glue cvScale=linear
+clap in level_cv cv param=level cvScale=linear
+clap in loose_cv cv param=loose cvScale=linear
+clap in low_cut_cv cv param=low_cut cvScale=log
+clap in pulses_cv cv param=pulses cvScale=discrete
+clap in room_early_cv cv param=room_early cvScale=linear
+clap in room_gate_cv cv param=room_gate cvScale=linear
+clap in room_tone_cv cv param=room_tone cvScale=linear
+clap in snap_cv cv param=snap cvScale=linear
 clap in spread_cv cv
+clap in stereo_cv cv param=stereo cvScale=linear
+clap in sustain_cv cv param=sustain cvScale=linear
 clap in tail_cv cv
+clap in tilt_cv cv param=tilt cvScale=linear
 clap in tone_cv cv
 clap in trigger_in gate edge=trigger
+clap in width_cv cv param=width cvScale=linear
 clap out audio_out audio
+clap out stereo_l audio
+clap out stereo_r audio
+clap param air 0..1 linear default=0
+clap param attack -1..1 linear default=0
+clap param body 0..1 linear default=0
+clap param build -1..1 linear default=0
+clap param burst_decay 0.25..4 log default=1
+clap param ceiling 0..1 linear default=0
 clap param color 0..1 linear default=0.15
+clap param crush 0..1 linear default=0
 clap param drive 0..1 linear default=0.2
+clap param glue 0..1 linear default=0
 clap param level -24..12 linear default=0 unit=dB
+clap param loose 0..1 linear default=0
+clap param low_cut 20..1000 log default=20 unit=Hz
 clap param pulses 2..5 discrete default=3
+clap param room_early 0..1 linear default=0
+clap param room_gate 0..1 linear default=0
+clap param room_tone -1..1 linear default=0
 clap param snap 0..1 linear default=0.5
 clap param spread 4..25 log default=10 unit=ms
+clap param stereo 0..1 linear default=0.5
 clap param strike 0..1 discrete default=0
+clap param sustain -1..1 linear default=0
 clap param tail 30..800 log default=150 unit=ms
+clap param tilt -1..1 linear default=0
 clap param tone 400..3000 log default=1000 unit=Hz
 clap param width 0..1 linear default=0.5
+clap stereo stereo_l+stereo_r
 clap family clap-hero kind=cell prefix=clap-hero
 clipplayer meta domain=audio exposesSequence
 clipplayer in reset gate edge=trigger
@@ -853,6 +895,61 @@ cvBuddyMini out pitchCv cv
 cvBuddyMini out run gate edge=gate
 cvBuddyMini param clockOffsetMs -20..20 linear default=0 unit=ms
 cvBuddyMini param ppqn 1..48 discrete default=24
+cymbal meta domain=audio
+cymbal in accent_in cv
+cymbal in air_cv cv param=air cvScale=linear
+cymbal in bloom_cv cv param=bloom cvScale=linear
+cymbal in body_cv cv param=body cvScale=linear
+cymbal in choke_in gate edge=gate
+cymbal in closed_decay_cv cv param=closed_decay cvScale=log
+cymbal in closed_in gate edge=trigger
+cymbal in color_cv cv param=color cvScale=log
+cymbal in crash_decay_cv cv param=crash_decay cvScale=log
+cymbal in crash_in gate edge=trigger
+cymbal in crash_tune_cv cv param=crash_tune cvScale=linear
+cymbal in damp_cv cv param=damp cvScale=linear
+cymbal in drive_cv cv param=drive cvScale=linear
+cymbal in hpf_cv cv param=hpf cvScale=log
+cymbal in level_cv cv param=level cvScale=linear
+cymbal in noise_cv cv param=noise cvScale=linear
+cymbal in open_decay_cv cv param=open_decay cvScale=log
+cymbal in open_in gate edge=trigger
+cymbal in pitch_cv cv
+cymbal in reso_cv cv param=reso cvScale=linear
+cymbal in ring_cv cv param=ring cvScale=linear
+cymbal in snap_cv cv param=snap cvScale=linear
+cymbal in spread_cv cv param=spread cvScale=linear
+cymbal in trigger_in gate edge=trigger
+cymbal in tune_cv cv param=tune cvScale=log
+cymbal in voice_cv cv param=voice cvScale=discrete
+cymbal in wash_cv cv param=wash cvScale=linear
+cymbal in width_cv cv param=width cvScale=linear
+cymbal out audio_l audio
+cymbal out audio_r audio
+cymbal param air 0..1 linear default=0.4
+cymbal param bloom 0..150 linear default=25 unit=ms
+cymbal param body 0..1 linear default=0.3
+cymbal param closed_decay 10..400 log default=60 unit=ms
+cymbal param color 2000..12000 log default=7000 unit=Hz
+cymbal param crash_decay 300..8000 log default=1800 unit=ms
+cymbal param crash_tune -24..12 linear default=-7 unit=st
+cymbal param damp 0..1 linear default=0.5
+cymbal param drive 0..1 linear default=0.15
+cymbal param hpf 100..8000 log default=1400 unit=Hz
+cymbal param level -24..12 linear default=0 unit=dB
+cymbal param noise 0..1 linear default=0.25
+cymbal param open_decay 100..4000 log default=500 unit=ms
+cymbal param reso 0..1 linear default=0.3
+cymbal param ring 0..1 linear default=0.35
+cymbal param snap 0..1 linear default=0.25
+cymbal param spread 0..1 linear default=0.5
+cymbal param tune 100..1000 log default=205 unit=Hz
+cymbal param voice 0..2 discrete default=0
+cymbal param wash 0..1 linear default=0.5
+cymbal param width 0..1 linear default=0.6
+cymbal stereo audio_l+audio_r
+cymbal family cymbal-hero kind=cell prefix=cymbal-hero
+cymbal family cymbal-strike kind=other prefix=cymbal-strike
 delay meta domain=audio
 delay in audio audio
 delay in time cv param=time cvScale=linear

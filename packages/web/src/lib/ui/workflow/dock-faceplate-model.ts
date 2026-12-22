@@ -219,6 +219,50 @@ export function faceHasAnnotations(def: FaceplateDefLike | undefined): boolean {
   return faceAnnotationProse(def).length > 0;
 }
 
+// ── 1b. PANEL CAPTIONS ──────────────────────────────────────────────────────
+
+/** How one panel cell is NAMED on the faceplate. Exactly one of the two is
+ *  set, so a panel is never unnamed and never named twice. */
+export interface PanelCaptionPlan {
+  /** The painted caption under the panel, or `null` when the face paints none. */
+  caption: string | null;
+  /** The accessible name carried by the cell itself (`role="group"` +
+   *  `aria-label`), or `null` when the painted caption already names it. */
+  ariaLabel: string | null;
+}
+
+/**
+ * Should a PANEL cell paint its registry label under itself, and if not, how is
+ * it still named? Pure.
+ *
+ * The default (every face that does not declare `face.panelCaptions: false`) is
+ * the painted caption and nothing else: the markup those faces have always had.
+ * A face that declares `false` gets no painted caption, and the same label moves
+ * onto the cell as its accessible name, so removing the text never leaves a
+ * panel that a screen reader cannot name.
+ *
+ * `faceplateView` is part of the rule: a panel cell is dock-only and its caption
+ * has only ever been painted there, so off the faceplate this answers "nothing"
+ * for every face, exactly as before.
+ */
+export function panelCaptionPlan(
+  def: { face?: { panelCaptions?: boolean } } | undefined,
+  label: string,
+  faceplateView: boolean,
+): PanelCaptionPlan {
+  if (!faceplateView) return { caption: null, ariaLabel: null };
+  if (def?.face?.panelCaptions === false) return { caption: null, ariaLabel: label };
+  return { caption: label, ariaLabel: null };
+}
+
+/** Does this def declare `face.panelCaptions: false`? The one reader of the
+ *  field, for the lint leg and the adopter roster. */
+export function faceDropsPanelCaptions(
+  def: { face?: { panelCaptions?: boolean } } | undefined,
+): boolean {
+  return def?.face?.panelCaptions === false;
+}
+
 // ── 2. THE HERO SLOT ────────────────────────────────────────────────────────
 
 /** The resolved hero slot: the promoted cells, already REMOVED from the bands.

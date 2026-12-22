@@ -498,9 +498,17 @@ export interface ToyboxObjMaterial {
    *  (not a node id) mirrors the combine source nodes' `layer:number` and is
    *  kind-agnostic, so a future 'video' layer's frame works identically. */
   surfaceSource?: number;
+  /** OPTIONAL picture surface: the id of a CC0 photo texture
+   *  (toybox-pictures.ts TOYBOX_PICTURES) wrapped round the mesh by triplanar
+   *  mapping and lit by the matcap look. Chosen from the PICTURES group of the
+   *  SURFACE select, which sets surfaceSource to -1 at the same time. If
+   *  hand-edited data carries both, a layer surface that is drawing this frame
+   *  wins; one the engine cannot use (a cycle, an unwired LAYER INPUT) leaves
+   *  the picture showing. undefined or an unknown id = no picture. */
+  surfacePicture?: string;
   /** OPTIONAL blend amount (0..1) of the sampled surface texture over the
    *  matcap. undefined → 1 (full texture replace-over-matcap) when a valid
-   *  surfaceSource is set. */
+   *  surfaceSource is set. A picture surface uses it the same way. */
   surfaceMix?: number;
   /** OPTIONAL surface-mapping mode (Phase 7). undefined → 'uv' (the Phase-6
    *  default: sample the source by the mesh UVs). 'projective' projects the
@@ -550,8 +558,42 @@ export interface ToyboxObjMaterial {
   hingeAxisZ?: number;
 }
 
-/** Number of procedural matcap styles the OBJ shader provides. */
-export const MATCAP_STYLES = 3;
+/** The OBJ surface looks, in STYLE-INDEX order: entry i is what
+ *  `material.matcap === i` draws, and the face's MATCAP select lists exactly
+ *  these. Saved racks and presets store the INDEX, so this list is APPEND-ONLY —
+ *  never reorder, rename into a different look, or remove an entry, or every
+ *  saved OBJ layer at that index silently changes its look. The shader branch
+ *  for each index lives in toybox-matcap.ts (toybox-matcap.test.ts pins the
+ *  first three byte-for-byte and checks every index has a branch). */
+export const MATCAP_LABELS: readonly string[] = [
+  'CHROME',
+  'CLAY',
+  'NEON',
+  'GOLD',
+  'PEARL',
+  'JADE',
+  'TOON',
+  'RAINBOW',
+  'GLASS',
+  'WOOD',
+  'MARBLE',
+  'BLUEPRINT',
+  'SKETCH',
+];
+
+/** Number of procedural matcap styles the OBJ shader provides. Derived from
+ *  {@link MATCAP_LABELS} — never hand-type it. */
+export const MATCAP_STYLES = MATCAP_LABELS.length;
+
+/** The style index the OBJ pass actually draws for a stored `material.matcap`:
+ *  rounded and clamped into 0..MATCAP_STYLES-1, and NaN draws style 0 — the
+ *  same rule the GL passes always applied inline (WebGL's uniform1i turned the
+ *  old inline NaN into 0). PURE — shared by the main-thread and worker GL
+ *  passes so they agree. */
+export function clampMatcapStyle(v: number): number {
+  const i = Math.round(v);
+  return Number.isNaN(i) ? 0 : Math.max(0, Math.min(MATCAP_STYLES - 1, i));
+}
 
 /** Default projector field-of-view (radians) — matches the render camera's
  *  50°. Used when material.projFov is unset. */
@@ -610,9 +652,13 @@ export function makeDefaultObjMaterial(modelId = DEFAULT_MODEL_ID): ToyboxObjMat
 }
 
 /** Media metadata for a 'video' layer (VIDEOBOX-style). The video bytes are
- *  NOT synced (videos are large + local-file); only the filename rides the
- *  Y.Doc so rack-mates see "{name}" + the card prompts each peer to pick their
- *  own copy. The card owns the <video> element. */
+ *  NOT synced (videos are large + local-file). What rides the Y.Doc is the
+ *  filename, so rack-mates see "{name}", and since #2470 also `handleId`: the
+ *  id the bytes are stored under in THIS browser's IndexedDB video file store,
+ *  so the file comes back after a reload and a video look can swap it. A peer
+ *  whose browser does not hold that id picks their own copy. `handleId` is
+ *  declared on `ToyboxLayerVideoFileMeta` in `$lib/graph/toybox-layers.ts`,
+ *  not here: the engine never reads it. The card owns the <video> element. */
 export interface ToyboxVideoMeta {
   /** Source filename, surfaced in the card UI. */
   name: string | null;
@@ -624,8 +670,9 @@ export interface ToyboxVideoMeta {
  *           the rack (e.g. ACIDWARP / CAMERA / another module's video out). The
  *           cable provides the feed; no local file needed.
  *   - 'file': a local-file <video> player (VIDEOBOX-style: the card owns the
- *           element + object-URL; only the filename rides the Y.Doc). The #603
- *           default behaviour.
+ *           element + object-URL; the filename and the stored-file id ride the
+ *           Y.Doc, the bytes stay in this browser's IndexedDB video file store
+ *           — see {@link ToyboxVideoMeta}). The #603 default behaviour.
  *   - 'camera': the device webcam streamed into the same card-owned <video>
  *           (getUserMedia → srcObject), pumped through the same uploader.
  *   - 'layerIn': the LAYER INPUT feedback tap — whatever node output is wired
@@ -679,7 +726,9 @@ export interface ToyboxLayer {
   objSrc?: string | null;
   /** CUSTOM OBJ: source filename, surfaced in the card UI. */
   objName?: string | null;
-  /** VIDEO layer: local-file metadata (filename). The bytes are not synced. */
+  /** VIDEO layer: local-file metadata (filename, plus the stored-file
+   *  `handleId` the UI writes — see {@link ToyboxVideoMeta}). The bytes are not
+   *  synced. */
   videoMeta?: ToyboxVideoMeta;
   /** VIDEO layer: where the texture comes from — a patched feed ('inA'/'inB'),
    *  a local file ('file'), the webcam ('camera'), or the LAYER INPUT feedback

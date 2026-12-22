@@ -9,10 +9,11 @@
 //
 // The Awareness wire format is one object with at least `{ user, cursor }`
 // fields: `user` is set once on attach and stays for the session; `cursor`
-// is updated at ~30 Hz from pointer-move handlers. Y.Awareness handles the
-// actual broadcast + GC of disconnected peers (30s timeout).
+// is published from pointer moves at most CURSOR_PUBLISH_HZ times a second
+// (createLatestThrottle below). Y.Awareness handles the actual broadcast + GC
+// of disconnected peers (30s timeout).
 
-import type { HocuspocusProvider } from '@hocuspocus/provider';
+import type { CollabProvider } from '$lib/multiplayer/provider';
 
 export interface PresenceUser {
   id: string;
@@ -121,8 +122,75 @@ export function getOrCreateAnonTabId(): string {
   return `anon-${cryptoRandomId()}`;
 }
 
+/**
+ * How often a moving cursor is published, at most. Every publish carries this
+ * tab's whole awareness state to every linked peer (up to fifteen in a full
+ * room), so publishing at display refresh rate (60 to 144 Hz) cost far more
+ * than anyone can see on a remote cursor. 20 Hz still reads as smooth motion.
+ */
+export const CURSOR_PUBLISH_HZ = 20;
+export const CURSOR_PUBLISH_INTERVAL_MS = 1000 / CURSOR_PUBLISH_HZ;
+
+export interface ThrottleClock {
+  now(): number;
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+}
+
+const realClock: ThrottleClock = {
+  now: () => performance.now(),
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+export interface LatestThrottle<T> {
+  /** Offer a new value. It is published now if the last publish was at least
+   *  one interval ago; otherwise the latest value offered is published when
+   *  the interval is up. */
+  push(value: T): void;
+  /** Drop a value that is waiting, if any. */
+  cancel(): void;
+}
+
+/**
+ * Publish at most once per `intervalMs`, always the newest value. The first
+ * move after a pause goes out at once, so a cursor that starts moving does
+ * not lag; the last move of a burst always goes out, so a cursor never stops
+ * short of where the pointer stopped.
+ */
+export function createLatestThrottle<T>(
+  intervalMs: number,
+  publish: (value: T) => void,
+  clock: ThrottleClock = realClock,
+): LatestThrottle<T> {
+  let last = -Infinity;
+  let waiting: { value: T } | null = null;
+  let timer: unknown = null;
+  const fire = () => {
+    timer = null;
+    if (!waiting) return;
+    const { value } = waiting;
+    waiting = null;
+    last = clock.now();
+    publish(value);
+  };
+  return {
+    push(value) {
+      waiting = { value };
+      if (timer !== null) return;
+      const wait = last + intervalMs - clock.now();
+      if (wait <= 0) fire();
+      else timer = clock.setTimeout(fire, wait);
+    },
+    cancel() {
+      waiting = null;
+      if (timer !== null) { clock.clearTimeout(timer); timer = null; }
+    },
+  };
+}
+
 export interface InitAwarenessOptions {
-  provider: HocuspocusProvider;
+  provider: CollabProvider;
   user: PresenceUser;
 }
 

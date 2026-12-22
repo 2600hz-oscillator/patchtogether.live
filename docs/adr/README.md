@@ -31,6 +31,7 @@ just enough.
 | 018 | [Moog clone provenance — own code, clean-room, no port](018-moog-clone-provenance.md) | Accepted (source record lost) |
 | 019 | [ES-9 audio unity is ±5 V (Eurorack nominal), not the ±10 V full scale](019-es9-audio-nominal-level.md) | Accepted |
 | 020 | [Give every ES-9 DC jack a modular / line reference toggle](020-es9-per-jack-reference-toggle.md) | Accepted |
+| 021 | [Shared racks are anonymous and peer-to-peer over WebRTC](021-anonymous-shared-racks-over-webrtc.md) | Accepted |
 
 ## What goes in an ADR
 

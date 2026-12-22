@@ -34,9 +34,10 @@ provide raw TCP sockets** — see the Neon constraint below.
 The audio engine needs `SharedArrayBuffer`, which requires
 `Cross-Origin-Opener-Policy: same-origin` + `Cross-Origin-Embedder-Policy:
 require-corp`. These are set in **both** `packages/web/_headers` (production) and
-`hooks.server.ts`'s `setCoopCoepHeaders` (dev/edge), as belt-and-suspenders. The
-synth/canvas routes (`/`, `/r/*`) declare isolation; auth/docs routes deliberately
-don't, so Clerk's cross-origin scripts load (COEP would block them).
+`hooks.server.ts`'s `setCoopCoepHeaders` (dev/edge), as belt-and-suspenders. In
+`hooks.server.ts` only the canvas routes (`/rack`, `/present`, `/r/*`) get the
+headers. (They used to be kept off the sign-in pages so Clerk's cross-origin
+scripts could load; login is gone since v1.5.2.)
 
 ## Environment variables
 
@@ -44,12 +45,14 @@ Two classes:
 
 - **Build-time `VITE_*`** — baked into the client bundle at build (see
   [../build.md](../build.md)). Changing them in the CF dashboard does **nothing**;
-  you must rebuild. These include `VITE_SERVER_WS_URL`, `VITE_E2E_HOOKS`,
+  you must rebuild. These include `VITE_SIGNAL_URL`, `VITE_E2E_HOOKS`,
   `VITE_VIDEO_WORKER`.
 - **Runtime (CF Pages Variables + Secrets)** — read on the server at request time
   via SvelteKit `$env/dynamic/private` (which maps to `platform.env`). These
-  include `DATABASE_URL`, `INVITE_SECRET`, `CLERK_SECRET_KEY` (secret),
-  `PUBLIC_CLERK_PUBLISHABLE_KEY` (plain var), `BETA_GATE_PASS`/`BETA_GATE_USER`.
+  include `BETA_GATE_PASS`/`BETA_GATE_USER`, and `INVITE_SECRET` and
+  `DATABASE_URL`, which only `/api/health` and the test-only seeding route
+  still read. The Clerk keys may still
+  be set on the projects, but nothing reads them since v1.5.2.
 
 Each project has its own dashboard-scoped Variables + Secrets (production +
 preview scopes). Full inventory: [../secrets-and-accounts.md](../secrets-and-accounts.md).
@@ -103,8 +106,9 @@ are rewritten as single CTE statements. Do **not** add a `pg` import expecting
   on Workers.
 - **`nodejs_compat` ≠ TCP sockets** — it's only for the faustwasm `import('fs'|'url')`
   bundle resolution.
-- **PR previews land on the autotest project** — they inherit the test Clerk
-  instance + autotest relay so the full auth flow works in review.
+- **PR previews land on the autotest project** — they share the autotest
+  rendezvous Worker. (They used to inherit the test Clerk instance and the
+  autotest relay; both are retired.)
 - **CF API redacts `secret_text`** — you cannot read back an old secret value via
   the API before rotating; keep the source-of-truth in your local secrets file.
 - **`RACKSPACE_SEED_ENABLED`** (enables `POST /api/test/seed-rackspace`) must be

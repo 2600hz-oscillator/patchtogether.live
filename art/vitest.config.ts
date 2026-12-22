@@ -105,7 +105,10 @@ export default defineConfig({
     testTimeout: 30_000,
     hookTimeout: 30_000,
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } }, // determinism
+    // Determinism: one file at a time (was `poolOptions.forks.singleFork`,
+    // removed in Vitest 4). Each file gets its own fresh fork — see the note
+    // in packages/web/vitest.config.ts.
+    maxWorkers: 1,
     environment: 'node',
     globals: false,
     reporters: ['default'],

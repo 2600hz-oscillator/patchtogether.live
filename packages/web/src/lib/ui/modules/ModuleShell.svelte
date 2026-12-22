@@ -62,6 +62,7 @@
     bandHeaderPlan,
     facePageHeader,
     heroFacePlan,
+    panelCaptionPlan,
     type FaceplateDefLike,
   } from '$lib/ui/workflow/dock-faceplate-model';
   import { isAnnotating } from '$lib/ui/annotate-mode.svelte';
@@ -130,10 +131,11 @@
     data: {
       node: ModuleNode;
       /** Which SURFACE this shell is mounted on — 'lane' (default),
-       *  'dock-full' (a DockFullView pane) or 'drawer' (a DockCardHost rail
-       *  card, i.e. the pinned `m`/`e` tray). See `ShellView`; the drawer is
-       *  the full faceplate PLUS the lane PatchPanel, because its host has no
-       *  flip-to-RearCard of its own (#1739). */
+       *  'dock-full' (a DockFullView pane) or 'drawer' (a DockCardHost card:
+       *  a module parked in a dock rail, or the AUDIO IN / OUT panel). See
+       *  `ShellView`; the drawer is the full faceplate PLUS the lane
+       *  PatchPanel, because its host has no flip-to-RearCard of its own
+       *  (#1739). */
       view?: ShellView;
       /** Test/dock override of the LOD tier; else the getLodTier() context. */
       tier?: Tier;
@@ -158,7 +160,7 @@
    * `view !== 'lane'` — never `view === 'dock-full'` (#1739). Every band, tier,
    * hero and cell-size decision below is really asking "faceplate or tile?",
    * and BOTH dock hosts answer "faceplate". A re-typed `=== 'dock-full'` at any
-   * of those ~30 sites is a silent default: the drawer would take the LANE
+   * of those ~30 sites is a silent default: a parked card would take the LANE
    * branch and paint six of mixmstrs' ninety-one controls. `module-face-lint`
    * anchors that to this file's source in both directions.
    */
@@ -171,7 +173,7 @@
    * what the HOST provides, not about how big the face is. `DockFullView` owns
    * a better patch surface (the flip-to-`RearCard` jack field on its title
    * bar), so down there the rail was a duplicate. `DockCardHost` has no title
-   * bar and no RearCard, so for a tray occupant this rail — and the
+   * bar and no RearCard, so for a card parked in a rail this rail — and the
    * `.card-back-panel` PatchPanel puts in the tile, which the canvas-wide rear
    * view reveals — is the ONLY patch surface there is.
    */
@@ -694,7 +696,7 @@
    *  the SAME pure answer DockFullView's rail computes. A rail without the
    *  matching hide (or a hide without the rail) is a blank faceplate.
    *
-   *  ⚠ `view` GOES IN (#1739). The pinned tray's host paints NO rail, so a
+   *  ⚠ `view` GOES IN (#1739). A parked card's host paints NO rail, so a
    *  `'drawer'` face is never tabbed — the plan answers that, this file does not
    *  re-test it. Passing the view rather than `null`-ing the result here is what
    *  keeps ONE authority for "is this face tabbed". */
@@ -898,7 +900,7 @@
 
 <!-- `dock-full` is the FACEPLATE-LAYOUT class, and it is now stamped on BOTH
      dock surfaces (#1739) — its CSS is about "this is the full faceplate, not a
-     192×180 tile", which is equally true in the pinned tray. `data-shell-view`
+     192×180 tile", which is equally true of a card parked in a rail. `data-shell-view`
      is what distinguishes the two HOSTS, for the gates and for any rule that
      genuinely needs one and not the other.
 
@@ -1388,15 +1390,23 @@
              a 280px panel selected into a 46px lane knob column is an
              authoring bug, and the lint says so by name. -->
         {@const Panel = cell.component}
+        <!-- THE PANEL'S NAME (`panelCaptionPlan`): the painted caption under
+             it, as always, unless the face declares `panelCaptions: false`.
+             Then no caption is painted and the same label names the cell for
+             assistive tech instead. Both attributes are absent (not empty) on
+             every face that does not declare it, so their markup is unchanged. -->
+        {@const naming = panelCaptionPlan(def as FaceplateDefLike | undefined, cell.label, faceplateView)}
         <div
           class="kcol ms-cell-panel"
           data-cell-kind={ctl.kind}
           data-cell-control="panel"
           data-cell-key={ctl.key}
+          role={naming.ariaLabel ? 'group' : undefined}
+          aria-label={naming.ariaLabel ?? undefined}
           style={`--panel-min-w:${cell.minWidth}px${ka ? `;--ka:${ka}` : ''}`}
         >
           <Panel nodeId={id} />
-          {#if faceplateView}<span class="cell-cap">{cell.label}</span>{/if}
+          {#if naming.caption}<span class="cell-cap">{naming.caption}</span>{/if}
         </div>
       {:else}
         <!-- NO registered cell spec → an explicitly INERT cell. Both gates
@@ -1862,14 +1872,15 @@
        faceplate's fold budget and printing a "▶ out" flow label the title bar
        already says.
 
-       ⚠ THE PINNED DRAWER IS THE OPPOSITE CASE, and it is why `jackRail` is
-       `view !== 'dock-full'` rather than `view === 'lane'` (#1739).
+       ⚠ A CARD PARKED IN A RAIL IS THE OPPOSITE CASE, and it is why `jackRail`
+       is `view !== 'dock-full'` rather than `view === 'lane'` (#1739).
        `DockCardHost` has NO title bar, so it has no flip chip and no RearCard.
-       This PatchPanel is therefore the tray's ONLY patch surface — both the
-       front rail AND the `.card-back-panel` the canvas-wide rear view (Tab)
-       reveals through `.rear-view .rl-tile:has(> .patch-panel-host >
-       .card-back-panel)`. Drop it and the tray loses `masterL` and `ch1L`,
-       which is the owner's ES-9 send/return rack.
+       This PatchPanel is therefore a parked card's ONLY patch surface — both
+       the front rail AND the `.card-back-panel` the canvas-wide rear view
+       (Tab) reveals through `.rear-view .rl-tile:has(> .patch-panel-host >
+       .card-back-panel)`. Drop it and a parked mixer loses `masterL` and
+       `ch1L`. (The pinned mixer itself is a pane now and patches from its
+       RearCard — owner request 2026-12-21.)
 
        ⚠ NO `sections` HERE, AND IT IS A MEASURED DELTA (#1762). This mounts
        `groupingStrategy: 'auto'` (group by cable type), so a module whose ports
@@ -1906,13 +1917,13 @@
   {/if}
 
   {#if jackRail}
-    <!-- ⚠ NO EXPAND PILL IN THE DRAWER. `expand()` calls
-         `dockStore.openFullView(id)`, and the store keeps the bottom drawer and
-         the full view MUTUALLY EXCLUSIVE (pinned XOR full-view) — so the pill
-         would CLOSE the tray the user is looking at and re-open the same face in
-         a different host. That is a new interaction with new occupancy
-         semantics, not parity, so the tray keeps the affordance set it shipped
-         with and the pill stays a LANE affordance. -->
+    <!-- ⚠ NO EXPAND PILL ON A PARKED CARD. `expand()` calls
+         `dockStore.openFullView(id)`, and while any pane is open the pane dock
+         is shown INSTEAD of the bottom rail — so on a card parked there the
+         pill would hide the card the user is looking at and re-open the same
+         face in a different host. That is a new interaction, not parity, so a
+         parked card keeps the affordance set it shipped with and the pill
+         stays a LANE affordance. -->
     <PatchPanel
       nodeId={id}
       inputs={ports.inputs}

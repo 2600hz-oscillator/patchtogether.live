@@ -7,7 +7,7 @@
 //
 // IMPORTANT: this file is NOT named `vitest.config.ts` on purpose. A root
 // `vitest.config.ts` is auto-discovered by per-package `vitest run` invocations
-// (e.g. `npm test -w packages/server`) and shadows their own config, causing
+// (e.g. `npm test -w packages/web`) and shadows their own config, causing
 // "No test files found" because the scripts include glob doesn't match.
 // Per-package runs must NOT see this file — `task test:scripts` passes
 // `--config vitest.scripts.config.ts` explicitly instead.
@@ -23,9 +23,11 @@ export default defineConfig({
     environment: 'node',
     globals: false,
     // The scaffolder tests run against a throwaway fixture tree, never the
-    // real registry files (see scripts/new-module.test.ts). Single fork is
-    // kept so scripts tests don't race on shared temp/process state.
+    // real registry files (see scripts/new-module.test.ts). The files run one
+    // at a time so scripts tests don't race on shared temp/process state
+    // (`maxWorkers: 1` replaces `poolOptions.forks.singleFork`, which Vitest 4
+    // removed; each file gets its own fresh fork).
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
+    maxWorkers: 1,
   },
 });

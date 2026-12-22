@@ -56,6 +56,7 @@ import {
   type RenderCostRecorder,
 } from './render-cost';
 import { previewDecision, type PreviewDecision } from './preview-gate';
+import { EngineFrameCap } from './frame-cap';
 
 /** The 4:3 default render resolution (1024×768, "768p"). Re-exported from
  *  video-res.ts (the single aspect→res source of truth) so every importer that
@@ -616,6 +617,9 @@ export class VideoEngine implements DomainEngine {
   private startTime = performance.now();
   private frameCount = 0;
   private rafId: number | null = null;
+  /** Caps the rAF loop (only the loop, never a direct step()) at
+   *  ENGINE_MAX_FPS. See frame-cap.ts. */
+  private readonly frameCap = new EngineFrameCap();
 
   /** Wall-clock of the previous step() (for iTimeDelta / iFrameRate). */
   private lastStepTime = performance.now();
@@ -2279,7 +2283,9 @@ void main() {
   private ensureLoop(): void {
     if (this.rafId !== null) return;
     if (typeof requestAnimationFrame !== 'function') return; // SSR / tests
-    const tick = () => {
+    // A (re)started loop renders on its first tick.
+    this.frameCap.reset();
+    const tick = (ts?: number) => {
       this.rafId = null;
       // E2E DETERMINISM hook (Layer-B render-smoke): when
       // `globalThis.__videoEnginePause` is true, the rAF loop IDLES — it keeps
@@ -2289,7 +2295,15 @@ void main() {
       // to background rAF ticks — the critique's fix for `framesElapsed === N`).
       // Direct test step() calls are unaffected. Default-undefined → no effect.
       const paused = (globalThis as unknown as { __videoEnginePause?: boolean }).__videoEnginePause === true;
-      if (!paused) this.step();
+      // FRAME CAP (see frame-cap.ts): at most ENGINE_MAX_FPS steps a second by
+      // time, so a 120/144 Hz display no longer renders 2-2.4x the frames a
+      // 60 Hz one does. A render lease (presenting, second display, detached
+      // display, full-frame, dock full view, a recording) gets every frame.
+      // Only THIS loop is capped: a direct step() never comes through here.
+      if (!paused) {
+        const now = typeof ts === 'number' && Number.isFinite(ts) ? ts : performance.now();
+        if (this.frameCap.decide(now, this.renderLeases.size > 0) !== 'skip:capped') this.step();
+      }
       // Continue while we have nodes; idle out otherwise so the engine
       // doesn't burn CPU on an empty rack.
       if (this.nodes.size > 0) {

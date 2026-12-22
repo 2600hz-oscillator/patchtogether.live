@@ -12,7 +12,8 @@
 // `carlLeader`. Both fields use the same lowest-clientID semantics.
 
 import type * as Y from 'yjs';
-import type { HocuspocusProvider } from '@hocuspocus/provider';
+import type { CollabProvider } from '$lib/multiplayer/provider';
+import { watchLeader } from '$lib/bot/leader-watch';
 import {
   attemptBotSpawn,
   clearBotSession,
@@ -137,7 +138,7 @@ export function computeLeader(awareness: AwarenessLike): MikeLeaderInfo {
 }
 
 export function observeLeader(
-  provider: HocuspocusProvider | null | undefined,
+  provider: CollabProvider | null | undefined,
   onChange: (info: MikeLeaderInfo) => void,
 ): () => void {
   const awareness = provider?.awareness as unknown as AwarenessLike | null | undefined;
@@ -145,18 +146,11 @@ export function observeLeader(
     onChange({ leaderClientId: null, isLocalLeader: false, candidates: [] });
     return () => {};
   }
-  const fire = () => onChange(computeLeader(awareness));
-  awareness.on('change', fire);
-  awareness.on('update', fire);
-  fire();
-  return () => {
-    awareness.off('change', fire);
-    awareness.off('update', fire);
-  };
+  return watchLeader(awareness, () => computeLeader(awareness), onChange);
 }
 
 export function readLeader(
-  provider: HocuspocusProvider | null | undefined,
+  provider: CollabProvider | null | undefined,
 ): MikeLeaderInfo {
   const awareness = provider?.awareness as unknown as AwarenessLike | null | undefined;
   if (!awareness) {

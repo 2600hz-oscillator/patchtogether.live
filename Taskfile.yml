@@ -13,7 +13,6 @@ version: '3'
 vars:
   WEB: packages/web
   DSP: packages/dsp
-  SERVER: packages/server
   ART: art
   E2E: e2e
 
@@ -177,15 +176,10 @@ tasks:
         trap "kill $WATCHER_PID 2>/dev/null" EXIT
         npm run dev -w {{.WEB}}
 
-  server:dev:
-    desc: Start the Hocuspocus collaboration server (Stage B). Defaults to ws://localhost:1235 (1234 conflicts with BitwigStudio + DAWs that reserve it for OSC).
+  signal:dev:
+    desc: Start the WebRTC rendezvous service (packages/signal) on ws://localhost:1236 — needed to share a rack locally. The real Worker, in wrangler's local runtime.
     cmds:
-      - npm run dev -w {{.SERVER}}
-
-  server:build:
-    desc: Compile the Hocuspocus server to packages/server/dist
-    cmds:
-      - npm run build -w {{.SERVER}}
+      - npm run dev -w packages/signal
 
   # ---------------- Build ----------------
   worker:size:
@@ -354,8 +348,8 @@ tasks:
 
   # ---------------- Unit + integration tests ----------------
   test:
-    desc: Run unit/integration tests (dsp + server + web — ART + E2E are run via dedicated tasks)
-    # NOTE: deliberately scoped to dsp + server + web. Using
+    desc: Run unit/integration tests (dsp + signal + web — ART + E2E are run via dedicated tasks)
+    # NOTE: deliberately scoped to dsp + signal + web. Using
     # `npm test --workspaces --if-present` would also invoke `art` (vitest) and
     # `e2e` (playwright), which are heavier suites with their own task targets
     # — and `task ci` would then run them twice. See chore/build-perf PR.
@@ -376,7 +370,7 @@ tasks:
     # each has to be named here or it is in no lane at all (#1496).
     cmds:
       - npm test -w {{.DSP}}
-      - npm test -w {{.SERVER}}
+      - npm test -w packages/signal
       - npm test -w {{.WEB}}
       - task: test:present-shell
       - task: test:desktop
@@ -420,7 +414,7 @@ tasks:
     desc: |
       [local dev-loop] Run ONE vitest file (or -t name filter), fast, no full
       suite. Pass a path and/or a `-t <name>` after `--`. Defaults to the web
-      package; set PKG=dsp|server|art|web to target another workspace.
+      package; set PKG=dsp|art|web|scripts to target another workspace.
       REPEAT=N runs it N times in a row and FAILS on the first failing run — the
       flake-check you owe any NEW/changed test before opening an MR (REPEAT=3 is
       the standard; see CLAUDE.md "Flake-check NEW tests 3×").
@@ -439,12 +433,11 @@ tasks:
         case "{{.PKG}}" in
           web)     DIR=packages/web    CFG=vitest.config.ts ;;
           dsp)     DIR=packages/dsp    CFG=vitest.config.ts ;;
-          server)  DIR=packages/server CFG=vitest.config.ts ;;
           art)     DIR=art             CFG=vitest.config.ts ;;
           # repo-root scripts/ tooling tests (test-ledger, test-reconciliation,
           # new-module scaffolder) — run from root via the scripts config, no -w.
           scripts) DIR=.               CFG=vitest.scripts.config.ts ;;
-          *) echo "test:one: unknown PKG '{{.PKG}}' (use web|dsp|server|art|scripts)"; exit 2 ;;
+          *) echo "test:one: unknown PKG '{{.PKG}}' (use web|dsp|art|scripts)"; exit 2 ;;
         esac
         # vitest has no native --repeat-each, so loop. REPEAT defaults to 1
         # (normal single run); REPEAT=3 is the pre-MR flake-check (exit on the
@@ -468,12 +461,12 @@ tasks:
     # The scaffolder tests drive scaffold()/undo() against a throwaway FIXTURE
     # TREE (NEW_MODULE_REPO_ROOT), so this lane leaves the working copy clean.
     # It did NOT used to: undo() was a line short of byte-exact and every run
-    # appended blank lines to modules-card-map.test.ts. Kept single-fork so
-    # scripts tests don't race on shared temp state.
+    # appended blank lines to modules-card-map.test.ts. Kept to one file at a
+    # time (`maxWorkers: 1`) so scripts tests don't race on shared temp state.
     #
     # NOTE: config file is NOT named vitest.config.ts on purpose — per-package
     # `vitest run` would auto-discover it and shadow the package's own config,
-    # breaking `npm test -w packages/server`. See vitest.scripts.config.ts.
+    # breaking `npm test -w packages/web`. See vitest.scripts.config.ts.
     #
     # DEP (#1526): ci-selection-audit.test.ts shells out to `playwright test
     # --list`, which parses every spec — and the registry-driven specs read
@@ -1112,7 +1105,7 @@ tasks:
   docs:ensure:
     desc: |
       Generate src/lib/docs/module-docs.generated.ts — the render module the
-      prerendered /docs/modules/[id] page (and Canvas's has-docs check) imports.
+      prerendered /docs/modules/[id] page imports (the canvas reads def.docs).
       A gitignored BUILD ARTIFACT since the LoC row-4 PR (never committed, never
       hand-edited): the module-docs-ensure spec re-emits it from the live
       registry on every full unit sweep, and this target runs that same spec as
@@ -1329,7 +1322,7 @@ tasks:
         fi
 
   e2e:no-collab:
-    desc: 'E2E EXCLUDING the @collab multi-context specs (they run in their own non-sharded CI job — the in-memory Hocuspocus relay flakes under shard contention). Used by the sharded CI matrix.'
+    desc: 'E2E EXCLUDING the @collab multi-context specs (they run in their own non-sharded CI job — they flaked under shard contention). Used by the sharded CI matrix.'
     deps: [test:emit-manifest]
     cmds:
       - npm exec -w {{.E2E}} -- playwright test --grep-invert '@collab|@capacity' {{.CLI_ARGS}}
@@ -1381,7 +1374,7 @@ tasks:
       so it stays out of CI's PR-gate path. Vars:
         AUDIO_DRIFT_SECONDS=<n>     Recording duration per scenario (default 5).
         E2E_BASE_URL=<url>          Run against a remote target (default local).
-        DATABASE_URL=<conn>         Postgres URL for the local Hocuspocus server
+        DATABASE_URL=<conn>         Postgres URL for the local web dev server
                                     (defaults to the Flox-provided dev DB).
     env:
       DATABASE_URL: '{{.DATABASE_URL | default "postgresql://postgres:dev@localhost:54320/patchtogether_dev"}}'
@@ -1473,34 +1466,6 @@ tasks:
       - task: art
       - task: e2e
       - task: vrt:strict
-
-  # ---------------- Secret-sync ops ----------------
-  sync-secrets:
-    desc: |
-      Push per-tier secrets to BOTH the Fly relay AND the CF Pages web project
-      so INVITE_SECRET (+ Clerk + DATABASE_URL) can never drift out of lockstep
-      — drift silently rejects every anonymous invite guest at the WS handshake.
-      Reads ~/.config/patchtogether/cf.env. DEFAULTS TO DRY-RUN (names only,
-      never echoes values). Pass `--apply` to actually push; prod additionally
-      requires `--yes-prod`. Examples:
-        task sync-secrets -- dev                 # dry-run
-        task sync-secrets -- dev --apply         # push dev to Fly + CF
-        task sync-secrets -- prod --apply --yes-prod
-    cmds:
-      - bash scripts/sync-secrets.sh {{.CLI_ARGS}}
-
-  smoke:anon-handshake:
-    desc: |
-      Deploy-time guard: mint a REAL anon invite + open a REAL WS handshake to
-      the deployed relay (wss://patchtogether-server-<tier>.fly.dev) and assert
-      onAuthenticate ACCEPTS — catches INVITE_SECRET drift between the deployed
-      web app and relay (the silent "every anon guest rejected" bug). Needs the
-      canonical INVITE_SECRET in env (same value sync-secrets pushes to both
-      targets); SKIPS cleanly if unset. Tier via TIER env (default autotest).
-      Example:
-        INVITE_SECRET=$SECRET TIER=dev task smoke:anon-handshake
-    cmds:
-      - node scripts/anon-handshake-smoke.mjs "${TIER:-autotest}"
 
   # ---------------- Housekeeping ----------------
   worktree:list:

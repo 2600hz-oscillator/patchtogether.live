@@ -62,18 +62,20 @@ be changed without a rebuild:
 
 | Var | Effect |
 | --- | --- |
-| `VITE_SERVER_WS_URL` | Hocuspocus relay URL per tier (must match the deployed relay) |
+| `VITE_SIGNAL_URL` | WebRTC rendezvous Worker URL for the tier (`wss://…`). Set by the deploy job from what `.github/scripts/deploy-signal.sh` reports; default `ws://localhost:1236` |
+| `VITE_RTC_ICE_SERVERS` | Optional JSON array of `RTCIceServer`; default is public STUN, no TURN |
 | `VITE_E2E_HOOKS` | `1` exposes in-page test globals (`__patch`/`__ydoc`/…) — never on prod |
 | `VITE_VIDEO_WORKER` | enable the WebGL video worker |
 
-Runtime secrets (`CLERK_SECRET_KEY`, `DATABASE_URL`, `INVITE_SECRET`,
-`BETA_GATE_*`) are read on the server at request time from the platform env (CF
-Pages Variables + Secrets), **not** baked into the bundle. See
+Runtime secrets (`BETA_GATE_*`, plus `INVITE_SECRET` and `DATABASE_URL`, which
+only `/api/health` and the test-only seeding route still look at) are read on the server at request time from
+the platform env (CF Pages Variables + Secrets), **not** baked into the bundle.
+The web app stopped reading the Clerk keys when login was removed in v1.5.2. See
 [secrets-and-accounts.md](secrets-and-accounts.md).
 
-> **Common trap:** changing `VITE_SERVER_WS_URL` in the CF dashboard does nothing
-> — it's a build-time inline. Each tier must be **built** with the correct WS URL
-> or clients connect to the wrong relay.
+> **Common trap:** changing `VITE_SIGNAL_URL` in the CF dashboard does nothing
+> — it's a build-time inline. Each tier must be **built** with its own Worker's
+> URL, or its pages look fine and nobody can join a shared rack.
 
 ## 3. WASM emulator assets
 

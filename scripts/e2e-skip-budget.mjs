@@ -254,15 +254,6 @@ export const SKIP_BUDGET = [
       + 'ships it, so an audited-lane row means GIF decode coverage went dark.',
   },
   {
-    specs: ['auth-routes.spec.ts'],
-    reason: /tier has no DATABASE_URL/,
-    lanes: [],
-    homeLane: 'e2e',
-    why:
-      'DB-reachability leg of the auth smoke. Audited lanes provision Postgres, so this firing means the '
-      + 'DB wiring broke while the job stayed green.',
-  },
-  {
     specs: ['patch-load-leak.spec.ts'],
     reason: /not measurable under vite dev/,
     lanes: [],
@@ -528,15 +519,6 @@ export const SKIP_BUDGET = [
     why:
       'The live-target leg only means anything when E2E_BASE_URL points at a deployed tier; against the '
       + 'local preview it skips by design on every audited run.',
-  },
-  {
-    specs: ['login-smoke.spec.ts'],
-    reason: /E2E_CLERK_TEST_EMAIL/,
-    lanes: ['e2e'],
-    homeLane: 'e2e',
-    why:
-      'Real Clerk sign-in needs the dev-instance test credentials, which are not wired into the sharded '
-      + 'lane today. The skip names both env vars so arming the guard is a secrets change, not a code hunt.',
   },
   {
     specs: ['cv-buddy-face.spec.ts'],
@@ -997,6 +979,18 @@ export const SKIP_BUDGET = [
       + 'from the read site (the freeze test guards only the scene advance; the palette accumulator sits '
       + 'outside it) and is anchored four ways, so a face that became capturable still reddens. What lapses is '
       + 'the re-proof, not the record.',
+  },
+  {
+    specs: ['toybox-picture-surfaces.spec.ts'],
+    reason: /render worker not live on this renderer/,
+    lanes: [],
+    homeLane: 'webgl-attest',
+    why:
+      'Capability guard in the PICTURE-surfaces worker test: it proves a picture is drawn BY THE RENDER WORKER, '
+      + 'so where worker-WebGL2 cannot start (CI SwiftShader) it skips loudly with the worker state rather than '
+      + 'passing on the main-thread fallback. The spec\'s @webgl-smoke main-thread test covers the build on '
+      + 'every PR; this test is untagged and toybox-*.spec.ts is in WEBGL_HEAVY_GLOBS, so lanes:[] — it runs '
+      + 'in the real-GPU attest heavy pass (homeLane webgl-attest), where a row means the worker went dark.',
   },
 ];
 

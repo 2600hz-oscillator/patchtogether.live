@@ -1,21 +1,28 @@
 <script lang="ts">
   // ClipArrangeEditor — the full-window pop-out arranger for CLIP PLAYER: a big
-  // timeline (8 lane rows × song-time bars) with draggable clip blocks + all the
-  // arrangement edit ops (SES/ARR, REC arm, REPLACE/OVERDUB, SNAP bar/beat, loop
-  // length ±, cycle-clip, delete). Opened from the card's "ARR ⤢" button. Mirrors
-  // the MAPPY MAP editor (full-window fixed overlay, Esc / backdrop close).
+  // timeline (8 lane rows × song-time bars) with draggable clip blocks + the
+  // timeline edit ops (SNAP bar/beat, loop length ±, cycle-clip, delete). Opened
+  // from the Arrange tab's "FULL EDITOR ⤢" button. Mirrors the MAPPY MAP editor
+  // (full-window fixed overlay, Esc / backdrop close).
   //
-  // It holds NO arrangement copy — `node` is the SAME live synced node the card
+  // It is the big version of the Arrange tab's inline timeline, for fine work.
+  // It used to carry its own SES/ARR, ● REC and REPLACE/OVERDUB buttons; those
+  // repeated controls that live on the faceplate (the mode switch and record
+  // mode on the Arrange tab, the record button in the header) and are gone
+  // (owner-accepted design, 2026-12-19).
+  //
+  // It holds NO arrangement copy — `node` is the SAME live synced node the tab
   // passes in, and ALL writes go through the shared clipplayer-arrange-edit
-  // helpers (Yjs in-place discipline). During a DRAG only LOCAL state moves; ONE
-  // commitMove write lands on DROP (the live-store-write-storm guard).
+  // helpers (Yjs in-place discipline), the same functions the inline timeline
+  // calls. During a DRAG only LOCAL state moves; ONE commitMove write lands on
+  // DROP (the live-store-write-storm guard).
 
   import { onMount, onDestroy } from 'svelte';
+  import { portal } from '$lib/ui/menu-viewport-action';
   import { useEngine } from '$lib/audio/engine-context';
-  import { patch, ydoc } from '$lib/graph/store';
   import { nodeVersion } from '$lib/graph/node-versions.svelte';
   import type { ModuleNode } from '$lib/graph/types';
-  import { CLIP_LANES, CLIP_SLOTS, type ClipPlayerData } from '$lib/audio/modules/clip-types';
+  import { CLIP_LANES, type ClipPlayerData } from '$lib/audio/modules/clip-types';
   import {
     coerceArrangeData,
     arrangeBlocks,
@@ -24,14 +31,12 @@
     type ArrangeBlock,
   } from '$lib/audio/modules/clip-arrange';
   import {
-    writeArrange as writeArrangeShared,
     commitMove,
     xToBeat,
-    deleteBlock,
-    setBlockSlot,
-    setArrangeLength,
+    nudgeArrangeLength,
+    removeBlock,
+    stepBlockSlot,
   } from './clipplayer-arrange-edit';
-  import type { ArrangeData } from '$lib/audio/modules/clip-arrange';
 
   let {
     id,
@@ -52,26 +57,8 @@
   function dataObj(): ClipPlayerData {
     return (node?.data ?? {}) as ClipPlayerData;
   }
-  /** ONE data write (mode/record flags) — same seam as the card. */
-  function writeData(mut: (d: ClipPlayerData) => void) {
-    const t = patch.nodes[id];
-    if (!t) return;
-    ydoc.transact(() => {
-      if (!t.data) t.data = {};
-      mut(t.data as ClipPlayerData);
-    });
-  }
-  /** ONE arrangement write path (the shared transactional helper, bound to id). */
-  function writeArrange(mut: (a: ArrangeData) => ArrangeData) {
-    writeArrangeShared(id, mut);
-  }
 
   // --- synced state mirrors (re-read on every update) ---
-  let recording = $derived((void version, dataObj().recording === true));
-  let arrangeMode = $derived((void version, dataObj().clipMode === 'arrangement'));
-  let recordMode = $derived(
-    (void version, dataObj().recordMode === 'overdub' ? 'overdub' : 'replace'),
-  );
   let arrangeData = $derived.by(() => {
     void version;
     return coerceArrangeData(dataObj().arrangement);
@@ -79,17 +66,10 @@
   let arrangeLen = $derived(arrangeLengthBeats(arrangeData, 4));
   let blocks = $derived(arrangeBlocks(arrangeData, arrangeLen));
 
-  function toggleRecord() {
-    writeData((d) => { d.recording = !d.recording; });
-  }
-  function toggleRecordMode() {
-    writeData((d) => { d.recordMode = d.recordMode === 'overdub' ? 'replace' : 'overdub'; });
-  }
-  function toggleArrangeMode() {
-    writeData((d) => { d.clipMode = d.clipMode === 'arrangement' ? 'session' : 'arrangement'; });
-  }
+  // The three edits below are the SHARED ones (clipplayer-arrange-edit.ts): the
+  // Arrange tab's inline timeline calls the same functions.
   function nudgeLength(barsDelta: number) {
-    writeArrange((a) => setArrangeLength(a, Math.max(4, arrangeLen + barsDelta * 4)));
+    nudgeArrangeLength(id, barsDelta);
   }
 
   // --- SNAP toggle (bar = 4 beats, beat = 1) ---
@@ -105,17 +85,12 @@
   }
   function deleteSelected() {
     if (!selBlock) return;
-    const s = selBlock;
-    writeArrange((a) => deleteBlock(a, s.lane, s.startBeat));
+    removeBlock(id, selBlock.lane, selBlock.startBeat);
     selBlock = null;
   }
   function cycleSelectedSlot(dir: 1 | -1) {
     if (!selBlock) return;
-    const b = blocks.find(isSel);
-    if (!b) return;
-    const next = (b.slot + dir + CLIP_SLOTS) % CLIP_SLOTS;
-    const s = selBlock;
-    writeArrange((a) => setBlockSlot(a, s.lane, s.startBeat, next));
+    stepBlockSlot(id, selBlock.lane, selBlock.startBeat, dir);
   }
 
   // --- big-timeline geometry ---
@@ -202,6 +177,13 @@
   let bars = $derived(Math.max(1, Math.ceil(arrangeLen / 4)));
 </script>
 
+<!-- PORTALED TO <body>. The overlay is `position: fixed; inset: 0` — it means
+     "cover the window". A transformed ancestor turns itself into the containing
+     block of a fixed descendant, and a ZOOMED dock pane is exactly that: at any
+     zoom but 100% this editor would open squeezed inside its own pane, scaled
+     with it. Out here it always covers the window, at its own size. The same
+     `portal` recipe every menu in a pane already uses. -->
+<div use:portal>
 <div
   class="editor-overlay nodrag nowheel"
   data-testid="cliparrange-editor"
@@ -214,32 +196,6 @@
     <div class="editor-bar">
       <span class="title">ARRANGE · clip player</span>
 
-      <button
-        type="button"
-        class="bar-btn"
-        class:on={arrangeMode}
-        onclick={toggleArrangeMode}
-        data-testid="cliparrange-editor-mode"
-        title={arrangeMode ? 'Playing the ARRANGEMENT. Click for SESSION.' : 'SESSION. Click for ARRANGEMENT.'}
-      >{arrangeMode ? 'ARR' : 'SES'}</button>
-      <button
-        type="button"
-        class="bar-btn rec"
-        class:on={recording}
-        onclick={toggleRecord}
-        data-testid="cliparrange-editor-rec"
-        title={recording ? 'Recording — click to stop' : 'Arm RECORD'}
-      >● REC</button>
-      <button
-        type="button"
-        class="bar-btn"
-        class:on={recordMode === 'overdub'}
-        onclick={toggleRecordMode}
-        data-testid="cliparrange-editor-recmode"
-        title={recordMode === 'overdub'
-          ? 'OVERDUB — arming keeps the take + merges. Click for REPLACE.'
-          : 'REPLACE — arming clears + records fresh. Click for OVERDUB.'}
-      >{recordMode === 'overdub' ? 'OVERDUB' : 'REPLACE'}</button>
       <button
         type="button"
         class="bar-btn"
@@ -337,6 +293,7 @@
     </div>
   </div>
 </div>
+</div>
 
 <style>
   .editor-overlay {
@@ -391,13 +348,6 @@
     border-color: var(--accent, #c9f);
     color: var(--accent, #c9f);
   }
-  .bar-btn.rec.on {
-    background: #c0392b;
-    border-color: #e74c3c;
-    color: #fff;
-    animation: rec-blink 1s steps(2) infinite;
-  }
-  @keyframes rec-blink { 50% { opacity: 0.5; } }
   .bar-btn.close { color: #ff8a8a; border-color: #5a2c2c; }
   .len, .sel-ops {
     display: inline-flex;

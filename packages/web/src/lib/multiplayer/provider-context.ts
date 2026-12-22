@@ -1,4 +1,4 @@
-// Module cards may need access to the live HocuspocusProvider — for
+// Module cards may need access to the live CollabProvider — for
 // example, to write per-module presence into Y.Awareness (CAMERA card
 // publishes its active node ids so rack-mates know "user X has CAMERA up
 // here" without seeing the actual stream — see camera-presence.ts).
@@ -9,17 +9,17 @@
 // no-op gracefully.
 
 import { getContext, setContext } from 'svelte';
-import type { HocuspocusProvider } from '@hocuspocus/provider';
+import type { CollabProvider } from '$lib/multiplayer/provider';
 
 export interface ProviderContext {
-  /** Returns the current HocuspocusProvider, or null if single-user. */
-  get(): HocuspocusProvider | null;
+  /** Returns the current CollabProvider, or null if single-user. */
+  get(): CollabProvider | null;
 }
 
 const KEY = Symbol('multiplayer-provider-context');
 
 export function provideProviderContext(
-  getter: () => HocuspocusProvider | null,
+  getter: () => CollabProvider | null,
 ): void {
   setContext<ProviderContext>(KEY, { get: getter });
 }

@@ -5,8 +5,9 @@
   // passed in as a prop — the 5-slot preset-bar store (quicksave/quickload),
   // the portable performance .ptperf(.zip) export/import, the raw-JSON
   // envelope export/import, the SkinSwitcher theme picker, the AspectToggle
-  // output-aspect pill, Canvas.clearPatch, and the existing sign-in/account
-  // link. Desktop Exit uses the shared native capability seam.
+  // output-aspect pill and Canvas.clearPatch. (There was a sign-in / account
+  // link here; it went when racks became share-by-link with no login.)
+  // Desktop Exit uses the shared native capability seam.
   //
   // TOPBAR PARITY. This is now the ONLY topbar — the second shell's
   // full-width bar (5-slot preset strip + actions cluster) was deleted with
@@ -60,6 +61,7 @@
   import CameraSurface from './CameraSurface.svelte';
   import type { ModuleNode } from '$lib/graph/types';
   import { nativeAvailable, exitNative } from '$lib/platform/native';
+  import { GLOBAL_HOTKEY_HINTS } from '$lib/graph/workflow-pins';
 
   interface Props {
     appVersion: string;
@@ -75,6 +77,11 @@
     newRackBusy: boolean;
     /** File → New rack: fresh rack of the current kind (see Canvas.newRack). */
     onNewRack: () => void | Promise<void>;
+    /** File → Share rack: open this rack to others by link (see Canvas.shareThisRack).
+     *  Absent where sharing makes no sense; the row is then not rendered. */
+    onShare?: () => void | Promise<void>;
+    /** Row label — 'Share rack…' on a private rack, 'Copy share link' in a shared one. */
+    shareLabel?: string;
     onQuicksave: (index: number) => void | Promise<void>;
     onQuickload: (index: number) => void | Promise<void>;
     onSavePerformance: () => void | Promise<void>;
@@ -97,9 +104,6 @@
     onSaveSet: () => void | Promise<void>;
     /** File → Load set: restore all five slots + the MIDI map from a `.set`. */
     onLoadSet: () => void | Promise<void>;
-    /** Header account state. */
-    signedIn: boolean;
-    headerAuth?: { isSignedIn: boolean; imageUrl: string | null; initials: string | null } | null;
     // ---- P2 surface plumbing (snapshot-derived by Canvas) ----
     /** THE rack timelorde (pinned, or an imported patch's canvas one). */
     timelordeNode?: ModuleNode | null;
@@ -140,6 +144,8 @@
     hasNodes,
     newRackBusy,
     onNewRack,
+    onShare,
+    shareLabel = 'Share rack…',
     onQuicksave,
     onQuickload,
     onSavePerformance,
@@ -152,8 +158,6 @@
     onClearSlot,
     onSaveSet,
     onLoadSet,
-    signedIn,
-    headerAuth = null,
     timelordeNode = null,
     midiclockNode = null,
     audioInNode = null,
@@ -283,7 +287,7 @@
       onclick={toggleFile}
       aria-haspopup="menu"
       aria-expanded={fileOpen}
-      title="File — quicksave/quickload, performance, raw JSON, theme, sign in"
+      title="File — quicksave/quickload, performance, raw JSON, theme"
     >File..</button>
 
     {#if fileOpen}
@@ -298,6 +302,15 @@
           onclick={() => fire(onNewRack)}
           title="New rack — a fresh empty workflow rack (signed in: a new saved rack; logged out: a clean scratch canvas)"
         >New rack</button>
+        {#if onShare}
+          <button
+            class="row"
+            role="menuitem"
+            data-testid="workflow-file-share"
+            onclick={() => fire(onShare)}
+            title="Share this rack by link. No account needed. Up to 4 people edit together; anyone after that watches until a seat frees up."
+          >{shareLabel}</button>
+        {/if}
 
         <div class="divider"></div>
 
@@ -514,21 +527,9 @@
           </span>
         </div>
 
-        <div class="divider"></div>
-
-        <!-- Sign in / account — the existing link/flow. -->
-        {#if signedIn}
-          <a class="row link" role="menuitem" href="/dashboard" data-testid="workflow-file-account">
-            {#if headerAuth?.imageUrl}
-              <img class="account-avatar" src={headerAuth.imageUrl} alt="Account" />
-            {:else}
-              <span class="account-avatar account-avatar-fallback">{headerAuth?.initials ?? '\u{1F464}'}</span>
-            {/if}
-            Your dashboard
-          </a>
-        {:else}
-          <a class="row link" role="menuitem" href="/dashboard" data-testid="workflow-file-signin">Sign in</a>
-        {/if}
+        <!-- No sign-in / account row: racks are shared by link and nobody
+             signs in (owner direction 2026-12-19). The login service and its
+             pages are gone too. -->
 
         <!-- DANGER ZONE, visually separated. Clear is the one
              DESTRUCTIVE action in this menu, so it deliberately does NOT sit
@@ -685,6 +686,20 @@
   </div>
 
   <span class="spacer"></span>
+
+  <!-- GLOBAL HOTKEYS hint (owner 2026-12-19): right-justified, two lines,
+       small type. It is sized to sit inside the bar's existing 26px control
+       height, so the bar does not grow ("i don't want to expand that bar").
+       The keys are read from the bindings (GLOBAL_HOTKEY_HINTS), never typed
+       here, so a rebind cannot leave this lying. -->
+  <div class="hotkey-hints" data-testid="workflow-hotkey-hints">
+    <span class="hk-title">Global Hotkeys:</span>
+    <span class="hk-list">
+      {#each GLOBAL_HOTKEY_HINTS as h (h.key)}
+        <span class="hk" data-testid={`workflow-hotkey-hint-${h.key}`}>[{h.key}] - {h.label}</span>
+      {/each}
+    </span>
+  </div>
 </header>
 
 <style>
@@ -832,19 +847,6 @@
     background: #3a1c20;
     color: #ffc4c4;
   }
-  .account-avatar {
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    object-fit: cover;
-  }
-  .account-avatar-fallback {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: #2a2f3a;
-    font-size: 0.65rem;
-  }
   .placeholders {
     display: flex;
     align-items: center;
@@ -874,5 +876,28 @@
   }
   .spacer {
     flex: 1;
+  }
+  .hotkey-hints {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    flex: none;
+    font-family: ui-monospace, monospace;
+    font-size: 0.6rem;
+    line-height: 12px;
+    color: var(--text-dim);
+    white-space: nowrap;
+    user-select: none;
+  }
+  .hk-list {
+    display: flex;
+    gap: 0.9em;
+  }
+  /* No room beside the slot row on a narrow window: the hint goes before the
+     controls do. */
+  @media (max-width: 900px) {
+    .hotkey-hints {
+      display: none;
+    }
   }
 </style>

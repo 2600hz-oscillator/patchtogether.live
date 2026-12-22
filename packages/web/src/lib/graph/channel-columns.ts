@@ -529,14 +529,20 @@ export function planLanePushUps(
 //
 // Below the channel-lane baseline sits the VIDEO ZONE — the video-domain analog
 // of the audio mixer strip. A purple-outlined region sized to hold video cards:
-// its height matches a backdraft card (3u / 540px — backdraft's default box) and
-// it spans the FULL lane band (columns 1..8) so several video modules fit side
-// by side. A fresh workflow rack auto-spawns ONE videoOut inside it as the
-// default video sink.
+// it is SIX rack units tall (1080px) and spans the FULL lane band (columns 1..8)
+// so several rows of video modules fit. A fresh workflow rack auto-spawns ONE
+// videoOut inside it as the default video sink.
+//
+// IT GROWS DOWNWARD. The band's top edge is the lane baseline and never moves,
+// so doubling the height (it was 3u / 540px — one backdraft card — until the
+// video-looks work) moved no module, no spawn position and no lane framing:
+// everything that places a module in the zone measures from the TOP edge. What
+// the height does decide is (a) how far down the dashed outline reaches and (b)
+// which modules count as "in the video area" when a look is saved
+// (`$lib/graph/video-looks.ts` asks this band).
 
-/** The video zone's height in flow-space px = a backdraft card's default box
- *  (3u = 540px). */
-export const VIDEO_AREA_HEIGHT = RACK_UNIT * 3;
+/** The video zone's height in flow-space px: six rack units (1080px). */
+export const VIDEO_AREA_HEIGHT = RACK_UNIT * 6;
 
 /** The video zone's flow-space rect: full column band width (columns 1..8, NOT
  *  the sends rail), directly below the baseline. (Width choice: the column band
@@ -557,6 +563,29 @@ export function videoAreaBand(pitch: number = COLUMN_W): { x0: number; x1: numbe
 export const DEFAULT_VIDEO_OUT_ID = 'workflow-videoOut';
 export const DEFAULT_RECORDERBOX_ID = 'workflow-recorderbox';
 export const DEFAULT_SYNESTHESIA_ID = 'workflow-synesthesia';
+
+/**
+ * Which node the `s` hotkey opens: the rack's SYNESTHESIA.
+ *
+ * Unlike the M / E / C trio, synesthesia is NOT a pinned singleton — it is a
+ * one-shot default the user may delete, and a loaded rack may carry its own
+ * instance under another id (the seed respects that and never adds a second).
+ * So the target is resolved at keystroke time: the default id when it is
+ * there, otherwise the lowest-id synesthesia in the rack (lowest id, not
+ * first-in-list, so every collaborator's `s` opens the same one), otherwise
+ * nothing — the key then does nothing rather than re-spawn what was deleted.
+ */
+export function resolveSynesthesiaHotkeyTarget(
+  nodes: ReadonlyArray<{ id: string; type: string }>,
+): string | null {
+  let best: string | null = null;
+  for (const n of nodes) {
+    if (n.type !== 'synesthesia') continue;
+    if (n.id === DEFAULT_SYNESTHESIA_ID) return n.id;
+    if (best === null || n.id < best) best = n.id;
+  }
+  return best;
+}
 
 /** Horizontal pitch between the video-zone default cards' TOP-LEFT corners —
  *  one channel-column width (765px). The widest default card (synesthesia,
@@ -770,18 +799,25 @@ export function laneCenterViewport(ch: number, vp: ViewportMetrics, pitch: numbe
 }
 
 /**
- * Pan so the video area's LOWER-LEFT corner (videoAreaBand min-x, max-y) maps to
- * the viewport's LOWER-LEFT corner — screen (0, heightPx) — at the current zoom.
+ * Pan so the video area's TOP-LEFT corner (videoAreaBand min-x, min-y) maps to
+ * the viewport's TOP-LEFT corner — screen (0, 0) — at the current zoom.
  * From screen = flow*zoom + translate:
  *   - left edge at screen x 0: videoAreaBand().x0·zoom + x == 0
- *   - bottom edge at screen bottom: videoAreaBand().y1·zoom + y == heightPx
+ *   - top edge at screen top: videoAreaBand().y0·zoom + y == 0
+ *
+ * ⚠ IT USED TO ANCHOR THE LOWER-LEFT CORNER, and that stopped being right when
+ * the zone doubled to 1080px. The default output / recorder / synesthesia row
+ * sits at the TOP of the zone, and a 1080px zone is taller than a laptop
+ * viewport at zoom 1 — so a bottom anchor pushed the row the key exists to
+ * show off the top of the screen. Anchoring the top shows that row at any
+ * zoom and any screen height; the viewport height no longer enters into it.
  */
 export function videoAreaViewport(vp: ViewportMetrics, pitch: number = COLUMN_W): ViewportTransform {
-  const { heightPx, zoom } = vp;
+  const { zoom } = vp;
   const b = videoAreaBand(pitch);
   return {
     x: -b.x0 * zoom,
-    y: heightPx - b.y1 * zoom,
+    y: -b.y0 * zoom,
     zoom,
   };
 }

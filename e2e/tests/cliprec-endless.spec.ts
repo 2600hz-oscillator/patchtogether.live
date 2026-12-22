@@ -52,9 +52,9 @@ const TEST_BUDGET_MS =
   PROJECT_MS +
   LOOPS_MS +
   COMMIT_MS +
-  4 * STATE_MS +
+  5 * STATE_MS +
   AUDIBLE_MS +
-  8 * UI_MS;
+  9 * UI_MS;
 
 const TL = 'tl1';
 const OSC = 'osc1';
@@ -118,14 +118,22 @@ async function openLauncher(page: Page): Promise<void> {
     .getByTestId('dock-full-view')
     .locator(`[data-testid="module-shell"][data-shell-tier="dock"][data-shell-node="${CP}"]`);
   await expect(dockShell).toBeVisible({ timeout: UI_MS });
-  // The SESSION page carries the grid and the per-lane record strip. A railed
-  // face renders exactly ONE band, so clicking a chip and reading a cell in the
-  // same breath races the swap — `aria-selected` is the state the swap commits.
+  // The PLAY page carries the grid. A railed face renders exactly ONE band, so
+  // clicking a chip and reading a cell in the same breath races the swap —
+  // `aria-selected` is the state the swap commits.
+  await showTab(page, 'play');
+}
+
+/** Select one page of the launcher's railed face. The launch grid is on
+ *  `play`; the per-lane record strip left it for `rec` (the Audio Recorder
+ *  tab) in the five-tab face, and an unselected page is `display:none`.
+ *  `aria-selected` is the state the page swap commits. */
+async function showTab(page: Page, id: 'play' | 'rec' | 'edit'): Promise<void> {
   const tab = page
     .locator(`[data-testid="dock-fullview-pane"][data-pane-node="${CP}"]`)
-    .getByTestId('faceplate-tab-session');
+    .getByTestId(`faceplate-tab-${id}`);
   await tab.click({ timeout: UI_MS });
-  await expect(tab, 'the session page opens').toHaveAttribute('aria-selected', 'true', {
+  await expect(tab, `the ${id} page opens`).toHaveAttribute('aria-selected', 'true', {
     timeout: STATE_MS,
   });
 }
@@ -183,6 +191,8 @@ test('ENDLESS mode: tapping record again ends the take at the END of the current
   await targetPad.scrollIntoViewIfNeeded({ timeout: UI_MS });
   await targetPad.click({ timeout: UI_MS });
 
+  // The lane's record length and arm are on the Audio Recorder tab.
+  await showTab(page, 'rec');
   const recMode = page.getByTestId('clipplayer-rec-mode-0');
   await expect(recMode).toBeVisible({ timeout: UI_MS });
   await expect(recMode, 'CLIP is the default — the bounded mode').toHaveAttribute(

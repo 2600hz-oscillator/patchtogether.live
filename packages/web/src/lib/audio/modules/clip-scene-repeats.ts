@@ -48,6 +48,7 @@ import {
   type ClipPlayerData,
 } from './clip-types';
 import { clipDivIndex, RATE_MULTS } from './clip-clock';
+import { applyVideoLaunchWrite, hasVideoLook } from './clip-video';
 
 /** Highest settable repeat count. Pad 64 of the Launchpad repeat-count view maps
  *  to INFINITE (0), so the settable domain is 1..63 — a pure count, no launch
@@ -121,7 +122,13 @@ export function readSceneLaunch(
   return { slot, n };
 }
 
-/** True when ANY lane holds a clip at `slot`. PURE. */
+/** True when ANY lane holds a clip at `slot`. PURE.
+ *
+ *  ⚠ A VIDEO LOOK ALONE DOES NOT COUNT HERE, ON PURPOSE. This is the set the
+ *  repeat auto-advance walks (`nextContentScene`), and a row that holds only a
+ *  look has no clip length to count repeats against: advancing into it would
+ *  stop every lane and end the chain there. A look-only row can still be
+ *  launched BY HAND — that is `sceneLaunchPlan`'s `anyContent`. */
 export function sceneHasContent(
   data: { clips?: Record<string, unknown> } | undefined,
   slot: number,
@@ -151,11 +158,15 @@ export function nextContentScene(
  *  holds a clip there, 'stop' where it doesn't. `anyContent` false = the scene
  *  is empty (the launch is a no-op — never a stop-all storm). PURE. */
 export function sceneLaunchPlan(
-  data: { clips?: Record<string, unknown> } | undefined,
+  data: { clips?: Record<string, unknown>; videoLooks?: Record<string, unknown> } | undefined,
   slot: number,
 ): { queued: (number | 'stop')[]; anyContent: boolean } {
   const queued = new Array<number | 'stop'>(CLIP_LANES).fill('stop');
-  let anyContent = false;
+  // A VIDEO LOOK on the row makes it launchable BY HAND even with no clips:
+  // the picture comes on and, as with any scene, every lane with nothing on
+  // this row stops. (The repeat auto-advance never targets such a row — see
+  // `sceneHasContent`.)
+  let anyContent = hasVideoLook(data, slot);
   for (let lane = 0; lane < CLIP_LANES; lane++) {
     if (data?.clips?.[String(clipIndex(slot, lane))]) {
       queued[lane] = slot;
@@ -190,6 +201,11 @@ export function applySceneLaunchWrite(
   if (immediate) d.queuedImmediate = new Array<boolean>(CLIP_LANES).fill(true);
   const prev = readSceneLaunch(d);
   d.sceneLaunch = { slot: Math.trunc(slot), n: (prev?.n ?? 0) + 1 };
+  // THE ROW'S VIDEO LOOK RIDES THE SAME WRITE, so every whole-scene launch path
+  // (the card's ▶, both Launchpad layouts, the monome, the repeat auto-advance)
+  // changes the picture with the music without knowing looks exist. A row with
+  // no look writes nothing here: the picture stays as it is.
+  applyVideoLaunchWrite(d, slot, immediate);
   return true;
 }
 

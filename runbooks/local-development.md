@@ -33,12 +33,13 @@ Optional ROM-backed modules (user supplies their own ROM; gitignored):
 ```sh
 flox activate -- task dev          # SvelteKit dev server on :5173 (builds DSP once up front)
 flox activate -- task dev:full     # dev server + Faust DSP file-watcher in parallel
-flox activate -- task server:dev   # Hocuspocus relay on :1235 (needed for multi-user)
+flox activate -- task signal:dev   # WebRTC rendezvous service on :1236 (needed to share a rack)
 ```
 
-For multiplayer testing you need both `task dev` and `task server:dev` running.
-The relay defaults to port **1235** (not 1234 — that port is reserved on this
-machine for a DAW).
+To share a rack locally you need both `task dev` and `task signal:dev` running,
+then File → Share rack… and open the link in a second browser profile. The
+rendezvous service listens on **1236** (1234 is reserved on this machine for a
+DAW; 1235 was the retired relay).
 
 ### Single-test dev loop (fast)
 
@@ -126,8 +127,8 @@ the user-supplied + gitignored pattern (never committed).
 
 ## Local Postgres (optional)
 
-Most local work doesn't need a DB — the relay falls back to in-memory mode when
-`DATABASE_URL` is unset, and web falls back to a localhost dev DB. To stand up a
+Most local work doesn't need a DB — shared racks sync browser to browser, and
+web falls back to a localhost dev DB when `DATABASE_URL` is unset. To stand up a
 local Postgres on the non-standard port **54320** (avoids 5432 collisions), see
 [integrations/neon-postgres.md](integrations/neon-postgres.md) ("Local dev").
 
@@ -137,14 +138,13 @@ local Postgres on the non-standard port **54320** (avoids 5432 collisions), see
 | --- | --- |
 | `task setup` | npm install + Playwright |
 | `task dev` / `task dev:full` | dev server (+ DSP watcher) |
-| `task server:dev` | Hocuspocus relay on :1235 |
+| `task signal:dev` | WebRTC rendezvous service on :1236 (the real Worker, in wrangler's local runtime) |
 | `task dsp:build` / `dsp:ensure` / `dsp:fetch-dist` | DSP bundle |
 | `task build` / `task build:web` | production build (see [build.md](build.md)) |
 | `task typecheck` | svelte-check across all workspaces |
 | `task test` / `art` / `e2e` / `vrt` / `vrt:strict` | test layers (see [testing.md](testing.md)) |
 | `task clean` | remove build artifacts (`dist/`, `.svelte-kit/`, `build/`) |
 | `task clean:deep` | nuke `node_modules` + `package-lock.json` |
-| `task sync-secrets -- <tier> [--apply]` | push tier secrets (see [secrets-and-accounts.md](secrets-and-accounts.md)) |
 
 ## Worktree hygiene
 

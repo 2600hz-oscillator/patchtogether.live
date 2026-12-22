@@ -23,7 +23,7 @@ import {
   type ToyboxRandomContext,
   type ToyboxRollBlob,
 } from './toybox-random';
-import { LAYER_COUNT, type ToyboxContent, type ToyboxLayer, type ToyboxModel } from './toybox-content';
+import { LAYER_COUNT, MATCAP_STYLES, type ToyboxContent, type ToyboxLayer, type ToyboxModel } from './toybox-content';
 import {
   OP_PARAMS,
   outputNode,
@@ -552,6 +552,78 @@ describe('locks (R12 / ws3 — absolute, engine-honored)', () => {
     }
   });
 
+  // A roll must not spend draws on layers it will throw away. When locks (and
+  // the slots patched video claims) leave no room, every rolled content layer
+  // would be dropped, so the roll may draw only for the GRAPH. The observable
+  // consequence, pinned here: what the content catalog holds (how many
+  // entries, how many params the picked one has, which models name a look)
+  // cannot change such a roll at all. Before this rule, adding shaders to the
+  // manifest re-rolled the graph of every fully locked seed
+  // (toybox-fixture-behavior.spec.ts seed 3026 went from 2 op nodes to 1).
+  describe('no room for content ⇒ the catalog cannot move the roll', () => {
+    const wide = (id: string, family: ToyboxContent['family']): ToyboxContent => ({
+      id,
+      label: id.toUpperCase(),
+      family,
+      glsl: `fixture://${id}`,
+      ...(family === 'FRAG' ? { input: 'scene' as const } : {}),
+      params: [param('a', 0, 1, 0.5), param('b', 0, 1, 0.5), param('c', 0, 1, 0.5), param('d', 0, 1, 0.5)],
+    });
+    // The same bank grown at the FRONT of every pool (so every pick lands on a
+    // different entry) with many-param content and a model with no look of its
+    // own (the one case where the model roll draws for its look).
+    const GROWN: ToyboxRandomAssets = {
+      content: [wide('fix-gen-wide', 'GEN'), wide('fix-fx-wide', 'FX'), wide('fix-frag-wide', 'FRAG'), ...ASSETS.content],
+      models: [{ id: 'fix-plain', label: 'FIX PLAIN', builtin: 'cube' }, ...ASSETS.models],
+    };
+    const roll = (assets: ToyboxRandomAssets, seed: number, ctx: ToyboxRandomContext, layers: ToyboxLayer[]) =>
+      JSON.stringify(generateToyboxPatch(seed, ctx, assets, [], { layers }));
+
+    it('every slot locked', () => {
+      const all: ToyboxLayer[] = [
+        clone(LOCKED_LAYER),
+        { kind: 'gen', contentId: 'fix-gen-b', params: { hue: 0.2 }, locked: true },
+        { kind: 'off', contentId: null, params: {}, locked: true },
+        { kind: 'off', contentId: null, params: {}, locked: true },
+      ];
+      const shapes = new Set<string>();
+      for (const seed of SEEDS) {
+        const a = roll(ASSETS, seed, EMPTY_TOYBOX_CONTEXT, all);
+        expect(roll(GROWN, seed, EMPTY_TOYBOX_CONTEXT, all), `seed ${seed}`).toEqual(a);
+        shapes.add(JSON.stringify((JSON.parse(a) as { blob: ToyboxRollBlob }).blob.combine));
+      }
+      // Control: the graph still varies with the seed — the rolls above are
+      // not equal merely because a fully locked roll is constant.
+      expect(shapes.size, 'distinct graphs across the seeds').toBeGreaterThan(1);
+    });
+
+    it('two slots locked and the other two claimed by patched video', () => {
+      const two: ToyboxLayer[] = [
+        clone(LOCKED_LAYER),
+        { kind: 'gen', contentId: 'fix-gen-b', params: { hue: 0.2 }, locked: true },
+        { kind: 'gen', contentId: 'fix-gen-c', params: {} },
+        { kind: 'gen', contentId: 'fix-gen-c', params: {} },
+      ];
+      const ctx: ToyboxRandomContext = { videoIn: { inA: true, inB: true }, cv: {} };
+      for (const seed of SEEDS) {
+        expect(roll(GROWN, seed, ctx, two), `seed ${seed}`).toEqual(roll(ASSETS, seed, ctx, two));
+      }
+    });
+
+    it('control: with room left, the catalog DOES reach the roll', () => {
+      const one: ToyboxLayer[] = [
+        clone(LOCKED_LAYER),
+        { kind: 'gen', contentId: 'fix-gen-b', params: { hue: 0.2 }, locked: true },
+        { kind: 'off', contentId: null, params: {}, locked: true },
+        { kind: 'gen', contentId: 'fix-gen-c', params: {} },
+      ];
+      const moved = SEEDS.filter(
+        (seed) => roll(GROWN, seed, EMPTY_TOYBOX_CONTEXT, one) !== roll(ASSETS, seed, EMPTY_TOYBOX_CONTEXT, one),
+      );
+      expect(moved.length, 'seeds whose roll changed with the grown catalog').toBeGreaterThan(0);
+    });
+  });
+
   function GEN_LAYER_FREE(): ToyboxLayer {
     return { kind: 'gen', contentId: 'fix-gen-c', params: {} };
   }
@@ -620,5 +692,45 @@ describe('rollToyboxPatch wrapper', () => {
     const res = rollToyboxPatch({ assets: ASSETS });
     const replay = rollToyboxPatch({ seed: res.seed, assets: ASSETS });
     expect(JSON.stringify(replay.blob)).toEqual(JSON.stringify(res.blob));
+  });
+});
+
+describe('rolled OBJ surface looks (material.matcap)', () => {
+  // A wide seed sweep: the OBJ family is one archetype among several, so the
+  // 24-seed SEEDS spread alone rolls too few OBJ layers to say anything about
+  // the look distribution. Pure + cheap, so a few hundred rolls is fine.
+  const SWEEP = Array.from({ length: 400 }, (_, i) => 7 + i * 104_729);
+  const rolled = SWEEP.flatMap((seed) =>
+    generateToyboxPatch(seed, EMPTY_TOYBOX_CONTEXT, ASSETS)
+      .blob.layers.filter((l) => l.kind === 'obj')
+      .map((l) => ({ model: l.material!.modelId, matcap: l.material!.matcap })),
+  );
+
+  it('the sweep actually rolled OBJ layers from both fixture models (anti-vacuity)', () => {
+    expect(rolled.filter((r) => r.model === MODEL_A.id).length).toBeGreaterThan(10);
+    expect(rolled.filter((r) => r.model === MODEL_B.id).length).toBeGreaterThan(10);
+  });
+
+  it('every rolled look is a whole index inside the list', () => {
+    for (const r of rolled) {
+      expect(Number.isInteger(r.matcap), `${r.model}: ${r.matcap}`).toBe(true);
+      expect(r.matcap).toBeGreaterThanOrEqual(0);
+      expect(r.matcap).toBeLessThan(MATCAP_STYLES);
+    }
+  });
+
+  it('rolls reach the looks past the original three, even for a model that names a look', () => {
+    expect(rolled.some((r) => r.matcap >= 3)).toBe(true);
+    expect(rolled.some((r) => r.model === MODEL_B.id && r.matcap >= 3)).toBe(true);
+  });
+
+  it("a model's own preferred look stays the most likely single look for it", () => {
+    const forB = rolled.filter((r) => r.model === MODEL_B.id);
+    const counts = new Map<number, number>();
+    for (const r of forB) counts.set(r.matcap, (counts.get(r.matcap) ?? 0) + 1);
+    const preferred = counts.get(MODEL_B.matcap!) ?? 0;
+    for (const [look, n] of counts) {
+      if (look !== MODEL_B.matcap) expect(n, `look ${look} vs preferred`).toBeLessThan(preferred);
+    }
   });
 });

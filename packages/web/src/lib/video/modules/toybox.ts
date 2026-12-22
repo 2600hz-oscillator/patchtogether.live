@@ -11,8 +11,9 @@
 //   - 'obj' (PHASE 3): a 3D mesh — a bundled CC0 OBJ (in-house parser,
 //     obj-parse.ts) OR a built-in procedural primitive (primitives.ts:
 //     cube/sphere/torus/hypercube). Matcap-shaded (the matcap is SYNTHESIZED
-//     procedurally in-shader, zero asset surface) with depth testing into the
-//     layer FBO; transform + matcap style + tint live in layer.material.
+//     procedurally in-shader, zero asset surface — the looks live in
+//     toybox-matcap.ts, shared with the worker renderer) with depth testing
+//     into the layer FBO; transform + matcap style + tint live in layer.material.
 //   - 'video' / 'off': render nothing (reserved / explicitly empty).
 //
 // OBJ render discipline (mirrors RUTTETRA): the layer FBO gets a depth
@@ -53,12 +54,14 @@
 import type { VideoModuleDef } from '$lib/video/module-registry';
 import type { VideoNodeHandle, VideoNodeSurface, VideoEngineContext, VideoFrameContext } from '$lib/video/engine';
 import { patch as livePatch } from '$lib/graph/store';
+import { liveEdgeInto } from '$lib/graph/live-graph-index';
 import { getYjsValue } from '@syncedstore/core';
 import type * as Y from 'yjs';
 import {
   DEFAULT_CONTENT_ID,
   LAYER_COUNT,
   MATCAP_STYLES,
+  clampMatcapStyle,
   ensureToyboxCatalog,
   getContent,
   getModelMeta,
@@ -71,6 +74,8 @@ import {
   type ToyboxObjMaterial,
 } from '$lib/video/toybox-content';
 import { buildProjectorViewProj, projectorFromMaterial } from '$lib/video/toybox-projective';
+import { MATCAP_GLSL } from '$lib/video/toybox-matcap';
+import { PICTURE_GLSL, createPictureTextures, getPicture } from '$lib/video/toybox-pictures';
 import {
   ensureCustomShaderMeta,
   resolveLayerContent,
@@ -144,7 +149,9 @@ import {
 //
 // Vertex: transform position by uMVP; pass the view-space (here: model-space,
 // the camera is fixed) normal to the fragment. Fragment: synthesize a
-// hemispheric matcap from the normal's xy and a style index, tint it.
+// hemispheric matcap from the normal's xy and a style index, tint it. The
+// matcap() function itself is MATCAP_GLSL (toybox-matcap.ts), shared with the
+// worker renderer so the two can never draw a style differently.
 
 const OBJ_VERT_SRC = `#version 300 es
 precision highp float;
@@ -172,6 +179,10 @@ uniform float uMeshScale;   // = GpuMesh.frameScale (2 / longest extent)
 out vec3 vNormal;          // world-space normal (used for matcap + projective front-face)
 out vec2 vUv;
 out vec3 vWorldPos;        // world-space position (projective mapping)
+out vec3 vObjPos;          // model-space position, centred + fitted to ~[-1,1]
+// >>> PICTURE (inserted; toybox-pictures.test.ts pins the text outside these markers)
+out vec3 vObjNormal;       // model-space normal: weights the picture's triplanar wrap
+// <<< PICTURE
 void main() {
   vec3 p = aPos;
   vec3 n = aNormal;
@@ -196,6 +207,13 @@ void main() {
   vUv = aUv;
   vec4 world = uModel * vec4(p, 1.0);
   vWorldPos = world.xyz;
+  // The SAME centre + fit the auto-frame uses (uMeshCenter/uMeshScale), so a
+  // solid surface look (wood, marble, blueprint grid) is stuck to the model:
+  // it turns with the spin and bends with the wing-flap.
+  vObjPos = (p - uMeshCenter) * uMeshScale;
+  // >>> PICTURE
+  vObjNormal = n;
+  // <<< PICTURE
   gl_Position = uMVP * vec4(p, 1.0);
 }`;
 
@@ -204,6 +222,12 @@ precision highp float;
 in vec3 vNormal;
 in vec2 vUv;
 in vec3 vWorldPos;
+in vec3 vObjPos;           // model-space position, ~[-1,1] (solid surface looks)
+// >>> PICTURE (inserted; toybox-pictures.test.ts pins the text outside these markers)
+in vec3 vObjNormal;        // model-space normal (picture triplanar weights)
+uniform int uUsePicture;   // 1 = uSurface holds a PICTURE: wrap it, lit by the look
+uniform float uPictureTile; // picture repeats across the ~2-unit fit box
+// <<< PICTURE
 out vec4 outColor;
 uniform int uMatcap;       // style index 0..${MATCAP_STYLES - 1}
 uniform vec3 uTint;
@@ -214,42 +238,15 @@ uniform int uProjMode;      // 0 = UV-map the surface; 1 = PROJECTIVE
 uniform mat4 uProjVP;       // projector view-projection (projective mode)
 uniform vec3 uProjEye;      // projector eye world pos (projective front-face)
 
-// Procedural hemispheric matcap. muv in [0,1]^2 from the (camera-space)
-// normal; r = distance from the matcap centre (1 at the silhouette edge).
-vec3 matcap(vec2 muv, int style) {
-  vec2 c = muv * 2.0 - 1.0;       // [-1,1]
-  float r = clamp(length(c), 0.0, 1.0);
-  float rim = pow(r, 3.0);        // bright edge
-  float core = 1.0 - r;           // bright centre
-  // A fake top-left key light.
-  float key = clamp(dot(normalize(vec3(c, 0.6)), normalize(vec3(-0.5, 0.6, 0.6))), 0.0, 1.0);
-  key = pow(key, 2.0);
-  if (style == 0) {
-    // CHROME: cool steel with a hot specular pip + rim.
-    vec3 base = mix(vec3(0.10, 0.12, 0.16), vec3(0.55, 0.62, 0.72), core);
-    base += vec3(0.9) * pow(key, 6.0);          // specular
-    base += vec3(0.25, 0.35, 0.5) * rim;        // cool rim
-    return base;
-  } else if (style == 1) {
-    // CLAY: warm matte, soft shading, faint rim.
-    vec3 base = mix(vec3(0.18, 0.10, 0.08), vec3(0.78, 0.52, 0.40), 0.3 + 0.7 * key);
-    base += vec3(0.15, 0.10, 0.08) * rim;
-    return base;
-  } else {
-    // NEON: dark body, electric edge glow + magenta/cyan ramp.
-    vec3 inner = vec3(0.02, 0.0, 0.05);
-    vec3 edge = mix(vec3(0.0, 1.0, 0.9), vec3(1.0, 0.1, 0.8), muv.x);
-    vec3 base = mix(inner, edge, pow(r, 2.0));
-    base += edge * pow(key, 3.0) * 0.6;
-    return base;
-  }
-}
-
+${MATCAP_GLSL}
+// >>> PICTURE
+${PICTURE_GLSL}
+// <<< PICTURE
 void main() {
   vec3 n = normalize(vNormal);
   // Map normal.xy → matcap uv (the canonical sphere-normal matcap lookup).
   vec2 muv = n.xy * 0.5 + 0.5;
-  vec3 mat = matcap(muv, uMatcap);
+  vec3 mat = matcap(muv, uMatcap, vObjPos);
 
   vec3 outc = mat;
   if (uUseSurface == 1) {
@@ -283,6 +280,12 @@ void main() {
       outc = mix(mat, surf, mixAmt);
     }
   }
+  // >>> PICTURE
+  if (uUsePicture == 1) {
+    vec3 pic = pictureTriplanar(uSurface, vObjPos, vObjNormal, uPictureTile);
+    outc = mix(mat, pictureLit(pic, mat), clamp(uSurfaceMix, 0.0, 1.0));
+  }
+  // <<< PICTURE
   vec3 col = outc * uTint;
   outColor = vec4(col, 1.0);
 }`;
@@ -627,6 +630,11 @@ export const toyboxDef: VideoModuleDef = {
     const uHingeAxis = gl.getUniformLocation(objProgram, 'uHingeAxis');
     const uMeshCenter = gl.getUniformLocation(objProgram, 'uMeshCenter');
     const uMeshScale = gl.getUniformLocation(objProgram, 'uMeshScale');
+    const uUsePicture = gl.getUniformLocation(objProgram, 'uUsePicture');
+    const uPictureTile = gl.getUniformLocation(objProgram, 'uPictureTile');
+    // PICTURE surfaces: each picture is fetched the first time a layer draws
+    // it, then uploaded once into this context (toybox-pictures.ts).
+    const pictures = createPictureTextures(gl);
 
     interface GpuMesh {
       vao: WebGLVertexArrayObject;
@@ -1403,15 +1411,11 @@ export const toyboxDef: VideoModuleDef = {
 
     /** The inbound edge driving `portId` (a cable into this TOYBOX node's port),
      *  or undefined when unpatched. Read off the LIVE patch each call (the card
-     *  draws/redraws cables off the same store). */
+     *  draws/redraws cables off the same store). This runs for every cv port on
+     *  every frame, so it asks the live graph index (re-read only when the
+     *  edges change) instead of walking every edge through the proxy. */
     function inboundEdge(portId: string): { sourceType?: string } | undefined {
-      const edges = livePatch.edges;
-      if (!edges) return undefined;
-      for (const id of Object.keys(edges)) {
-        const e = edges[id];
-        if (e && e.target?.nodeId === node.id && e.target?.portId === portId) return e;
-      }
-      return undefined;
+      return liveEdgeInto(node.id, portId);
     }
 
     /** The auto-detected source kind for a port (from the inbound edge's
@@ -1641,7 +1645,7 @@ export const toyboxDef: VideoModuleDef = {
       if (uMVP) g.uniformMatrix4fv(uMVP, false, mvp);
       if (uModel) g.uniformMatrix4fv(uModel, false, model);
       if (uNormalMat) g.uniformMatrix3fv(uNormalMat, false, nrm);
-      if (uMatcap) g.uniform1i(uMatcap, Math.max(0, Math.min(MATCAP_STYLES - 1, Math.round(mat.matcap))));
+      if (uMatcap) g.uniform1i(uMatcap, clampMatcapStyle(mat.matcap));
       if (uTint) g.uniform3f(uTint, mat.tintR, mat.tintG, mat.tintB);
 
       // Wing-flap: read the material's flap fields LIVE every frame (same cadence
@@ -1674,17 +1678,23 @@ export const toyboxDef: VideoModuleDef = {
       const useLayerIn = wantLayerIn;
       const useSurf =
         useLayerIn || (safeSource >= 0 && safeSource < LAYER_COUNT && safeSource !== i);
+      // PICTURE surface: only when no layer surface is in use. Until the
+      // picture has loaded, picTex is null and the layer draws its plain look.
+      const picture = useSurf ? undefined : getPicture(mat.surfacePicture);
+      const picTex = picture ? pictures.get(picture) : null;
       g.activeTexture(g.TEXTURE0);
       g.bindTexture(
         g.TEXTURE_2D,
-        useLayerIn ? outTexture : useSurf ? layerTargets[safeSource]!.texture : dummyTex,
+        useLayerIn ? outTexture : useSurf ? layerTargets[safeSource]!.texture : (picTex ?? dummyTex),
       );
       if (uSurface) g.uniform1i(uSurface, 0);
       if (uUseSurface) g.uniform1i(uUseSurface, useSurf ? 1 : 0);
       if (uSurfaceMix) {
         const mix = typeof mat.surfaceMix === 'number' ? mat.surfaceMix : 1;
-        g.uniform1f(uSurfaceMix, useSurf ? mix : 0);
+        g.uniform1f(uSurfaceMix, useSurf || picTex ? mix : 0);
       }
+      if (uUsePicture) g.uniform1i(uUsePicture, picTex ? 1 : 0);
+      if (uPictureTile) g.uniform1f(uPictureTile, picture?.tile ?? 1);
 
       // PROJECTIVE surface mode (Phase 7): when this OBJ has a surface source AND
       // material.surfaceMode === 'projective', project the source from a viewpoint
@@ -2546,6 +2556,7 @@ export const toyboxDef: VideoModuleDef = {
           gl.deleteBuffer(m.ibo);
         }
         meshes.clear();
+        pictures.dispose();
       },
     };
 
@@ -3328,6 +3339,12 @@ export const __COMBINE_FRAG_SRC_FOR_TEST = COMBINE_FRAG_SRC;
  *  can assert each program declares its inputs + branches on every op. */
 export const __EXQUISITE_FRAG_SRC_FOR_TEST = EXQUISITE_FRAG_SRC;
 export const __HISTORY_FRAG_SRC_FOR_TEST = HISTORY_FRAG_SRC;
+
+/** TEST-ONLY: the OBJ vertex + fragment GLSL, exposed so a unit test can assert
+ *  both carry the shared surface-look chunk and the model-space varying the
+ *  solid looks read. Not used by the engine. */
+export const __OBJ_VERT_SRC_FOR_TEST = OBJ_VERT_SRC;
+export const __OBJ_FRAG_SRC_FOR_TEST = OBJ_FRAG_SRC;
 
 // Input-source (image / video) pass: a fullscreen-quad passthrough that samples
 // a source texture into the layer FBO. When no source is bound it paints the

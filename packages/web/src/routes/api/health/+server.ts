@@ -1,28 +1,25 @@
-// Public health probe — never trips the Clerk handler (carve-out in
-// hooks.server.ts) so it works in every environment, including the prod
-// project that ships without Clerk env until launch.
+// Public health probe. It works in every environment and on every tier (the
+// beta gate carves it out in hooks.server.ts).
 //
-// Reports presence-only of Clerk env vars; never returns key values. Useful
-// for: smoke tests asserting the deploy is sane, ops verifying which Pages
-// project has which env scope set, and humans diagnosing auth-route 503s.
+// It reports presence only, never a value. It no longer has an `auth` field or
+// the two login-key flags: the login service was removed in v1.5.2 and nothing
+// in the repository read them.
 //
 // Also reports a NON-SECRET fingerprint of INVITE_SECRET (length + a short
-// SHA-256 prefix, NEVER the value). The deploy-time anon-handshake smoke
-// (scripts/anon-handshake-smoke.mjs) compares this against the relay's
-// behavior to catch the web↔relay secret-DRIFT that silently rejects every
-// anonymous invite guest. Fingerprinting is one-way, so exposing it leaks no
-// more than "two deploys share a secret or they don't".
+// SHA-256 prefix, NEVER the value). It was added so a deploy-time smoke could
+// catch web↔relay secret DRIFT; that smoke, the secret-sync script and the
+// relay itself were deleted on 2026-12-21, so today nothing compares it.
+// Fingerprinting is one-way, so exposing it leaks no more than "two deploys
+// share a secret or they don't".
 
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { env as privateEnv } from '$env/dynamic/private';
-import { env as publicEnv } from '$env/dynamic/public';
 import { probeHocuspocus, probeDatabase, skippedDatabaseProbe } from './probe';
 import { sql } from '$lib/server/db';
 
 /** SHA-256 prefix of a secret value, or null if unset. One-way; the value is
- *  never recoverable from this. Matches the fingerprint() in
- *  scripts/sync-secrets.sh + scripts/anon-handshake-smoke.mjs. */
+ *  never recoverable from this. */
 async function fingerprint(value: string | undefined): Promise<string | null> {
   if (!value) return null;
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
@@ -51,17 +48,21 @@ export const GET: RequestHandler = async ({ url }) => {
   // that wants the real read asks for it, on a cadence measured in tens of
   // minutes (scripts/live-smoke-alert.sh does exactly this).
   const deep = url.searchParams.get('deep') === '1';
-  const hasSecret = Boolean(privateEnv.CLERK_SECRET_KEY);
-  const hasPublishable = Boolean(publicEnv.PUBLIC_CLERK_PUBLISHABLE_KEY);
   const inviteSecretFingerprint = await fingerprint(privateEnv.INVITE_SECRET);
 
   // Build-time vars (baked by Vite; CF Pages dashboard env is runtime-only and
   // never reaches the bundle). VITE_SERVER_WS_URL points at this tier's relay;
   // VITE_APP_VERSION is the deployed web build version (see deploy.yml).
   const buildEnv = import.meta.env as Record<string, string | undefined>;
-  // Cross-tier signal: probe the relay /health so this single web endpoint
-  // reflects relay reachability too. Hard 1.5s cap; never throws.
-  const hocuspocus = await probeHocuspocus(buildEnv.VITE_SERVER_WS_URL);
+  // Cross-tier: probe the WebRTC rendezvous service's /health so this single
+  // web endpoint reflects whether people can FIND each other. Hard 1.5s cap;
+  // never throws. (The probe helper predates the service and keeps its name;
+  // it is a plain GET of <url>/health.)
+  const signal = await probeHocuspocus(buildEnv.VITE_SIGNAL_URL);
+  // The Hocuspocus relay was retired with login (owner direction 2026-12-18).
+  // The field stays so an old monitor reading it gets an explicit answer
+  // instead of a missing key; nothing is probed and it no longer drives status.
+  const hocuspocus = { ok: false, error: 'retired 2026-12-18; see deps.signal' };
 
   // REAL DB read probe (not presence-only): an information_schema lookup for the
   // `racks` table (the migration-001 marker). Replaces the old
@@ -94,7 +95,7 @@ export const GET: RequestHandler = async ({ url }) => {
     // deps.database too — see scripts/live-smoke-alert.sh).
     ok: true,
     // 'down' = a CONFIGURED DB is UNREACHABLE (a real outage); 'degraded' = the
-    // relay is down OR the DB has no `racks` table (unmigrated);
+    // rendezvous service is down OR the DB has no `racks` table (unmigrated);
     // 'healthy' = all green. A tier with NO DATABASE_URL (prod
     // before launch, a DB-less dev/e2e runner) is NOT 'down' — an absent DB
     // never drove status before, and reporting 'down' for it would false-alarm.
@@ -106,11 +107,10 @@ export const GET: RequestHandler = async ({ url }) => {
     status:
       deep && hasDb && !database.ok
         ? 'down'
-        : !hocuspocus.ok || (deep && database.ok === true && database.schema !== 'current')
+        : !signal.ok || (deep && database.ok === true && database.schema !== 'current')
           ? 'degraded'
           : 'healthy',
     version: buildEnv.VITE_APP_VERSION ?? 'unknown',
-    auth: hasSecret && hasPublishable ? 'configured' : 'missing',
     // REAL read result (was presence-only 'configured'): 'ok' = reachable +
     // schema current; 'degraded' = reachable but unmigrated (no `racks` table);
     // 'error' = unreachable; 'missing' = no DATABASE_URL. Full probe in
@@ -128,14 +128,12 @@ export const GET: RequestHandler = async ({ url }) => {
             ? 'ok'
             : 'degraded',
     env: {
-      CLERK_SECRET_KEY: hasSecret,
-      PUBLIC_CLERK_PUBLISHABLE_KEY: hasPublishable,
       INVITE_SECRET: Boolean(privateEnv.INVITE_SECRET),
     },
     // Non-secret fingerprint of INVITE_SECRET for drift detection (see header).
     inviteSecretFingerprint,
-    // Downstream-dependency reachability. `hocuspocus.ok` + `database.ok`/schema
-    // drive `status` above; the live-smoke alerts on `database` too.
-    deps: { hocuspocus, database },
+    // Downstream-dependency reachability. `signal.ok` + `database.ok`/schema
+    // drive `status` above.
+    deps: { signal, hocuspocus, database },
   });
 };

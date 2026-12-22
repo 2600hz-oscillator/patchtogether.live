@@ -269,6 +269,71 @@
         { "id": "spin",  "label": "SPIN",  "min": -2.0, "max": 2.0, "default": 0.4, "curve": "linear" },
         { "id": "drift", "label": "DRIFT", "min": 0.0, "max": 2.0,  "default": 0.6, "curve": "linear" }
       ]
+    },
+    {
+      "id": "frag-oil-paint",
+      "label": "FRAG OIL-PAINT",
+      "family": "FRAG",
+      "glsl": "/toybox/shaders/frag-oil-paint.frag.glsl",
+      "shadertoy": true,
+      "input": "scene",
+      "params": [
+        { "id": "size",   "label": "SIZE",   "min": 1.0, "max": 6.0, "default": 4.0, "curve": "discrete" },
+        { "id": "spread", "label": "SPREAD", "min": 1.0, "max": 3.0, "default": 1.5, "curve": "linear" },
+        { "id": "amount", "label": "AMOUNT", "min": 0.0, "max": 1.0, "default": 1.0, "curve": "linear" }
+      ]
+    },
+    {
+      "id": "frag-ink",
+      "label": "FRAG INK",
+      "family": "FRAG",
+      "glsl": "/toybox/shaders/frag-ink.frag.glsl",
+      "shadertoy": true,
+      "input": "scene",
+      "params": [
+        { "id": "strength", "label": "STRENGTH", "min": 0.0, "max": 1.0, "default": 0.6, "curve": "linear" },
+        { "id": "spread",   "label": "SPREAD",   "min": 0.5, "max": 4.0, "default": 1.5, "curve": "linear" },
+        { "id": "wash",     "label": "WASH",     "min": 0.0, "max": 1.0, "default": 0.3, "curve": "linear" }
+      ]
+    },
+    {
+      "id": "frag-old-film",
+      "label": "FRAG OLD-FILM",
+      "family": "FRAG",
+      "glsl": "/toybox/shaders/frag-old-film.frag.glsl",
+      "shadertoy": true,
+      "input": "scene",
+      "params": [
+        { "id": "sepia",     "label": "SEPIA",     "min": 0.0, "max": 1.0, "default": 0.7, "curve": "linear" },
+        { "id": "grain",     "label": "GRAIN",     "min": 0.0, "max": 1.0, "default": 0.3, "curve": "linear" },
+        { "id": "scratches", "label": "SCRATCHES", "min": 0.0, "max": 1.0, "default": 0.4, "curve": "linear" }
+      ]
+    },
+    {
+      "id": "frag-reflection",
+      "label": "FRAG REFLECTION",
+      "family": "FRAG",
+      "glsl": "/toybox/shaders/frag-reflection.frag.glsl",
+      "shadertoy": true,
+      "input": "scene",
+      "params": [
+        { "id": "horizon", "label": "HORIZON", "min": 0.3, "max": 0.8, "default": 0.5, "curve": "linear" },
+        { "id": "waves",   "label": "WAVES",   "min": 0.0, "max": 40.0, "default": 20.0, "curve": "linear" },
+        { "id": "speed",   "label": "SPEED",   "min": 0.0, "max": 3.0, "default": 1.0, "curve": "linear" }
+      ]
+    },
+    {
+      "id": "frag-led-wall",
+      "label": "FRAG LED-WALL",
+      "family": "FRAG",
+      "glsl": "/toybox/shaders/frag-led-wall.frag.glsl",
+      "shadertoy": true,
+      "input": "scene",
+      "params": [
+        { "id": "cells", "label": "CELLS", "min": 4.0, "max": 32.0, "default": 10.0, "curve": "linear" },
+        { "id": "fill",  "label": "FILL",  "min": 0.3, "max": 1.0, "default": 0.75, "curve": "linear" },
+        { "id": "bloom", "label": "BLOOM", "min": 0.0, "max": 1.0, "default": 0.4, "curve": "linear" }
+      ]
     }
   ],
   "gen": [
@@ -601,6 +666,129 @@
         { "id": "speed",  "label": "SPEED",  "min": 0.0, "max": 3.0, "default": 0.7, "curve": "linear" },
         { "id": "bright", "label": "BRIGHT", "min": 0.0, "max": 1.5, "default": 0.6, "curve": "linear" }
       ]
+    },
+    {
+      "id": "star-nest",
+      "label": "STAR NEST",
+      "family": "GEN",
+      "glsl": "/toybox/shaders/star-nest.frag.glsl",
+      "shadertoy": true,
+      "input": "none",
+      "params": [
+        { "id": "speed",  "label": "SPEED",  "min": 0.0, "max": 4.0, "default": 1.0, "curve": "linear" },
+        { "id": "fold",   "label": "FOLD",   "min": 0.48, "max": 0.58, "default": 0.53, "curve": "linear" },
+        { "id": "bright", "label": "BRIGHT", "min": 0.6, "max": 2.5, "default": 1.0, "curve": "linear" }
+      ]
+    },
+    {
+      "id": "golden-apollian",
+      "label": "GOLDEN APOLLIAN",
+      "family": "GEN",
+      "glsl": "/toybox/shaders/golden-apollian.frag.glsl",
+      "shadertoy": true,
+      "input": "none",
+      "params": [
+        { "id": "speed", "label": "SPEED", "min": 0.0, "max": 3.0, "default": 1.0, "curve": "linear" },
+        { "id": "warp",  "label": "WARP",  "min": 1.2, "max": 3.0, "default": 2.0, "curve": "linear" }
+      ]
+    },
+    {
+      "id": "alien-planet",
+      "label": "ALIEN PLANET",
+      "family": "GEN",
+      "glsl": "/toybox/shaders/alien-planet.frag.glsl",
+      "shadertoy": true,
+      "input": "none",
+      "params": [
+        { "id": "speed", "label": "SPEED", "min": 0.0, "max": 3.0, "default": 1.0, "curve": "linear" }
+      ]
+    },
+    {
+      "id": "topologica",
+      "label": "TOPOLOGICA",
+      "family": "GEN",
+      "glsl": "/toybox/shaders/topologica.frag.glsl",
+      "shadertoy": true,
+      "input": "none",
+      "params": [
+        { "id": "speed", "label": "SPEED", "min": 0.0, "max": 4.0, "default": 1.0, "curve": "linear" },
+        { "id": "glow",  "label": "GLOW",  "min": 0.2, "max": 2.0, "default": 0.8, "curve": "linear" }
+      ]
+    },
+    {
+      "id": "hex-plasma",
+      "label": "HEX PLASMA",
+      "family": "GEN",
+      "glsl": "/toybox/shaders/hex-plasma.frag.glsl",
+      "shadertoy": true,
+      "input": "none",
+      "params": [
+        { "id": "speed", "label": "SPEED", "min": 0.0, "max": 3.0, "default": 1.0, "curve": "linear" },
+        { "id": "zoom",  "label": "ZOOM",  "min": 0.5, "max": 2.0, "default": 1.0, "curve": "linear" }
+      ]
+    },
+    {
+      "id": "neon-mandala",
+      "label": "NEON MANDALA",
+      "family": "GEN",
+      "glsl": "/toybox/shaders/neon-mandala.frag.glsl",
+      "shadertoy": true,
+      "input": "none",
+      "params": [
+        { "id": "speed",  "label": "SPEED",  "min": 0.0, "max": 2.0, "default": 0.6, "curve": "linear" },
+        { "id": "petals", "label": "PETALS", "min": 5.0, "max": 16.0, "default": 10.0, "curve": "discrete" }
+      ]
+    },
+    {
+      "id": "stripe-torus",
+      "label": "STRIPE TORUS",
+      "family": "GEN",
+      "glsl": "/toybox/shaders/stripe-torus.frag.glsl",
+      "shadertoy": true,
+      "input": "none",
+      "params": [
+        { "id": "speed",   "label": "SPEED",   "min": 0.0, "max": 4.0, "default": 1.0, "curve": "linear" },
+        { "id": "stripes", "label": "STRIPES", "min": 3.0, "max": 18.0, "default": 9.0, "curve": "discrete" }
+      ]
+    },
+    {
+      "id": "aurora",
+      "label": "AURORA",
+      "family": "GEN",
+      "glsl": "/toybox/shaders/aurora.frag.glsl",
+      "shadertoy": true,
+      "input": "none",
+      "params": [
+        { "id": "bright", "label": "BRIGHT", "min": 0.6, "max": 3.0, "default": 1.6, "curve": "linear" },
+        { "id": "wave",   "label": "WAVE",   "min": 0.0, "max": 0.3, "default": 0.16, "curve": "linear" },
+        { "id": "flow",   "label": "FLOW",   "min": 0.0, "max": 1.0, "default": 0.2, "curve": "linear" }
+      ]
+    },
+    {
+      "id": "lightning-storm",
+      "label": "LIGHTNING STORM",
+      "family": "GEN",
+      "glsl": "/toybox/shaders/lightning-storm.frag.glsl",
+      "shadertoy": true,
+      "input": "none",
+      "params": [
+        { "id": "strikes", "label": "STRIKES", "min": 0.0, "max": 2.0, "default": 0.5, "curve": "linear" },
+        { "id": "bright",  "label": "BRIGHT",  "min": 0.0, "max": 2.0, "default": 1.0, "curve": "linear" },
+        { "id": "drift",   "label": "DRIFT",   "min": 0.0, "max": 0.5, "default": 0.05, "curve": "linear" }
+      ]
+    },
+    {
+      "id": "energy-orb",
+      "label": "ENERGY ORB",
+      "family": "GEN",
+      "glsl": "/toybox/shaders/energy-orb.frag.glsl",
+      "shadertoy": true,
+      "input": "none",
+      "params": [
+        { "id": "swirl", "label": "SWIRL", "min": -2.0, "max": 2.0, "default": 0.35, "curve": "linear" },
+        { "id": "veins", "label": "VEINS", "min": 0.0, "max": 2.0, "default": 1.0, "curve": "linear" },
+        { "id": "size",  "label": "SIZE",  "min": 0.15, "max": 0.6, "default": 0.3, "curve": "linear" }
+      ]
     }
   ],
   "models": [
@@ -625,7 +813,11 @@
     { "id": "armabee-evolved", "label": "ARMABEE EVO", "obj": "/toybox/models/armabee-evolved.obj", "matcap": 2, "license": "CC0-1.0" },
     { "id": "chick",           "label": "CHICK",       "obj": "/toybox/models/chick.obj",           "matcap": 1, "license": "CC0-1.0" },
     { "id": "chicken",         "label": "CHICKEN",     "obj": "/toybox/models/chicken.obj",         "matcap": 0, "license": "CC0-1.0" },
-    { "id": "bat",             "label": "BAT",         "obj": "/toybox/models/bat.obj",             "matcap": 2, "license": "CC0-1.0" }
+    { "id": "bat",             "label": "BAT",         "obj": "/toybox/models/bat.obj",             "matcap": 2, "license": "CC0-1.0" },
+    { "id": "cat",             "label": "CAT",         "obj": "/toybox/models/cat.obj",             "matcap": 1, "license": "MIT" },
+    { "id": "music-note",      "label": "MUSIC NOTE",  "obj": "/toybox/models/music-note.obj",      "matcap": 2, "license": "MIT" },
+    { "id": "treble-clef",     "label": "TREBLE CLEF", "obj": "/toybox/models/treble-clef.obj",     "matcap": 0, "license": "MIT" },
+    { "id": "inshallah",       "label": "INSHALLAH",   "obj": "/toybox/models/inshallah.obj",       "matcap": 1, "license": "OFL-1.1" }
   ],
   "presets": [
     {
@@ -1015,12 +1207,12 @@
     {
       "id": "cat-feedback",
       "label": "CAT FEEDBACK (drop your media)",
-      "note": "CAT-FEEDBACK demo wiring (#39/#44 spirit): an OBJ layer (layer 0, Spot the cow as the bundled CC0 stand-in mesh — drop a CC0 cat OBJ in if you have one) whose SURFACE is layer 1's VIDEO mapped onto the mesh (material.surfaceSource = 1) — DROP YOUR CAT VIDEO onto layer 1 (kind 'video', file source, contentId/videoMeta unset → user-supplied; nothing unverified is bundled). Layer 2 is a BACKGROUND image — DROP YOUR CAT PHOTO/BACKGROUND there (kind 'image', imageBytes null → user-supplied). The chain routes the surface-mapped cat OBJ through TWO FEEDBACK combine nodes in different modes (fb1 TUNNEL droste-zoom trails, fb2 ADDITIVE glow trails), lumakeyed over the background. cv1 → fb1 ZOOM, cv2 → fb2 DECAY, cv3 spins the cow. The DELIVERABLE is the wiring; media is user-supplied so no unverified-license asset ships.",
+      "note": "CAT-FEEDBACK demo wiring (#39/#44 spirit): an OBJ layer (layer 0, the bundled CAT model) whose SURFACE is layer 1's VIDEO mapped onto the mesh (material.surfaceSource = 1) — DROP YOUR CAT VIDEO onto layer 1 (kind 'video', file source, contentId/videoMeta unset → user-supplied; nothing unverified is bundled). Layer 2 is a BACKGROUND image — DROP YOUR CAT PHOTO/BACKGROUND there (kind 'image', imageBytes null → user-supplied). The chain routes the surface-mapped cat OBJ through TWO FEEDBACK combine nodes in different modes (fb1 TUNNEL droste-zoom trails, fb2 ADDITIVE glow trails), lumakeyed over the background. cv1 → fb1 ZOOM, cv2 → fb2 DECAY, cv3 spins the cat. The DELIVERABLE is the wiring; media is user-supplied so no unverified-license asset ships.",
       "layers": [
         {
           "kind": "obj", "contentId": null, "params": {},
           "material": {
-            "modelId": "spot", "rotX": 0.3, "rotY": 0.6, "rotZ": 0.0,
+            "modelId": "cat",  "rotX": 0.3, "rotY": 0.6, "rotZ": 0.0,
             "scale": 1.0, "spin": 0.4, "matcap": 0, "tintR": 1.0, "tintG": 1.0, "tintB": 1.0,
             "surfaceSource": 1, "surfaceMix": 1.0
           }
@@ -1482,6 +1674,337 @@
       "cvRoutes": {
         "cv1": { "target": "layer", "layer": 1, "param": "material:flapAmount" },
         "cv2": { "target": "layer", "layer": 1, "param": "material:rotY" }
+      }
+    },
+    {
+      "id": "painted-sea",
+      "label": "PAINTED SEA",
+      "note": "The SEASCAPE ocean (layer 0) painted over by the OIL-PAINT FRAG (layer 1), so the waves turn into thick brush strokes. cv1 → paint AMOUNT, cv2 → sea SPEED, cv3 → paint SPREAD.",
+      "layers": [
+        { "kind": "gen",  "contentId": "seascape",       "params": { "speed": 0.6, "choppy": 0.6, "height": 0.5 } },
+        { "kind": "frag", "contentId": "frag-oil-paint", "params": { "size": 4.0, "spread": 1.5, "amount": 1.0 } },
+        { "kind": "off",  "contentId": null, "params": {} },
+        { "kind": "off",  "contentId": null, "params": {} }
+      ],
+      "combine": {
+        "nodes": [
+          { "id": "src0", "kind": "source", "layer": 0, "x": 14, "y": 14 },
+          { "id": "src1", "kind": "source", "layer": 1, "x": 14, "y": 66 },
+          { "id": "src2", "kind": "source", "layer": 2, "x": 14, "y": 118 },
+          { "id": "src3", "kind": "source", "layer": 3, "x": 14, "y": 170 },
+          { "id": "pass", "kind": "fade", "x": 120, "y": 40, "params": { "amount": 0 } },
+          { "id": "out", "kind": "output", "x": 286, "y": 40 }
+        ],
+        "edges": [
+          { "id": "e0", "from": "src1", "to": "pass", "toPort": "in0" },
+          { "id": "e1", "from": "pass", "to": "out", "toPort": "in0" }
+        ]
+      },
+      "cvRoutes": {
+        "cv1": { "target": "layer", "layer": 1, "param": "amount" },
+        "cv2": { "target": "layer", "layer": 0, "param": "speed" },
+        "cv3": { "target": "layer", "layer": 1, "param": "spread" }
+      }
+    },
+    {
+      "id": "golden-lake",
+      "label": "GOLDEN LAKE",
+      "note": "The GOLDEN APOLLIAN fractal (layer 0) mirrored into rippling water by the REFLECTION FRAG (layer 1). cv1 → ripple WAVES, cv2 → fractal SPEED, cv3 → water line HORIZON.",
+      "layers": [
+        { "kind": "gen",  "contentId": "golden-apollian", "params": { "speed": 0.6, "warp": 2.0 } },
+        { "kind": "frag", "contentId": "frag-reflection", "params": { "horizon": 0.55, "waves": 16.0, "speed": 1.0 } },
+        { "kind": "off",  "contentId": null, "params": {} },
+        { "kind": "off",  "contentId": null, "params": {} }
+      ],
+      "combine": {
+        "nodes": [
+          { "id": "src0", "kind": "source", "layer": 0, "x": 14, "y": 14 },
+          { "id": "src1", "kind": "source", "layer": 1, "x": 14, "y": 66 },
+          { "id": "src2", "kind": "source", "layer": 2, "x": 14, "y": 118 },
+          { "id": "src3", "kind": "source", "layer": 3, "x": 14, "y": 170 },
+          { "id": "pass", "kind": "fade", "x": 120, "y": 40, "params": { "amount": 0 } },
+          { "id": "out", "kind": "output", "x": 286, "y": 40 }
+        ],
+        "edges": [
+          { "id": "e0", "from": "src1", "to": "pass", "toPort": "in0" },
+          { "id": "e1", "from": "pass", "to": "out", "toPort": "in0" }
+        ]
+      },
+      "cvRoutes": {
+        "cv1": { "target": "layer", "layer": 1, "param": "waves" },
+        "cv2": { "target": "layer", "layer": 0, "param": "speed" },
+        "cv3": { "target": "layer", "layer": 1, "param": "horizon" }
+      }
+    },
+    {
+      "id": "lost-planet-reel",
+      "label": "LOST PLANET REEL",
+      "note": "A slow flight over the ALIEN PLANET (layer 0), shown as a scratched sepia newsreel by the OLD-FILM FRAG (layer 1). cv1 → film SCRATCHES, cv2 → flight SPEED, cv3 → SEPIA.",
+      "layers": [
+        { "kind": "gen",  "contentId": "alien-planet",  "params": { "speed": 0.8 } },
+        { "kind": "frag", "contentId": "frag-old-film", "params": { "sepia": 0.8, "grain": 0.35, "scratches": 0.5 } },
+        { "kind": "off",  "contentId": null, "params": {} },
+        { "kind": "off",  "contentId": null, "params": {} }
+      ],
+      "combine": {
+        "nodes": [
+          { "id": "src0", "kind": "source", "layer": 0, "x": 14, "y": 14 },
+          { "id": "src1", "kind": "source", "layer": 1, "x": 14, "y": 66 },
+          { "id": "src2", "kind": "source", "layer": 2, "x": 14, "y": 118 },
+          { "id": "src3", "kind": "source", "layer": 3, "x": 14, "y": 170 },
+          { "id": "pass", "kind": "fade", "x": 120, "y": 40, "params": { "amount": 0 } },
+          { "id": "out", "kind": "output", "x": 286, "y": 40 }
+        ],
+        "edges": [
+          { "id": "e0", "from": "src1", "to": "pass", "toPort": "in0" },
+          { "id": "e1", "from": "pass", "to": "out", "toPort": "in0" }
+        ]
+      },
+      "cvRoutes": {
+        "cv1": { "target": "layer", "layer": 1, "param": "scratches" },
+        "cv2": { "target": "layer", "layer": 0, "param": "speed" },
+        "cv3": { "target": "layer", "layer": 1, "param": "sepia" }
+      }
+    },
+    {
+      "id": "electric-knot",
+      "label": "ELECTRIC KNOT",
+      "note": "A TORUS KNOT (layer 0) wrapped in the TOPOLOGICA lightning (layer 1, used only as the knot's surface), luma-keyed over the STAR NEST galaxy (layer 2). cv3 spins the knot, cv1 → star SPEED, cv5 → knot SCALE.",
+      "layers": [
+        {
+          "kind": "obj", "contentId": null, "params": {},
+          "material": {
+            "modelId": "torus-knot",
+            "rotX": 0.3, "rotY": 0.5, "rotZ": 0.2,
+            "scale": 1.0, "spin": 0.5, "matcap": 0,
+            "tintR": 1.0, "tintG": 1.0, "tintB": 1.0,
+            "surfaceSource": 1, "surfaceMix": 1.0
+          }
+        },
+        { "kind": "gen",  "contentId": "topologica", "params": { "speed": 1.0, "glow": 1.0 } },
+        { "kind": "gen",  "contentId": "star-nest",  "params": { "speed": 0.8, "fold": 0.53, "bright": 1.2 } },
+        { "kind": "off",  "contentId": null, "params": {} }
+      ],
+      "combine": {
+        "nodes": [
+          { "id": "src0", "kind": "source", "layer": 0, "x": 14, "y": 14 },
+          { "id": "src1", "kind": "source", "layer": 1, "x": 14, "y": 66 },
+          { "id": "src2", "kind": "source", "layer": 2, "x": 14, "y": 118 },
+          { "id": "src3", "kind": "source", "layer": 3, "x": 14, "y": 170 },
+          { "id": "lk1", "kind": "lumakey", "x": 120, "y": 40, "params": { "amount": 0.05, "soft": 0.1, "invert": 0 } },
+          { "id": "out", "kind": "output", "x": 286, "y": 40 }
+        ],
+        "edges": [
+          { "id": "e0", "from": "src2", "to": "lk1", "toPort": "in0" },
+          { "id": "e1", "from": "src0", "to": "lk1", "toPort": "in1" },
+          { "id": "e2", "from": "lk1", "to": "out", "toPort": "in0" }
+        ]
+      },
+      "cvRoutes": {
+        "cv3": { "target": "layer", "layer": 0, "param": "material:spin" },
+        "cv1": { "target": "layer", "layer": 2, "param": "speed" },
+        "cv5": { "target": "layer", "layer": 0, "param": "material:scale" }
+      }
+    },
+    {
+      "id": "spinning-clef",
+      "label": "SPINNING CLEF",
+      "note": "A chrome TREBLE CLEF (layer 1, this project's own model) spinning over the INTERFERENCE waves GEN (layer 0: rings spreading from a few moving points, like sound), luma-keyed. cv1 → wave FREQ, cv2 → wave HUE, cv3 → clef SPIN.",
+      "layers": [
+        { "kind": "gen", "contentId": "interference", "params": { "sources": 3.0, "freq": 18.0, "hue": 0.55 } },
+        {
+          "kind": "obj", "contentId": null, "params": {},
+          "material": {
+            "modelId": "treble-clef", "rotX": 0.12, "rotY": 0.0, "rotZ": 0.0,
+            "scale": 1.0, "spin": 0.7, "matcap": 0, "tintR": 1.0, "tintG": 1.0, "tintB": 1.0
+          }
+        },
+        { "kind": "off", "contentId": null, "params": {} },
+        { "kind": "off", "contentId": null, "params": {} }
+      ],
+      "combine": {
+        "nodes": [
+          { "id": "src0", "kind": "source", "layer": 0, "x": 14, "y": 14 },
+          { "id": "src1", "kind": "source", "layer": 1, "x": 14, "y": 66 },
+          { "id": "src2", "kind": "source", "layer": 2, "x": 14, "y": 118 },
+          { "id": "src3", "kind": "source", "layer": 3, "x": 14, "y": 170 },
+          { "id": "lk1", "kind": "lumakey", "x": 120, "y": 40, "params": { "amount": 0.05, "soft": 0.1, "invert": 0 } },
+          { "id": "out", "kind": "output", "x": 286, "y": 40 }
+        ],
+        "edges": [
+          { "id": "e0", "from": "src0", "to": "lk1", "toPort": "in0" },
+          { "id": "e1", "from": "src1", "to": "lk1", "toPort": "in1" },
+          { "id": "e2", "from": "lk1", "to": "out", "toPort": "in0" }
+        ]
+      },
+      "cvRoutes": {
+        "cv1": { "target": "layer", "layer": 0, "param": "freq" },
+        "cv2": { "target": "layer", "layer": 0, "param": "hue" },
+        "cv3": { "target": "layer", "layer": 1, "param": "material:spin" }
+      }
+    },
+    {
+      "id": "inshallah-sky",
+      "label": "INSHALLAH",
+      "note": "The Arabic words in sha Allah (إن شاء الله, this project's INSHALLAH model, letter shapes from the Amiri font) in gold over a drifting daytime sky (FLIGHTY SKY GEN, layer 0), luma-keyed. It holds still at a slight turn so the words stay readable; cv2 turns it, cv3 sets it spinning.",
+      "layers": [
+        { "kind": "gen", "contentId": "flighty-sky", "params": { "speed": 0.3, "cover": 0.35, "sun": 0.8 } },
+        {
+          "kind": "obj", "contentId": null, "params": {},
+          "material": {
+            "modelId": "inshallah", "rotX": 0.12, "rotY": -0.25, "rotZ": 0.0,
+            "scale": 1.6, "spin": 0.0, "matcap": 0, "tintR": 1.0, "tintG": 0.82, "tintB": 0.45
+          }
+        },
+        { "kind": "off", "contentId": null, "params": {} },
+        { "kind": "off", "contentId": null, "params": {} }
+      ],
+      "combine": {
+        "nodes": [
+          { "id": "src0", "kind": "source", "layer": 0, "x": 14, "y": 14 },
+          { "id": "src1", "kind": "source", "layer": 1, "x": 14, "y": 66 },
+          { "id": "src2", "kind": "source", "layer": 2, "x": 14, "y": 118 },
+          { "id": "src3", "kind": "source", "layer": 3, "x": 14, "y": 170 },
+          { "id": "lk1", "kind": "lumakey", "x": 120, "y": 40, "params": { "amount": 0.05, "soft": 0.1, "invert": 0 } },
+          { "id": "out", "kind": "output", "x": 286, "y": 40 }
+        ],
+        "edges": [
+          { "id": "e0", "from": "src0", "to": "lk1", "toPort": "in0" },
+          { "id": "e1", "from": "src1", "to": "lk1", "toPort": "in1" },
+          { "id": "e2", "from": "lk1", "to": "out", "toPort": "in0" }
+        ]
+      },
+      "cvRoutes": {
+        "cv2": { "target": "layer", "layer": 1, "param": "material:rotY" },
+        "cv3": { "target": "layer", "layer": 1, "param": "material:spin" }
+      }
+    },
+    {
+      "id": "glass-and-gold",
+      "label": "GLASS AND GOLD",
+      "note": "COMPLETE OBJ scene showing two of the added surface looks: a GOLD torus knot (OBJ, layer 0) turning inside a big GLASS sphere (OBJ, layer 1), over the STAR FIELD (GEN, layer 2). Two luma keys: the glass ball over the stars, then the gold knot over that, so the knot reads as sitting inside the ball. OUTPUT = lk2. cv3 spins the knot, cv1 → glass ball SCALE, cv5 → star SPEED.",
+      "layers": [
+        {
+          "kind": "obj", "contentId": null, "params": {},
+          "material": {
+            "modelId": "torus-knot",
+            "rotX": 0.4, "rotY": 0.3, "rotZ": 0.2,
+            "scale": 0.62, "spin": 0.5, "matcap": 3,
+            "tintR": 1.0, "tintG": 1.0, "tintB": 1.0
+          }
+        },
+        {
+          "kind": "obj", "contentId": null, "params": {},
+          "material": {
+            "modelId": "sphere",
+            "rotX": 0.0, "rotY": 0.0, "rotZ": 0.0,
+            "scale": 1.35, "spin": 0.1, "matcap": 8,
+            "tintR": 1.0, "tintG": 1.0, "tintB": 1.0
+          }
+        },
+        { "kind": "gen", "contentId": "star-field", "params": { "density": 10, "speed": 0.4, "warp": 0.3 } },
+        { "kind": "off", "contentId": null, "params": {} }
+      ],
+      "combine": {
+        "nodes": [
+          { "id": "src0", "kind": "source", "layer": 0, "x": 14, "y": 14 },
+          { "id": "src1", "kind": "source", "layer": 1, "x": 14, "y": 66 },
+          { "id": "src2", "kind": "source", "layer": 2, "x": 14, "y": 118 },
+          { "id": "src3", "kind": "source", "layer": 3, "x": 14, "y": 170 },
+          { "id": "lk1", "kind": "lumakey", "x": 120, "y": 92, "params": { "amount": 0.05, "soft": 0.1, "invert": 0 } },
+          { "id": "lk2", "kind": "lumakey", "x": 200, "y": 40, "params": { "amount": 0.05, "soft": 0.1, "invert": 0 } },
+          { "id": "out", "kind": "output", "x": 286, "y": 40 }
+        ],
+        "edges": [
+          { "id": "e0", "from": "src2", "to": "lk1", "toPort": "in0" },
+          { "id": "e1", "from": "src1", "to": "lk1", "toPort": "in1" },
+          { "id": "e2", "from": "lk1", "to": "lk2", "toPort": "in0" },
+          { "id": "e3", "from": "src0", "to": "lk2", "toPort": "in1" },
+          { "id": "e4", "from": "lk2", "to": "out", "toPort": "in0" }
+        ]
+      },
+      "cvRoutes": {
+        "cv3": { "target": "layer", "layer": 0, "param": "material:spin" },
+        "cv1": { "target": "layer", "layer": 1, "param": "material:scale" },
+        "cv5": { "target": "layer", "layer": 2, "param": "speed" }
+      }
+    },
+    {
+      "id": "wooden-cow",
+      "label": "WOODEN COW",
+      "note": "COMPLETE OBJ scene showing the WOOD surface look: SPOT THE COW (OBJ, layer 1) carved from wood — the growth rings are a solid texture in the model's own space, so they turn with the cow instead of sliding over it — drifting over the FLIGHTY SKY daytime clouds (GEN, layer 0), luma-keyed. OUTPUT = the lumakey composite. cv3 spins the cow, cv2 → cloud COVER, cv4 → cow TINT R.",
+      "layers": [
+        { "kind": "gen", "contentId": "flighty-sky", "params": { "speed": 0.3, "cover": 0.45, "sun": 0.6 } },
+        {
+          "kind": "obj", "contentId": null, "params": {},
+          "material": {
+            "modelId": "spot",
+            "rotX": 0.25, "rotY": 0.8, "rotZ": 0.0,
+            "scale": 1.0, "spin": 0.35, "matcap": 9,
+            "tintR": 1.0, "tintG": 1.0, "tintB": 1.0
+          }
+        },
+        { "kind": "off", "contentId": null, "params": {} },
+        { "kind": "off", "contentId": null, "params": {} }
+      ],
+      "combine": {
+        "nodes": [
+          { "id": "src0", "kind": "source", "layer": 0, "x": 14, "y": 14 },
+          { "id": "src1", "kind": "source", "layer": 1, "x": 14, "y": 66 },
+          { "id": "src2", "kind": "source", "layer": 2, "x": 14, "y": 118 },
+          { "id": "src3", "kind": "source", "layer": 3, "x": 14, "y": 170 },
+          { "id": "lk1", "kind": "lumakey", "x": 120, "y": 40, "params": { "amount": 0.05, "soft": 0.1, "invert": 0 } },
+          { "id": "out", "kind": "output", "x": 286, "y": 40 }
+        ],
+        "edges": [
+          { "id": "e0", "from": "src0", "to": "lk1", "toPort": "in0" },
+          { "id": "e1", "from": "src1", "to": "lk1", "toPort": "in1" },
+          { "id": "e2", "from": "lk1", "to": "out", "toPort": "in0" }
+        ]
+      },
+      "cvRoutes": {
+        "cv3": { "target": "layer", "layer": 1, "param": "material:spin" },
+        "cv2": { "target": "layer", "layer": 0, "param": "cover" },
+        "cv4": { "target": "layer", "layer": 1, "param": "material:tintR" }
+      }
+    },
+    {
+      "id": "blueprint-teapot",
+      "label": "BLUEPRINT TEAPOT",
+      "note": "COMPLETE OBJ scene showing the BLUEPRINT surface look: the UTAH TEAPOT (OBJ, layer 0) drawn as a blue technical drawing — a grid laid on the model in its own space plus a pale outline — turning over warm orange NOISE FBM clouds (GEN, layer 1), luma-keyed, so the blue drawing stands out. OUTPUT = the lumakey composite. cv3 spins the teapot, cv1 → cloud WARP, cv5 → teapot SCALE.",
+      "layers": [
+        {
+          "kind": "obj", "contentId": null, "params": {},
+          "material": {
+            "modelId": "teapot",
+            "rotX": 0.25, "rotY": 1.4, "rotZ": 0.0,
+            "scale": 1.5, "spin": 0.4, "matcap": 11,
+            "tintR": 1.0, "tintG": 1.0, "tintB": 1.0
+          }
+        },
+        { "kind": "gen", "contentId": "noise-fbm", "params": { "scale": 2, "speed": 0.3, "warp": 0.6 } },
+        { "kind": "off", "contentId": null, "params": {} },
+        { "kind": "off", "contentId": null, "params": {} }
+      ],
+      "combine": {
+        "nodes": [
+          { "id": "src0", "kind": "source", "layer": 0, "x": 14, "y": 14 },
+          { "id": "src1", "kind": "source", "layer": 1, "x": 14, "y": 66 },
+          { "id": "src2", "kind": "source", "layer": 2, "x": 14, "y": 118 },
+          { "id": "src3", "kind": "source", "layer": 3, "x": 14, "y": 170 },
+          { "id": "lk1", "kind": "lumakey", "x": 120, "y": 40, "params": { "amount": 0.05, "soft": 0.1, "invert": 0 } },
+          { "id": "out", "kind": "output", "x": 286, "y": 40 }
+        ],
+        "edges": [
+          { "id": "e0", "from": "src1", "to": "lk1", "toPort": "in0" },
+          { "id": "e1", "from": "src0", "to": "lk1", "toPort": "in1" },
+          { "id": "e2", "from": "lk1", "to": "out", "toPort": "in0" }
+        ]
+      },
+      "cvRoutes": {
+        "cv3": { "target": "layer", "layer": 0, "param": "material:spin" },
+        "cv1": { "target": "layer", "layer": 1, "param": "warp" },
+        "cv5": { "target": "layer", "layer": 0, "param": "material:scale" }
       }
     }
   ]

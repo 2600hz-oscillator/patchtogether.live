@@ -1,5 +1,12 @@
 # Integration: Fly.io (Hocuspocus relay)
 
+> **Retired 2026-12-18 (ADR-021).** Shared racks now go browser to browser over
+> WebRTC, introduced by the rendezvous Worker in `packages/signal`. The Fly apps
+> are shut down, no workflow deploys them, and the `clerk:` sign-in tokens this
+> page mentions went away with login in v1.5.2. The code in `packages/server`, its
+> Dockerfile and the `fly.*.toml` files were deleted from the repo on 2026-12-21,
+> so the paths below no longer resolve. The rest of this page is history.
+
 **What it is:** Fly.io hosts the real-time collaboration relay — a stateful
 **Hocuspocus** WebSocket server that synchronizes Yjs CRDT documents (rackspaces)
 across users. **Dashboard:** <https://fly.io/dashboard>.

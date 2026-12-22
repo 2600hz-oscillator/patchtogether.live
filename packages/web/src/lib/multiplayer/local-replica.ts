@@ -9,13 +9,14 @@
 //
 //   - LOAD: bindRackspace() hands us the fresh per-rack Y.Doc; we seed it
 //     from IndexedDB immediately (milliseconds, no network), then the
-//     HocuspocusProvider attaches and the standard y-sync state-vector
+//     CollabProvider attaches and the standard y-sync state-vector
 //     handshake reconciles BOTH directions — local-ahead (offline edits
 //     from a previous session replay to the relay; see the R2 PR's
 //     reconnect-replay proof) and server-ahead (stale replica catches up).
 //     No custom merge code: CRDT convergence IS the reconciliation.
 //   - LIVE: y-indexeddb persists every subsequent update (local + remote
-//     origin alike) and self-compacts past PREFERRED_TRIM_SIZE.
+//     origin alike) and self-compacts past PREFERRED_TRIM_SIZE, except when
+//     writes never pause for a second (see COMPACT_MAX_WAIT_MS).
 //
 // Design notes / edge cases handled here:
 //
@@ -54,7 +55,7 @@
 //   (never rebuild-and-reassign Y containers — the #566 lesson), and
 //   y-indexeddb auto-destroys with the doc via doc.on('destroy').
 
-import { IndexeddbPersistence } from 'y-indexeddb';
+import { IndexeddbPersistence, PREFERRED_TRIM_SIZE, storeState } from 'y-indexeddb';
 import * as Y from 'yjs';
 
 /** Versioned DB-name prefix: bump to orphan every existing replica if the
@@ -121,6 +122,28 @@ const VALIDATE_TIMEOUT_MS = 5_000;
  */
 const SEED_TIMEOUT_MS = 15_000;
 
+/**
+ * Longest the replica waits to compact once it holds more than
+ * PREFERRED_TRIM_SIZE rows.
+ *
+ * y-indexeddb writes one row per update and folds the rows into one snapshot
+ * only after a 1 s pause: every update past PREFERRED_TRIM_SIZE restarts that
+ * 1 s timer. A rack that writes more often than once a second for as long as it
+ * is open (a clocked FOURPLEXER or 4PLEXVID writes about 8 times a second) never
+ * pauses, so it never compacts. The rows pile up (about 115,000 after four
+ * hours at 8 writes a second) and the next page load decodes every one of them
+ * twice, once in the pre-flight check below and once in y-indexeddb's own load.
+ *
+ * So the first update past PREFERRED_TRIM_SIZE also starts this timer, and the
+ * timer is NOT restarted by later updates. When it fires and the replica is
+ * still over the trim size, we run y-indexeddb's own compaction (`storeState`,
+ * the same function its debounce calls). That caps the replica at about
+ * PREFERRED_TRIM_SIZE + 10 s of writes. Compacting is one snapshot write plus
+ * one range delete, so doing it every few tens of seconds under steady writes
+ * costs little.
+ */
+export const COMPACT_MAX_WAIT_MS = 10_000;
+
 interface AttachOptions {
   /** Test seam: shrink the pre-flight timeout. */
   validateTimeoutMs?: number;
@@ -152,6 +175,7 @@ export function attachLocalReplica(
 
   const dbName = replicaDbName(rackspaceId);
   let persistence: IndexeddbPersistence | null = null;
+  let stopCompaction: (() => void) | null = null;
   let destroyed = false;
 
   const whenSeeded: Promise<ReplicaSeedResult> = (async () => {
@@ -192,6 +216,7 @@ export function attachLocalReplica(
 
     // 2. Attach y-indexeddb for the seed + ongoing persistence.
     persistence = new IndexeddbPersistence(dbName, ydoc);
+    stopCompaction = compactOnMaxWait(persistence, ydoc, COMPACT_MAX_WAIT_MS);
     try {
       await withTimeout(persistence.whenSynced, options.seedTimeoutMs ?? SEED_TIMEOUT_MS);
     } catch {
@@ -214,6 +239,8 @@ export function attachLocalReplica(
     async destroy() {
       destroyed = true;
       await whenSeeded; // never rejects; guarantees no half-built attach
+      stopCompaction?.();
+      stopCompaction = null;
       if (persistence) {
         const p = persistence;
         persistence = null;
@@ -244,7 +271,74 @@ export async function clearLocalReplica(rackspaceId: string): Promise<void> {
   }
 }
 
+/**
+ * Write a document state into the local replica of a rack that is not open.
+ * Sharing a rack uses this: the new room's first (and at that moment only)
+ * copy of the rack is the sharer's own browser, so the state is put where the
+ * shared route will look for it before anyone navigates.
+ * Resolves false when IndexedDB is unavailable or the write did not land.
+ */
+export async function seedLocalReplica(rackspaceId: string, state: Uint8Array): Promise<boolean> {
+  if (!isReplicaSupported()) return false;
+  const doc = new Y.Doc();
+  try {
+    const persistence = new IndexeddbPersistence(replicaDbName(rackspaceId), doc);
+    await withTimeout(persistence.whenSynced, SEED_TIMEOUT_MS);
+    // y-indexeddb opens its write transaction synchronously inside the update
+    // handler, and closing a database waits for open transactions, so the
+    // state is durable once destroy() resolves.
+    Y.applyUpdate(doc, state);
+    await persistence.destroy();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    doc.destroy();
+  }
+}
+
 // ── internals ───────────────────────────────────────────────────────────────
+
+/**
+ * Make sure y-indexeddb compacts at least once every `maxWaitMs` while the
+ * replica is over PREFERRED_TRIM_SIZE (see COMPACT_MAX_WAIT_MS for why its own
+ * debounce is not enough). Registered after y-indexeddb's update handler, so
+ * `_dbsize` already counts the row for this update. Returns a stop function;
+ * it also stops when the doc is destroyed.
+ */
+function compactOnMaxWait(
+  persistence: IndexeddbPersistence,
+  doc: Y.Doc,
+  maxWaitMs: number,
+): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const onUpdate = (_update: Uint8Array, origin: unknown): void => {
+    // Rows y-indexeddb applies from storage are not new rows.
+    if (origin === persistence || timer !== null) return;
+    if (persistence._dbsize < PREFERRED_TRIM_SIZE) return;
+    timer = setTimeout(() => {
+      timer = null;
+      // y-indexeddb's own trim may have run in a pause meanwhile.
+      if (persistence._destroyed || persistence._dbsize < PREFERRED_TRIM_SIZE) return;
+      try {
+        storeState(persistence, false).catch(() => {
+          /* best-effort, like y-indexeddb's own trim: try again next time */
+        });
+      } catch {
+        /* the database closed under us; the next attach starts over */
+      }
+    }, maxWaitMs);
+  };
+  const stop = (): void => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    doc.off('update', onUpdate);
+    doc.off('destroy', stop);
+  };
+  doc.on('update', onUpdate);
+  doc.on('destroy', stop);
+  return stop;
+}
 
 /** Read every stored update row and decode-check it against a THROWAWAY
  *  Y.Doc (structurally-valid updates never touch the real doc here;

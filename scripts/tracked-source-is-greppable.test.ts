@@ -67,12 +67,14 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BINARY_EXTENSIONS: { ext: string; why: string }[] = [
   { ext: '.png', why: 'raster images — icons and doc assets outside the LFS-tracked VRT/annotated baseline paths' },
   { ext: '.gif', why: 'raster image — e2e animated-image fixture' },
+  { ext: '.webp', why: 'raster images — the landing page header and footer bands' },
   { ext: '.wav', why: 'PCM audio — wavetable + e2e audio fixtures outside the LFS-tracked art/ and packages/dsp/ paths' },
   { ext: '.webm', why: 'video fixtures for the e2e video lanes' },
   { ext: '.mp4', why: 'video fixture for the e2e HLS lane' },
   { ext: '.woff2', why: 'compressed webfont binaries' },
   { ext: '.zip', why: 'archive fixture for the cold-load perf e2e' },
   { ext: '.syx', why: 'MIDI System Exclusive dump — DX7 patch bank fixture' },
+  { ext: '.jpg', why: 'raster images — the TOYBOX picture surfaces (packages/web/static/toybox/pictures/)' },
 ];
 
 /** grep's ACTUAL binary rule, and the whole subject of this gate: a NUL byte,

@@ -1,16 +1,12 @@
-// Shape-of-auth tests. Asserts that auth-touched routes serve sane responses
-// in every deployment configuration — Clerk-configured envs (autotest, dev,
-// PR previews once env is set) AND no-Clerk envs (prod until launch).
+// Shape tests for the server routes: the health probe, the shared-rack route,
+// and the routes that are GONE. They run in @smoke so a live deploy is checked
+// too.
 //
-// Critically: NO route should ever return 500. The original PR-2 preview
-// shipped with /sign-in and /dashboard 500ing because withClerkHandler threw
-// when env vars weren't in the Preview scope. Nothing caught that until the
-// user manually tried to sign in. These specs run in @smoke so live deploys
-// flag the regression class going forward.
-//
-// These tests are credential-free on purpose. Full credentialed flow lands
-// in a separate spec once we provision Clerk test users for the autotest
-// instance (see roadmap discussion).
+// The file is still called auth-routes because the skipped-test ledger and the
+// smoke lane know it by that name. There is no auth any more: the login
+// service, the /dashboard, /sign-in and /sign-up pages and the user-scoped API
+// routes were removed in v1.5.2 (owner direction 2026-12-19). The last block
+// asserts they stay gone.
 
 import { test, expect } from '@playwright/test';
 
@@ -31,16 +27,19 @@ const IS_LIVE_TARGET = /^https?:\/\/(?!localhost|127\.0\.0\.1)/.test(
 );
 
 test.describe('auth-route shape', () => {
-  test('GET /api/health returns 200 with auth state @smoke', async ({ request }) => {
+  test('GET /api/health returns 200 and reports no login state @smoke', async ({ request }) => {
     const r = await request.get('/api/health');
     expect(r.status(), `health 200; got ${r.status()}`).toBe(200);
     const body = await r.json();
     expect(body.ok, 'health.ok').toBe(true);
-    expect(['configured', 'missing']).toContain(body.auth);
-    expect(typeof body.env.CLERK_SECRET_KEY).toBe('boolean');
-    expect(typeof body.env.PUBLIC_CLERK_PUBLISHABLE_KEY).toBe('boolean');
-    // INVITE_SECRET presence + non-secret fingerprint (drift-detection input
-    // for the anon-handshake smoke). Fingerprint is null when unset; a
+    // The login fields are gone with the login service. Asserted as absences
+    // so a deploy still serving the old build (which had them) fails here.
+    expect(body, 'health no longer reports an auth field').not.toHaveProperty('auth');
+    expect(body.env, 'health no longer reports login key flags').not.toHaveProperty('CLERK_SECRET_KEY');
+    expect(body.env).not.toHaveProperty('PUBLIC_CLERK_PUBLISHABLE_KEY');
+    // INVITE_SECRET presence + non-secret fingerprint (it was the
+    // drift-detection input for the anon-handshake smoke, deleted with the
+    // relay on 2026-12-21). Fingerprint is null when unset; a
     // `len=.. sha256:..` string otherwise — never the value itself.
     expect(typeof body.env.INVITE_SECRET).toBe('boolean');
     expect(
@@ -65,6 +64,8 @@ test.describe('auth-route shape', () => {
     // deps.hocuspocus is the cross-tier relay probe.
     expect(body.deps?.hocuspocus, 'deps.hocuspocus present').toBeTruthy();
     expect(typeof body.deps.hocuspocus.ok, 'deps.hocuspocus.ok is boolean').toBe('boolean');
+    // deps.signal is the WebRTC rendezvous probe (what shared racks depend on now).
+    expect(typeof body.deps?.signal?.ok, 'deps.signal.ok is boolean').toBe('boolean');
     // deps.database is PRESENT but NOT PROBED on the shallow default — the DB
     // read is opt-in (`?deep=1`) because this endpoint is polled every 3
     // minutes and a query on that path kept Neon awake 24/7 (99.8% of the
@@ -114,35 +115,25 @@ test.describe('auth-route shape', () => {
   //   • `db: 'missing'` (no DATABASE_URL — prod before launch, a DB-less
   //     preview) is exempt: an absent database is a valid configuration, an
   //     unreachable one is not.
-  test('deployed tier can REACH its configured database @smoke', async ({ request }) => {
+  // ── The DB-reachability smoke that stood here was retired 2026-12-18. ──
+  //
+  // It asserted that a deployed tier could reach its Neon database, on the
+  // grounds that "every rackspace URL on this tier is degraded (503)" when it
+  // could not. That stopped being true the day shared racks went peer-to-peer:
+  // /r/<room> has no server load and reads no database (owner direction
+  // 2026-12-18 — no login, no relay). Login and the dashboard are unsupported
+  // and vestigial, and the Neon credentials were shut down with them, so the
+  // assertion was failing on every deploy for a dependency nothing supported
+  // uses. What shared racks DO depend on is asserted below instead.
+  test('deployed tier can REACH its rendezvous service @smoke', async ({ request }) => {
     test.skip(!IS_LIVE_TARGET, 'live-deploy only (E2E_BASE_URL must be a remote host)');
-
-    // ⚠ `?deep=1` IS REQUIRED. `/api/health` is SHALLOW by default and does not
-    // touch Postgres — it is polled every 3 minutes by uptime monitors, and a DB
-    // read on that path kept Neon awake 24/7 (99.8% of the bill). Without the
-    // flag `deps.database.ok` is `null` (not probed) and this assertion fails
-    // with "Probe error: none reported" — which is precisely the trap: there is
-    // no error because the query never ran. THIS TEST FAILED ON MAIN EXACTLY
-    // THAT WAY, reporting a healthy autotest tier as an infrastructure outage.
-    const body = await (await request.get('/api/health?deep=1')).json();
-    test.skip(body.db === 'missing', 'tier has no DATABASE_URL configured — nothing to reach');
-
-    // Assert the probe RAN before trusting its verdict. An unasked question is
-    // not a bad answer, and without this the failure above is unreadable.
+    const body = await (await request.get('/api/health')).json();
     expect(
-      body.deps.database.probed,
-      'the DB probe did not RUN — `?deep=1` was dropped from the request above, ' +
-        'or the endpoint stopped honouring it. The reachability verdict below is ' +
-        'meaningless until this is true.',
-    ).toBe(true);
-
-    expect(
-      body.deps.database.ok,
-      `Deployed tier reports a configured database it CANNOT REACH — every ` +
-        `rackspace URL on this tier is degraded (503). This is an ` +
-        `INFRASTRUCTURE/BILLING condition, not a code regression: check the ` +
-        `Neon project quota + status first. Probe error: ` +
-        `${body.deps.database.error ?? 'none reported'}`,
+      body.deps.signal.ok,
+      `Deployed tier cannot reach its WebRTC rendezvous service — nobody can ` +
+        `join a shared rack on this tier. Check that the packages/signal Worker ` +
+        `for this tier is deployed and that the build's VITE_SIGNAL_URL points ` +
+        `at it. Probe error: ${body.deps.signal.error ?? 'none reported'}`,
     ).toBe(true);
   });
 
@@ -151,28 +142,6 @@ test.describe('auth-route shape', () => {
     const id = r.headers()['x-request-id'];
     expect(id, 'x-request-id header present').toBeTruthy();
     expect(id.length, `x-request-id length >= 16; got "${id}"`).toBeGreaterThanOrEqual(16);
-  });
-
-  // Why "not 500" instead of "< 500": 503 is the *expected* response when
-  // Clerk env is missing — that's the friendly auth-not-configured page
-  // hooks.server.ts returns by design. 500 is what we actually want to
-  // forbid: an unhandled exception bubbling up from withClerkHandler. The
-  // assertion shape is "no opaque server crash," not "no 5xx of any kind."
-  test('GET /sign-in is never a 500 @smoke', async ({ request }) => {
-    const r = await request.get('/sign-in');
-    expect(
-      r.status(),
-      `sign-in must not 500; got ${r.status()} (200 = Clerk-configured render, ` +
-        `503 = auth-not-configured friendly page, 30x = redirect — all OK; 500 is the failure shape)`,
-    ).not.toBe(500);
-  });
-
-  test('GET /dashboard is never a 500 @smoke', async ({ request }) => {
-    // Dashboard either: 303 redirects to /sign-in (Clerk-configured + unauthed),
-    // 200 (Clerk-configured + authed — won't happen in a no-cookie smoke), or
-    // 503 (Clerk env missing, friendly page).
-    const r = await request.get('/dashboard', { maxRedirects: 0 });
-    expect(r.status(), `dashboard must not 500; got ${r.status()}`).not.toBe(500);
   });
 
   test('GET /r/<id> on a fake id is never a 500 @smoke', async ({ request }) => {
@@ -192,28 +161,32 @@ test.describe('auth-route shape', () => {
     ).not.toBe(500);
   });
 
-  test('GET /sign-up is never a 500 @smoke', async ({ request }) => {
-    const r = await request.get('/sign-up');
-    expect(r.status(), `sign-up must not 500; got ${r.status()}`).not.toBe(500);
+  // The login pages and the routes that only worked for a signed-in user are
+  // removed. Each must answer 404: not a page, not a redirect to a sign-in
+  // page, and not a 5xx from a handler that is half there. maxRedirects:0 so a
+  // redirect is seen as a redirect instead of being followed to a 200.
+  for (const path of ['/dashboard', '/sign-in', '/sign-up', '/sign-in/sso-callback', '/api/rackspaces']) {
+    test(`GET ${path} is gone (404) @smoke`, async ({ request }) => {
+      const r = await request.get(path, { maxRedirects: 0 });
+      expect(r.status(), `${path} should not exist any more; got ${r.status()}`).toBe(404);
+    });
+  }
+
+  test('POST /api/feedback and POST /api/rackspaces are gone @smoke', async ({ request }) => {
+    for (const path of ['/api/feedback', '/api/rackspaces']) {
+      const r = await request.post(path, { data: {}, maxRedirects: 0 });
+      // No handler at all. SvelteKit answers a missing route with 404 (and a
+      // cross-site form post with 403 before routing; this is a same-origin
+      // JSON post, so 404 is the only acceptable answer).
+      expect(r.status(), `POST ${path} should not exist any more; got ${r.status()}`).toBe(404);
+    }
   });
 
-  // When auth IS configured, sign-in must actually serve a Clerk widget host
-  // (not a 503). When auth is NOT configured, the route returns 503 by
-  // design. The test branches based on /api/health so both deployment
-  // configurations pass.
-  test('auth: /sign-in matches the env reported by /api/health', async ({ request, page }) => {
-    const health = await (await request.get('/api/health')).json();
-    if (health.auth === 'configured') {
-      const r = await page.goto('/sign-in');
-      expect(r?.status()).toBeLessThan(400);
-      // svelte-clerk renders <SignIn /> inside .auth-page wrapper.
-      await expect(page.locator('.auth-page')).toBeVisible();
-    } else {
-      const r = await request.get('/sign-in');
-      expect(
-        r.status(),
-        'auth=missing → /sign-in should be 503 (auth not configured)',
-      ).toBe(503);
-    }
+  // Control for the block above: a route that DOES exist answers 200 through
+  // the same client, so "404" is this app saying "no such route" and not the
+  // test pointing at the wrong server.
+  test('control: a route that exists still answers 200 @smoke', async ({ request }) => {
+    const r = await request.get('/docs', { maxRedirects: 0 });
+    expect(r.status(), `/docs; got ${r.status()}`).toBe(200);
   });
 });

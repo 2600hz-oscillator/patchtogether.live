@@ -19,10 +19,12 @@ import {
   faceAnnotationProse,
   faceAnnotationTally,
   faceAnnotations,
+  faceDropsPanelCaptions,
   faceHasAnnotations,
   facePageHeader,
   heroFacePlan,
   heroFacePlanIsTotal,
+  panelCaptionPlan,
   type FaceplateDefLike,
 } from './dock-faceplate-model';
 
@@ -484,3 +486,52 @@ describe('heroFacePlan — PROMOTES a control, never copies it', () => {
 });
 
 // ── 3. READOUTS ─────────────────────────────────────────────────────────────
+
+// ── PANEL CAPTIONS (`face.panelCaptions: false`) ────────────────────────────
+//
+// The shell paints a panel cell's registry label under the panel. A face may
+// say its panels paint none. Two properties, and the second is why this is a
+// plan rather than an `{#if}`: a face that does not opt in is unchanged, and a
+// face that does opt in never ends up with a panel nobody can name.
+
+describe('panelCaptionPlan — face.panelCaptions', () => {
+  const LABEL = 'the launch grid';
+
+  it('DEFAULT: the painted caption, and no extra attributes on the cell', () => {
+    for (const def of [undefined, {}, { face: {} }, { face: { panelCaptions: undefined } }]) {
+      expect(panelCaptionPlan(def, LABEL, true)).toEqual({ caption: LABEL, ariaLabel: null });
+    }
+  });
+
+  it('OPTED OUT: no painted caption, and the same label names the cell instead', () => {
+    expect(panelCaptionPlan({ face: { panelCaptions: false } }, LABEL, true)).toEqual({
+      caption: null,
+      ariaLabel: LABEL,
+    });
+  });
+
+  it('a panel on the faceplate is NEVER unnamed and never named twice', () => {
+    for (const def of [undefined, { face: {} }, { face: { panelCaptions: false } }]) {
+      const plan = panelCaptionPlan(def, LABEL, true);
+      const names = [plan.caption, plan.ariaLabel].filter((n) => n !== null);
+      expect(names, JSON.stringify(def)).toEqual([LABEL]);
+    }
+  });
+
+  it('off the faceplate nothing is painted or added, for any face — as before', () => {
+    // The caption was always `{#if faceplateView}`; the opt-out must not start
+    // adding attributes to a surface the caption never reached.
+    for (const def of [undefined, { face: {} }, { face: { panelCaptions: false } }]) {
+      expect(panelCaptionPlan(def, LABEL, false)).toEqual({ caption: null, ariaLabel: null });
+    }
+  });
+
+  it('only the literal `false` opts out — a truthy or missing value keeps the caption', () => {
+    expect(faceDropsPanelCaptions({ face: { panelCaptions: false } })).toBe(true);
+    for (const def of [undefined, {}, { face: {} }, { face: { panelCaptions: true } }]) {
+      expect(faceDropsPanelCaptions(def), JSON.stringify(def)).toBe(false);
+      expect(panelCaptionPlan(def, LABEL, true).caption).toBe(LABEL);
+    }
+  });
+});
+

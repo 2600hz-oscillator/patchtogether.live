@@ -124,6 +124,23 @@ const CUBE_SLICE_SMOOTH_HZ = 80;
 // 10 channels (ch 2i = lane-i pitch V/oct, ch 2i+1 = lane-i gate).
 const POLY_VOICES = 5;
 
+/** Slots in the slice signature (see maybeRecompute). */
+const SIG_LEN = 15;
+
+/** Quantize a shaping param for the slice signature (~512 steps). */
+function quantizeSig(v: number): number {
+  return Math.round(v * 512);
+}
+
+/** Store `x` in signature slot `i`; true when it equals what was there. NaN
+ *  counts as equal to NaN, matching the joined-string signature it replaced
+ *  (where both printed as "NaN"). */
+function sigSet(v: Float64Array, i: number, x: number): boolean {
+  const old = v[i]!;
+  v[i] = x;
+  return old === x || (old !== old && x !== x);
+}
+
 type Slot = 'floor' | 'wall' | 'ceiling';
 const SLOTS: readonly Slot[] = ['floor', 'wall', 'ceiling'];
 
@@ -207,6 +224,15 @@ class CubeProcessor extends AudioWorkletProcessor {
   // Reused per-sample scratch for the per-lane (L,R) reads handed to polyEnvSum.
   private laneScratchL = new Float64Array(POLY_VOICES);
   private laneScratchR = new Float64Array(POLY_VOICES);
+  // More audio-thread scratch, allocated once and refilled every block so
+  // process() does not allocate: the per-lane gate flags, and the slice and
+  // ADSR parameter objects handed to the slice / envelope helpers.
+  private readonly laneGate: boolean[] = [false, false, false, false, false];
+  private readonly sp: SliceParams = {
+    sliceY: 0.5, rx: 0, ry: 0, rz: 0, morphFC: 0, connect: 0, material: 'smooth',
+    crush: 0, wrap: false, spaceCrush: 0, spaceDiffuse: 0, connectStrength: 0,
+  };
+  private readonly adsr: AdsrParams = { attack: 0.001, decay: 0.1, sustain: 1, release: 0.005 };
 
   // Per-channel slice waveforms (recomputed on param/table change).
   // Slice waveforms. Typed with ArrayBufferLike so `sampleSlice`'s return
@@ -242,8 +268,12 @@ class CubeProcessor extends AudioWorkletProcessor {
   private smConnectStrength: WtParamSmoother;
 
   // Cached slice signature so we only recompute the (expensive) slice when a
-  // shaping param crossed a quantization step or a table swapped.
-  private lastSig = '';
+  // shaping param crossed a quantization step or a table swapped. Held as
+  // numbers (the table epoch, the quantized params and the two bits) rather
+  // than a joined string, so checking it every block does not allocate.
+  // `sigValid = false` forces the next block to recompute.
+  private readonly sigVals = new Float64Array(SIG_LEN);
+  private sigValid = false;
   // Bumped whenever any table is replaced → forces a slice recompute.
   private tableEpoch = 0;
 
@@ -308,7 +338,7 @@ class CubeProcessor extends AudioWorkletProcessor {
         this.offThread = true;
         // Force a paramsChanged on the next block so the factory renders an
         // initial slice immediately rather than waiting for the first knob move.
-        this.lastSig = '';
+        this.sigValid = false;
         return;
       }
       if (m.type === 'setWave') {
@@ -461,16 +491,30 @@ class CubeProcessor extends AudioWorkletProcessor {
   private maybeRecompute(sp: SliceParams, spread: number, fold: number): boolean {
     // Quantize the continuous shaping params so we don't churn every block on
     // float jitter — but finely enough that a sweep is smooth (~512 steps).
-    const q = (v: number) => Math.round(v * 512);
+    const q = quantizeSig;
     const matBit: 0 | 1 = sp.material === 'hard' ? 1 : 0;
     const wrapBit: 0 | 1 = sp.wrap ? 1 : 0;
-    const sig =
-      `${this.tableEpoch}|${q(sp.morphFC)}|${q(sp.connect)}|${q(sp.crush)}|` +
-      `${q(spread)}|${q(sp.sliceY)}|${q(sp.rx)}|${q(sp.ry)}|${q(sp.rz)}|` +
-      `${q(fold)}|${matBit}|${wrapBit}` +
-      `|${q(sp.spaceCrush ?? 0)}|${q(sp.spaceDiffuse ?? 0)}|${q(sp.connectStrength ?? 0)}`;
-    if (sig === this.lastSig && this.haveWave) return false;
-    this.lastSig = sig;
+    // Same fields, same order as the joined-string signature this replaced
+    // (epoch|morph|connect|crush|spread|y|rx|ry|rz|fold|mat|wrap|sc|sd|cs).
+    const v = this.sigVals;
+    let same = this.sigValid;
+    same = sigSet(v, 0, this.tableEpoch) && same;
+    same = sigSet(v, 1, q(sp.morphFC)) && same;
+    same = sigSet(v, 2, q(sp.connect)) && same;
+    same = sigSet(v, 3, q(sp.crush)) && same;
+    same = sigSet(v, 4, q(spread)) && same;
+    same = sigSet(v, 5, q(sp.sliceY)) && same;
+    same = sigSet(v, 6, q(sp.rx)) && same;
+    same = sigSet(v, 7, q(sp.ry)) && same;
+    same = sigSet(v, 8, q(sp.rz)) && same;
+    same = sigSet(v, 9, q(fold)) && same;
+    same = sigSet(v, 10, matBit) && same;
+    same = sigSet(v, 11, wrapBit) && same;
+    same = sigSet(v, 12, q(sp.spaceCrush ?? 0)) && same;
+    same = sigSet(v, 13, q(sp.spaceDiffuse ?? 0)) && same;
+    same = sigSet(v, 14, q(sp.connectStrength ?? 0)) && same;
+    this.sigValid = true;
+    if (same && this.haveWave) return false;
 
     if (this.offThread) {
       // Hand the work to the main thread — no field scan on the audio thread.
@@ -575,10 +619,11 @@ class CubeProcessor extends AudioWorkletProcessor {
     const ry = this.smRy.step(this.aval(parameters, 'slice_ry', 0));
     const rz = this.smRz.step(this.aval(parameters, 'slice_rz', 0));
 
-    const sp: SliceParams = {
-      sliceY, rx, ry, rz, morphFC, connect, material, crush, wrap,
-      spaceCrush, spaceDiffuse, connectStrength,
-    };
+    const sp = this.sp;
+    sp.sliceY = sliceY; sp.rx = rx; sp.ry = ry; sp.rz = rz;
+    sp.morphFC = morphFC; sp.connect = connect; sp.material = material;
+    sp.crush = crush; sp.wrap = wrap; sp.spaceCrush = spaceCrush;
+    sp.spaceDiffuse = spaceDiffuse; sp.connectStrength = connectStrength;
     this.maybeRecompute(sp, spread, fold);
 
     const pIn = inputs[0]?.[0];
@@ -586,12 +631,11 @@ class CubeProcessor extends AudioWorkletProcessor {
     const sr = sampleRate;
 
     // ── Per-voice ADSR params (k-rate; read once, fed to every lane env) ──
-    const adsr: AdsrParams = {
-      attack:  this.kval(parameters, 'attack', 0.001),
-      decay:   this.kval(parameters, 'decay', 0.1),
-      sustain: this.kval(parameters, 'sustain', 1),
-      release: this.kval(parameters, 'release', 0.005),
-    };
+    const adsr = this.adsr;
+    adsr.attack  = this.kval(parameters, 'attack', 0.001);
+    adsr.decay   = this.kval(parameters, 'decay', 0.1);
+    adsr.sustain = this.kval(parameters, 'sustain', 1);
+    adsr.release = this.kval(parameters, 'release', 0.005);
     // Per-voice VCA floor (gain = base + (1-base)*env per ACTIVE voice).
     const baseVol = this.kval(parameters, 'base_vol', 0);
     // CONNECTEDNESS (from the factory via k-rate params, not bus presence).
@@ -609,7 +653,8 @@ class CubeProcessor extends AudioWorkletProcessor {
     // sub-block events. An intra-block gate scan is a documented follow-up.
     const polyIn = inputs[1];
     const trim = tune / 12 + fine / 1200;
-    const laneGate: boolean[] = [false, false, false, false, false];
+    const laneGate = this.laneGate;
+    laneGate.fill(false);
     let anyPolyGate = false;
     if (polyIn) {
       for (let lane = 0; lane < POLY_VOICES; lane++) {
@@ -666,16 +711,6 @@ class CubeProcessor extends AudioWorkletProcessor {
     // Otherwise (NOTHING connected): the continuous raw VCO at unity — the legacy
     // drone, and now independent of BASE (see the branch below).
 
-    /** Advance a [0,1) phase accumulator by one sample at a V/oct pitch. */
-    const advance = (ph: number, voct: number): number => {
-      let freq = C4_HZ * Math.pow(2, voct);
-      if (freq < 1) freq = 1;
-      else if (freq > sr * 0.5) freq = sr * 0.5;
-      ph += freq / sr;
-      while (ph >= 1) ph -= 1;
-      while (ph < 0) ph += 1;
-      return ph;
-    };
 
     const frameLen = this.waveCenter.length || CUBE_SLICE_SIZE;
     // Scratch per-lane sample buffers for the poly env sum (reused per sample).
@@ -701,7 +736,7 @@ class CubeProcessor extends AudioWorkletProcessor {
         const v0 = laneRenderVOct(
           this.heldVOct, 0, laneGate[0]!, this.env[0]!.value > 0,
         );
-        this.phase = advance(this.phase, v0 + trim);
+        this.phase = advancePhase(this.phase, v0 + trim, sr);
         laneL[0] = readFrame(this.waveL, this.phase);
         laneR[0] = readFrame(this.waveR, this.phase);
         // Lanes 1..4.
@@ -712,7 +747,7 @@ class CubeProcessor extends AudioWorkletProcessor {
           const v = laneRenderVOct(
             this.heldVOct, lane, laneGate[lane]!, this.env[lane]!.value > 0,
           );
-          this.polyPhase[lane] = advance(this.polyPhase[lane]!, v + trim);
+          this.polyPhase[lane] = advancePhase(this.polyPhase[lane]!, v + trim, sr);
           laneL[lane] = readFrame(this.waveL, this.polyPhase[lane]!);
           laneR[lane] = readFrame(this.waveR, this.polyPhase[lane]!);
         }
@@ -732,7 +767,7 @@ class CubeProcessor extends AudioWorkletProcessor {
         // base-floored once active (so a patched-but-never-hit TRIGGER does not
         // drone even at baseVol > 0).
         const pitch = pIn ? (pIn[i] ?? 0) : 0;
-        this.phase = advance(this.phase, pitch + trim);
+        this.phase = advancePhase(this.phase, pitch + trim, sr);
         const phaseN = this.phase;
         const active = trigGate === 1 || this.env[0]!.value > 0;
         const { l: el, r: er } = monoEnvSample(
@@ -756,7 +791,7 @@ class CubeProcessor extends AudioWorkletProcessor {
         // job.) We multiply by nothing rather than by a computed 1: `base +
         // (1−base)` is NOT exactly 1 in IEEE-754 for most values of base.
         const pitch = pIn ? (pIn[i] ?? 0) : 0;
-        this.phase = advance(this.phase, pitch + trim);
+        this.phase = advancePhase(this.phase, pitch + trim, sr);
         // Phase maps to a fractional column index across the 256-sample frame.
         const phaseN = this.phase;
         const l = readFrame(this.waveL, phaseN) * level;
@@ -781,6 +816,18 @@ class CubeProcessor extends AudioWorkletProcessor {
 
     return true;
   }
+}
+
+/** Advance a [0,1) phase accumulator by one sample at a V/oct pitch. A
+ *  module-level function (it used to be a closure made in every block). */
+function advancePhase(ph: number, voct: number, sr: number): number {
+  let freq = C4_HZ * Math.pow(2, voct);
+  if (freq < 1) freq = 1;
+  else if (freq > sr * 0.5) freq = sr * 0.5;
+  ph += freq / sr;
+  while (ph >= 1) ph -= 1;
+  while (ph < 0) ph += 1;
+  return ph;
 }
 
 registerProcessor('cube', CubeProcessor);

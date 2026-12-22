@@ -34,7 +34,7 @@ const loadedContexts = new WeakSet<BaseAudioContext>();
 
 export const tomtomDef: AudioModuleDef = {
   type: 'tomtom',
-  palette: { top: 'Audio modules', sub: 'VCOs' },
+  palette: { top: 'Audio modules', sub: 'Full voices' },
   domain: 'audio',
   label: 'tom drum',
   category: 'sources',

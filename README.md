@@ -2,7 +2,7 @@
 
 Multiplayer browser-native modular synthesizer. Audio + video domains. Patches are CRDT-shared (Yjs); rendering is local (Web Audio + WebGL2).
 
-> Status: Stage B (multi-user). 125 audio modules · 69 video modules · cross-domain CV bridge.
+> Status: Stage B (multi-user). 126 audio modules · 69 video modules · cross-domain CV bridge.
 
 In-app docs: <https://patchtogether.live/docs>.
 
@@ -18,10 +18,10 @@ flox activate -- task ci        # full PR-gate suite (typecheck + unit + ART + E
 flox activate -- task           # list every available target
 ```
 
-Multi-user dev needs a Hocuspocus server alongside:
+Sharing a rack locally needs the rendezvous service alongside:
 
 ```bash
-flox activate -- task server:dev   # ws://localhost:1235  (1234 = BitwigStudio OSC)
+flox activate -- task signal:dev   # ws://localhost:1236  (1234 = BitwigStudio OSC)
 ```
 
 If you stay inside one `flox activate` shell, drop the `flox activate --` prefix.
@@ -29,7 +29,7 @@ If you stay inside one `flox activate` shell, drop the `flox activate --` prefix
 ## Run locally as a standalone demo (no network)
 
 The public canvas at `/` is architected so it boots with no network
-dependency: SvelteKit serves it from your localhost dev server, all 124
+dependency: SvelteKit serves it from your localhost dev server, all 126
 audio + 69 video modules render in-process (Web Audio + WebGL2), and the
 runtime-fetched assets (wavetable WAVs, TR-808 samples, glitch image,
 SM64 bundle) ship inside the repo under `packages/web/static/`. Use it as
@@ -78,9 +78,11 @@ spin up, and patches make sound.
 
 Works offline (single-machine, single-user):
 
-- Spawning any of the 125 audio / 69 video modules from the palette
+- Spawning any of the 126 audio / 69 video modules from the palette
 - Patching cables, including the cross-domain CV bridge
-- Saving + loading patches via "Save Perf" / "Load Perf" (browser local storage)
+- Keeping your rack across reloads (the browser saves every change to
+  IndexedDB), and File → Save performance / Load performance (a `.ptperf.zip`
+  file)
 - Loading any of the bundled example patches
 - Switching to most skins (the default skin uses local fonts)
 - SM64 + DOOM modules — once their assets are present (see prep above);
@@ -88,13 +90,12 @@ Works offline (single-machine, single-user):
 
 Doesn't work offline (visible but harmlessly inert):
 
-- The "Sign in" link routes to `/dashboard`, which returns 503 with a
-  clear "Auth not configured" message. Same for `/sign-in`, `/sign-up`
-  and `/r/[id]` (multiplayer rooms). Clicking these does nothing
-  destructive — you stay on the public canvas.
-- Multiplayer (Yjs sync over Hocuspocus) — the public canvas at `/`
-  never attaches a network provider, so this is silently absent rather
-  than retry-spamming the console.
+- Shared racks (`/r/[id]`, Yjs sync over WebRTC) need the network to
+  find the other people in the rack. The public canvas at `/` never
+  attaches a network provider, so this is silently absent rather than
+  retry-spamming the console.
+- There is no sign-in. `/dashboard`, `/sign-in` and `/sign-up` were
+  removed in v1.5.2 and answer 404, online or not.
 - A handful of optional skins (LCARS, MATRIXCOWBOY, DINER, VINTAGE)
   pull their display font from `fonts.googleapis.com`. Offline they
   fall back to the system monospace; the rest of the skin still
@@ -123,12 +124,12 @@ Doesn't work offline (visible but harmlessly inert):
 - **Web** — SvelteKit 2 / Svelte 5 on Cloudflare Pages (Workers runtime). Canvas built on `@xyflow/svelte`.
 - **Audio** — Web Audio + AudioWorklet. Most DSP is Faust 2 → WASM (`packages/dsp/src/*.dsp`); a handful of modules ship as hand-written `AudioWorkletProcessor`s in TS (`packages/dsp/src/*.ts`) for clock arithmetic, lookahead schedulers, or in-JS state (LFO, Wavetable VCO, TIMELORDE, CHARLOTTE'S ECHOS, DX7).
 - **Video** — WebGL2 fragment shaders. Each video module ships its own GLSL + a `VideoModuleDef` factory.
-- **Multiplayer** — Yjs doc accessed through SyncedStore. A Hocuspocus server on Fly.io brokers updates and persists snapshots to Postgres. Per-rackspace cap: 4 (1 owner + 3 others). Anonymous join via HMAC invite link (`/r/[id]?invite=<code>`); bare `/r/[id]` requires Clerk sign-in.
-- **Persistence** — Neon Postgres, three branches (`production` / `autotest` / `dev`). The web tier on Cloudflare Workers can only reach Postgres through Neon's HTTP `neon` template tag — `pg` sockets and the WebSocket `Pool` both fail under Workers. The Hocuspocus server (Fly Node) uses standard `pg.Pool` over TCP.
+- **Multiplayer** — Yjs doc accessed through SyncedStore, shared peer-to-peer over WebRTC data channels (ADR-021). No login. File → Share rack… mints a link `/r/<room>#<key>`; the first four people edit, everyone after that watches in a queue, and a freed seat goes to the next in line. A small Cloudflare Worker (`packages/signal`) introduces peers and assigns seats; it never sees the rack. No TURN relay: people who cannot connect directly cannot join.
+- **Persistence** — a shared rack lives in the browsers of whoever is present, plus each browser's IndexedDB replica. There is no server-side copy. (Neon Postgres, the Hocuspocus relay and Clerk login are retired; their code is vestigial.)
 
 ## Modules
 
-201 modules total (125 audio · 69 video · 7 meta), registered across three per-domain catalogs (`packages/web/src/lib/audio/module-registry.ts`, `.../video/module-registry.ts` and `.../meta/module-registry.ts`). Registration is glob-driven, so these counts are asserted against the live registries by `packages/web/src/lib/docs/docs-facts.test.ts` rather than maintained by hand. The full I/O + param tables are auto-generated from the registries and published at <https://patchtogether.live/docs/modules>; right-clicking any module on the canvas opens its per-module docs page in a new tab.
+202 modules total (126 audio · 69 video · 7 meta), registered across three per-domain catalogs (`packages/web/src/lib/audio/module-registry.ts`, `.../video/module-registry.ts` and `.../meta/module-registry.ts`). Registration is glob-driven, so these counts are asserted against the live registries by `packages/web/src/lib/docs/docs-facts.test.ts` rather than maintained by hand. The full I/O + param tables are auto-generated from the registries and published at <https://patchtogether.live/docs/modules>; right-clicking any module on the canvas opens its per-module docs page in a new tab.
 
 ### Audio (30)
 
@@ -172,7 +173,7 @@ packages/web/src/routes/docs/   in-app docs site (statically prerendered)
 packages/web/src/lib/audio/     audio engine + module registry + AudioModuleDefs
 packages/web/src/lib/video/     video engine + module registry + VideoModuleDefs
 packages/dsp        Faust .dsp + TS AudioWorklets → built to packages/dsp/dist
-packages/server     Hocuspocus + Clerk JWT verify + 4-conn capacity (Stage B+)
+packages/signal     WebRTC rendezvous Worker: seats + sealed handshakes (ADR-021)
 db/                 Neon Postgres schema (apply in order)
 art/                Audio Regression Tests (offline render → FFT/PCM assertions)
 e2e/                Playwright end-to-end tests (full app, real Web Audio + WebGL2)
@@ -190,7 +191,7 @@ Three tiers, fan-out from this repo:
 | autotest | `autotest.patchtogether.live`    | every push to `main`                     | `beta:robotsonly` |
 | dev      | `dev.patchtogether.live`         | every push to `main`                     | `beta:2600hz`     |
 
-PR previews land at `pr-N.patchtogether-live-autotest.pages.dev` (autotest project) so the test Clerk env is reachable. Each tier maps to its own Cloudflare Pages project, Fly Hocuspocus app, and Neon Postgres branch. See `.github/workflows/deploy.yml`, `db/README.md`, and `/docs/deploy`.
+PR previews land at `pr-N.patchtogether-live-autotest.pages.dev` (the autotest project). Each tier has its own Cloudflare Pages project and its own rendezvous Worker (`packages/signal`), deployed by the same job. Production ships when a merge to `main` changes the version in `package.json`, or by a manual dispatch of the same workflow; the old nightly prod deploy (`daily-prod-deploy.yml`) is turned off. See `.github/workflows/deploy.yml`, `runbooks/deployment.md` and `/docs/deploy`.
 
 ## Testing
 
@@ -212,7 +213,7 @@ The PR gate (`flox activate -- task ci`) runs typecheck + unit + ART + E2E insid
 
 ### VRT gallery on GitHub Pages (one-time admin step)
 
-The VRT gallery publishes to GitHub Pages after every push to `main` via `.github/workflows/pages.yml`. This requires Pages to be enabled at the repo level — until that toggle is flipped, every `pages.yml` run fails at `actions/configure-pages@v5` with `Pages site failed. Please verify that the repository has Pages enabled`.
+The VRT gallery publishes to GitHub Pages after every push to `main` via `.github/workflows/pages.yml`. This requires Pages to be enabled at the repo level — until that toggle is flipped, every `pages.yml` run fails at `actions/configure-pages` with `Pages site failed. Please verify that the repository has Pages enabled`.
 
 To enable (repo admin, one-time):
 
@@ -236,7 +237,7 @@ bridges, CV ranges, persistence formats, and rackspace join semantics.
 - Comments explain **why**, not what. If the code is self-evident, no comment.
 - New commits — never `git commit --amend`. If a hook fails, fix and create a new commit.
 - Force-push only with `--force-with-lease`. Never `--force` on `main`.
-- Hocuspocus binds 1235, not 1234 (BitwigStudio reserves 1234 for OSC on the dev machine).
+- The rendezvous service binds 1236, not 1234 (BitwigStudio reserves 1234 for OSC on the dev machine; 1235 was the retired relay).
 - For DB code in CF Workers: only Neon's HTTP `neon` template tag works. Anything that needs atomicity has to be a single SQL statement, typically a CTE — see `packages/web/src/lib/server/rackspaces.ts`.
 
 ## License

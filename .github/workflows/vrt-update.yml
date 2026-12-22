@@ -188,12 +188,12 @@ jobs:
     #     no /dashboard, no /r/[id], no /api.
     #   * `routes/rack/+page.ts` sets `ssr = false`, so /rack has NO server load
     #     at all; `routes/+page.ts` sets `prerender = true` and reads no auth.
-    #   * The root `+layout.server.ts` calls only `readHomeAuth` (Clerk cookies).
-    #     `hooks.server.ts` reads no DB. The only DATABASE_URL consumers are
-    #     lib/server/db.ts (reached solely from /api + /dashboard + /r/) and
-    #     packages/server.
-    #   * vrt.config.ts's webServer is `vite dev` ALONE — the Hocuspocus relay,
-    #     the other DATABASE_URL consumer, is never started in this lane.
+    #   * There is no root `+layout.server.ts` any more (it only read login
+    #     state and went with the login service in v1.5.2). `hooks.server.ts`
+    #     reads no DB. The only DATABASE_URL consumer is lib/server/db.ts
+    #     (reached solely from /api). The Hocuspocus relay, which also read it,
+    #     was deleted with packages/server on 2026-12-21.
+    #   * vrt.config.ts's webServer is `vite dev` ALONE.
     #   * The one `/api/*` request in the tree (interactions.spec.ts →
     #     /api/saved-groups) is `page.route`-stubbed and never reaches a server.
     #   * POSITIVE CONTROL, running today: ci.yml's REQUIRED `vrt-strict-shard`
@@ -211,7 +211,7 @@ jobs:
     # what makes that non-optional.
     steps:
       - name: Checkout ${{ inputs.ref }} (LFS for VRT baseline PNGs)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           lfs: true
@@ -257,7 +257,7 @@ jobs:
         uses: flox/install-flox-action@v2
 
       - name: Cache npm + Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -417,7 +417,7 @@ jobs:
 
       - name: Upload this shard's baselines
         if: ${{ success() || failure() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vrt-baselines-shard-${{ matrix.shard }}
           path: /tmp/vrt-shard-out/e2e/vrt/__screenshots__
@@ -451,7 +451,7 @@ jobs:
       sha: ${{ steps.commit.outputs.sha }}
     steps:
       - name: Checkout ${{ inputs.ref }} (LFS for VRT baseline PNGs)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           lfs: true
@@ -464,7 +464,7 @@ jobs:
       # shards can never have rendered the same scene, so no download can
       # clobber another shard's PNG.
       - name: Download every shard's baselines
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: vrt-baselines-shard-*
           merge-multiple: true
@@ -596,7 +596,7 @@ jobs:
       # and a rebased branch runs the new workflow with the new script. The two
       # can never be mismatched, because they arrive together.
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 

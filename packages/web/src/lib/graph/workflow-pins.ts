@@ -1,16 +1,17 @@
-// WORKFLOW MODE P1 — the PINNED SINGLETON trio + the M/E/C drawer keymap.
+// WORKFLOW MODE P1 — the PINNED SINGLETON trio + the M/E/C dock keymap.
 // WORKFLOW MODE P2 — extends the same mechanism to the always-on TOPBAR
 // SURFACE modules (timelorde / midiclock / audioIn / audioOut — see
-// WORKFLOW_PINNED_SURFACES below), which have no drawer: their faces are
+// WORKFLOW_PINNED_SURFACES below), which have no dock pane: their faces are
 // the topbar clock / MIDI-DIN / audio-I/O menus.
 //
 // Every workflow rackspace always has exactly one MIXMSTRS, one
 // ELECTRA CONTROL and one CLIPPLAYER, spawned automatically and flagged
 // `data.pinned: true`. Pinned nodes:
-//   - render ONLY in their bottom drawer (M / E / C toggles), never as
-//     canvas cards (Canvas's flowNodes derivation skips them). This is a
-//     REVERSIBLE default pending owner question Q3 (drawer-only vs. also
-//     on canvas) — flipping it is deleting one `continue` in Canvas.
+//   - render ONLY as a dock PANE (M / E / C toggle it), never as canvas
+//     cards (Canvas's flowNodes derivation skips them). All three open the
+//     same kind of pane, through the same seam as a module's Expand pill
+//     (owner request 2026-12-21: the mixer "should just open as a dock module
+//     like anything else does"; ruling 4 moved Electra Control with it).
 //   - are UNDELETABLE: mutate.ts's removePatchNode refuses them, Clear
 //     skips them, and the singleton-cleanup pass never plans them.
 //   - are EXCLUDED from `maxInstances` counting (graph/cap.ts), so the
@@ -64,46 +65,24 @@ export interface PinnedSpawnSpec {
   presence?: 'pinned' | 'type';
 }
 
-/**
- * WHICH bottom-dock SURFACE a pinned singleton's hotkey opens.
- *
- *  - 'drawer'   — the P1 pinned M/E/C drawer (DockRail 'bottom'): ONE occupant,
- *    the shipped behavior for MIXMSTRS + ELECTRA CONTROL.
- *  - 'fullView' — a dock FULL-VIEW PANE, exactly like a module's EXPAND pill
- *    (owner directive 2026-07-26: "opening clip player with c is same as
- *    expanding any other module" — so the built-in clip player can sit
- *    SIDE-BY-SIDE 50/50 with a module instead of being mutually exclusive with
- *    it). The pane is backed by the REAL `pinned-clipplayer` NODE, so it rides
- *    the existing dockStore.fullViewNodeIds machinery with zero synthetic-pane
- *    plumbing: same faceplate frame, same per-pane ✕, same LRU third-expand
- *    replacement, same flip-key (Tab) rear-card flip.
- */
-export type PinnedSurface = 'drawer' | 'fullView';
-
 /** One pinned singleton spec with a HOTKEY (the M/E/C trio): a spawn spec plus
- *  its toggle key, header label, and which bottom-dock surface it opens. */
+ *  the key that toggles its dock pane. */
 export interface PinnedModuleSpec extends PinnedSpawnSpec {
   /** Toggle key (lowercase). */
   key: 'm' | 'e' | 'c';
-  /** Drawer header label. */
-  label: string;
-  /** Which bottom-dock surface `key` toggles (see PinnedSurface). */
-  surface: PinnedSurface;
 }
 
 /** The workflow trio, in M / E / C order. */
 export const WORKFLOW_PINNED_MODULES: readonly PinnedModuleSpec[] = [
-  { type: 'mixmstrs', domain: 'audio', id: 'pinned-mixmstrs', key: 'm', label: 'mixmstrs', surface: 'drawer' },
-  { type: 'electraControl', domain: 'meta', id: 'pinned-electraControl', key: 'e', label: 'electra control', surface: 'drawer' },
-  // C = EXPAND (owner 2026-07-26): the built-in clip player is a first-class
-  // dock PANE, not a mutually-exclusive drawer.
-  { type: 'clipplayer', domain: 'audio', id: 'pinned-clipplayer', key: 'c', label: 'clipplayer', surface: 'fullView' },
+  { type: 'mixmstrs', domain: 'audio', id: 'pinned-mixmstrs', key: 'm' },
+  { type: 'electraControl', domain: 'meta', id: 'pinned-electraControl', key: 'e' },
+  { type: 'clipplayer', domain: 'audio', id: 'pinned-clipplayer', key: 'c' },
 ] as const;
 
 /**
  * WORKFLOW MODE P2 — the always-on TOPBAR SURFACE modules. Same pinned
  * mechanism as the trio (deterministic ids, ensure-effect, undeletable,
- * canvas-hidden) but NO bottom drawer: each one's face is a topbar menu
+ * canvas-hidden) but NO dock pane: each one's face is a topbar menu
  * ($lib/ui/workflow — ClockSurface / MidiDinSurface / AudioIoSurface).
  *
  *  - timelorde: the clock-icon surface (BPM readout + tempo knob + tap
@@ -132,8 +111,59 @@ export const ALL_WORKFLOW_PINNED: readonly PinnedSpawnSpec[] = [
   ...WORKFLOW_PINNED_SURFACES,
 ] as const;
 
-/** Lowercase key → pinned spec (the M/E/C drawer toggles). */
-export const DRAWER_KEY_TO_PINNED: ReadonlyMap<string, PinnedModuleSpec> = new Map(
+/**
+ * `s` — opens the rack's SYNESTHESIA as a dock full-view pane (owner
+ * 2026-12-19: "make it so S pops our global synesthesia control"). It is not
+ * in WORKFLOW_PINNED_MODULES because synesthesia is not pinned; the target is
+ * resolved per keystroke by `resolveSynesthesiaHotkeyTarget` (channel-columns).
+ */
+export const SYNESTHESIA_HOTKEY = 's';
+
+/**
+ * `k` — the DEFAULT WIRING KEY: a picture, over the rack, of how a new rack is
+ * wired (owner 2026-12-19: "lets have a 'k' hotkey to open "default wiring
+ * key""). `t` — the TUTORIAL card (same message: "also 't' for a tutorial
+ * that also opens as an overlay"). Neither opens a module, so neither is a
+ * pinned spec; both are owned by `ui/workflow/help-overlay.svelte.ts`.
+ */
+export const WIRING_KEY_HOTKEY = 'k';
+export const TUTORIAL_HOTKEY = 't';
+
+/** One line of the topbar's "Global Hotkeys" hint. */
+export interface GlobalHotkeyHint {
+  key: string;
+  label: string;
+}
+
+const pinnedKeyFor = (type: string): string => {
+  const spec = WORKFLOW_PINNED_MODULES.find((s) => s.type === type);
+  if (!spec) throw new Error(`no pinned hotkey for ${type}`);
+  return spec.key;
+};
+
+/**
+ * What the topbar advertises. The first three are the owner's words and order
+ * (2026-12-19): "[c] - clip editor [m] - mixer [s] - synesthesia". The KEYS
+ * are read from the bindings themselves, so a rebind cannot leave the hint
+ * lying. `e` (electra control) is a live hotkey the owner did not list — left
+ * off the hint on purpose, not forgotten.
+ *
+ * ⚠ `k` and `t` ARE LISTED ON A RECOMMENDATION, NOT A RULING. The owner's
+ * wording for the hint did not include them. The design page proposed adding
+ * them and the owner's reply to that page was "that looks great, keep building"
+ * — about the page as a whole, not this line. Dropping the last two entries
+ * is the whole undo.
+ */
+export const GLOBAL_HOTKEY_HINTS: readonly GlobalHotkeyHint[] = [
+  { key: pinnedKeyFor('clipplayer'), label: 'clip editor' },
+  { key: pinnedKeyFor('mixmstrs'), label: 'mixer' },
+  { key: SYNESTHESIA_HOTKEY, label: 'synesthesia' },
+  { key: WIRING_KEY_HOTKEY, label: 'wiring key' },
+  { key: TUTORIAL_HOTKEY, label: 'tutorial' },
+];
+
+/** Lowercase key → pinned spec (the M/E/C dock-pane toggles). */
+export const DOCK_KEY_TO_PINNED: ReadonlyMap<string, PinnedModuleSpec> = new Map(
   WORKFLOW_PINNED_MODULES.map((s) => [s.key, s]),
 );
 
@@ -426,9 +456,9 @@ export interface TypingTargetLike {
 
 /**
  * True when a keydown landed in a text-entry context — an <input>,
- * <textarea>, <select> or contenteditable — where the M/E/C drawer keys
+ * <textarea>, <select> or contenteditable — where the M/E/C dock keys
  * (and every other single-letter shortcut) must stay INERT so typing
- * "mec" into a module-name box doesn't strobe three drawers.
+ * "mec" into a module-name box doesn't strobe three panes.
  */
 export function isTypingTarget(target: unknown): boolean {
   if (!target || typeof target !== 'object') return false;
@@ -450,7 +480,7 @@ export function isTypingTarget(target: unknown): boolean {
 // explicit owner decision — this constant is the single definition both flip
 // owners (canvas rear view + dock full-view panes) read, and the unit test
 // beside this file re-derives the collision check against
-// DRAWER_KEY_TO_PINNED + the viewport-nav keys so a future binding claiming
+// DOCK_KEY_TO_PINNED + the viewport-nav keys so a future binding claiming
 // the flip key reddens instead of silently double-binding.
 
 /** The rack-flip / dock-flip shortcut key (KeyboardEvent.key). Bare — no modifiers. */

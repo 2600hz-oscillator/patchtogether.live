@@ -11,33 +11,33 @@ name: Deploy
 #
 # Why this shape?
 # - PR previews keep the existing per-PR isolated URL on the autotest project
-#   so test Clerk env + Hocuspocus stub still work for review.
+#   so a reviewer gets the same gated, autotest-shaped site.
 # - Every merge to main fans out to autotest + dev so both stay in sync with
 #   what's about to ship — these are the dog-food / agent-testing surfaces.
 # - Prod is gated by an explicit version bump (PR that bumps `package.json:.version`)
 #   so accidental prod deploys aren't possible from a routine merge.
 # - workflow_dispatch keeps any tier reachable manually if something goes sideways.
 #
-# Relay (Hocuspocus on Fly) deploy — mirrors the web tiers so the relay can't
-# drift from source (it had NO CD; a stale relay silently fails the live-smoke
-# /health + /metrics probes — what bit us 2026-06-01):
-#   dev + autotest  ←  push to main, ONLY when packages/server/** or fly.*.toml
-#                       changed (avoids needless WS-dropping relay restarts)
-#   prod            ←  version bump on main (each release ships the current relay)
-#   any tier        ←  workflow_dispatch (target input)
-# The relay deploy step no-ops (green) until FLY_API_TOKEN is set, so this rolls
-# out without a red pipeline.
+# Rendezvous Worker (packages/signal) — deployed by every web deploy job, just
+# before its build, so a tier's pages always point at a rendezvous service that
+# speaks their protocol. PR previews share the autotest Worker. See
+# .github/scripts/deploy-signal.sh.
+#
+# The Hocuspocus relay on Fly was retired 2026-12-18 with login (owner
+# direction: anonymous shared racks over WebRTC). Its deploy jobs are gone
+# from this file, and its code (packages/server) and Fly configs
+# (fly.*.toml) were deleted from the repo on 2026-12-21.
 #
 # Required GitHub secrets:
-#   CLOUDFLARE_API_TOKEN  — Pages-deploy-scoped token
+#   CLOUDFLARE_API_TOKEN  — Pages: Edit AND Workers Scripts: Edit (the Worker
+#                           deploy needs the second; a Pages-only token fails
+#                           the deploy loudly rather than shipping pages with
+#                           no rendezvous service)
 #   CLOUDFLARE_ACCOUNT_ID — CF account id
-#   FLY_API_TOKEN         — Fly deploy token for the relay (`flyctl auth token`).
-#                           Optional: relay deploy steps skip cleanly if unset.
 #   SENTRY_AUTH_TOKEN     — Sentry org token (project:releases + org:read) for
 #                           the source-map upload + release step on the prod /
 #                           autotest / dev web deploys. Optional: the step skips
-#                           cleanly (::warning::, green) when unset, exactly like
-#                           FLY_API_TOKEN. Browser/Worker Sentry itself is
+#                           cleanly (::warning::, green) when unset. Browser/Worker Sentry itself is
 #                           separately gated at RUNTIME on the PUBLIC_SENTRY_DSN
 #                           env var set per CF Pages project — without it Sentry
 #                           is a total no-op. (Override SENTRY_ORG/SENTRY_PROJECT
@@ -46,14 +46,20 @@ name: Deploy
 # ⚠️  PER-PROJECT CF PAGES ENV VARS MUST BE `secret_text`, NOT `plain_text`.
 # `wrangler pages deploy` (every deploy step below) CLEARS plain-text project
 # env vars on each deploy; `secret_text` vars persist. This applies to ALL
-# per-project vars — BETA_GATE_PASS, DATABASE_URL, the Clerk keys, INVITE_SECRET,
+# per-project vars — BETA_GATE_PASS, DATABASE_URL, INVITE_SECRET,
 # PUBLIC_SENTRY_DSN, etc. A plain_text BETA_GATE_PASS once got wiped by a prod
 # deploy → the runtime beta gate turned itself off → prod served HTTP 200 with
 # NO auth (silently open). Set every var via Dashboard → project → Settings →
 # Variables and Secrets → "Encrypt" (or `wrangler pages secret put`, which is
-# always secret_text; see scripts/sync-secrets.sh). The "Verify beta gate is up"
+# always secret_text). The "Verify beta gate is up"
 # step after each gated deploy below asserts HTTP 401 at `/` and FAILS the deploy
 # if the gate is down — a safety net for exactly this class of regression.
+#
+# PROD IS THE EXCEPTION, ON PURPOSE. The live site has been public since v1.5.0
+# (owner direction, 2026-12-19): the gate lets its hostnames through in code
+# (BETA_GATE_OPEN_HOSTS in hooks.server.ts), and the prod job asserts the
+# OPPOSITE, HTTP 200 with no credentials (scripts/assert-site-open.sh). Dev,
+# autotest and PR previews are still gated and still assert 401.
 #
 # Why each deploy job is self-contained (no shared build artifact):
 # wrangler's `pages deploy` re-bundles _worker.js with esbuild, so it needs
@@ -105,7 +111,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check CI run for ${{ github.sha }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -133,7 +139,7 @@ jobs:
       bumped: ${{ steps.diff.outputs.bumped }}
       version: ${{ steps.diff.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - id: diff
@@ -162,13 +168,12 @@ jobs:
 
   deploy-prod:
     name: Deploy → patchtogether.live (production)
-    needs: [detect-version-bump, verify-ci, deploy-relay-prod]
+    needs: [detect-version-bump, verify-ci]
     # `always()` runs the if-check even when needed jobs are skipped (the
     # detect-version-bump job is skipped on workflow_dispatch, verify-ci is
     # skipped on push). The body picks the right path per event.
     if: |
       always()
-      && needs.deploy-relay-prod.result == 'success'
       && (
         (github.event_name == 'push'
           && github.ref == 'refs/heads/main'
@@ -180,10 +185,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { lfs: true }
       - uses: flox/install-flox-action@v2
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.npm
           key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json') }}
@@ -209,6 +214,14 @@ jobs:
       - name: Materialize DOOM1.WAD from LFS (SHA-1 verified)
         run: bash .github/scripts/materialize-doom-wad.sh
       - run: flox activate -- task install
+      # The rendezvous Worker for this tier, deployed BEFORE the build so the
+      # bundle bakes in the URL of a service that is already answering.
+      - name: Deploy rendezvous Worker (prod)
+        id: signal
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: flox activate -- bash .github/scripts/deploy-signal.sh prod
       - name: Compute app version
         id: appver
         run: echo "v=$(jq -r .version package.json)-prod" >> "$GITHUB_OUTPUT"
@@ -223,14 +236,10 @@ jobs:
           echo "time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       - run: flox activate -- task build
         env:
-          # VITE_* vars are baked into the client bundle at build time;
-          # CF Pages dashboard env vars are runtime-only and never reach
-          # the bundle. Set the Hocuspocus WS URL per tier here so the
-          # client knows where to connect.
-          VITE_SERVER_WS_URL: wss://patchtogether-server.fly.dev
+          VITE_SIGNAL_URL: ${{ steps.signal.outputs.url }}
           # Deployed web build version, surfaced on /api/health.version so a
           # monitor / smoke can confirm which build is live (+ detect a stale
-          # web↔relay version drift). Baked at build like the WS URL above.
+          # version drift). Baked at build like the rendezvous URL above.
           VITE_APP_VERSION: ${{ steps.appver.outputs.v }}
           # Live-build stamp (see the Compute build stamp step) → /docs pages.
           VITE_BUILD_SHA: ${{ steps.buildstamp.outputs.sha }}
@@ -240,14 +249,14 @@ jobs:
           # bundle unless SENTRY_AUTH_TOKEN is also set.
           VITE_SENTRY_SOURCEMAPS: '1'
       # Upload source maps + cut a Sentry release. Cleanly skips (::warning::,
-      # green) when SENTRY_AUTH_TOKEN is unset — same pattern as the FLY_API_TOKEN
-      # relay-deploy gate. Deletes the maps before deploy so they never ship.
+      # green) when SENTRY_AUTH_TOKEN is unset.
+      # Deletes the maps before deploy so they never ship.
       - name: Sentry release (source maps)
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_RELEASE: ${{ steps.appver.outputs.v }}
         run: flox activate -- bash scripts/sentry-release.sh
-      - uses: cloudflare/wrangler-action@v3
+      - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -259,16 +268,14 @@ jobs:
           # ellipses (agent-authored messages routinely do). Sending a fixed SHA
           # string sidesteps it entirely.
           command: pages deploy .svelte-kit/cloudflare --project-name=patchtogether-live --branch=main --commit-message=deploy-${{ github.sha }}
-      # Post-deploy: assert the beta gate is UP (HTTP 401 at `/`, no creds).
-      # The gate lives in hooks.server.ts and is active ONLY while the
-      # BETA_GATE_PASS CF Pages secret is set. That var MUST be `secret_text`
-      # — a `plain_text` BETA_GATE_PASS is silently CLEARED by every
-      # `wrangler pages deploy` above, which once turned the gate off and left
-      # PROD serving 200 to the public with no auth. This step fails the deploy
-      # loudly if that happens again. (/ is gated; /api/health is exempt and
-      # would 200 even with the gate down, so we must probe `/`.)
-      - name: Verify beta gate is up (prod)
-        run: flox activate -- bash scripts/assert-beta-gate.sh https://www.patchtogether.live/
+      # Post-deploy: assert the live site is OPEN (HTTP 200 at /rack, no creds).
+      # Production has been public since v1.5.0 (owner direction, 2026-12-19):
+      # hooks.server.ts lets the live hostnames through whatever BETA_GATE_PASS
+      # says (BETA_GATE_OPEN_HOSTS). This is the mirror of the gate check the
+      # other tiers still run below, and it fails the deploy loudly if the live
+      # site ever answers a visitor with a password prompt again.
+      - name: Verify the live site is open (prod)
+        run: flox activate -- bash scripts/assert-site-open.sh https://www.patchtogether.live/
 
   # ---------------- PR previews: auto on PR events ----------------
 
@@ -283,10 +290,10 @@ jobs:
       pull-requests: write
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { lfs: true }
       - uses: flox/install-flox-action@v2
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.npm
           key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json') }}
@@ -308,6 +315,14 @@ jobs:
       - name: Materialize DOOM1.WAD from LFS (SHA-1 verified)
         run: bash .github/scripts/materialize-doom-wad.sh
       - run: flox activate -- task install
+      # The rendezvous Worker for this tier, deployed BEFORE the build so the
+      # bundle bakes in the URL of a service that is already answering.
+      - name: Deploy rendezvous Worker (autotest)
+        id: signal
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: flox activate -- bash .github/scripts/deploy-signal.sh autotest
       - name: Compute app version
         id: appver
         run: echo "v=$(jq -r .version package.json)-preview" >> "$GITHUB_OUTPUT"
@@ -319,8 +334,7 @@ jobs:
           echo "time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       - run: flox activate -- task build
         env:
-          # Previews share the autotest tier's Hocuspocus instance.
-          VITE_SERVER_WS_URL: wss://patchtogether-server-autotest.fly.dev
+          VITE_SIGNAL_URL: ${{ steps.signal.outputs.url }}
           # Deployed web build version surfaced on /api/health.version.
           VITE_APP_VERSION: ${{ steps.appver.outputs.v }}
           # Live-build stamp (see the Compute build stamp step) → /docs pages.
@@ -349,7 +363,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PREVIEW_BETA_GATE_PASS: ${{ secrets.PREVIEW_BETA_GATE_PASS }}
         run: flox activate -- bash scripts/cf-set-preview-beta-gate.sh
-      - uses: cloudflare/wrangler-action@v3
+      - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -386,7 +400,7 @@ jobs:
       # No LFS / no build — just the cleanup script (curl + jq, both present on
       # GitHub-hosted runners). flox keeps it in lockstep with the repo standard
       # and guarantees the toolchain; the script is tolerant if anything's absent.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: flox/install-flox-action@v2
       - name: Delete preview deployments for pr-${{ github.event.pull_request.number }}
         continue-on-error: true
@@ -399,12 +413,11 @@ jobs:
 
   deploy-autotest:
     name: Deploy → autotest.patchtogether.live (autotest)
-    needs: [verify-ci, relay-changed, deploy-relay-autotest]
+    needs: [verify-ci]
     # `always()` lets us fire on push (where verify-ci is skipped). The body
     # gates the dispatch path on verify-ci success.
     if: |
       always()
-      && (needs.deploy-relay-autotest.result == 'success' || (needs.deploy-relay-autotest.result == 'skipped' && needs.relay-changed.result == 'success' && needs.relay-changed.outputs.changed == 'false'))
       && (
         (github.event_name == 'push' && github.ref == 'refs/heads/main')
         || (github.event_name == 'workflow_dispatch'
@@ -414,10 +427,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { lfs: true }
       - uses: flox/install-flox-action@v2
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.npm
           key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json') }}
@@ -439,6 +452,14 @@ jobs:
       - name: Materialize DOOM1.WAD from LFS (SHA-1 verified)
         run: bash .github/scripts/materialize-doom-wad.sh
       - run: flox activate -- task install
+      # The rendezvous Worker for this tier, deployed BEFORE the build so the
+      # bundle bakes in the URL of a service that is already answering.
+      - name: Deploy rendezvous Worker (autotest)
+        id: signal
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: flox activate -- bash .github/scripts/deploy-signal.sh autotest
       - name: Compute app version
         id: appver
         run: echo "v=$(jq -r .version package.json)-autotest" >> "$GITHUB_OUTPUT"
@@ -450,7 +471,7 @@ jobs:
           echo "time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       - run: flox activate -- task build
         env:
-          VITE_SERVER_WS_URL: wss://patchtogether-server-autotest.fly.dev
+          VITE_SIGNAL_URL: ${{ steps.signal.outputs.url }}
           # See preview-deploy comment — autotest is the canonical target for
           # chaos + e2e runs, so the in-page test hooks must be exposed here.
           VITE_E2E_HOOKS: '1'
@@ -467,7 +488,7 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_RELEASE: ${{ steps.appver.outputs.v }}
         run: flox activate -- bash scripts/sentry-release.sh
-      - uses: cloudflare/wrangler-action@v3
+      - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -481,10 +502,9 @@ jobs:
 
   deploy-dev:
     name: Deploy → dev.patchtogether.live (dev)
-    needs: [verify-ci, relay-changed, deploy-relay-dev]
+    needs: [verify-ci]
     if: |
       always()
-      && (needs.deploy-relay-dev.result == 'success' || (needs.deploy-relay-dev.result == 'skipped' && needs.relay-changed.result == 'success' && needs.relay-changed.outputs.changed == 'false'))
       && (
         (github.event_name == 'push' && github.ref == 'refs/heads/main')
         || (github.event_name == 'workflow_dispatch'
@@ -494,10 +514,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { lfs: true }
       - uses: flox/install-flox-action@v2
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.npm
           key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json') }}
@@ -519,6 +539,14 @@ jobs:
       - name: Materialize DOOM1.WAD from LFS (SHA-1 verified)
         run: bash .github/scripts/materialize-doom-wad.sh
       - run: flox activate -- task install
+      # The rendezvous Worker for this tier, deployed BEFORE the build so the
+      # bundle bakes in the URL of a service that is already answering.
+      - name: Deploy rendezvous Worker (dev)
+        id: signal
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: flox activate -- bash .github/scripts/deploy-signal.sh dev
       - name: Compute app version
         id: appver
         run: echo "v=$(jq -r .version package.json)-dev" >> "$GITHUB_OUTPUT"
@@ -530,7 +558,7 @@ jobs:
           echo "time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       - run: flox activate -- task build
         env:
-          VITE_SERVER_WS_URL: wss://patchtogether-server-dev.fly.dev
+          VITE_SIGNAL_URL: ${{ steps.signal.outputs.url }}
           # See preview-deploy comment — dev tier also runs chaos + e2e.
           VITE_E2E_HOOKS: '1'
           # Deployed web build version surfaced on /api/health.version.
@@ -546,7 +574,7 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_RELEASE: ${{ steps.appver.outputs.v }}
         run: flox activate -- bash scripts/sentry-release.sh
-      - uses: cloudflare/wrangler-action@v3
+      - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -581,9 +609,9 @@ jobs:
       BETA_GATE_USER: beta
       BETA_GATE_PASS: ${{ secrets.AUTOTEST_BETA_GATE_PASS }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: flox/install-flox-action@v2
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -600,148 +628,9 @@ jobs:
       # `task setup` already installed. (Fixes #101.)
       - run: flox activate -- task test:emit-manifest
       - run: flox activate -- task ci:smoke:live
-      # Anon-invite handshake guard: opens a REAL WS to the deployed autotest
-      # relay with a freshly-minted anon invite and asserts onAuthenticate
-      # ACCEPTS. Catches INVITE_SECRET drift between the deployed web app and
-      # relay — the failure mode where every anonymous invite guest is silently
-      # rejected (red dot, `nodes 0`) while Clerk users are unaffected. SKIPS
-      # cleanly if AUTOTEST_INVITE_SECRET isn't set (e.g. before the secret is
-      # wired), so it never blocks a deploy spuriously; once set, drift fails
-      # the deploy loudly. Set AUTOTEST_INVITE_SECRET to the canonical
-      # INVITE_SECRET_AUTOTEST value (the same one `task sync-secrets -- autotest`
-      # pushes to both Fly + CF Pages).
-      - name: Anon-invite handshake smoke (autotest relay)
-        env:
-          TIER: autotest
-          INVITE_SECRET: ${{ secrets.AUTOTEST_INVITE_SECRET }}
-          # /api/health is beta-gate-exempt, but pass creds anyway so the
-          # web-fingerprint cross-check works even if that carve-out changes.
-          BETA_GATE_USER: beta
-          BETA_GATE_PASS: ${{ secrets.AUTOTEST_BETA_GATE_PASS }}
-        run: flox activate -- task smoke:anon-handshake
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: live-smoke-report
           path: e2e/playwright-report
           retention-days: 14
-
-  # ================= Relay (Hocuspocus on Fly) CD =================
-  # The relay has no CD otherwise and drifts stale (it returned plain `OK`
-  # for /health + /metrics for days while source served JSON — the live-smoke
-  # failure on 2026-06-01). These jobs keep it in lockstep with source.
-
-  # Detect whether THIS push touched the relay, so dev/autotest only redeploy
-  # the relay when its code/config actually changed (a relay redeploy briefly
-  # drops live Yjs/WS connections — don't do it on every web-only merge).
-  relay-changed:
-    name: Detect relay (packages/server) changes
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    outputs:
-      changed: ${{ steps.f.outputs.relay }}
-    steps:
-      - uses: actions/checkout@v4
-        with: { fetch-depth: 2 }
-      - uses: dorny/paths-filter@v3
-        id: f
-        with:
-          filters: |
-            relay:
-              - 'packages/server/**'
-              - 'fly.dev.toml'
-              - 'fly.autotest.toml'
-              - 'fly.prod.toml'
-
-  # dev + autotest: redeploy on main push WHEN the relay changed, or on a
-  # manual dispatch that targets the tier.
-  # dev + autotest are two explicit jobs (not a matrix) because the per-tier
-  # dispatch gate needs the tier in the job-level `if:`, and the `matrix`
-  # context is NOT available there — referencing it makes GitHub reject the
-  # whole workflow ("workflow file issue"). These `if:`s use only `github` /
-  # `needs`, which ARE available at job level.
-  deploy-relay-dev:
-    name: Deploy relay → dev
-    needs: [relay-changed, verify-ci]
-    if: |
-      always()
-      && (
-        (github.event_name == 'push'
-          && github.ref == 'refs/heads/main'
-          && needs.relay-changed.outputs.changed == 'true')
-        || (github.event_name == 'workflow_dispatch'
-          && needs.verify-ci.result == 'success'
-          && contains(github.event.inputs.target, 'dev'))
-      )
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: superfly/flyctl-actions/setup-flyctl@master
-      - name: Deploy relay (dev)
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-        run: |
-          if [ -z "$FLY_API_TOKEN" ]; then
-            echo "::error::Relay deployment requires FLY_API_TOKEN; refusing a partial release."
-            exit 1
-          fi
-          flyctl deploy --config fly.dev.toml --remote-only
-
-  deploy-relay-autotest:
-    name: Deploy relay → autotest
-    needs: [relay-changed, verify-ci]
-    if: |
-      always()
-      && (
-        (github.event_name == 'push'
-          && github.ref == 'refs/heads/main'
-          && needs.relay-changed.outputs.changed == 'true')
-        || (github.event_name == 'workflow_dispatch'
-          && needs.verify-ci.result == 'success'
-          && contains(github.event.inputs.target, 'autotest'))
-      )
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: superfly/flyctl-actions/setup-flyctl@master
-      - name: Deploy relay (autotest)
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-        run: |
-          if [ -z "$FLY_API_TOKEN" ]; then
-            echo "::error::Relay deployment requires FLY_API_TOKEN; refusing a partial release."
-            exit 1
-          fi
-          flyctl deploy --config fly.autotest.toml --remote-only
-
-  # prod: redeploy on a version bump (mirrors the web prod gate) or a manual
-  # dispatch targeting prod — so each release ships the current relay.
-  deploy-relay-prod:
-    name: Deploy relay → prod
-    needs: [detect-version-bump, verify-ci]
-    if: |
-      always()
-      && (
-        (github.event_name == 'push'
-          && github.ref == 'refs/heads/main'
-          && needs.detect-version-bump.outputs.bumped == 'true')
-        || (github.event_name == 'workflow_dispatch'
-          && needs.verify-ci.result == 'success'
-          && contains(github.event.inputs.target, 'prod'))
-      )
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: superfly/flyctl-actions/setup-flyctl@master
-      - name: Deploy relay (prod)
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-        run: |
-          if [ -z "$FLY_API_TOKEN" ]; then
-            echo "::error::Relay deployment requires FLY_API_TOKEN; refusing a partial release."
-            exit 1
-          fi
-          flyctl deploy --config fly.prod.toml --remote-only

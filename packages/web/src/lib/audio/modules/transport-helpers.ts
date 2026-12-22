@@ -240,7 +240,10 @@ export interface SourceEdgeLike {
  * play_cv input patched?" — both of which gate the transport state.
  *
  * Pure (no AudioContext, no Y.Doc reads) so vitest can exercise it without
- * spinning up the engine. Callers pass `Object.values(livePatch.edges)`.
+ * spinning up the engine. It walks `edges` on every call: a module asking
+ * about the LIVE patch from a tick or a poll uses `liveInputConnected`
+ * ($lib/graph/live-graph-index) instead, which gives the same answer from an
+ * index rebuilt only when the edges change.
  */
 export function isInputPortConnected(
   edges: ReadonlyArray<EdgeLike | undefined | null>,
@@ -266,7 +269,7 @@ export function isInputPortConnected(
  * events for an output nobody has patched is burning the audio thread for a
  * signal that cannot be observed (see cartesian's embedded LFO).
  *
- * Pure, like its sibling. Callers pass `Object.values(livePatch.edges)`.
+ * Pure, like its sibling. The live, indexed form is `liveOutputConnected`.
  */
 export function isOutputPortConnected(
   edges: ReadonlyArray<SourceEdgeLike | undefined | null>,

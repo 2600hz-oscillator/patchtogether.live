@@ -19,8 +19,6 @@
   // to `_dock-faceplate.css`, beside the rule it actually documented.
   import { onMount } from 'svelte';
   import { skinStore } from '$lib/ui/skins/skin-store.svelte';
-  import { ClerkProvider } from 'svelte-clerk';
-  import { page } from '$app/state';
   import { ydoc, patch, bindRackspace } from '$lib/graph/store';
   import { attachProvider } from '$lib/multiplayer/provider';
   import { createSharedClock } from '$lib/audio/shared-clock.svelte';
@@ -50,7 +48,7 @@
   import { readBotSession } from '$lib/bot/session-lock';
   import { testHooksEnabled } from '$lib/dev/test-hooks';
 
-  let { data, children } = $props();
+  let { children } = $props();
 
   // Apply the user's saved skin (localStorage["pt.skin"]) on EVERY route.
   // The skin-store singleton reads + applies it to <html> in its constructor,
@@ -116,13 +114,10 @@
     };
   }
 
-  // Stage B PR B-b: expose attachProvider as a dev global so Playwright
-  // @collab + @capacity + @auth tests can wire browser contexts to the
-  // same Hocuspocus doc without going through Clerk auth on /r/[id].
-  // Server validates tokens (PR-D) — tests derive a valid `anon:<code>`
-  // via the same dev-only HMAC secret used by lib/server/invites.ts and
-  // packages/server/src/auth.ts. Tests can also pass an explicit `token`
-  // to drive the rejection paths (e.g. `'clerk:invalid'`).
+  // Expose attachProvider as a test global so multi-context specs can put
+  // several browser contexts in one room without each driving the share-link
+  // UI. The transport underneath is the real one (WebRTC + the rendezvous
+  // service); only the link key is supplied by the hook.
   //
   // Gated on testHooksEnabled() (NOT bare import.meta.env.DEV): these hooks
   // must also be present in the prebuilt `vite preview` bundle the e2e shards
@@ -137,40 +132,24 @@
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let _activeProviderRef: any = null;
   if (testHooksEnabled() && typeof window !== 'undefined') {
-    // MUST stay in lockstep with the dev fallback in invites.ts and
-    // auth.ts. If you change one, change all three.
-    const DEV_INVITE_SECRET = 'dev-only-invite-secret-change-me-x'.padEnd(32, '_');
-    const deriveAnonToken = async (docName: string): Promise<string> => {
-      const key = await crypto.subtle.importKey(
-        'raw',
-        new TextEncoder().encode(DEV_INVITE_SECRET),
-        { name: 'HMAC', hash: 'SHA-256' },
-        false,
-        ['sign'],
-      );
-      const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(docName));
-      let hex = '';
-      for (const b of new Uint8Array(sig)) hex += b.toString(16).padStart(2, '0');
-      return `anon:${hex.slice(0, 16)}`;
-    };
+    // Every context that names the same rackspace id must hold the same link
+    // key, as real users sharing one link do. Specs that do not care about the
+    // key get one derived from the id; specs about a WRONG key pass their own.
+    const testKeyFor = (rackspaceId: string): string => `e2e-link-key-${rackspaceId}`;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (window as any).__attachProvider = async (rackspaceId: string, token?: string) => {
+    (window as any).__attachProvider = async (rackspaceId: string, key?: string) => {
       // Bind the singleton patch/ydoc to a fresh doc for this rackspace
-      // BEFORE attaching the provider. Without this, the dev-on-/ flow
-      // (used by e2e specs that simulate multi-rackspace navigation in
-      // one tab) would re-attach to the previous rackspace's leftover
-      // doc and corrupt the new room — same bug the prod /r/[id] route
-      // hits. After bindRackspace, the imported `ydoc` binding points at
-      // the freshly created Y.Doc, which is what we hand to attachProvider.
+      // BEFORE attaching the provider, exactly as /r/[id] does — otherwise a
+      // spec that moves between rackspaces in one tab would carry the previous
+      // room's document into the new one.
       const bound = bindRackspace(rackspaceId);
-      const effectiveToken = token ?? (await deriveAnonToken(rackspaceId));
       let onCapacityRejected: () => void = () => {};
       let onAuthRejected: (r: string) => void = () => {};
       const provider = attachProvider({
         rackspaceId,
         ydoc: bound.ydoc,
-        token: effectiveToken,
+        key: key ?? testKeyFor(rackspaceId),
         debug: true,
         onCapacityRejected: () => onCapacityRejected(),
         onAuthRejected: (reason) => onAuthRejected(reason),
@@ -178,7 +157,7 @@
       await new Promise<void>((resolve, reject) => {
         const timeout = setTimeout(
           () => reject(new Error(`provider sync timeout for ${rackspaceId}`)),
-          5000,
+          15000,
         );
         onCapacityRejected = () => {
           clearTimeout(timeout);
@@ -211,7 +190,7 @@
 
     // Stage B PR B-c: small awareness helpers so @collab tests can publish
     // a presence identity + cursor without needing to plumb the provider
-    // reference back through Playwright's evaluate() (HocuspocusProvider
+    // reference back through Playwright's evaluate() (CollabProvider
     // doesn't survive structured-clone serialization).
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (window as any).__setAwarenessUser = (user: { id: string; displayName: string; color: string }) => {
@@ -462,24 +441,6 @@
     };
   }
 
-  // Clerk's JS bundle is loaded cross-origin from clerk.accounts.dev. The
-  // canvas routes are cross-origin isolated for SAB (Faust prereq). We keep
-  // ClerkProvider scoped to the auth routes (which carry NO isolation headers)
-  // so Clerk's widgets/CDN load unconditionally, leaving the public canvas at
-  // `/` free to use SharedArrayBuffer. (The canvas COEP is now `credentialless`
-  // rather than `require-corp`, which would also let a no-cors CDN bundle load,
-  // but auth simply doesn't need to run on the isolated canvas routes.) Same
-  // prefix list hooks.server.ts uses to scope the server handle.
-  const AUTH_PREFIXES = ['/dashboard', '/r/', '/sign-in', '/sign-up'];
-  let isAuthRoute = $derived(
-    AUTH_PREFIXES.some((p) => page.url.pathname === p || page.url.pathname.startsWith(p)),
-  );
 </script>
 
-{#if isAuthRoute}
-  <ClerkProvider {...data}>
-    {@render children()}
-  </ClerkProvider>
-{:else}
-  {@render children()}
-{/if}
+{@render children()}

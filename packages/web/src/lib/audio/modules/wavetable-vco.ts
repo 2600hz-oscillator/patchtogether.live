@@ -80,7 +80,7 @@ function generateBasicTable(): Float32Array {
 
 export const wavetableVcoDef: AudioModuleDef = {
   type: 'wavetableVco',
-  palette: { top: 'Audio modules', sub: 'VCOs' },
+  palette: { top: 'Audio modules', sub: 'Modular / complex' },
   domain: 'audio',
   label: 'wavetable vco',
   category: 'sources',

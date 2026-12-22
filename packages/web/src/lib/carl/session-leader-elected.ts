@@ -41,7 +41,8 @@
 // Awareness is the right channel for this.
 
 import type * as Y from 'yjs';
-import type { HocuspocusProvider } from '@hocuspocus/provider';
+import type { CollabProvider } from '$lib/multiplayer/provider';
+import { watchLeader } from '$lib/bot/leader-watch';
 import { LOCAL_ORIGIN } from '$lib/graph/store';
 import { attemptBotSpawn, clearBotSession, readBotSession } from '$lib/bot/session-lock';
 
@@ -214,15 +215,13 @@ export function computeLeader(
 }
 
 /**
- * Subscribe to leader changes. The handler fires on every awareness
- * `change` event AND once immediately at attach time. Returns a
- * teardown function.
- *
- * Implementation note: we don't bother coalescing rapid updates — Yjs
- * batches change events naturally, and the handler is cheap.
+ * Subscribe to leader changes. The handler fires once at attach time and
+ * then only when the leader, or whether it is this tab, changes — not on
+ * every awareness change (see lib/bot/leader-watch.ts for why that matters).
+ * Returns a teardown function.
  */
 export function observeLeader(
-  provider: HocuspocusProvider | null | undefined,
+  provider: CollabProvider | null | undefined,
   onChange: (info: CarlLeaderInfo) => void,
 ): () => void {
   const awareness = provider?.awareness as unknown as AwarenessLike | null | undefined;
@@ -230,14 +229,7 @@ export function observeLeader(
     onChange({ leaderClientId: null, isLocalLeader: false, candidates: [] });
     return () => {};
   }
-  const fire = () => onChange(computeLeader(awareness));
-  awareness.on('change', fire);
-  awareness.on('update', fire);
-  fire();
-  return () => {
-    awareness.off('change', fire);
-    awareness.off('update', fire);
-  };
+  return watchLeader(awareness, () => computeLeader(awareness), onChange);
 }
 
 /**
@@ -245,7 +237,7 @@ export function observeLeader(
  * tests + initial-render decisions.
  */
 export function readLeader(
-  provider: HocuspocusProvider | null | undefined,
+  provider: CollabProvider | null | undefined,
 ): CarlLeaderInfo {
   const awareness = provider?.awareness as unknown as AwarenessLike | null | undefined;
   if (!awareness) {

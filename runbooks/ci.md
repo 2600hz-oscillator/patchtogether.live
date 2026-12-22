@@ -8,10 +8,10 @@ thanks to DSP-artifact deduplication.
 | Workflow | File | Trigger | Purpose |
 | --- | --- | --- | --- |
 | **CI** | `ci.yml` | push to `main`/`first-mvp`, every PR, `workflow_dispatch` | PR-gate suite: typecheck, unit, ART, E2E, build, VRT |
-| **Deploy** | `deploy.yml` | push to main, PR, `workflow_dispatch` | Web (CF Pages) + relay (Fly); main deploys dev/autotest, manual/version bumps can ship prod |
-| **Daily prod** | `daily-prod-deploy.yml` | nightly cron, `workflow_dispatch` | deploy the latest fully-green main SHA to production |
+| **Deploy** | `deploy.yml` | push to main, PR, `workflow_dispatch` | Web (CF Pages) + rendezvous Worker; main deploys dev/autotest; a version bump or a manual dispatch ships prod (the only prod path today) |
+| **Daily prod** | `daily-prod-deploy.yml` | **disabled in GitHub** (was: nightly cron, `workflow_dispatch`) | was: deploy the latest fully-green main SHA to production. Ships nothing while disabled |
 | **VRT update** | `vrt-update.yml` | `workflow_dispatch` | author the single Linux VRT baseline set |
-| **Live smoke** | `live-smoke-alert.yml` | cron (~10 min), `workflow_dispatch` | probe dev web + relay; open GH issue on sustained unhealth |
+| **Live smoke** | `live-smoke-alert.yml` | **disabled in GitHub** (was: cron ~10 min, `workflow_dispatch`) | probe dev web + relay; open GH issue on sustained unhealth. Its relay probes target the retired relay; drop them before re-enabling |
 | **Flake check 3×** | `flake-check-3x.yml` | `workflow_dispatch` | run ONE test 3× with `retries=0` to prove stability |
 | **Behavioral flake purge** | `behavioral-flake-purge.yml` | push to `behavioral-purge/**`, dispatch | shard×pass matrix to find unstable behavioral tests |
 | **E2E flake purge** | `e2e-flake-purge.yml` | push to `e2e-purge/**`, dispatch | shard×pass matrix to find unstable e2e specs |
@@ -64,11 +64,12 @@ ruleset.
 **Informational (NOT gating)** lanes — there is now exactly ONE:
 
 - `collab` (@collab multi-context) — un-gated pending flake-purge proof. It
-  survives on a CLOCK: `daily-prod-deploy.yml` fires at 04:00 UTC and
-  `collab-nightly.yml` at 09:00 UTC, so the nightly multiplayer backstop runs
-  five hours AFTER prod has already shipped. Without this job a multiplayer
-  regression reaches production before any multiplayer lane runs. 417-500 s
-  against a 40-min cap.
+  was kept on a CLOCK argument: `daily-prod-deploy.yml` fired at 04:00 UTC and
+  `collab-nightly.yml` at 09:00 UTC, so the nightly multiplayer backstop ran
+  five hours AFTER prod had already shipped. Both workflows are now disabled in
+  GitHub and prod ships on a version bump, so the nightly backstop does not run
+  at all and this job is the one `@collab` lane left. 417-500 s against a
+  40-min cap.
 
 ### The informational tier was CLOSED on 2026-08-17
 
@@ -179,9 +180,8 @@ flox activate -- gh workflow run live-smoke-alert.yml -f force_fire=true
   unit, `postgres:17` elsewhere) to dodge Docker Hub rate limits.
 - **actionlint** (pinned) lints the workflow YAML itself, not shell inside
   `run:` blocks.
-- **Relay CD** only fires on `packages/server/**` or `fly.*.toml` changes —
-  web-only merges skip relay redeploy (no dropped WS connections). See
-  [deployment.md](deployment.md).
+- **The rendezvous Worker** (`packages/signal`) is deployed by every web deploy
+  job before its build. See [deployment.md](deployment.md).
 - **A timeout kill concludes `cancelled`, not `failure`.** A `timeout-minutes`
   ceiling that fires ends the job as cancelled, so an alert / notify / watchdog
   step guarded by `if: failure()` alone is silent for exactly the runs that hang.

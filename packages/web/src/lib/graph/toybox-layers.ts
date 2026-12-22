@@ -33,10 +33,12 @@ import {
   type ToyboxObjMaterial,
   type ToyboxSceneInputSource,
   type ToyboxSurfaceMode,
+  type ToyboxVideoMeta,
   type ToyboxVideoSource,
 } from '$lib/video/toybox-content';
 import { resolveLayerContent } from '$lib/video/toybox-custom-assets';
 import { LAYER_INPUT_SOURCE } from '$lib/video/toybox-combine-graph';
+import { getPicture } from '$lib/video/toybox-pictures';
 
 /** The valid VIDEO-source values (kept in sync with ToyboxVideoSource). */
 const VIDEO_SOURCES: readonly ToyboxVideoSource[] = ['inA', 'inB', 'file', 'camera', 'layerIn'];
@@ -193,12 +195,13 @@ export function setLayerMatcap(nodeId: string, index: number, matcap: number): v
  * mesh. Scalar in-place set. We PRESERVE the -2 sentinel (don't floor negatives
  * to -1): -2 is a real, meaningful selection, and the engine resolves it via
  * layerInputWanted; any OTHER negative / non-finite value still normalises to -1
- * (MATCAP).
+ * (MATCAP). Any picture surface is cleared: the SURFACE select holds one choice.
  */
 export function setLayerSurfaceSource(nodeId: string, index: number, source: number): void {
   ydoc.transact(() => {
     const mat = ensureMaterial(nodeId, index);
     if (!mat) return;
+    if (mat.surfacePicture !== undefined) delete mat.surfacePicture;
     if (!Number.isFinite(source)) {
       mat.surfaceSource = -1;
     } else if (source === LAYER_INPUT_SOURCE) {
@@ -206,6 +209,21 @@ export function setLayerSurfaceSource(nodeId: string, index: number, source: num
     } else {
       mat.surfaceSource = source >= 0 ? source : -1;
     }
+  }, LOCAL_ORIGIN);
+}
+
+/**
+ * Pick a PICTURE surface (toybox-pictures.ts) for an OBJ layer: stores the
+ * picture id and sets surfaceSource back to -1, since the SURFACE select holds
+ * one choice. An unknown id clears the picture instead (plain MATCAP look).
+ */
+export function setLayerSurfacePicture(nodeId: string, index: number, pictureId: string): void {
+  ydoc.transact(() => {
+    const mat = ensureMaterial(nodeId, index);
+    if (!mat) return;
+    mat.surfaceSource = -1;
+    if (getPicture(pictureId)) mat.surfacePicture = pictureId;
+    else if (mat.surfacePicture !== undefined) delete mat.surfacePicture;
   }, LOCAL_ORIGIN);
 }
 
@@ -339,19 +357,73 @@ export function setLayerObjSource(
 }
 
 /**
- * Set a VIDEO layer's filename metadata (VIDEOBOX-style: only the NAME rides the
- * Y.Doc — the bytes are local-file + card-owned). Replaces videoMeta in place
- * (or seeds it). Pass null to clear.
+ * A VIDEO layer's `videoMeta` as the UI writes it: the engine's
+ * `ToyboxVideoMeta` (the filename) plus `handleId`, the id the file's bytes are
+ * stored under in THIS browser's video file store — the same key VIDEOBOX's and
+ * VIDEOVARISPEED's `fileMeta` carry, so a video look captures it and the rack
+ * .zip and the delete guard find it. Absent when the bytes were never stored.
+ *
+ * ⚠ DECLARED HERE, NOT IN `$lib/video/toybox-content.ts`. The engine never
+ * reads the id (only `$lib/ui/media/node-toybox-layer-video-registry` does), and
+ * that file is in the WebGL attest basis: widening the type there would cost a
+ * GPU re-attest for a field that cannot move a pixel — the reasoning
+ * `toybox-export-guard.ts` records for its own placement. That file's
+ * `ToyboxVideoMeta` comment names this field and points back here.
  */
-export function setLayerVideoName(nodeId: string, index: number, name: string | null): void {
+export interface ToyboxLayerVideoFileMeta extends ToyboxVideoMeta {
+  handleId?: string;
+}
+
+/** A layer's `videoMeta`, typed with the stored-file id. */
+function videoFileMeta(layer: ToyboxLayer | undefined): ToyboxLayerVideoFileMeta | undefined {
+  const meta = layer?.videoMeta as ToyboxLayerVideoFileMeta | undefined;
+  return meta && typeof meta === 'object' ? meta : undefined;
+}
+
+/**
+ * A local file was picked into VIDEO layer `index`: record its name and the id
+ * its bytes are stored under in this browser's video file store, and select
+ * the 'file' source — ONE transaction, so a rack-mate (or a look saved in the
+ * same instant) never sees the new name beside the old file's id.
+ *
+ * The bytes never ride the Y.Doc (VIDEOBOX-style). `handleId: null` records a
+ * file whose bytes were not stored (the key is removed, never left pointing at
+ * the previous file). videoMeta is replaced IN PLACE (or seeded): it is a live
+ * Y.Map once synced.
+ */
+export function setLayerVideoFile(
+  nodeId: string,
+  index: number,
+  name: string | null,
+  handleId: string | null,
+): void {
   ydoc.transact(() => {
     const layer = ensureLayer(nodeId, index);
     if (!layer) return;
-    if (!layer.videoMeta || typeof layer.videoMeta !== 'object') {
-      layer.videoMeta = { name };
+    const meta = videoFileMeta(layer);
+    if (!meta) {
+      const fresh: ToyboxLayerVideoFileMeta = handleId ? { name, handleId } : { name };
+      layer.videoMeta = fresh;
     } else {
-      layer.videoMeta.name = name;
+      meta.name = name;
+      if (handleId) meta.handleId = handleId;
+      else delete meta.handleId;
     }
+    layer.videoSource = 'file';
+  }, LOCAL_ORIGIN);
+}
+
+/**
+ * Remove the stored-file id from VIDEO layer `index`, but ONLY while the layer
+ * still names `handleId`. Used when storing a picked file's bytes failed: the
+ * doc must not keep promising bytes this browser never kept. A later pick (a
+ * different id) is left alone, so a slow failure cannot erase a newer file.
+ */
+export function clearLayerVideoHandle(nodeId: string, index: number, handleId: string): void {
+  ydoc.transact(() => {
+    const layers = (patch.nodes[nodeId]?.data as { layers?: ToyboxLayer[] } | undefined)?.layers;
+    const meta = Array.isArray(layers) ? videoFileMeta(layers[clampLayerIndex(index)]) : undefined;
+    if (meta && meta.handleId === handleId) delete meta.handleId;
   }, LOCAL_ORIGIN);
 }
 

@@ -63,8 +63,8 @@ export type SaveStatus = 'saving' | 'saved' | 'idle';
 
 export interface SaveGauge {
   /** `provider.hasUnsyncedChanges` — true while any local update is still
-   *  un-ACKed by the relay (a true unacked-update gauge; see
-   *  packages/server/src/reconnect-replay.test.ts). */
+   *  un-ACKed by the relay (a true unacked-update gauge; the relay-side
+   *  reconnect-replay test that proved it went with packages/server). */
   hasUnsyncedChanges: boolean;
   /** `provider.synced` — the initial sync completed and the unacked gauge
    *  has drained to zero at least once. */

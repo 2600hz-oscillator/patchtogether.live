@@ -65,7 +65,7 @@ export type { TidyVcoBus, TidyVcoParams };
 
 export const tidyVcoDef: AudioModuleDef = {
   type: 'tidyVco',
-  palette: { top: 'Audio modules', sub: 'VCOs' },
+  palette: { top: 'Audio modules', sub: 'Full voices' },
   domain: 'audio',
   label: 'tidy vco',
   category: 'sources',
