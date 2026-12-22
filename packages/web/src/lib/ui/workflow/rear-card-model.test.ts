@@ -811,6 +811,74 @@ describe('rear-card high port counts — columns, split, dense (nothing hidden)'
     ).toBe(true);
   });
 
+  // ── EXPANDED STEREO JACKS (owner request 2026-12-21: the pinned mixer is a
+  // pane, and a pane patches from this rear card) ──────────────────────────
+  //
+  // "Right-click a stereo jack → show its L and R jacks" is an owner feature
+  // on MIXMSTRS that lived on the front PatchPanel. With `m` opening a pane,
+  // the rear card is the pinned mixer's patch surface, so the plan has to be
+  // able to show a pair as its two legs — otherwise moving the mixer would
+  // have quietly lost the feature for the one mixer every rack has.
+  it('mixmstrs — an EXPANDED pair is two plain holes; every other pair stays one', () => {
+    const def = mixmstrsDef as unknown as RearDefLike;
+    const holesOf = (plan: ReturnType<typeof rearFieldPlan>) =>
+      rearSectionHoles([...plan.inputs, ...plan.outputs]);
+    const collapsed = rearFieldPlan(def);
+    const expanded = rearFieldPlan(def, {
+      input: new Set(['ch1L']),
+      output: new Set(['masterL']),
+    });
+
+    // Exactly two more holes: one per expanded pair. Same ports covered.
+    expect(expanded.holeCount).toBe(collapsed.holeCount + 2);
+    expect(expanded.portCount).toBe(collapsed.portCount);
+
+    const find = (plan: ReturnType<typeof rearFieldPlan>, dir: string, id: string) =>
+      holesOf(plan).find((h) => h.direction === dir && h.portId === id);
+    // Collapsed: the LEFT leg's hole stands for both, and the right has none.
+    expect(find(collapsed, 'input', 'ch1L')?.stereoSiblingPortId).toBe('ch1R');
+    expect(find(collapsed, 'input', 'ch1R')).toBeUndefined();
+    expect(find(collapsed, 'output', 'masterL')?.stereoSiblingPortId).toBe('masterR');
+    // Expanded: each leg is its own hole and neither claims the other.
+    for (const [dir, id] of [['input', 'ch1L'], ['input', 'ch1R'], ['output', 'masterL'], ['output', 'masterR']] as const) {
+      const h = find(expanded, dir, id);
+      expect(h, `${dir}:${id}`).toBeDefined();
+      expect(h!.stereoSiblingPortId, `${dir}:${id}`).toBeUndefined();
+    }
+    // The two legs are told apart by their labels (a pair of identical labels
+    // would be two jacks nobody can pick between).
+    expect(find(expanded, 'input', 'ch1L')!.label).not.toBe(find(expanded, 'input', 'ch1R')!.label);
+    // A pair nobody expanded is untouched…
+    expect(find(expanded, 'input', 'ch2L')?.stereoSiblingPortId).toBe('ch2R');
+    // …and the rail is keyed: expanding the INPUT `ch1L` says nothing about outputs.
+    const inputOnly = rearFieldPlan(def, { input: new Set(['masterL']) });
+    expect(find(inputOnly, 'output', 'masterL')?.stereoSiblingPortId).toBe('masterR');
+  });
+
+  it('mixmstrs — every port is still addressed with every pair expanded (totality holds)', () => {
+    const def = mixmstrsDef as unknown as RearDefLike;
+    const collapsed = rearFieldPlan(def);
+    const lefts = (dir: 'input' | 'output') =>
+      new Set(
+        rearSectionHoles(dir === 'input' ? collapsed.inputs : collapsed.outputs)
+          .filter((h) => h.stereoSiblingPortId)
+          .map((h) => h.portId),
+      );
+    // NEGATIVE CONTROL: there are pairs to expand on both rails.
+    expect(lefts('input').size).toBeGreaterThan(0);
+    expect(lefts('output').size).toBeGreaterThan(0);
+    const all = rearFieldPlan(def, { input: lefts('input'), output: lefts('output') });
+    const holes = rearSectionHoles([...all.inputs, ...all.outputs]);
+    expect(holes.filter((h) => h.stereoSiblingPortId)).toEqual([]);
+    expect(holes.map((h) => `${h.direction}:${h.portId}`).sort()).toEqual(
+      [
+        ...(def.inputs ?? []).map((p) => `input:${p.id}`),
+        ...(def.outputs ?? []).map((p) => `output:${p.id}`),
+      ].sort(),
+    );
+    expect(all.holeCount).toBe(all.portCount);
+  });
+
   // ⚠ SYNESTHESIA LEFT THIS LEG ON 2026-08-24, and the reason is the point of
   // the leg BELOW rather than a coverage loss. It was the longest mixed rail in
   // the registry (48 outputs over four domains) and therefore the obvious

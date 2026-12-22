@@ -327,15 +327,19 @@ test.describe('P2.5a docking core (workflow racks)', () => {
     await expect(page.getByTestId('ctx-dock-left')).toHaveCount(0);
     await expect(page.getByTestId('ctx-dock-bottom')).toHaveCount(0);
     await page.keyboard.press('Escape');
-    // The pinned trio never reaches the canvas (no card to right-click) —
-    // and the M drawer occupant renders WITHOUT an undock affordance.
+    // The pinned trio never reaches the canvas (no card to right-click), so it
+    // can never be PARKED either: `m` opens the mixer as an ordinary dock pane
+    // (owner 2026-12-21), with a close button and NO undock affordance — there
+    // is no canvas card for it to go back to — and it takes no rail slot.
     await page.keyboard.press('m');
-    const drawer = page.getByTestId('dock-zone-bottom');
-    await expect(drawer.locator('[data-dock-card="pinned-mixmstrs"]')).toBeVisible();
-    await expect(drawer.getByTestId('dock-undock')).toHaveCount(0);
-    await expect(drawer.getByTestId('dock-close')).toBeVisible();
+    const pane = page.locator('[data-testid="dock-fullview-pane"][data-pane-node="pinned-mixmstrs"]');
+    await expect(pane).toBeVisible();
+    await expect(pane.getByTestId('faceplate-undock')).toHaveCount(0);
+    await expect(pane.getByTestId('faceplate-close')).toBeVisible();
+    await expect(page.locator('.dock-card[data-dock-card="pinned-mixmstrs"]')).toHaveCount(0);
+    await expect(page.getByTestId('dock-zone-bottom')).toHaveCount(0);
     await page.keyboard.press('Escape');
-    await expect(drawer).toHaveCount(0);
+    await expect(pane).toHaveCount(0);
   });
 });
 
@@ -440,36 +444,43 @@ test.describe('canvas nodes keep their full PatchPanel handle stack', () => {
   });
 });
 
-test.describe('dock drawer patch menu + rear-view patching (owner fixes 2026-07-11)', () => {
-  /** Wait for one pinned node (the drawer occupants spawn async). */
-  async function waitForPin(page: Page, id: string): Promise<void> {
-    await page.waitForFunction(
-      (pid) => {
-        const w = globalThis as unknown as {
-          __patch?: { nodes: Record<string, { data?: { pinned?: boolean } } | undefined> };
-        };
-        return w.__patch?.nodes[pid]?.data?.pinned === true;
-      },
-      id,
-      { timeout: 10_000 },
-    );
-  }
+// ── A PARKED CARD'S PATCH MENU + REAR-VIEW PATCHING (owner fixes 2026-07-11) ─
+//
+// ⚠ THE SUBJECT MOVED, AND WHY. These three cases were written against the
+// pinned MIXMSTRS in the `m` tray — a `DockCardHost` in the bottom rail. Owner,
+// 2026-12-21: the mixer "should just open as a dock module like anything else
+// does", so `m` opens a pane and the tray no longer exists. What the cases
+// actually guard is not the mixer, it is the PARKED-CARD HOST: its jack rail,
+// its dock-frame menu anchor and the `.dock-*-sized` rear-view mirror rules in
+// `DockCardHost.svelte`. That host is still how every card a player parks
+// ("Dock to bottom drawer") is shown, so the same three gestures are driven
+// through a PARKED mixmstrs. The pinned mixer's own patching — through its
+// pane's rear card — is `workflow-drawer-face.spec.ts`.
+test.describe('parked card patch menu + rear-view patching (owner fixes 2026-07-11)', () => {
+  const PARKED = 'mx';
 
-  /** Open the pinned MIXMSTRS in the exclusive bottom DRAWER via the M keymap
-   *  — the DockRail/DockCardHost host the rear-view CSS regression below is
-   *  about (M/E kept the drawer semantics when `c` became EXPAND). */
-  async function openMixmstrsDrawer(page: Page) {
-    // (500,560): the old (500,380) is no longer empty pane — the reserved
-    // output slots repacked the purple zone and put SYNESTHESIA's
-    // patch-trigger there, so the focus click opened a PatchPanel over the
-    // drawer (workflow-drawer-face #1767). Below the tile row instead.
-    await page.locator('.svelte-flow__pane:visible').first().click({ position: { x: 500, y: 560 } });
-    await page.keyboard.press('m');
-    const drawer = page.getByTestId('dock-zone-bottom');
-    await expect(drawer).toBeVisible();
-    const card = drawer.locator('[data-dock-card="pinned-mixmstrs"]');
+  /** Spawn a mixmstrs (plus `extra`), PARK it in the bottom rail through the
+   *  same function the node menu calls, and return its rail card. */
+  async function parkMixmstrs(
+    page: Page,
+    extra: { id: string; type: string; position: { x: number; y: number } }[] = [],
+  ) {
+    await spawnPatch(page, [{ id: PARKED, type: 'mixmstrs', position: { x: 760, y: 60 } }, ...extra]);
+    await expect(page.locator(`.svelte-flow__node[data-id="${PARKED}"]`)).toBeVisible();
+    await page.evaluate((id) => {
+      (globalThis as unknown as { __dock: { dock: (id: string, zone: string) => void } }).__dock.dock(id, 'bottom');
+    }, PARKED);
+    const card = page.getByTestId('dock-zone-bottom').locator(`.dock-card[data-dock-card="${PARKED}"]`);
     await expect(card).toBeVisible();
     return card;
+  }
+
+  /** Settle the rear-view flip on the ACTUAL animation objects — no wall-clock
+   *  pause. (These cases used to wait a flat 450 ms for a 360 ms keyframe.) */
+  async function settleFlip(card: ReturnType<Page['locator']>): Promise<void> {
+    await card.evaluate(async (el: Element) => {
+      await Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => undefined)));
+    });
   }
 
   /** The connectDragState pickup snapshot (dev hook). */
@@ -483,40 +494,68 @@ test.describe('dock drawer patch menu + rear-view patching (owner fixes 2026-07-
     });
   }
 
-  test('patch-to picker spawns ADJACENT to the drawer card, clamped on-screen (not at the viewport origin)', async ({ page }) => {
-    // Owner: "patch to is a mess in terms of where the menu spawns" — the
-    // pinned drawer card has NO canvas element, so the picker's card-rect
-    // lookup missed and fell back to a stale (0,0): the menu opened at the
-    // TOP-LEFT of the screen, nowhere near the bottom-drawer card. Fixed by
-    // resolving the dock frame ([data-dock-card-frame]) first.
+  /** Does an edge `src.srcPort → dst.dstPort` exist in the live patch? */
+  function hasEdge(page: Page, src: string, srcPort: string, dst: string, dstPort: string) {
+    return page.evaluate(
+      ([s, sp, d, dp]) => {
+        const w = globalThis as unknown as {
+          __patch: {
+            edges: Record<
+              string,
+              { source: { nodeId: string; portId: string }; target: { nodeId: string; portId: string } } | undefined
+            >;
+          };
+        };
+        return Object.values(w.__patch.edges).some(
+          (e) =>
+            !!e && e.source.nodeId === s && e.source.portId === sp && e.target.nodeId === d && e.target.portId === dp,
+        );
+      },
+      [src, srcPort, dst, dstPort] as const,
+    );
+  }
+
+  test('patch-to picker spawns ADJACENT to the parked card — not at its canvas stub, not at the viewport origin', async ({ page }) => {
+    // Owner: "patch to is a mess in terms of where the menu spawns". A parked
+    // card's real FACE is in the rail; all the canvas has is its small STUB.
+    // `cardRectFor` must resolve the dock frame (`[data-dock-card-frame]`)
+    // FIRST, or the picker edge-aligns to the stub — somewhere else on screen
+    // entirely — or, for a card with no canvas element at all, to a stale (0,0).
     //
-    // ⚠ THE OCCUPANT IS THE PINNED MIXMSTRS, AND THE PRECONDITION IS ITS
-    // CANVAS ABSENCE — the exact words of the paragraph above. Any pinned
-    // singleton satisfies it (`isCanvasHiddenNode`: no stub, no handles, no
-    // `.svelte-flow__node`), so `cardRectFor` has no canvas rect to fall back
-    // to and MUST resolve the dock frame or miss. Against an ordinary canvas
-    // module the fallback would quietly cover for a broken dock and this test
-    // would pass on the bug it was written for.
-    //
-    // ⚠ IT USED TO DRIVE THE CLIP PLAYER'S FULL-VIEW PANE, WHICH HAS NO JACK
-    // RAIL. `ModuleShell` gates it on `view !== 'dock-full'` — a full-view pane
-    // deliberately drops the rail and patches through its REAR CARD instead
-    // (Tab), so there is no `patch-trigger` in that pane to start this drill
-    // from. The spec had been forcing that pane onto a second render branch to
-    // get a jack rail back; with that branch gone the honest subject is the
-    // surface that really does own this gesture — the M drawer, whose
-    // `DockCardHost` mounts the rail as the tray's only patch surface. The
-    // full-view pane's own rear-card patch seam is covered by
-    // `workflow-rear-card.spec.ts`.
+    // ⚠ THE DISCRIMINATING PRECONDITION IS ARRANGED AND THEN MEASURED: the
+    // canvas is panned until the stub sits well to the RIGHT of the rail
+    // card's own columns. Without that, a broken dock-frame lookup would fall
+    // back to the stub's rect and still land "over the card" by luck — which
+    // is exactly what the stub's default spot does (measured: stub at x=264,
+    // inside the card's 53–623 span).
     const errors = collectErrors(page);
     await gotoWorkflow(page);
-    await waitForPin(page, 'pinned-mixmstrs');
-    const card = await openMixmstrsDrawer(page);
+    const card = await parkMixmstrs(page);
+    const stub = page.locator(`.svelte-flow__node[data-id="${PARKED}"]`);
+    {
+      const f = (await card.locator('[data-dock-card-frame]').boundingBox())!;
+      const st = (await stub.boundingBox())!;
+      await page.evaluate((dx) => {
+        const flow = (
+          globalThis as unknown as {
+            __flow: {
+              getViewport: () => { x: number; y: number; zoom: number };
+              setViewport: (v: { x: number; y: number; zoom: number }, o?: { duration: number }) => void;
+            };
+          }
+        ).__flow;
+        const vp = flow.getViewport();
+        flow.setViewport({ x: vp.x + dx, y: vp.y, zoom: vp.zoom }, { duration: 0 });
+      }, f.x + f.width + 150 - st.x);
+      await expect
+        .poll(async () => (await stub.boundingBox())!.x, { message: 'the stub moved clear of the rail card' })
+        .toBeGreaterThan(f.x + f.width + 100);
+    }
 
     // Drill: patch trigger → OUTPUT → jack-click a row (begins the carry)
     // → the root "patch to…" entry opens the target picker.
     await card.getByTestId('patch-trigger').click();
-    const chrome = page.locator('[data-patch-panel-chrome="pinned-mixmstrs"]');
+    const chrome = page.locator(`[data-patch-panel-chrome="${PARKED}"]`);
     await expect(chrome).toBeVisible();
     await chrome.locator('[data-testid="patch-panel-nav"][data-nav="outputs"]').click();
     await chrome.locator('[data-testid="patch-panel-port-row"][data-direction="output"]').first().click();
@@ -528,14 +567,28 @@ test.describe('dock drawer patch menu + rear-view patching (owner fixes 2026-07-
     await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
     const pickerBox = await picker.boundingBox();
     const frameBox = await card.locator('[data-dock-card-frame]').boundingBox();
+    const stubBox = await stub.boundingBox();
     const viewport = page.viewportSize()!;
-    expect(pickerBox && frameBox).toBeTruthy();
-    // ADJACENT to the drawer card: horizontally within the card's span
-    // (edge-aligned ±picker width) and vertically in the drawer's
+    expect(pickerBox && frameBox && stubBox).toBeTruthy();
+    const frameRight = frameBox!.x + frameBox!.width;
+    expect(
+      stubBox!.x,
+      'PRECONDITION: the canvas stub is clear of the rail card, off to its right',
+    ).toBeGreaterThan(frameRight + 100);
+    // ADJACENT to the rail card: horizontally within the card's span
+    // (edge-aligned ±picker width) and vertically in the rail's
     // neighborhood — NOT the pre-fix (0,0) top-left spawn.
     expect(Math.abs(pickerBox!.x - frameBox!.x)).toBeLessThan(260);
     expect(pickerBox!.y).toBeGreaterThan(frameBox!.y - 300);
-    // …and clamped fully on-screen (the drawer hugs the viewport bottom).
+    // …and it belongs to the RAIL CARD, not to the stub: the whole picker sits
+    // over the card's own columns, and none of it reaches as far right as the
+    // stub. A picker placed from the stub's rect would start at or beyond it.
+    expect(pickerBox!.x, 'the picker starts at or after the rail card').toBeGreaterThanOrEqual(frameBox!.x - 8);
+    expect(
+      pickerBox!.x + pickerBox!.width,
+      'the picker ends within the rail card, well short of the canvas stub',
+    ).toBeLessThanOrEqual(frameRight + 8);
+    // …and clamped fully on-screen (the rail hugs the viewport bottom).
     expect(pickerBox!.y).toBeGreaterThanOrEqual(0);
     expect(pickerBox!.y + pickerBox!.height).toBeLessThanOrEqual(viewport.height + 1);
     expect(pickerBox!.x + pickerBox!.width).toBeLessThanOrEqual(viewport.width + 1);
@@ -544,48 +597,36 @@ test.describe('dock drawer patch menu + rear-view patching (owner fixes 2026-07-
     expect(errors, `pageerrors: ${errors.join(' | ')}`).toEqual([]);
   });
 
-  test('REAR VIEW (Tab): patch OUT of the docked card back jacks → canvas commit', async ({ page }) => {
+  test('REAR VIEW (Tab): patch OUT of the parked card back jacks → canvas commit', async ({ page }) => {
     // Owner: "the patch from on the back of clip player seems like i can't
     // patch out of those views when i hit tab to flip." Root cause: the
     // rear-view front-inert CSS was .svelte-flow__node-scoped, so a
     // dock-hosted card's live FRONT stayed painted over its back panel and
     // swallowed the jack clicks. Fixed by the .dock-*-sized mirror rules.
     //
-    // DRIVEN THROUGH THE M DRAWER (2026-07-26): the clip player moved to a
-    // dock full-view PANE (`c` = expand), and while the full-view is open the
-    // DOCK owns the flip key (the single-owner guard) — so the canvas rear view
-    // never flips and this canvas-commit scenario is structurally impossible
-    // there. The regression this test exists for is the DRAWER-hosted card's
-    // rear surface (`.dock-*-sized` mirror rules in DockCardHost), which
-    // MIXMSTRS exercises identically. The clip player's new rear surface (the
-    // full-view RearCard jack field + its carry seam) is covered by
-    // workflow-rear-card.spec.ts and workflow-dock-occupancy.spec.ts.
+    // No pane is open here, so Tab flips the CANVAS — and every parked card
+    // with it. (While a pane is open the dock owns the flip key and the canvas
+    // stays put; that is `workflow-rear-card.spec.ts`.)
     const errors = collectErrors(page);
     await gotoWorkflow(page);
-    await waitForPin(page, 'pinned-mixmstrs');
     // A canvas destination with an audio input (VCA.audio).
-    await spawnPatch(page, [{ id: 'amp', type: 'vca', position: { x: 420, y: 120 } }]);
-    await waitForPin(page, 'pinned-mixmstrs'); // spawnPatch wiped; ensure re-spawned
-    const card = await openMixmstrsDrawer(page);
+    const card = await parkMixmstrs(page, [{ id: 'amp', type: 'vca', position: { x: 420, y: 120 } }]);
 
-    // Tab → rear view; the DOCKED card's back panel becomes the live
+    // Tab → rear view; the PARKED card's back panel becomes the live
     // patch surface (jacks visible + clickable).
     await pressFlipKey(page);
     const outJack = card.locator('[data-testid="back-jack"][data-port-id="masterL"][data-direction="output"]');
     await expect(outJack).toBeVisible({ timeout: 5_000 });
-    // pacing: the jack is VISIBLE but still rotating — the card-back-flip-in
-    // keyframe is running, so its box is moving and a click can land off it.
-    // The keyframe's duration is a product constant: `FLIP_MS = 360` in
-    // packages/web/src/lib/ui/Canvas.svelte:8764, which that file documents as
-    // mirroring card-front/back-flip-in in _module-card.css. 450 ms is that
-    // interval with margin.
-    await page.waitForTimeout(450);
+    // The jack is VISIBLE but still rotating while the flip keyframe runs, so
+    // a click can land off it. Wait for the animation itself, not for a
+    // duration.
+    await settleFlip(card);
 
-    // Click the docked OUTPUT jack → a pickup begins from the drawer card.
+    // Click the parked OUTPUT jack → a pickup begins from the rail card.
     await outJack.click();
     await expect.poll(() => pickupState(page)).toEqual({
       mode: 'pickup',
-      source: expect.objectContaining({ nodeId: 'pinned-mixmstrs', portId: 'masterL' }),
+      source: expect.objectContaining({ nodeId: PARKED, portId: 'masterL' }),
     });
 
     // Commit on the canvas VCA's back AUDIO jack → the SAME validated edge
@@ -595,58 +636,31 @@ test.describe('dock drawer patch menu + rear-view patching (owner fixes 2026-07-
       .click();
     // MASTER is a stereo pair and VCA.audio is one mono input, so the commit
     // asks which channel first (owner 2026-08-12). Answering is part of the
-    // gesture now; the seam under test — a drawer-hosted rear jack reaching the
+    // gesture now; the seam under test — a rail-hosted rear jack reaching the
     // canvas commit path at all — is unchanged.
     await answerWidthChooser(page, 'left');
-    await expect
-      .poll(async () =>
-        page.evaluate(() => {
-          const w = globalThis as unknown as {
-            __patch: {
-              edges: Record<
-                string,
-                { source: { nodeId: string; portId: string }; target: { nodeId: string; portId: string } } | undefined
-              >;
-            };
-          };
-          return Object.values(w.__patch.edges).some(
-            (e) =>
-              !!e &&
-              e.source.nodeId === 'pinned-mixmstrs' &&
-              e.source.portId === 'masterL' &&
-              e.target.nodeId === 'amp' &&
-              e.target.portId === 'audio',
-          );
-        }),
-      { timeout: 5_000 })
-      .toBe(true);
+    await expect.poll(() => hasEdge(page, PARKED, 'masterL', 'amp', 'audio'), { timeout: 5_000 }).toBe(true);
 
     expect(errors, `pageerrors: ${errors.join(' | ')}`).toEqual([]);
   });
 
-  test('REAR VIEW (Tab): patch INTO the docked card — pickup from its input back jack, commit on a canvas output', async ({ page }) => {
-    // The other direction: grabbing the docked card's INPUT back jack
+  test('REAR VIEW (Tab): patch INTO the parked card — pickup from its input back jack, commit on a canvas output', async ({ page }) => {
+    // The other direction: grabbing the parked card's INPUT back jack
     // (ch1L) starts a reverse pickup; the commit lands on a canvas
-    // card's OUTPUT back jack — the drawer card receives the cable.
+    // card's OUTPUT back jack — the rail card receives the cable.
     const errors = collectErrors(page);
     await gotoWorkflow(page);
-    await waitForPin(page, 'pinned-mixmstrs');
-    await spawnPatch(page, [{ id: 'amp', type: 'vca', position: { x: 420, y: 120 } }]);
-    await waitForPin(page, 'pinned-mixmstrs');
-    const card = await openMixmstrsDrawer(page);
+    const card = await parkMixmstrs(page, [{ id: 'amp', type: 'vca', position: { x: 420, y: 120 } }]);
 
     await pressFlipKey(page);
     const inJack = card.locator('[data-testid="back-jack"][data-port-id="ch1L"][data-direction="input"]');
     await expect(inJack).toBeVisible({ timeout: 5_000 });
-    // pacing: the same card-back-flip-in keyframe as the OUT-jack test above —
-    // `FLIP_MS = 360` in packages/web/src/lib/ui/Canvas.svelte:8764, mirroring
-    // _module-card.css. Visible is not yet STILL, and the click needs still.
-    await page.waitForTimeout(450);
+    await settleFlip(card);
 
     await inJack.click();
     await expect.poll(() => pickupState(page)).toEqual({
       mode: 'pickup',
-      source: expect.objectContaining({ nodeId: 'pinned-mixmstrs', portId: 'ch1L' }),
+      source: expect.objectContaining({ nodeId: PARKED, portId: 'ch1L' }),
     });
 
     // Commit on the VCA's AUDIO output back jack (audio → audio).
@@ -656,28 +670,7 @@ test.describe('dock drawer patch menu + rear-view patching (owner fixes 2026-07-
     // The mirror of the case above: a MONO source into the collapsed CH1 pair,
     // so the chooser asks which side rather than double-patching in silence.
     await answerWidthChooser(page, 'left');
-    await expect
-      .poll(async () =>
-        page.evaluate(() => {
-          const w = globalThis as unknown as {
-            __patch: {
-              edges: Record<
-                string,
-                { source: { nodeId: string; portId: string }; target: { nodeId: string; portId: string } } | undefined
-              >;
-            };
-          };
-          return Object.values(w.__patch.edges).some(
-            (e) =>
-              !!e &&
-              e.source.nodeId === 'amp' &&
-              e.source.portId === 'audio' &&
-              e.target.nodeId === 'pinned-mixmstrs' &&
-              e.target.portId === 'ch1L',
-          );
-        }),
-      { timeout: 5_000 })
-      .toBe(true);
+    await expect.poll(() => hasEdge(page, 'amp', 'audio', PARKED, 'ch1L'), { timeout: 5_000 }).toBe(true);
 
     expect(errors, `pageerrors: ${errors.join(' | ')}`).toEqual([]);
   });

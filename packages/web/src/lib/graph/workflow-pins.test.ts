@@ -10,7 +10,7 @@ import {
   ALL_WORKFLOW_PINNED,
   WORKFLOW_DEFAULT_WIRES,
   WORKFLOW_DEFAULT_WIRE_LATCH,
-  DRAWER_KEY_TO_PINNED,
+  DOCK_KEY_TO_PINNED,
   planPinnedSpawns,
   planPinnedIdentityRepairs,
   RESERVED_PINNED_IDS,
@@ -39,32 +39,24 @@ describe('WORKFLOW_PINNED_MODULES — the M/E/C trio contract', () => {
     ]);
   });
 
-  it('drawer keymap covers every spec, keyed lowercase', () => {
-    expect(DRAWER_KEY_TO_PINNED.size).toBe(WORKFLOW_PINNED_MODULES.length);
-    expect(DRAWER_KEY_TO_PINNED.get('m')?.type).toBe('mixmstrs');
-    expect(DRAWER_KEY_TO_PINNED.get('e')?.type).toBe('electraControl');
-    expect(DRAWER_KEY_TO_PINNED.get('c')?.type).toBe('clipplayer');
-    expect(DRAWER_KEY_TO_PINNED.get('M')).toBeUndefined(); // callers lowercase first
+  it('dock keymap covers every spec, keyed lowercase', () => {
+    expect(DOCK_KEY_TO_PINNED.size).toBe(WORKFLOW_PINNED_MODULES.length);
+    expect(DOCK_KEY_TO_PINNED.get('m')?.type).toBe('mixmstrs');
+    expect(DOCK_KEY_TO_PINNED.get('e')?.type).toBe('electraControl');
+    expect(DOCK_KEY_TO_PINNED.get('c')?.type).toBe('clipplayer');
+    expect(DOCK_KEY_TO_PINNED.get('M')).toBeUndefined(); // callers lowercase first
   });
 
-  // OWNER 2026-07-26: "opening clip player with c is same as expanding any
-  // other module" — C targets the dock FULL-VIEW (a pane that can sit
-  // side-by-side with a module), M/E keep the mutually-exclusive pinned
-  // drawer. Canvas's dock keymap branches on exactly this field, so pinning it
-  // here is the cheap gate against a silent regression to the old
-  // one-drawer-occupancy behavior.
-  it('C opens a FULL-VIEW pane; M/E open the pinned drawer', () => {
-    expect(WORKFLOW_PINNED_MODULES.map((s) => [s.key, s.surface])).toEqual([
-      ['m', 'drawer'],
-      ['e', 'drawer'],
-      ['c', 'fullView'],
-    ]);
-    expect(DRAWER_KEY_TO_PINNED.get('c')?.surface).toBe('fullView');
-  });
-
-  it('every hotkey spec declares a surface (no undefined fall-through)', () => {
+  // OWNER 2026-12-21: the mixer "should just open as a dock module like
+  // anything else does" (and ruling 4: Electra Control too). The specs used to
+  // carry a `surface: 'drawer' | 'fullView'` field that Canvas's dock keymap
+  // branched on — M/E to a mutually-exclusive pinned tray, C to a pane. With
+  // one surface there is nothing to branch on, so the field is DELETED rather
+  // than left single-valued: a spec that could name a second surface is how a
+  // special citizen comes back.
+  it('no spec names a surface — M, E and C all open the same kind of pane', () => {
     for (const s of WORKFLOW_PINNED_MODULES) {
-      expect(['drawer', 'fullView']).toContain(s.surface);
+      expect(Object.keys(s).sort(), s.type).toEqual(['domain', 'id', 'key', 'type']);
     }
   });
 });
@@ -79,12 +71,12 @@ describe('WORKFLOW_PINNED_SURFACES — the P2 topbar surface contract', () => {
     ]);
   });
 
-  it('surface pins have NO drawer key (their faces are topbar menus)', () => {
+  it('surface pins have NO dock key (their faces are topbar menus)', () => {
     for (const s of WORKFLOW_PINNED_SURFACES) {
       expect('key' in s).toBe(false);
     }
-    // The drawer keymap stays trio-only.
-    expect(DRAWER_KEY_TO_PINNED.size).toBe(WORKFLOW_PINNED_MODULES.length);
+    // The dock keymap stays trio-only.
+    expect(DOCK_KEY_TO_PINNED.size).toBe(WORKFLOW_PINNED_MODULES.length);
   });
 
   it('ALL_WORKFLOW_PINNED is trio-then-surfaces with globally unique ids', () => {
@@ -536,9 +528,9 @@ describe('isRackFlipKey — the rack/dock flip shortcut', () => {
   // runtime. The viewport-nav keys ('v' + the lane digits) are the other
   // bare-key family in the shell; the digits are generated from a char range,
   // not enumerated.
-  it('does not collide with a pinned-drawer key or a viewport-nav key', () => {
-    const drawerKeys = [...DRAWER_KEY_TO_PINNED.keys()];
-    expect(drawerKeys.filter((k) => isRackFlipKey({ key: k }))).toEqual([]);
+  it('does not collide with a pinned dock key or a viewport-nav key', () => {
+    const dockKeys = [...DOCK_KEY_TO_PINNED.keys()];
+    expect(dockKeys.filter((k) => isRackFlipKey({ key: k }))).toEqual([]);
 
     const navKeys = ['v', ...Array.from({ length: 10 }, (_, i) => String(i))];
     expect(navKeys.filter((k) => isRackFlipKey({ key: k }))).toEqual([]);
@@ -555,17 +547,17 @@ describe('isRackFlipKey — the rack/dock flip shortcut', () => {
 
 describe('the `s` hotkey and the topbar hint', () => {
   // Same collision families the flip key is checked against, plus the flip key
-  // itself: `s` is dispatched from the SAME keydown handler as the drawer keys.
-  it('`s` collides with no drawer key, the flip key, or a viewport-nav key', () => {
+  // itself: `s` is dispatched from the SAME keydown handler as the dock keys.
+  it('`s` collides with no dock key, the flip key, or a viewport-nav key', () => {
     const navKeys = ['v', ...Array.from({ length: 10 }, (_, i) => String(i))];
-    const taken = [...DRAWER_KEY_TO_PINNED.keys(), ...navKeys];
+    const taken = [...DOCK_KEY_TO_PINNED.keys(), ...navKeys];
     expect(taken).not.toContain(SYNESTHESIA_HOTKEY);
     expect(isRackFlipKey({ key: SYNESTHESIA_HOTKEY })).toBe(false);
   });
 
   it('the wiring key and tutorial keys collide with nothing either', () => {
     const navKeys = ['v', ...Array.from({ length: 10 }, (_, i) => String(i))];
-    const taken = [...DRAWER_KEY_TO_PINNED.keys(), ...navKeys, SYNESTHESIA_HOTKEY];
+    const taken = [...DOCK_KEY_TO_PINNED.keys(), ...navKeys, SYNESTHESIA_HOTKEY];
     for (const key of [WIRING_KEY_HOTKEY, TUTORIAL_HOTKEY]) {
       expect(taken, key).not.toContain(key);
       expect(isRackFlipKey({ key }), key).toBe(false);
@@ -587,7 +579,7 @@ describe('the `s` hotkey and the topbar hint', () => {
   // from the bindings, not from the list above.
   it('every advertised key is bound to the thing its label names', () => {
     const boundTo = (key: string): string | undefined =>
-      DRAWER_KEY_TO_PINNED.get(key)?.type ??
+      DOCK_KEY_TO_PINNED.get(key)?.type ??
       (key === SYNESTHESIA_HOTKEY
         ? 'synesthesia'
         : key === WIRING_KEY_HOTKEY
