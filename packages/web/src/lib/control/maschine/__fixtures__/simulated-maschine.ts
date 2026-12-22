@@ -163,6 +163,8 @@ export function createSimulatedMaschine(opts: SimulatedMaschineOptions = {}) {
     /** Bytes the app has sent on the MIDI port. */
     midiBytes: () => midiBytes,
     socketsOpened: () => sockets,
+    /** Sockets the app has open right now. */
+    openSockets: () => [...live].filter((s) => s.readyState === 1).length,
     /** Unplug USB Ethernet: every open socket closes. */
     dropSockets(): void {
       for (const s of [...live]) {

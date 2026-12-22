@@ -174,10 +174,14 @@ describe('maschineConnect — outcomes', () => {
     expect(auditionLog().at(-1)).toMatchObject({ nodeId: MID, delivered: false });
   });
 
-  it('reports no device when no port has the name', async () => {
-    await connect(createSimulatedMaschine({ portName: 'Some Other Controller' }));
+  it('reports no device when no port has the name, and leaves no video socket open', async () => {
+    const sim = createSimulatedMaschine({ portName: 'Some Other Controller' });
+    await connect(sim);
     expect(maschineLinkStatus()).toBe('no-device');
     expect(auditionLog().at(-1)).toMatchObject({ nodeId: MID, delivered: true });
+    expect(sim.socketsOpened()).toBe(1);
+    expect(sim.openSockets()).toBe(0);
+    expect(maschineVideoTransport()).toBeNull();
   });
 
   it('refuses a device speaking another protocol version', async () => {

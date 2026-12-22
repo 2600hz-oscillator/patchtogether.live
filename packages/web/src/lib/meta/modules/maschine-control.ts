@@ -1,5 +1,5 @@
 // MASCHINE CONTROL — a fixed control surface laid out for a Maschine+ running
-// our custom firmware: EIGHT encoder slots (four under each display) and TWO
+// our own daemon: EIGHT encoder slots (four under each display) and TWO
 // assignable screens. electraControl's sibling, on the same pointer model.
 //
 // USAGE

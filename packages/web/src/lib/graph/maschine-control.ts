@@ -1,7 +1,7 @@
 // MASCHINE CONTROL — data model + helpers (MVP).
 //
 // A sibling of electra-control.ts, laid out for the Maschine+ running our
-// custom firmware: EIGHT encoder slots (four under each display) and
+// own daemon: EIGHT encoder slots (four under each display) and
 // TWO assignable screens.
 //
 //   slots    "0".."7" → a POINTER to another module's control, the same

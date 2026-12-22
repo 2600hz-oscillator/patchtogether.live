@@ -432,6 +432,11 @@ export function maschineConnect(
     .then((link) => {
       if (gen !== generation) return;
       if (link === 'no-midi-access' || link === 'no-device') {
+        // No control port, so no session: drop the video socket too, including
+        // one still opening for this attempt.
+        generation++;
+        socketLink?.close();
+        socketLink = null;
         setStatus(link);
         return;
       }
