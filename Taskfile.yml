@@ -479,6 +479,30 @@ tasks:
     cmds:
       - npx vitest run --config vitest.scripts.config.ts
 
+  # ── Maschine+ daemon (packages/maschine-plus, Go) ─────────────────────────
+  # LOCAL ONLY. Go is in that package's own Flox environment and in no CI lane.
+  # CI sees the daemon only through scripts/maschine-plus-protocol-vectors.test.ts
+  # (in test:scripts), which pins the byte vectors these Go tests read.
+  maschine:test:
+    desc: "Maschine+ daemon: Go unit tests (race detector) against the shared protocol vectors. Local only."
+    dir: packages/maschine-plus
+    cmds:
+      - flox activate -d . -- go vet ./...
+      - flox activate -d . -- go test -race -count=1 ./...
+
+  maschine:build:
+    desc: "Maschine+ daemon: the device binary (static x86-64 Linux) and the fake one for this computer. Local only."
+    dir: packages/maschine-plus
+    cmds:
+      - flox activate -d . -- bash scripts/build-target.sh
+      - flox activate -d . -- go build -o bin/pt-maschine ./cmd/pt-maschine
+
+  maschine:roundtrip:
+    desc: "Maschine+ daemon: the app's own session, frame pump and video links against the daemon's fake device. Local only."
+    deps: [maschine:build]
+    cmds:
+      - npx vitest run --config packages/maschine-plus/harness/vitest.config.mts
+
   test:emit-manifest:
     aliases: [manifest:emit]
     desc: |
