@@ -45,6 +45,11 @@ const MSG_APP = 4;
 const MSG_HEARS = 5;
 /** More than any room can hold; a longer list is not from an honest peer. */
 const MAX_HEARS = 64;
+/** Whether the sender holds the rack: 1, or 0 for not yet (rtc-wire.ts,
+ *  "Asking for the rack"). Sent before every answer, and on every link when a
+ *  tab comes to hold it. Older builds ignore it; one that never sends it has
+ *  its answers taken as the rack, as before. */
+const MSG_RACK = 6;
 
 const SYNC_STEP1 = 0;
 const SYNC_STEP2 = 1;
@@ -118,6 +123,9 @@ interface Link {
   synced: boolean;
   /** Bytes of sync answers received on this link. Specs read it. */
   answerBytes: number;
+  /** What the peer last said about holding the rack; null if it never said
+   *  (an older build). */
+  holdsRack: boolean | null;
   /** The publishers this peer last said it hears directly; null if it never
    *  said (an older build), and then it is sent everything. */
   hears: Set<number> | null;
@@ -153,6 +161,13 @@ export class RtcProvider {
   private me: Member | null = null;
   private members: Member[] = [];
   private _synced = false;
+  /** This tab holds the rack: it was alone, or it has the whole copy of a peer
+   *  that held it. `synced` (what the app reads) still turns true on the
+   *  first answer, as it always did; this is what decides whom to ask, and
+   *  what this tab tells the peers it answers. */
+  private holdsRack = false;
+  /** The ask fallback fired: from then on any answer is taken as the rack. */
+  private gaveUpWaiting = false;
   private destroyed = false;
   private rejected = false;
   private offline = false;
@@ -277,6 +292,8 @@ export class RtcProvider {
     this.me = null;
     this.members = [];
     this._synced = false;
+    this.holdsRack = false;
+    this.gaveUpWaiting = false;
     this.setStatus('disconnected');
   }
 
@@ -466,15 +483,34 @@ export class RtcProvider {
 
   /** With no collaborator to sync from, the local copy IS the rack. */
   private maybeSyncedAlone(): void {
-    if (this._synced || !this.me) return;
+    if (this.holdsRack || !this.me) return;
     const sources = this.members.filter((m) => m.id !== this.peerId && m.role === 'collaborator');
-    if (sources.length === 0) this.markSynced();
+    if (sources.length === 0) this.markHoldsRack();
   }
 
   private markSynced(): void {
     if (this._synced) return;
     this._synced = true;
     this.emit('synced', { state: true });
+  }
+
+  private markHoldsRack(): void {
+    if (this.holdsRack) return;
+    this.holdsRack = true;
+    // Whoever took our answer while we were still waiting is waiting on us.
+    // Everything we just got was passed on to them ahead of this word.
+    // (Observers answer nobody, and peers discard what they send.)
+    if (this.me?.role === 'collaborator') {
+      for (const link of this.links.values()) if (link.open && !link.dead) this.sendRackStatus(link);
+    }
+    this.markSynced();
+  }
+
+  private sendRackStatus(link: Link): void {
+    const e = encoding.createEncoder();
+    encoding.writeVarUint(e, MSG_RACK);
+    encoding.writeVarUint(e, this.holdsRack ? 1 : 0);
+    this.sendTo(link, encoding.toUint8Array(e));
   }
 
   // ---- peer connections ----------------------------------------------------
@@ -484,7 +520,7 @@ export class RtcProvider {
     const link: Link = {
       id, pc, channel: null, open: false, initiate, clientId: null,
       reassembler: new Reassembler(), queue: [], pendingCandidates: [],
-      remoteSet: false, asked: false, lastFrameAt: 0, synced: false, answerBytes: 0, hears: null,
+      remoteSet: false, asked: false, lastFrameAt: 0, synced: false, answerBytes: 0, holdsRack: null, hears: null,
       passedOn: 0,
       regreets: 0, regreetTimer: null, dead: false,
     };
@@ -607,8 +643,8 @@ export class RtcProvider {
     // We no longer hear this peer directly: say so, so the others pass its
     // presence on to us again.
     if (link.clientId !== null) this.announceHears();
-    // It was the link we were waiting on for the rack: ask the next one.
-    if (link.asked && !link.synced) this.askPending();
+    // It may be the link we were waiting on for the rack: ask the next one.
+    if (link.asked && !this.holdsRack) this.askPending();
   }
 
   private linkFailed(link: Link): void {
@@ -679,15 +715,22 @@ export class RtcProvider {
     syncProtocol.writeSyncStep1(step1, this.document);
     this.sendTo(link, encoding.toUint8Array(step1));
     link.asked = true;
-    if (!this._synced) this.armAskFallback();
+    if (!this.holdsRack) this.armAskFallback();
   }
 
   /** Ask whichever links should be asked now (rtc-wire.ts, "Asking for the rack"). */
   private askPending(): void {
     if (this.destroyed) return;
+    const mySeq = this.me?.seq;
     const links = [...this.links.values()].filter((l) => !l.dead);
-    const state = links.map((l) => ({ link: l, open: l.open, source: this.isSource(l), asked: l.asked, synced: l.synced }));
-    for (const { link } of linksToAsk(state, this._synced)) this.ask(link);
+    const state = links.map((l) => {
+      const theirSeq = this.members.find((m) => m.id === l.id)?.seq;
+      return {
+        link: l, open: l.open, source: this.isSource(l), asked: l.asked, synced: l.synced,
+        holdsRack: l.holdsRack, earlier: mySeq !== undefined && theirSeq !== undefined && theirSeq < mySeq,
+      };
+    });
+    for (const { link } of linksToAsk(state, this.holdsRack)) this.ask(link);
   }
 
   /** The one link asked has gone silent: ask them all. */
@@ -695,7 +738,7 @@ export class RtcProvider {
     if (this.askTimer) return;
     this.askTimer = setTimeout(() => {
       this.askTimer = null;
-      if (this.destroyed || this._synced) return;
+      if (this.destroyed || this.holdsRack) return;
       const now = performance.now();
       const waiting = [...this.links.values()].filter((l) => !l.dead && l.open && l.asked && !l.synced);
       // Still sending (a large rack arrives frame by frame): keep waiting.
@@ -706,8 +749,14 @@ export class RtcProvider {
       }
       this.log('no answer; asking every link');
       this.askedEveryone += 1;
+      this.gaveUpWaiting = true;
       for (const l of this.links.values()) {
         if (!l.dead && l.open && !l.asked && this.isSource(l)) this.ask(l);
+      }
+      // Every link has answered and none holds more than that: nobody here
+      // has the rack, so what we have is it.
+      if (this._synced && ![...this.links.values()].some((l) => !l.dead && l.open && l.asked && !l.synced)) {
+        this.markHoldsRack();
       }
     }, ASK_FALLBACK_MS);
   }
@@ -807,7 +856,11 @@ export class RtcProvider {
         const reply = encoding.createEncoder();
         encoding.writeVarUint(reply, MSG_SYNC);
         const handled = syncProtocol.readSyncMessage(d, reply, this.document, link);
-        if (encoding.length(reply) > 1) this.sendTo(link, encoding.toUint8Array(reply));
+        if (encoding.length(reply) > 1) {
+          // Whether this answer is the rack, or only what we have so far.
+          if (subtype === SYNC_STEP1) this.sendRackStatus(link);
+          this.sendTo(link, encoding.toUint8Array(reply));
+        }
         // They asked what we have, and we still have not heard what THEY have:
         // our own greeting may never have arrived. A data channel is reliable
         // once both ends are open, but the answering end can report open, and
@@ -823,10 +876,24 @@ export class RtcProvider {
         if (handled === syncProtocol.messageYjsSyncStep2) {
           link.synced = true;
           this.markSynced();
-          // We hold the rack now: ask the links that were waiting, with a
-          // state vector that makes their answers small.
+          // From a peer that holds the rack, this is the rack: ask the links
+          // that were waiting, with a state vector that makes their answers
+          // small. From one still waiting for it, keep waiting on that peer
+          // (MSG_RACK below), unless it joined after us (rtc-wire.ts).
+          if (link.holdsRack !== false || this.gaveUpWaiting) this.markHoldsRack();
           this.askPending();
         }
+        return;
+      }
+      case MSG_RACK: {
+        if (!senderWrites) return;
+        const holds = decoding.readVarUint(d);
+        if (holds !== 0 && holds !== 1) return;
+        link.holdsRack = holds === 1;
+        // We have this peer's whole copy and every change it has made or been
+        // sent since: now that it holds the rack, so do we.
+        if (link.holdsRack && link.synced) this.markHoldsRack();
+        this.askPending();
         return;
       }
       case MSG_AWARENESS:
@@ -852,13 +919,14 @@ export class RtcProvider {
       me: this.me,
       members: this.members,
       synced: this._synced,
+      holdsRack: this.holdsRack,
       askedEveryone: this.askedEveryone,
       socket: this.ws?.readyState ?? null,
       parkedUpdates: !!store?.pendingStructs,
       parkedDeletes: !!store?.pendingDs,
       links: [...this.links.values()].map((l) => ({
         id: l.id, initiate: l.initiate, open: l.open, dead: l.dead, asked: l.asked, synced: l.synced,
-        answerBytes: l.answerBytes, hears: l.hears ? [...l.hears] : null, passedOn: l.passedOn,
+        answerBytes: l.answerBytes, holdsRack: l.holdsRack, hears: l.hears ? [...l.hears] : null, passedOn: l.passedOn,
         clientId: l.clientId, queued: l.queue.length, regreets: l.regreets,
         pc: l.pc.connectionState, ice: l.pc.iceConnectionState, signaling: l.pc.signalingState,
         channel: l.channel?.readyState ?? null, buffered: l.channel?.bufferedAmount ?? null,
