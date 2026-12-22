@@ -2,8 +2,13 @@
   // DockRail — one dock ZONE's chrome (P2.5a): 'top' rail (horizontal,
   // reserved-space flex sibling ABOVE the canvas), 'left' rail (vertical,
   // flex sibling BESIDE the canvas — this IS the owner's workflow left
-  // toolbar, per answer Q5), and the 'bottom' drawer (overlay, generalized
-  // from P1 to hold docked cards ALONGSIDE the pinned M/E/C occupant).
+  // toolbar, per answer Q5), and the 'bottom' rail (overlay). Each holds the
+  // cards the player PARKED there (right-click a module → Dock to …).
+  //
+  // The bottom rail used to also carry the pinned mixer / Electra tray. Those
+  // open as panes now (owner request 2026-12-21), so a rail holds parked
+  // cards and nothing else; while any pane is open the pane dock is shown
+  // instead of the bottom rail (Canvas).
   //
   // Rails are flex siblings of .flow, NOT overlays inside .svelte-flow —
   // the transformed-ancestor trap (recommendation §2.3): nothing here is
@@ -25,14 +30,10 @@
   import { drawerHeightPx, drawerStepFor, nextDrawerStep } from './dock-entries';
   import DockCardHost from './DockCardHost.svelte';
 
-  /** One card slot: a docked entry or the bottom drawer's pinned occupant. (The
-   *  P0.3b EXPANDED full-view no longer routes through this rail — it renders its
-   *  own full-width <DockFullView> faceplate — so the per-card onClose override is
-   *  gone; the pinned occupant still uses the shared onClosePinned.) */
+  /** One card slot: a module the player parked in this rail. */
   interface DockRailCard {
     node: ModuleNode;
     title: string;
-    pinned: boolean;
   }
 
   interface Props {
@@ -40,15 +41,13 @@
     cards: DockRailCard[];
     rackSizeByType: Record<string, { size?: string; hp?: number }>;
     onUndock: (nodeId: string) => void;
-    /** Close the pinned drawer occupant (bottom zone's ✕ / Esc). */
-    onClosePinned?: () => void;
     /** Canvas's rear-view ("flip rack") toggle. The flip's CSS is gated on a
      *  `.rear-view` ANCESTOR; the bottom drawer inherits it from `.flow`, but
      *  the top/left rails are flex siblings OUTSIDE `.flow` — stamping the
      *  class here makes docked cards flip with the rack in every zone. */
     rearView?: boolean;
   }
-  let { zone, cards, rackSizeByType, onUndock, onClosePinned, rearView = false }: Props = $props();
+  let { zone, cards, rackSizeByType, onUndock, rearView = false }: Props = $props();
 
   let collapsed = $derived(dockStore.railCollapsed(zone));
   let railSize = $derived(dockStore.railSize(zone));
@@ -123,8 +122,6 @@
     return horizontal ? `height:${Math.round(s)}px` : `width:${Math.round(s)}px`;
   });
 
-  let pinnedCard = $derived(cards.find((c) => c.pinned) ?? null);
-
   // ── THE DRAWER HEIGHT CONTROL (#1767) ────────────────────────────────────
   //
   // Owner: *"a single control in the top right of the drawer which impacts the
@@ -176,8 +173,6 @@
       style={sizeStyle}
       data-testid={zone === 'bottom' ? 'dock-zone-bottom' : `dock-rail-${zone}`}
       data-dock-count={cards.length}
-      data-dock-node={pinnedCard?.node.id}
-      data-dock-type={pinnedCard?.node.type}
       aria-label={`${zone} dock`}
     >
       {#if zone === 'left'}
@@ -207,8 +202,7 @@
             title={card.title}
             onStepScale={(dir) => dockStore.stepScaleOf(card.node.id, dir)}
             onResetScale={() => dockStore.setScaleOf(card.node.id, 1)}
-            onUndock={card.pinned ? undefined : () => onUndock(card.node.id)}
-            onClose={card.pinned ? onClosePinned : undefined}
+            onUndock={() => onUndock(card.node.id)}
           />
         {/each}
       </div>

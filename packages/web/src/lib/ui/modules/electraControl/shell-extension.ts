@@ -49,22 +49,25 @@
 // pot matrix is about as close to that as the roster gets. It is still the wrong
 // slot: it is DECLARED AND UNWIRED (`WIRED_SHELL_EXTENSION_SLOTS`), and its own
 // note requires the first adopter to wire the render site in ModuleShell IN THE
-// SAME DIFF. `fullViewBody` is already wired, already gated for the drawer, and
+// SAME DIFF. `fullViewBody` is already wired, already gated for the dock, and
 // does the job with no platform change. Recorded because it is the tempting
 // wrong turn — matrixMix and push2Control both wrote the same note.
 //
-// ── THE DRAWER, WHICH IS THE WHOLE POINT ───────────────────────────────────
+// ── THE DOCK, WHICH IS THE WHOLE POINT ─────────────────────────────────────
 //
 // Every other adopter of this slot is dock-only in practice. This one is not:
-// `electraControl` is the `E` of the M/E/C workflow pin trio with `surface:
-// 'drawer'`, and its always-on instance is CANVAS-HIDDEN, so the bottom drawer is
-// the ONLY surface it has. `dockFullViewHeadPlan` gates `extBody` on
-// `isFaceplateView(view)` = `view !== 'lane'`, and says why at the site: "the
-// pinned drawer paints the same full faceplate and wants the same head
-// precedence (#1739)". So the board reaches the drawer, and promotion is a
-// lateral move there rather than a deletion.
+// `electraControl` is the `E` of the M/E/C workflow pin trio, and its
+// always-on instance is CANVAS-HIDDEN, so its dock surface is the ONLY
+// surface it has. `dockFullViewHeadPlan` gates `extBody` on
+// `isFaceplateView(view)` = `view !== 'lane'`, so the board reaches every
+// dock surface, and promotion is a lateral move there rather than a deletion.
 //
-// Dock/drawer-only by that same gate: a 192 px lane tile cannot carry a surface
+// (That surface was a pinned tray, `view='drawer'`, when this was written. It
+// is an ordinary pane, `view='dock-full'`, since owner ruling 4 of
+// 2026-12-21 — `e` opens Electra Control the way `m` opens the mixer. Both
+// are faceplate views, so nothing above changes.)
+//
+// Dock-only by that same gate: a 192 px lane tile cannot carry a surface
 // whose narrowest honest width is six 48 px columns plus bank gutters. The lane
 // keeps the SEND cell, which is the half that matters there.
 

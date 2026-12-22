@@ -1,18 +1,17 @@
-// The P0.3b TRANSIENT expanded full-view occupancy on dockStore. Proves it is
-// per-tab transient view furniture — open/close, cleared on rack
-// rebind/unbind/closeAll, and NEVER persisted (the un-migrated auto-fallback
-// must not touch storage / the Y.Doc) — and pins two owner design calls:
+// PANE OCCUPANCY on dockStore — which modules have their full faceplate open
+// in the bottom dock. Proves it is per-tab transient view furniture (open /
+// close, cleared on rack rebind/unbind, NEVER persisted and never near the
+// Y.Doc) and pins the owner's request of 2026-12-21:
 //
-//  * DOCK UNIFICATION: the pinned M/E occupant and the full-view share ONE
-//    bottom-drawer slot — pinned XOR full-view, never both.
-//  * SIDE-BY-SIDE SPLIT: the full-view holds up to TWO modules in OPEN order
-//    (index 0 = opened first = rendered left); a third replaces the
-//    least-recently-opened; closing one pane keeps the other; ESC / the
-//    M-E handoff close the WHOLE view. Plus the flip-key (Tab) rear-card flip seam
-//    (state only).
-//  * THE BUILT-IN CLIP PLAYER IS A PANE (owner 2026-07-26): `c` routes through
-//    toggleFullView('pinned-clipplayer'), so it side-by-sides with a module
-//    instead of replacing it. Only M/E still take the drawer branch.
+//  * NO LIMIT. Opening a pane never closes another; panes stay in OPEN order
+//    (index 0 = opened first = rendered left). The old cap of two — and the
+//    "third open evicts the least-recently-opened" rule — is gone.
+//  * THE MIXER AND ELECTRA CONTROL ARE PANES. `m` and `e` route through
+//    toggleFullView('pinned-mixmstrs' / 'pinned-electraControl'), the same
+//    seam as the clip player's `c` and a module's Expand pill. There is no
+//    second kind of bottom occupant for them to hand off to any more.
+//  * Esc closes every pane; a pane's ✕ closes just that one.
+//  * The flip-key (Tab) rear-card flip is one flag for the whole dock.
 //
 // Uses the same runes-store-in-vitest pattern as skin-store.test.ts (a plain
 // test file dynamically importing the `.svelte` runes module).
@@ -39,7 +38,7 @@ beforeEach(() => {
   dockStore.bind('rack-A');
 });
 
-describe('dockStore full-view occupancy (transient)', () => {
+describe('dockStore pane occupancy (transient)', () => {
   it('opens, reads, and closes a full-view pane', () => {
     expect(dockStore.fullViewNodeIds).toEqual([]);
     dockStore.openFullView('mod-1');
@@ -55,7 +54,7 @@ describe('dockStore full-view occupancy (transient)', () => {
     expect(dockStore.fullViewNodeIds).toEqual([]);
   });
 
-  it('un-collapses the bottom rail on open so the card shows', () => {
+  it('un-collapses the bottom rail on open (unchanged behaviour)', () => {
     dockStore.setRailCollapsed('bottom', true);
     expect(dockStore.railCollapsed('bottom')).toBe(true);
     dockStore.openFullView('mod-1');
@@ -74,19 +73,16 @@ describe('dockStore full-view occupancy (transient)', () => {
     expect(dockStore.fullViewNodeIds).toEqual([]);
   });
 
-  it('closeAll + unbind clear the full-view', () => {
+  it('unbind clears every pane', () => {
     dockStore.openFullView('mod-1');
-    dockStore.closeAll();
-    expect(dockStore.fullViewNodeIds).toEqual([]);
-
     dockStore.openFullView('mod-2');
     dockStore.unbind();
     expect(dockStore.fullViewNodeIds).toEqual([]);
   });
 });
 
-describe('dockStore full-view SPLIT (up to two side-by-side panes)', () => {
-  it('a second open SPLITS side-by-side in open order (first = left)', () => {
+describe('dockStore panes — any number, in open order, none evicted', () => {
+  it('a second open sits beside the first, in open order (first = left)', () => {
     dockStore.openFullView('mod-A');
     dockStore.openFullView('mod-B');
     expect(dockStore.fullViewNodeIds).toEqual(['mod-A', 'mod-B']);
@@ -94,12 +90,20 @@ describe('dockStore full-view SPLIT (up to two side-by-side panes)', () => {
     expect(dockStore.isFullView('mod-B')).toBe(true);
   });
 
-  it('a third open replaces the LEAST-RECENTLY-OPENED pane', () => {
+  // THE OWNER'S REQUEST, AS A NEGATIVE: "get rid of our limit of 2 modules
+  // open in dock at once". The third open used to drop mod-A from the front.
+  it('a THIRD open closes nothing — the old two-pane limit is gone', () => {
     dockStore.openFullView('mod-A');
     dockStore.openFullView('mod-B');
     dockStore.openFullView('mod-C');
-    expect(dockStore.fullViewNodeIds).toEqual(['mod-B', 'mod-C']);
-    expect(dockStore.isFullView('mod-A')).toBe(false);
+    expect(dockStore.fullViewNodeIds).toEqual(['mod-A', 'mod-B', 'mod-C']);
+    expect(dockStore.isFullView('mod-A')).toBe(true);
+  });
+
+  it('there is no upper bound at all: twelve panes, all open, in the order opened', () => {
+    const ids = Array.from({ length: 12 }, (_, i) => `mod-${i}`);
+    for (const id of ids) dockStore.openFullView(id);
+    expect(dockStore.fullViewNodeIds).toEqual(ids);
   });
 
   it('re-opening a current occupant is a no-op (no reorder, no duplicate)', () => {
@@ -109,16 +113,18 @@ describe('dockStore full-view SPLIT (up to two side-by-side panes)', () => {
     expect(dockStore.fullViewNodeIds).toEqual(['mod-A', 'mod-B']);
   });
 
-  it('closing ONE pane keeps the other (survivor returns to full width)', () => {
+  it('closing ONE pane (its ✕) keeps every other, order unchanged', () => {
     dockStore.openFullView('mod-A');
     dockStore.openFullView('mod-B');
-    dockStore.closeFullView('mod-A');
-    expect(dockStore.fullViewNodeIds).toEqual(['mod-B']);
+    dockStore.openFullView('mod-C');
+    dockStore.closeFullView('mod-B');
+    expect(dockStore.fullViewNodeIds).toEqual(['mod-A', 'mod-C']);
   });
 
-  it('closeFullView() with no argument closes the WHOLE split (the ESC path)', () => {
+  it('closeFullView() with no argument closes EVERY pane (the ESC path)', () => {
     dockStore.openFullView('mod-A');
     dockStore.openFullView('mod-B');
+    dockStore.openFullView('mod-C');
     dockStore.closeFullView();
     expect(dockStore.fullViewNodeIds).toEqual([]);
   });
@@ -130,71 +136,92 @@ describe('dockStore full-view SPLIT (up to two side-by-side panes)', () => {
   });
 });
 
-// The CLIP PLAYER's `c` hotkey seam (owner 2026-07-26: "opening clip player
-// with c is same as expanding any other module"). `pinned-clipplayer` is a
-// REAL node, so the pane is an ordinary fullViewNodeIds occupant — the only
-// new primitive is the idempotent toggle.
-describe('dockStore toggleFullView (the C hotkey / EXPAND-pill seam)', () => {
-  const CLIP = 'pinned-clipplayer';
+// THE HOTKEY SEAM. `c` (clip player), `m` (mixer), `e` (Electra Control) and
+// `s` (synesthesia) all call toggleFullView with a REAL node id, so each pane
+// is an ordinary fullViewNodeIds occupant — the only primitive is the
+// idempotent toggle. Run for all three pinned ids: the point of the owner's
+// request is that the mixer is NOT a special citizen, and a test that only
+// drove the clip player could not see it being one.
+const PINNED_PANES = ['pinned-clipplayer', 'pinned-mixmstrs', 'pinned-electraControl'] as const;
 
+describe.each(PINNED_PANES)('dockStore toggleFullView — %s is an ordinary pane', (PIN) => {
   it('opens when closed and closes when open', () => {
-    dockStore.toggleFullView(CLIP);
-    expect(dockStore.fullViewNodeIds).toEqual([CLIP]);
-    dockStore.toggleFullView(CLIP);
+    dockStore.toggleFullView(PIN);
+    expect(dockStore.fullViewNodeIds).toEqual([PIN]);
+    dockStore.toggleFullView(PIN);
     expect(dockStore.fullViewNodeIds).toEqual([]);
   });
 
-  it('NEVER stacks two panes for the same node (c pressed twice, then a third)', () => {
-    dockStore.toggleFullView(CLIP);
-    dockStore.toggleFullView(CLIP); // closed
-    dockStore.toggleFullView(CLIP); // open again
-    expect(dockStore.fullViewNodeIds).toEqual([CLIP]);
-    expect(dockStore.fullViewNodeIds.filter((id) => id === CLIP)).toHaveLength(1);
+  it('NEVER stacks two panes for the same node (key pressed twice, then a third time)', () => {
+    dockStore.toggleFullView(PIN);
+    dockStore.toggleFullView(PIN); // closed
+    dockStore.toggleFullView(PIN); // open again
+    expect(dockStore.fullViewNodeIds).toEqual([PIN]);
   });
 
-  it('joins a module SIDE-BY-SIDE (50/50) rather than replacing it', () => {
+  it('opens BESIDE whatever is already open, and a module opened after it sits beside it too', () => {
     dockStore.openFullView('mod-A');
-    dockStore.toggleFullView(CLIP);
-    expect(dockStore.fullViewNodeIds).toEqual(['mod-A', CLIP]);
-    // …and a module expanded AFTER the clip player sits beside it too.
-    dockStore.toggleFullView(CLIP); // reset
+    dockStore.toggleFullView(PIN);
+    expect(dockStore.fullViewNodeIds).toEqual(['mod-A', PIN]);
     dockStore.closeFullView();
-    dockStore.toggleFullView(CLIP);
+    dockStore.toggleFullView(PIN);
     dockStore.openFullView('mod-B');
-    expect(dockStore.fullViewNodeIds).toEqual([CLIP, 'mod-B']);
+    expect(dockStore.fullViewNodeIds).toEqual([PIN, 'mod-B']);
   });
 
-  it('at capacity it replaces the LEAST-RECENTLY-OPENED pane (the shared LRU policy)', () => {
+  it('with two panes already open it joins them — nothing is replaced', () => {
     dockStore.openFullView('mod-A');
     dockStore.openFullView('mod-B');
-    dockStore.toggleFullView(CLIP);
-    expect(dockStore.fullViewNodeIds).toEqual(['mod-B', CLIP]);
+    dockStore.toggleFullView(PIN);
+    expect(dockStore.fullViewNodeIds).toEqual(['mod-A', 'mod-B', PIN]);
   });
 
-  it('closing the clip player pane leaves its sibling module open (per-pane close)', () => {
+  it('closing it leaves its neighbours open (per-pane close)', () => {
     dockStore.openFullView('mod-A');
-    dockStore.toggleFullView(CLIP);
-    dockStore.toggleFullView(CLIP);
+    dockStore.toggleFullView(PIN);
+    dockStore.toggleFullView(PIN);
     expect(dockStore.fullViewNodeIds).toEqual(['mod-A']);
   });
 
-  it('CLOSES an open pinned M/E drawer (still one bottom occupant)', () => {
-    dockStore.toggle('bottom', 'pinned-mixmstrs');
-    dockStore.toggleFullView(CLIP);
-    expect(dockStore.dockedNodeId('bottom')).toBeNull();
-    expect(dockStore.bottomOccupant).toEqual({ kind: 'fullView', nodeIds: [CLIP] });
-  });
-
-  it('is transient like every other pane — a rebind clears it', () => {
-    dockStore.toggleFullView(CLIP);
+  it('is transient like every other pane — a rebind clears it and nothing is stored', () => {
+    dockStore.toggleFullView(PIN);
     dockStore.dock('other', 'bottom', { x: 0, y: 0 }); // triggers #persist
-    expect(storage.getItem('pt.dock.v2:rack-A') ?? '').not.toContain(CLIP);
+    expect(storage.getItem('pt.dock.v2:rack-A') ?? '').not.toContain(PIN);
     dockStore.bind('rack-A');
     expect(dockStore.fullViewNodeIds).toEqual([]);
   });
 });
 
-describe('dockStore full-view FLIP seam (flip-key rear-card follow-up)', () => {
+describe('dockStore — the three pinned panes together (the M / E / C keys)', () => {
+  it('all three can be open at once, in the order their keys were pressed', () => {
+    dockStore.toggleFullView('pinned-mixmstrs'); // m
+    dockStore.toggleFullView('pinned-electraControl'); // e
+    dockStore.toggleFullView('pinned-clipplayer'); // c
+    expect(dockStore.fullViewNodeIds).toEqual([
+      'pinned-mixmstrs',
+      'pinned-electraControl',
+      'pinned-clipplayer',
+    ]);
+  });
+
+  it('pressing one key again closes only that pane — `m` no longer replaces `e`', () => {
+    dockStore.toggleFullView('pinned-mixmstrs');
+    dockStore.toggleFullView('pinned-electraControl');
+    dockStore.toggleFullView('pinned-mixmstrs');
+    expect(dockStore.fullViewNodeIds).toEqual(['pinned-electraControl']);
+  });
+
+  // The API that made the mixer a special citizen. If any of it comes back, a
+  // second kind of bottom occupant has come back with it.
+  it('the pinned-tray API is GONE from the store, not merely unused', () => {
+    const store = dockStore as unknown as Record<string, unknown>;
+    for (const name of ['toggle', 'close', 'closeAll', 'dockedNodeId', 'anyOpen', 'bottomOccupant']) {
+      expect(name in store, name).toBe(false);
+    }
+  });
+});
+
+describe('dockStore FLIP seam (the flip key turns every open pane round)', () => {
   it('starts un-flipped; toggling while CLOSED is a no-op', () => {
     expect(dockStore.fullViewFlipped).toBe(false);
     dockStore.toggleFullViewFlipped();
@@ -214,59 +241,23 @@ describe('dockStore full-view FLIP seam (flip-key rear-card follow-up)', () => {
     expect(dockStore.fullViewFlipped).toBe(false);
   });
 
-  it('resets on the M/E handoff too (the whole view closes)', () => {
+  // `m` and `e` used to CLOSE the whole dock on their way to the tray, which
+  // reset the flip. They are panes now, so — like `c` — they join and leave
+  // without touching it while any other pane stays open.
+  it.each(PINNED_PANES)('SURVIVES %s joining and leaving while a neighbour stays open', (PIN) => {
     dockStore.openFullView('mod-A');
     dockStore.toggleFullViewFlipped();
-    dockStore.toggle('bottom', 'pinned-mixmstrs');
-    expect(dockStore.fullViewFlipped).toBe(false);
-  });
-
-  // The clip player is a PANE, so `c` does NOT trigger the drawer handoff —
-  // the flip survives it joining/leaving the split while a sibling remains.
-  it('SURVIVES the clip player joining/leaving the split (it is a pane, not a handoff)', () => {
-    dockStore.openFullView('mod-A');
-    dockStore.toggleFullViewFlipped();
-    dockStore.toggleFullView('pinned-clipplayer');
+    dockStore.toggleFullView(PIN);
     expect(dockStore.fullViewFlipped).toBe(true);
-    dockStore.toggleFullView('pinned-clipplayer');
+    dockStore.toggleFullView(PIN);
     expect(dockStore.fullViewFlipped).toBe(true); // mod-A still open
   });
-});
 
-describe('dockStore bottom occupancy: pinned XOR full-view (dock unification)', () => {
-  it('openFullView CLOSES an open pinned drawer (one bottom occupant)', () => {
-    dockStore.toggle('bottom', 'pinned-mixmstrs'); // pinned occupant open
-    dockStore.openFullView('mod-1'); // EXPAND replaces it
-    expect(dockStore.fullViewNodeIds).toEqual(['mod-1']);
-    expect(dockStore.dockedNodeId('bottom')).toBeNull();
-    expect(dockStore.bottomOccupant).toEqual({ kind: 'fullView', nodeIds: ['mod-1'] });
-    // closing the full-view leaves the drawer EMPTY — the pinned occupant was
-    // replaced, not shelved behind it
+  it('resets on ESC (every pane closes)', () => {
+    dockStore.openFullView('mod-A');
+    dockStore.openFullView('mod-B');
+    dockStore.toggleFullViewFlipped();
     dockStore.closeFullView();
-    expect(dockStore.bottomOccupant).toBeNull();
-  });
-
-  it("toggle('bottom') while the full-view is open CLOSES the WHOLE split and OPENS the pinned drawer", () => {
-    dockStore.openFullView('mod-1');
-    dockStore.openFullView('mod-2'); // split
-    dockStore.toggle('bottom', 'pinned-mixmstrs'); // the M hotkey path
-    expect(dockStore.fullViewNodeIds).toEqual([]);
-    expect(dockStore.dockedNodeId('bottom')).toBe('pinned-mixmstrs');
-    expect(dockStore.bottomOccupant).toEqual({ kind: 'pinned', nodeId: 'pinned-mixmstrs' });
-  });
-
-  it('the handoff ALWAYS opens the requested drawer — even re-toggling the id the full-view replaced', () => {
-    dockStore.toggle('bottom', 'pinned-mixmstrs'); // M open
-    dockStore.openFullView('mod-1'); // EXPAND closes it
-    dockStore.toggle('bottom', 'pinned-mixmstrs'); // M again → reopens, never "both closed"
-    expect(dockStore.fullViewNodeIds).toEqual([]);
-    expect(dockStore.dockedNodeId('bottom')).toBe('pinned-mixmstrs');
-  });
-
-  it('non-bottom zones never touch the full-view occupants', () => {
-    dockStore.openFullView('mod-1');
-    dockStore.toggle('top', 'some-node');
-    dockStore.toggle('left', 'other-node');
-    expect(dockStore.fullViewNodeIds).toEqual(['mod-1']);
+    expect(dockStore.fullViewFlipped).toBe(false);
   });
 });

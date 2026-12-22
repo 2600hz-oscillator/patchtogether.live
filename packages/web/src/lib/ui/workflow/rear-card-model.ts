@@ -365,9 +365,12 @@ function collapseStereoHoles(
   holes: RearHole[],
   def: RearDefLike,
   direction: 'input' | 'output',
+  expandedLeftIds?: ReadonlySet<string>,
 ): RearHole[] {
+  // A pair the viewer has EXPANDED (see `RearExpandedJacks`) is simply not a
+  // pair for this pass: both legs stay as the two plain holes they already are.
   const pairs = derivedStereoPairs(def as StereoPairDefLike).filter(
-    (p) => p.direction === direction,
+    (p) => p.direction === direction && !expandedLeftIds?.has(p.left),
   );
   if (pairs.length === 0) return holes;
   const present = new Set(holes.map((h) => h.portId));
@@ -449,10 +452,32 @@ function derivedOutputSections(outs: RearHole[]): RearSection[] {
 }
 
 /**
+ * Stereo jacks the viewer has asked to see as their two legs — the LEFT port
+ * id of each expanded pair, per rail. Exactly the shape
+ * `expandedLeftIdsFor(nodeId, direction)` returns, and the same view state the
+ * front `PatchPanel` reads, so a jack expanded on one surface is expanded on
+ * the other.
+ *
+ * WHY THE REAR CARD HONOURS IT. "Right-click a stereo jack → show its L and R
+ * jacks" is an owner feature on MIXMSTRS (`EXPANDABLE_STEREO_JACK_MODULES`).
+ * It lived on the `PatchPanel`, which was the pinned mixer's patch surface
+ * while the mixer opened in its own tray. The mixer is a pane now, and a
+ * pane's patch surface is this rear card — so without this the feature would
+ * have been lost for the one mixer every rack has.
+ */
+export interface RearExpandedJacks {
+  input?: ReadonlySet<string>;
+  output?: ReadonlySet<string>;
+}
+
+/**
  * Derive the full rear-card field plan for a def. Total by construction:
  * every declared port lands in exactly one section, on its own rail.
+ *
+ * `expanded` un-collapses the named stereo pairs (see `RearExpandedJacks`);
+ * omitted, every derived pair is one hole.
  */
-export function rearFieldPlan(def: RearDefLike): RearFieldPlan {
+export function rearFieldPlan(def: RearDefLike, expanded?: RearExpandedJacks): RearFieldPlan {
   const inputs = def.inputs ?? [];
   const outputs = def.outputs ?? [];
   const params = def.params ?? [];
@@ -600,12 +625,13 @@ export function rearFieldPlan(def: RearDefLike): RearFieldPlan {
   // reader will actually see, and an authored output group must be free to
   // name EITHER leg of a pair.
   for (const band of inSections) {
-    band.holes = collapseStereoHoles(band.holes, def, 'input');
+    band.holes = collapseStereoHoles(band.holes, def, 'input', expanded?.input);
   }
   const outHoles = collapseStereoHoles(
     outputs.map((p) => hole(p, 'output')),
     def,
     'output',
+    expanded?.output,
   );
 
   // ---- assemble OUTPUT sections: authored first, then the derived remainder --

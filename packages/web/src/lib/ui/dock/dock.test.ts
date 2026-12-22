@@ -1,29 +1,41 @@
 // DOCKING — zone model + local store semantics (P2.5a: three zones — top
-// rail, LEFT rail, bottom drawer — per-entry dock state with TOMBSTONE GC,
-// per-card discrete zoom, rackspace-scoped persistence). The store is a
-// rune class (dock-store.svelte.ts) compiled by the svelte vitest plugin.
+// rail, LEFT rail, bottom rail — per-entry dock state with TOMBSTONE GC,
+// per-card discrete zoom, rackspace-scoped persistence), plus PANE ZOOM
+// (per node, per rackspace, local only) and the pane dock's height ladder.
+// The store is a rune class (dock-store.svelte.ts) compiled by the svelte
+// vitest plugin.
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import {
-  IMPLEMENTED_DOCK_ZONES,
-  isImplementedDockZone,
-  toggleDockedId,
-} from './dock';
+import { IMPLEMENTED_DOCK_ZONES, isImplementedDockZone } from './dock';
 import {
   ZOOM_STEPS,
   clampScaleToStep,
   stepScale,
   parsePersistedDockState,
+  sweepPaneScales,
   DOCK_STORAGE_PREFIX,
   DRAWER_HEIGHT_STEPS,
   DRAWER_HEIGHT_MIN_PX,
+  PANE_SCALE_ABSENT_CAP,
+  TOMBSTONE_MAX_ABSENT_SWEEPS,
   drawerCeilingPx,
   drawerHeightPx,
   drawerStepFor,
+  isFullDrawerStep,
   nextDrawerStep,
+  paneCeilingPx,
+  paneMaxHeightPx,
+  type DockPaneScale,
 } from './dock-entries';
 import { DOCKABLE_TYPES, isDockableType } from './dockable';
 import { dockStore, type DockStorage } from './dock-store.svelte';
+import {
+  UNZOOMABLE_PANE_TYPES,
+  effectivePaneScale,
+  isZoomablePaneType,
+  visualScaleOf,
+  zoomWheelStep,
+} from './dock-zoom';
 
 /** Map-backed localStorage shim (node env). */
 function memStorage(): DockStorage & { map: Map<string, string> } {
@@ -44,10 +56,14 @@ describe('dock zone model', () => {
     expect(isImplementedDockZone('right')).toBe(false);
   });
 
-  it('toggleDockedId: same id closes, different id replaces (single occupancy)', () => {
-    expect(toggleDockedId(null, 'a')).toBe('a');
-    expect(toggleDockedId('a', 'a')).toBeNull();
-    expect(toggleDockedId('a', 'b')).toBe('b');
+  it('docking into a zone with no rail is a no-op (the guard the zone list exists for)', () => {
+    dockStore.__setStorageForTest(memStorage());
+    dockStore.bind('zone-rack');
+    dockStore.dock('n', 'right', { x: 0, y: 0 });
+    expect(dockStore.isDocked('n')).toBe(false);
+    // …and the guard is not simply refusing everything.
+    dockStore.dock('n', 'left', { x: 0, y: 0 });
+    expect(dockStore.isDocked('n')).toBe(true);
   });
 });
 
@@ -91,39 +107,6 @@ describe('dockable allowlist (control-first + scope, workflow-only gating in Can
 
   it('the allowlist stays deliberate — every entry is a known type id string', () => {
     for (const t of DOCKABLE_TYPES) expect(typeof t).toBe('string');
-  });
-});
-
-describe('dockStore — pinned drawer occupancy (P1 semantics preserved)', () => {
-  beforeEach(() => {
-    dockStore.__setStorageForTest(memStorage());
-    dockStore.bind('test-rack');
-  });
-
-  it('toggle docks / re-toggle closes / other id replaces — one pinned card per zone', () => {
-    expect(dockStore.dockedNodeId('bottom')).toBeNull();
-    dockStore.toggle('bottom', 'pinned-mixmstrs');
-    expect(dockStore.dockedNodeId('bottom')).toBe('pinned-mixmstrs');
-    expect(dockStore.anyOpen).toBe(true);
-    dockStore.toggle('bottom', 'pinned-electraControl');
-    expect(dockStore.dockedNodeId('bottom')).toBe('pinned-electraControl');
-    dockStore.toggle('bottom', 'pinned-electraControl');
-    expect(dockStore.dockedNodeId('bottom')).toBeNull();
-    expect(dockStore.anyOpen).toBe(false);
-  });
-
-  it('toggling an unimplemented zone is a no-op', () => {
-    dockStore.toggle('right', 'pinned-clipplayer');
-    expect(dockStore.dockedNodeId('right')).toBeNull();
-  });
-
-  it('close / closeAll clear occupancy; bind() starts with a clean drawer', () => {
-    dockStore.toggle('bottom', 'x');
-    dockStore.close('bottom');
-    expect(dockStore.dockedNodeId('bottom')).toBeNull();
-    dockStore.toggle('bottom', 'y');
-    dockStore.bind('test-rack'); // remount — drawer occupancy is transient
-    expect(dockStore.anyOpen).toBe(false);
   });
 });
 
@@ -179,10 +162,253 @@ describe('dockStore — P2.5a entries, zoom, ordering', () => {
     expect(dockStore.scaleOf('n')).toBe(1.5);
   });
 
-  it('pinned occupants (no entry) get a per-node scale through the same API', () => {
+  it('a rail card\'s zoom needs an ENTRY — a node that is not parked has none to change', () => {
+    // This used to be the pinned tray's route to a zoom ("pinned occupants (no
+    // entry) get a per-node scale through the same API"). The tray is gone and
+    // a pane's zoom is its own number (paneScaleOf, below), so the rail API is
+    // about parked cards and nothing else.
     expect(dockStore.scaleOf('pinned-mixmstrs')).toBe(1);
     dockStore.stepScaleOf('pinned-mixmstrs', -1);
-    expect(dockStore.scaleOf('pinned-mixmstrs')).toBe(0.75);
+    expect(dockStore.scaleOf('pinned-mixmstrs')).toBe(1);
+    expect(dockStore.paneScaleOf('pinned-mixmstrs')).toBe(1);
+  });
+});
+
+// ── PANE ZOOM (owner ruling 3, 2026-12-21) ─────────────────────────────────
+//
+// "A pane remembers its zoom per module, per rack, on this computer only."
+// Per module = keyed by node id. Per rack = inside the rackspace-keyed
+// payload. This computer only = localStorage, and nothing else: the store has
+// no Y.Doc handle at all, so the only way to prove "never synced" from here is
+// to prove WHERE it is written, which the persistence clauses below do.
+describe('dockStore — pane zoom (per node, per rackspace, local)', () => {
+  let storage: ReturnType<typeof memStorage>;
+  beforeEach(() => {
+    storage = memStorage();
+    dockStore.__setStorageForTest(storage);
+    dockStore.bind('rack-a');
+  });
+
+  const stored = (rack: string) =>
+    JSON.parse(storage.map.get(DOCK_STORAGE_PREFIX + rack) ?? '{}') as {
+      paneScales?: Record<string, DockPaneScale>;
+    };
+  const live = (...ids: string[]) => new Set(ids);
+
+  it('steps walk the ladder, clamp at both ends, and reset to 100%', () => {
+    expect(dockStore.paneScaleOf('osc')).toBe(1);
+    dockStore.stepPaneScaleOf('osc', 1);
+    expect(dockStore.paneScaleOf('osc')).toBe(1.25);
+    dockStore.stepPaneScaleOf('osc', 1);
+    dockStore.stepPaneScaleOf('osc', 1);
+    expect(dockStore.paneScaleOf('osc')).toBe(1.5); // ceiling holds
+    for (let i = 0; i < 8; i++) dockStore.stepPaneScaleOf('osc', -1);
+    expect(dockStore.paneScaleOf('osc')).toBe(0.5); // floor holds
+    dockStore.setPaneScaleOf('osc', 7.3); // garbage never lands off-ladder
+    expect(dockStore.paneScaleOf('osc')).toBe(1.5);
+    dockStore.setPaneScaleOf('osc', 1);
+    expect(dockStore.paneScaleOf('osc')).toBe(1);
+  });
+
+  it('is per NODE: zooming one pane leaves every other pane alone', () => {
+    dockStore.stepPaneScaleOf('a', 1);
+    dockStore.stepPaneScaleOf('b', -1);
+    expect(dockStore.paneScaleOf('a')).toBe(1.25);
+    expect(dockStore.paneScaleOf('b')).toBe(0.75);
+    expect(dockStore.paneScaleOf('c')).toBe(1);
+  });
+
+  it('is a DIFFERENT number from the same node\'s parked-card zoom', () => {
+    dockStore.dock('mix', 'left', { x: 0, y: 0 });
+    dockStore.stepScaleOf('mix', -1); // the rail card
+    dockStore.stepPaneScaleOf('mix', 1); // its pane
+    expect(dockStore.scaleOf('mix')).toBe(0.75);
+    expect(dockStore.paneScaleOf('mix')).toBe(1.25);
+  });
+
+  it('survives a RELOAD, and is scoped to its rackspace', () => {
+    dockStore.stepPaneScaleOf('osc', 1);
+    dockStore.bind('rack-a'); // reload
+    expect(dockStore.paneScaleOf('osc')).toBe(1.25);
+    dockStore.bind('rack-b'); // another rack: same node id, no zoom
+    expect(dockStore.paneScaleOf('osc')).toBe(1);
+    dockStore.bind('rack-a');
+    expect(dockStore.paneScaleOf('osc')).toBe(1.25);
+  });
+
+  it('stores ONLY panes that are not at 100% — a reset removes the key', () => {
+    dockStore.stepPaneScaleOf('osc', 1);
+    expect(stored('rack-a').paneScales).toEqual({ osc: { scale: 1.25, absentSweeps: 0 } });
+    dockStore.setPaneScaleOf('osc', 1);
+    expect(stored('rack-a').paneScales).toEqual({});
+    expect(dockStore.paneScaleCount).toBe(0);
+  });
+
+  it('opening and closing panes writes NOTHING — occupancy is not persisted', () => {
+    dockStore.openFullView('osc');
+    dockStore.openFullView('filter');
+    dockStore.closeFullView();
+    expect(storage.map.size).toBe(0);
+  });
+
+  it('an OLD payload (written before pane zoom existed) still parses, entries intact', () => {
+    const old = JSON.stringify({
+      entries: { n1: { zone: 'left', order: 0, scale: 0.75, restorePosition: { x: 1, y: 2 } } },
+      tombstones: {},
+      railSize: { bottom: 300 },
+      railCollapsed: { top: true },
+    });
+    const parsed = parsePersistedDockState(old);
+    expect(parsed.paneScales).toEqual({});
+    expect(parsed.entries.n1).toMatchObject({ zone: 'left', scale: 0.75 });
+    expect(parsed.railSize).toEqual({ bottom: 300 });
+    expect(parsed.railCollapsed).toEqual({ top: true });
+    // …and through the store, end to end.
+    storage.map.set(DOCK_STORAGE_PREFIX + 'old-rack', old);
+    dockStore.bind('old-rack');
+    expect(dockStore.entryFor('n1')).toMatchObject({ zone: 'left', scale: 0.75 });
+    expect(dockStore.railSize('bottom')).toBe(300);
+    expect(dockStore.paneScaleOf('n1')).toBe(1);
+  });
+
+  it('malformed pane-zoom members are skipped, not fatal; a stored 100% is dropped', () => {
+    const parsed = parsePersistedDockState(
+      JSON.stringify({
+        entries: { ok: { zone: 'top', order: 0, scale: 1, restorePosition: { x: 0, y: 0 } } },
+        paneScales: {
+          good: { scale: 1.25, absentSweeps: 3 },
+          offLadder: { scale: 1.3 },
+          atDefault: { scale: 1, absentSweeps: 0 },
+          notAnObject: 'x',
+          noScale: { absentSweeps: 2 },
+          nan: { scale: 'big' },
+        },
+      }),
+    );
+    expect(parsed.paneScales).toEqual({
+      good: { scale: 1.25, absentSweeps: 3 },
+      offLadder: { scale: 1.25, absentSweeps: 0 },
+    });
+    expect(parsed.entries.ok).toBeTruthy(); // the rest of the payload survived
+    expect(parsePersistedDockState(JSON.stringify({ paneScales: 'nope' })).paneScales).toEqual({});
+  });
+
+  // ── a deleted node must not leave a key behind forever ──
+  it('an explicit LOCAL delete drops the pane zoom at once', () => {
+    dockStore.stepPaneScaleOf('gone', 1);
+    dockStore.stepPaneScaleOf('kept', 1);
+    dockStore.noteExplicitDelete(['gone']);
+    expect(dockStore.paneScaleOf('gone')).toBe(1);
+    expect(dockStore.paneScaleOf('kept')).toBe(1.25);
+    expect(stored('rack-a').paneScales).toEqual({ kept: { scale: 1.25, absentSweeps: 0 } });
+  });
+
+  it('a node that merely goes ABSENT keeps its zoom and gets it back (quickload round-trip)', () => {
+    dockStore.stepPaneScaleOf('osc', 1);
+    dockStore.sweep(live('osc'));
+    dockStore.sweep(live('other')); // slot B: osc is absent
+    dockStore.sweep(live('other'));
+    expect(dockStore.paneScaleOf('osc')).toBe(1.25); // retired, not wiped
+    expect(stored('rack-a').paneScales?.osc?.absentSweeps).toBe(2);
+    dockStore.sweep(live('osc')); // slot A again
+    expect(stored('rack-a').paneScales?.osc).toEqual({ scale: 1.25, absentSweeps: 0 });
+  });
+
+  it('…but a node that STAYS absent is dropped by age (bounded, never forever)', () => {
+    dockStore.stepPaneScaleOf('dead', 1);
+    for (let i = 0; i < TOMBSTONE_MAX_ABSENT_SWEEPS; i++) dockStore.sweep(live('other'));
+    expect(dockStore.paneScaleCount).toBe(1); // exactly at the limit: still held
+    dockStore.sweep(live('other'));
+    expect(dockStore.paneScaleCount).toBe(0); // one past it: gone
+    expect(stored('rack-a').paneScales).toEqual({});
+  });
+
+  it('sweepPaneScales: absent keys are capped oldest-first; LIVE keys are never capped', () => {
+    const scales: Record<string, DockPaneScale> = {};
+    const liveIds = new Set<string>();
+    const extra = 5;
+    for (let i = 0; i < PANE_SCALE_ABSENT_CAP + extra; i++) {
+      scales[`absent-${i}`] = { scale: 1.25, absentSweeps: i };
+      scales[`live-${i}`] = { scale: 0.75, absentSweeps: 0 };
+      liveIds.add(`live-${i}`);
+    }
+    const out = sweepPaneScales(scales, liveIds).paneScales;
+    const keys = Object.keys(out);
+    expect(keys.filter((k) => k.startsWith('live-'))).toHaveLength(PANE_SCALE_ABSENT_CAP + extra);
+    const absent = keys.filter((k) => k.startsWith('absent-'));
+    expect(absent).toHaveLength(PANE_SCALE_ABSENT_CAP);
+    // The OLDEST-absent are the ones dropped (highest absentSweeps).
+    for (let i = 0; i < extra; i++) {
+      expect(out[`absent-${PANE_SCALE_ABSENT_CAP + i}`]).toBeUndefined();
+    }
+  });
+
+  it('sweepPaneScales reports NO change when every key is live and fresh (no write storm)', () => {
+    const scales = { a: { scale: 1.25, absentSweeps: 0 } };
+    const res = sweepPaneScales(scales, new Set(['a']));
+    expect(res.changed).toBe(false);
+    expect(res.paneScales).toEqual(scales);
+    expect(sweepPaneScales({}, new Set()).changed).toBe(false);
+  });
+});
+
+// ── THE SHARED ZOOM RULES (dock-zoom.ts) ───────────────────────────────────
+describe('dock zoom — the wheel gesture and the DOOM exclusion', () => {
+  const wheel = (over: Partial<{ ctrlKey: boolean; metaKey: boolean; deltaY: number }>) => ({
+    ctrlKey: false,
+    metaKey: false,
+    deltaY: -100,
+    ...over,
+  });
+
+  it('Cmd or Ctrl + wheel steps the zoom: up = in, down = out', () => {
+    expect(zoomWheelStep(wheel({ ctrlKey: true, deltaY: -100 }), false)).toBe(1);
+    expect(zoomWheelStep(wheel({ metaKey: true, deltaY: -1 }), false)).toBe(1);
+    expect(zoomWheelStep(wheel({ ctrlKey: true, deltaY: 100 }), false)).toBe(-1);
+    expect(zoomWheelStep(wheel({ metaKey: true, deltaY: 1 }), false)).toBe(-1);
+  });
+
+  it('a plain wheel is NOT a zoom (it scrolls the pane)', () => {
+    expect(zoomWheelStep(wheel({ deltaY: -100 }), false)).toBe(0);
+    expect(zoomWheelStep(wheel({ deltaY: 100 }), false)).toBe(0);
+  });
+
+  it('THE CONTROL GUARD: over a knob/fader the gesture is the control\'s, never a zoom', () => {
+    expect(zoomWheelStep(wheel({ ctrlKey: true }), true)).toBe(0);
+    expect(zoomWheelStep(wheel({ metaKey: true, deltaY: 100 }), true)).toBe(0);
+    // NEGATIVE CONTROL: the same event off the control IS a zoom.
+    expect(zoomWheelStep(wheel({ ctrlKey: true }), false)).toBe(1);
+  });
+
+  it('a wheel event with no vertical travel does nothing', () => {
+    expect(zoomWheelStep(wheel({ ctrlKey: true, deltaY: 0 }), false)).toBe(0);
+  });
+
+  it('DOOM\'s pane is the one type that cannot zoom (owner ruling 5)', () => {
+    expect([...UNZOOMABLE_PANE_TYPES]).toEqual(['doom']);
+    expect(isZoomablePaneType('doom')).toBe(false);
+    for (const t of ['mixmstrs', 'electraControl', 'clipplayer', 'vco', 'synesthesia']) {
+      expect(isZoomablePaneType(t), t).toBe(true);
+    }
+  });
+
+  it('a stale stored zoom can never scale an un-zoomable pane', () => {
+    expect(effectivePaneScale('doom', 1.5)).toBe(1);
+    expect(effectivePaneScale('doom', 0.5)).toBe(1);
+    expect(effectivePaneScale('vco', 1.5)).toBe(1.5);
+  });
+
+  it('visualScaleOf reads drawn size ÷ laid-out size, and is 1 when it cannot tell', () => {
+    const el = (ow: number, oh: number, w: number, h: number) => ({
+      offsetWidth: ow,
+      offsetHeight: oh,
+      getBoundingClientRect: () => ({ width: w, height: h }),
+    });
+    expect(visualScaleOf(el(200, 100, 250, 125))).toEqual({ x: 1.25, y: 1.25 });
+    expect(visualScaleOf(el(200, 100, 150, 75))).toEqual({ x: 0.75, y: 0.75 });
+    expect(visualScaleOf(el(200, 100, 200, 100))).toEqual({ x: 1, y: 1 });
+    expect(visualScaleOf(el(0, 0, 0, 0))).toEqual({ x: 1, y: 1 }); // detached / display:none
+    expect(visualScaleOf(null)).toEqual({ x: 1, y: 1 });
   });
 });
 
@@ -279,6 +505,7 @@ describe('dockStore — tombstone GC (the quicksave slot-switch scenario)', () =
       tombstones: {},
       railSize: {},
       railCollapsed: {},
+      paneScales: {},
     });
     expect(parsePersistedDockState(JSON.stringify({ entries: { bad: { zone: 'weird' } } })).entries).toEqual({});
     expect(
@@ -361,5 +588,46 @@ describe('drawer height ladder (#1767)', () => {
     const px = drawerHeightPx('not-a-step', VH);
     expect(Number.isFinite(px)).toBe(true);
     expect(px).toBe(drawerHeightPx(DRAWER_HEIGHT_STEPS[0]!.id, VH));
+  });
+});
+
+// ── THE PANE DOCK'S HEIGHT (owner ruling 2, 2026-12-21) ────────────────────
+//
+// The same button, the same ladder, the same stored number — resolved against
+// the PANE's ceiling instead of the rail's.
+describe('pane dock height — the same ladder against the pane ceiling', () => {
+  const VH = 900;
+
+  it('the ceiling mirrors the stylesheet: min(60vh, 680px), both arms', () => {
+    expect(paneCeilingPx(900)).toBe(540); // 60vh arm
+    expect(paneCeilingPx(2000)).toBe(680); // 680px arm
+  });
+
+  it('every step is a distinct, strictly ordered ceiling', () => {
+    const px = DRAWER_HEIGHT_STEPS.map((s) => paneMaxHeightPx(s.id, VH));
+    expect([...px].sort((a, b) => a - b)).toEqual(px);
+    expect(new Set(px).size).toBe(px.length);
+  });
+
+  it('the top step IS the stylesheet ceiling — the default changes nothing', () => {
+    const top = DRAWER_HEIGHT_STEPS[DRAWER_HEIGHT_STEPS.length - 1]!.id;
+    expect(isFullDrawerStep(top)).toBe(true);
+    expect(paneMaxHeightPx(top, VH)).toBe(paneCeilingPx(VH));
+    for (const s of DRAWER_HEIGHT_STEPS.slice(0, -1)) expect(isFullDrawerStep(s.id), s.id).toBe(false);
+    // No stored height reads as the top step, so a fresh rack sets no limit.
+    expect(isFullDrawerStep(drawerStepFor(null, VH))).toBe(true);
+  });
+
+  it('no step can hide the title bar: the floor holds on a tiny window', () => {
+    for (const s of DRAWER_HEIGHT_STEPS) {
+      expect(paneMaxHeightPx(s.id, 200), s.id).toBeGreaterThanOrEqual(DRAWER_HEIGHT_MIN_PX);
+    }
+  });
+
+  it('ONE stored number serves both docks: a step chosen on either reads the same on the other', () => {
+    for (const s of DRAWER_HEIGHT_STEPS) {
+      const storedPx = drawerHeightPx(s.id, VH); // what either button writes
+      expect(drawerStepFor(storedPx, VH), s.id).toBe(s.id); // what either button reads
+    }
   });
 });
