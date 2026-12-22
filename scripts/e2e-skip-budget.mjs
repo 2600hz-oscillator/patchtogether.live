@@ -980,6 +980,18 @@ export const SKIP_BUDGET = [
       + 'outside it) and is anchored four ways, so a face that became capturable still reddens. What lapses is '
       + 'the re-proof, not the record.',
   },
+  {
+    specs: ['toybox-picture-surfaces.spec.ts'],
+    reason: /render worker not live on this renderer/,
+    lanes: [],
+    homeLane: 'webgl-attest',
+    why:
+      'Capability guard in the PICTURE-surfaces worker test: it proves a picture is drawn BY THE RENDER WORKER, '
+      + 'so where worker-WebGL2 cannot start (CI SwiftShader) it skips loudly with the worker state rather than '
+      + 'passing on the main-thread fallback. The spec\'s @webgl-smoke main-thread test covers the build on '
+      + 'every PR; this test is untagged and toybox-*.spec.ts is in WEBGL_HEAVY_GLOBS, so lanes:[] — it runs '
+      + 'in the real-GPU attest heavy pass (homeLane webgl-attest), where a row means the worker went dark.',
+  },
 ];
 
 // ─────────────────────────── the shared predicates ──────────────────────────

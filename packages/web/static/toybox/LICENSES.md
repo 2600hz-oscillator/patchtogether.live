@@ -153,7 +153,8 @@ provenance is recorded here as good practice. The built-in primitives
 (`packages/web/src/lib/video/primitives.ts`) and ship no asset file. The OBJ
 **parser** and the **matcap shader** are this project's own code, and the
 matcap is synthesized procedurally in-shader (no matcap image asset), so the
-entire OBJ layer has zero copied-asset license surface.
+matcap looks have zero copied-asset license surface. (The PICTURE surfaces
+are CC0 photo textures; see "TOYBOX picture surfaces" at the end.)
 
 The surface looks on the MATCAP select (CHROME, CLAY, NEON and the looks
 appended after them: GOLD, PEARL, JADE, TOON, RAINBOW, GLASS, WOOD, MARBLE,
@@ -234,3 +235,34 @@ correct routing:
 No copied-asset license surface: the only bundled asset is the project's own
 CAT mesh; the cat video + photo are local user files (the video bytes never ride the
 Y.Doc — VIDEOBOX behaviour — and the image is blank until the user picks one).
+
+---
+
+# TOYBOX picture surfaces — licenses
+
+The PICTURES on an OBJ layer's SURFACE select are photo textures wrapped round
+the model (triplanar, in model space) and lit by the MATCAP look; see
+`packages/web/src/lib/video/toybox-pictures.ts`. Every file in `pictures/` is
+**CC0 1.0 / public domain**, downloaded from its source and checked against the
+source's licence page on 2026-12-22. No attribution is legally required; it is
+recorded here as good practice.
+
+What changed in every file: the source's 1k colour (diffuse / albedo) map was
+resized to 512 × 512 (KNIT was 1024 × 1040, so it is squashed by 1.6%),
+re-encoded as JPEG quality 72, and its EXIF / XMP / Photoshop / ICC (sRGB)
+metadata was removed. Nothing else was edited.
+
+Poly Haven licence: "Our assets are all licensed as CC0, which is effectively
+Public Domain even in jurisdictions that do not support the Public Domain."
+(https://polyhaven.com/license). ambientCG licence: "All ambientCG assets are
+provided under the Creative Commons CC0 1.0 Universal License."
+(https://docs.ambientcg.com/license/).
+
+| Asset | SPDX | Source | URL |
+| --- | --- | --- | --- |
+| `pictures/rust.jpg` (RUST) | CC0-1.0 | ambientCG — "Rust 009" (procedural material by ambientCG, released 2024-08-05), `Rust009_1K-JPG_Color.jpg` | https://ambientcg.com/a/Rust009 |
+| `pictures/brick.jpg` (BRICK) | CC0-1.0 | Poly Haven — "Castle Brick 02 Red" by Rob Tuytel, `castle_brick_02_red_diff_1k.jpg` | https://polyhaven.com/a/castle_brick_02_red |
+| `pictures/denim.jpg` (DENIM) | CC0-1.0 | Poly Haven — "Denim Fabric" by Rob Tuytel, `denim_fabric_diff_1k.jpg` | https://polyhaven.com/a/denim_fabric |
+| `pictures/knit.jpg` (KNIT) | CC0-1.0 | Poly Haven — "Knitted Fleece" by colormass and Rico Cilliers, `knitted_fleece_diff_1k.jpg` | https://polyhaven.com/a/knitted_fleece |
+| `pictures/mossy-rock.jpg` (MOSSY ROCK) | CC0-1.0 | Poly Haven — "Mossy Rock" by Rob Tuytel, `mossy_rock_diff_1k.jpg` | https://polyhaven.com/a/mossy_rock |
+| `pictures/leather.jpg` (LEATHER) | CC0-1.0 | Poly Haven — "Brown Leather" by Rob Tuytel, `brown_leather_albedo_1k.jpg` | https://polyhaven.com/a/brown_leather |

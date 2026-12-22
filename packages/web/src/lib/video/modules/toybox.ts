@@ -75,6 +75,7 @@ import {
 } from '$lib/video/toybox-content';
 import { buildProjectorViewProj, projectorFromMaterial } from '$lib/video/toybox-projective';
 import { MATCAP_GLSL } from '$lib/video/toybox-matcap';
+import { PICTURE_GLSL, createPictureTextures, getPicture } from '$lib/video/toybox-pictures';
 import {
   ensureCustomShaderMeta,
   resolveLayerContent,
@@ -179,6 +180,9 @@ out vec3 vNormal;          // world-space normal (used for matcap + projective f
 out vec2 vUv;
 out vec3 vWorldPos;        // world-space position (projective mapping)
 out vec3 vObjPos;          // model-space position, centred + fitted to ~[-1,1]
+// >>> PICTURE (inserted; toybox-pictures.test.ts pins the text outside these markers)
+out vec3 vObjNormal;       // model-space normal: weights the picture's triplanar wrap
+// <<< PICTURE
 void main() {
   vec3 p = aPos;
   vec3 n = aNormal;
@@ -207,6 +211,9 @@ void main() {
   // solid surface look (wood, marble, blueprint grid) is stuck to the model:
   // it turns with the spin and bends with the wing-flap.
   vObjPos = (p - uMeshCenter) * uMeshScale;
+  // >>> PICTURE
+  vObjNormal = n;
+  // <<< PICTURE
   gl_Position = uMVP * vec4(p, 1.0);
 }`;
 
@@ -216,6 +223,11 @@ in vec3 vNormal;
 in vec2 vUv;
 in vec3 vWorldPos;
 in vec3 vObjPos;           // model-space position, ~[-1,1] (solid surface looks)
+// >>> PICTURE (inserted; toybox-pictures.test.ts pins the text outside these markers)
+in vec3 vObjNormal;        // model-space normal (picture triplanar weights)
+uniform int uUsePicture;   // 1 = uSurface holds a PICTURE: wrap it, lit by the look
+uniform float uPictureTile; // picture repeats across the ~2-unit fit box
+// <<< PICTURE
 out vec4 outColor;
 uniform int uMatcap;       // style index 0..${MATCAP_STYLES - 1}
 uniform vec3 uTint;
@@ -227,6 +239,9 @@ uniform mat4 uProjVP;       // projector view-projection (projective mode)
 uniform vec3 uProjEye;      // projector eye world pos (projective front-face)
 
 ${MATCAP_GLSL}
+// >>> PICTURE
+${PICTURE_GLSL}
+// <<< PICTURE
 void main() {
   vec3 n = normalize(vNormal);
   // Map normal.xy → matcap uv (the canonical sphere-normal matcap lookup).
@@ -265,6 +280,12 @@ void main() {
       outc = mix(mat, surf, mixAmt);
     }
   }
+  // >>> PICTURE
+  if (uUsePicture == 1) {
+    vec3 pic = pictureTriplanar(uSurface, vObjPos, vObjNormal, uPictureTile);
+    outc = mix(mat, pictureLit(pic, mat), clamp(uSurfaceMix, 0.0, 1.0));
+  }
+  // <<< PICTURE
   vec3 col = outc * uTint;
   outColor = vec4(col, 1.0);
 }`;
@@ -609,6 +630,11 @@ export const toyboxDef: VideoModuleDef = {
     const uHingeAxis = gl.getUniformLocation(objProgram, 'uHingeAxis');
     const uMeshCenter = gl.getUniformLocation(objProgram, 'uMeshCenter');
     const uMeshScale = gl.getUniformLocation(objProgram, 'uMeshScale');
+    const uUsePicture = gl.getUniformLocation(objProgram, 'uUsePicture');
+    const uPictureTile = gl.getUniformLocation(objProgram, 'uPictureTile');
+    // PICTURE surfaces: each picture is fetched the first time a layer draws
+    // it, then uploaded once into this context (toybox-pictures.ts).
+    const pictures = createPictureTextures(gl);
 
     interface GpuMesh {
       vao: WebGLVertexArrayObject;
@@ -1652,17 +1678,23 @@ export const toyboxDef: VideoModuleDef = {
       const useLayerIn = wantLayerIn;
       const useSurf =
         useLayerIn || (safeSource >= 0 && safeSource < LAYER_COUNT && safeSource !== i);
+      // PICTURE surface: only when no layer surface is in use. Until the
+      // picture has loaded, picTex is null and the layer draws its plain look.
+      const picture = useSurf ? undefined : getPicture(mat.surfacePicture);
+      const picTex = picture ? pictures.get(picture) : null;
       g.activeTexture(g.TEXTURE0);
       g.bindTexture(
         g.TEXTURE_2D,
-        useLayerIn ? outTexture : useSurf ? layerTargets[safeSource]!.texture : dummyTex,
+        useLayerIn ? outTexture : useSurf ? layerTargets[safeSource]!.texture : (picTex ?? dummyTex),
       );
       if (uSurface) g.uniform1i(uSurface, 0);
       if (uUseSurface) g.uniform1i(uUseSurface, useSurf ? 1 : 0);
       if (uSurfaceMix) {
         const mix = typeof mat.surfaceMix === 'number' ? mat.surfaceMix : 1;
-        g.uniform1f(uSurfaceMix, useSurf ? mix : 0);
+        g.uniform1f(uSurfaceMix, useSurf || picTex ? mix : 0);
       }
+      if (uUsePicture) g.uniform1i(uUsePicture, picTex ? 1 : 0);
+      if (uPictureTile) g.uniform1f(uPictureTile, picture?.tile ?? 1);
 
       // PROJECTIVE surface mode (Phase 7): when this OBJ has a surface source AND
       // material.surfaceMode === 'projective', project the source from a viewpoint
@@ -2524,6 +2556,7 @@ export const toyboxDef: VideoModuleDef = {
           gl.deleteBuffer(m.ibo);
         }
         meshes.clear();
+        pictures.dispose();
       },
     };
 

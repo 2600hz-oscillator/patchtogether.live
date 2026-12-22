@@ -22,6 +22,7 @@ import {
   setLayerModel,
   setLayerMatcap,
   setLayerSurfaceSource,
+  setLayerSurfacePicture,
   setLayerSurfaceMode,
   setLayerMaterialField,
   setLayerImage,
@@ -241,6 +242,30 @@ describe('per-layer mutators retarget to layers[activeLayer]', () => {
     // Re-selecting the sentinel after MATCAP still preserves it (in-place, no throw).
     expect(() => setLayerSurfaceSource(TID, 0, LAYER_INPUT_SOURCE)).not.toThrow();
     expect(layers()[0]!.material!.surfaceSource).toBe(LAYER_INPUT_SOURCE);
+  });
+
+  it('setLayerSurfacePicture stores a picture and clears the layer source; picking a source clears the picture', () => {
+    makeToybox();
+    setLayerKind(TID, 1, 'obj');
+    setLayerSurfaceSource(TID, 1, 0);
+    setLayerSurfacePicture(TID, 1, 'brick');
+    expect(layers()[1]!.material!.surfacePicture).toBe('brick');
+    expect(layers()[1]!.material!.surfaceSource).toBe(-1);
+    // A second write into the already-integrated material (in place, no throw).
+    setLayerSurfacePicture(TID, 1, 'mossy-rock');
+    expect(layers()[1]!.material!.surfacePicture).toBe('mossy-rock');
+    // An unknown id clears the picture (plain look) instead of storing junk.
+    setLayerSurfacePicture(TID, 1, 'not-a-picture');
+    expect(layers()[1]!.material!.surfacePicture).toBeUndefined();
+    // Any numeric SURFACE choice (layer, LAYER INPUT, MATCAP) clears the picture.
+    for (const src of [2, LAYER_INPUT_SOURCE, -1]) {
+      setLayerSurfacePicture(TID, 1, 'rust');
+      setLayerSurfaceSource(TID, 1, src);
+      expect(layers()[1]!.material!.surfacePicture, `source ${src}`).toBeUndefined();
+      expect(layers()[1]!.material!.surfaceSource).toBe(src);
+    }
+    // Other layers are untouched.
+    expect(layers()[0]!.material?.surfacePicture).toBeUndefined();
   });
 });
 

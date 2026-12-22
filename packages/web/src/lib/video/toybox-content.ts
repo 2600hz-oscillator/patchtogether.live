@@ -498,9 +498,17 @@ export interface ToyboxObjMaterial {
    *  (not a node id) mirrors the combine source nodes' `layer:number` and is
    *  kind-agnostic, so a future 'video' layer's frame works identically. */
   surfaceSource?: number;
+  /** OPTIONAL picture surface: the id of a CC0 photo texture
+   *  (toybox-pictures.ts TOYBOX_PICTURES) wrapped round the mesh by triplanar
+   *  mapping and lit by the matcap look. Chosen from the PICTURES group of the
+   *  SURFACE select, which sets surfaceSource to -1 at the same time. If
+   *  hand-edited data carries both, a layer surface that is drawing this frame
+   *  wins; one the engine cannot use (a cycle, an unwired LAYER INPUT) leaves
+   *  the picture showing. undefined or an unknown id = no picture. */
+  surfacePicture?: string;
   /** OPTIONAL blend amount (0..1) of the sampled surface texture over the
    *  matcap. undefined → 1 (full texture replace-over-matcap) when a valid
-   *  surfaceSource is set. */
+   *  surfaceSource is set. A picture surface uses it the same way. */
   surfaceMix?: number;
   /** OPTIONAL surface-mapping mode (Phase 7). undefined → 'uv' (the Phase-6
    *  default: sample the source by the mesh UVs). 'projective' projects the
