@@ -37,8 +37,9 @@ test.describe('auth-route shape', () => {
     expect(body, 'health no longer reports an auth field').not.toHaveProperty('auth');
     expect(body.env, 'health no longer reports login key flags').not.toHaveProperty('CLERK_SECRET_KEY');
     expect(body.env).not.toHaveProperty('PUBLIC_CLERK_PUBLISHABLE_KEY');
-    // INVITE_SECRET presence + non-secret fingerprint (drift-detection input
-    // for the anon-handshake smoke). Fingerprint is null when unset; a
+    // INVITE_SECRET presence + non-secret fingerprint (it was the
+    // drift-detection input for the anon-handshake smoke, deleted with the
+    // relay on 2026-12-21). Fingerprint is null when unset; a
     // `len=.. sha256:..` string otherwise — never the value itself.
     expect(typeof body.env.INVITE_SECRET).toBe('boolean');
     expect(

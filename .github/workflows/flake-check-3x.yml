@@ -355,8 +355,8 @@ jobs:
           fi
 
       # unit — vitest has no --repeat-each, so loop 3× and bail on the first
-      # failing iteration. The selected test may live in any unit workspace
-      # (web|dsp|server), so we run all three with --passWithNoTests: the
+      # failing iteration. The selected test may live in either unit workspace
+      # (web|dsp), so we run both with --passWithNoTests: the
       # workspace(s) containing the test run it; the others pass-with-no-tests
       # (so a non-match doesn't false-fail). If `grep` looks like a spec path
       # (has a slash or a .ts extension) it is passed as vitest's positional
@@ -390,7 +390,6 @@ jobs:
             echo "::group::flake-check unit run $i/3"
             run_ws packages/web    vitest.config.ts || { echo "FLAKE-CHECK 3x: FAIL for unit $GREP (web, run $i/3)"; exit 1; }
             run_ws packages/dsp    vitest.config.ts || { echo "FLAKE-CHECK 3x: FAIL for unit $GREP (dsp, run $i/3)"; exit 1; }
-            run_ws packages/server ''               || { echo "FLAKE-CHECK 3x: FAIL for unit $GREP (server, run $i/3)"; exit 1; }
             echo "::endgroup::"
           done
           echo "FLAKE-CHECK 3x: PASS for unit $GREP"

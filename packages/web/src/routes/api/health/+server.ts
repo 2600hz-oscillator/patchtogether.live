@@ -6,11 +6,11 @@
 // in the repository read them.
 //
 // Also reports a NON-SECRET fingerprint of INVITE_SECRET (length + a short
-// SHA-256 prefix, NEVER the value). The deploy-time anon-handshake smoke
-// (scripts/anon-handshake-smoke.mjs) compares this against the relay's
-// behavior to catch the web↔relay secret-DRIFT that silently rejects every
-// anonymous invite guest. Fingerprinting is one-way, so exposing it leaks no
-// more than "two deploys share a secret or they don't".
+// SHA-256 prefix, NEVER the value). It was added so a deploy-time smoke could
+// catch web↔relay secret DRIFT; that smoke, the secret-sync script and the
+// relay itself were deleted on 2026-12-21, so today nothing compares it.
+// Fingerprinting is one-way, so exposing it leaks no more than "two deploys
+// share a secret or they don't".
 
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
@@ -19,8 +19,7 @@ import { probeHocuspocus, probeDatabase, skippedDatabaseProbe } from './probe';
 import { sql } from '$lib/server/db';
 
 /** SHA-256 prefix of a secret value, or null if unset. One-way; the value is
- *  never recoverable from this. Matches the fingerprint() in
- *  scripts/sync-secrets.sh + scripts/anon-handshake-smoke.mjs. */
+ *  never recoverable from this. */
 async function fingerprint(value: string | undefined): Promise<string | null> {
   if (!value) return null;
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));

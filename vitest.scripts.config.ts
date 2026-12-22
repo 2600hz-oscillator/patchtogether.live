@@ -7,7 +7,7 @@
 //
 // IMPORTANT: this file is NOT named `vitest.config.ts` on purpose. A root
 // `vitest.config.ts` is auto-discovered by per-package `vitest run` invocations
-// (e.g. `npm test -w packages/server`) and shadows their own config, causing
+// (e.g. `npm test -w packages/web`) and shadows their own config, causing
 // "No test files found" because the scripts include glob doesn't match.
 // Per-package runs must NOT see this file — `task test:scripts` passes
 // `--config vitest.scripts.config.ts` explicitly instead.

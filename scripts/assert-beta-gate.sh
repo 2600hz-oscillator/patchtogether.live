@@ -106,6 +106,6 @@ done
 echo "::error::assert-beta-gate FAILED for $PROBE_URL — never observed HTTP 401 within the retry window (last status: HTTP ${last_status})."
 if [[ "$last_status" == "200" ]]; then
   echo "::error::HTTP 200 means the beta gate is DOWN — the tier is serving the app to the public with no auth."
-  echo "::error::Most likely cause: BETA_GATE_PASS on this CF Pages project is plain_text and was cleared by 'wrangler pages deploy'. Re-add it as secret_text (Dashboard → project → Settings → Variables and Secrets → Encrypt), then redeploy. See packages/web/wrangler.toml + scripts/sync-secrets.sh."
+  echo "::error::Most likely cause: BETA_GATE_PASS on this CF Pages project is plain_text and was cleared by 'wrangler pages deploy'. Re-add it as secret_text (Dashboard → project → Settings → Variables and Secrets → Encrypt), then redeploy. See packages/web/wrangler.toml."
 fi
 exit 1
