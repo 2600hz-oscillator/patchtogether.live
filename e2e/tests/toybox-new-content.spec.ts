@@ -141,6 +141,10 @@ const ALL_GENS = [
   'seascape', 'octgrams', 'vangogh-sunset', 'raymarch-primitives', 'lava-lamp',
   'circuit-bloom', 'plasma-flow', 'kaleido-bloom', 'warp-tunnel', 'metaball-field',
   'warp-terrain', 'gyroid-slice', 'hyperspace', 'caustic-pool',
+  // 2026-12 shader wave (ported CC0 / MIT shaders) — also drawn on every PR by
+  // the @webgl-smoke wave tests at the end of this file.
+  'star-nest', 'golden-apollian', 'alien-planet', 'topologica', 'hex-plasma',
+  'neon-mandala', 'stripe-torus', 'aurora', 'lightning-storm', 'energy-orb',
 ];
 const ALL_FRAGS = [
   'frag-scanline-blinds', 'frag-datamosh-wave', 'frag-zoom-warp', 'frag-edge-glow',
@@ -148,6 +152,8 @@ const ALL_FRAGS = [
   // TRANSFORMS the layer below (composite differs).
   'frag-chromatic-shift', 'frag-posterize', 'frag-bloom', 'frag-crt',
   'frag-halftone', 'frag-pixelate', 'frag-ascii', 'frag-mirror-fold',
+  // 2026-12 shader wave.
+  'frag-oil-paint', 'frag-ink', 'frag-old-film', 'frag-reflection', 'frag-led-wall',
 ];
 // Representative subset for the serialized real-GPU lane (3 per kind): an early
 // raymarch/SDF scene, a domain-warp scene, and a post-FX-style scene — enough to
@@ -246,5 +252,186 @@ test.describe('TOYBOX new content — FRAG shaders transform the layer below', (
     }
 
     expect(errors.filter((e) => !e.includes('AudioContext')), 'no GLSL/console errors across all FRAGs').toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2026-12 SHADER WAVE — every new shader and preset, drawn on EVERY PR.
+//
+// ⚠ WHY THESE ARE `@webgl-smoke`: this file matches the WEBGL_HEAVY glob
+// `toybox-*.spec.ts`, and heavy specs are NOT RUN ON PRs (see
+// e2e/webgl-heavy-globs.ts). The `webgl-smoke` job leaves E2E_WEBGL_HEAVY unset
+// and selects by `--grep "@webgl-smoke"`, so the tag is the ONLY reason these
+// run on a PR (SwiftShader). Without it the new content would be proven only by
+// the real-GPU attest.
+//
+// WHAT IS PROVEN, per id (id in every failure message):
+//   * it COMPILES and DRAWS through the real engine (a lit frame can only come
+//     from the new program: a layer whose program is still loading is CLEARED,
+//     so a content swap goes black until the new shader paints — no stale
+//     frame can satisfy the wait);
+//   * it is NOT BLANK (>5% lit, the same floor the batches above use);
+//   * it MOVES: two frames frozen at different engine times differ on a real
+//     share of pixels. Freezing pins `iTime`, so each frame is deterministic and
+//     the comparison cannot pass on timing noise;
+//   * a FRAG visibly TRANSFORMS the layer below (vs the base drawn alone at the
+//     same frozen time).
+// No millisecond waits: every wait is "freeze a frame, read the canvas".
+//
+// THRESHOLDS (measured, not guessed): the standalone SwiftShader harness used to
+// tune these ports (1024×768, same wrapper as the engine) measured, between
+// t=2 and t=5, a moved share of 0.105 (lightning-storm, the stillest) to 0.996,
+// and a FRAG-vs-base share of 0.21 (oil-paint, the subtlest) to 0.97. The floors
+// below sit well under those so the downscaled preview canvas still clears them,
+// while a frozen (time-ignoring) or pass-through shader scores ~0 and fails.
+// ---------------------------------------------------------------------------
+
+const WAVE_GENS = [
+  'star-nest', 'golden-apollian', 'alien-planet', 'topologica', 'hex-plasma',
+  'neon-mandala', 'stripe-torus', 'aurora', 'lightning-storm', 'energy-orb',
+];
+const WAVE_FRAGS = ['frag-oil-paint', 'frag-ink', 'frag-old-film', 'frag-reflection', 'frag-led-wall'];
+const WAVE_PRESETS = ['painted-sea', 'golden-lake', 'lost-planet-reel', 'electric-knot'];
+const T0 = 2.0;
+const T1 = 5.0;
+const MOVED_FLOOR = 0.02;
+const TRANSFORM_FLOOR = 0.03;
+
+type SnapGlobal = { __tbSnaps?: Record<string, Uint8ClampedArray> };
+
+/** Keep a copy of the current preview frame under `key`. */
+async function snap(page: Page, key: string): Promise<void> {
+  await page.evaluate((key) => {
+    const c = document.querySelector('[data-testid="toybox-canvas"], [data-testid="toybox-face-canvas"]') as HTMLCanvasElement | null;
+    const d = c?.getContext('2d')?.getImageData(0, 0, c.width, c.height).data;
+    const w = globalThis as unknown as SnapGlobal;
+    w.__tbSnaps ??= {};
+    w.__tbSnaps[key] = d ? new Uint8ClampedArray(d) : new Uint8ClampedArray(0);
+  }, key);
+}
+
+/** Share of pixels whose summed |ΔRGB| between two kept frames exceeds 24. */
+async function diffShare(page: Page, a: string, b: string): Promise<number> {
+  return page.evaluate(({ a, b }) => {
+    const s = (globalThis as unknown as SnapGlobal).__tbSnaps ?? {};
+    const x = s[a], y = s[b];
+    if (!x || !y || x.length === 0 || x.length !== y.length) return -1;
+    let n = 0;
+    for (let i = 0; i < x.length; i += 4) {
+      const d = Math.abs(x[i]! - y[i]!) + Math.abs(x[i + 1]! - y[i + 1]!) + Math.abs(x[i + 2]! - y[i + 2]!);
+      if (d > 24) n++;
+    }
+    return n / (x.length / 4);
+  }, { a, b });
+}
+
+/** Set layer 0 = `base` GEN and layer 1 = `frag` FRAG (or off); OUTPUT = the top one. */
+async function setFragOver(page: Page, base: string, frag: string | null): Promise<void> {
+  await page.evaluate(
+    ({ base, frag }) => {
+      const w = globalThis as unknown as STGlobal;
+      w.__toyboxFreeze?.();
+      w.__ydoc.transact(() => {
+        const n = w.__patch.nodes['tb'];
+        if (!n) return;
+        if (!n.data) n.data = {};
+        n.data.layers = [
+          { kind: 'gen', contentId: base, params: {} },
+          frag ? { kind: 'frag', contentId: frag, params: {} } : { kind: 'off', contentId: null, params: {} },
+          { kind: 'off', contentId: null, params: {} },
+          { kind: 'off', contentId: null, params: {} },
+        ];
+        n.data.combine = {
+          nodes: [
+            { id: 'src0', kind: 'source', layer: 0, x: 14, y: 14 },
+            { id: 'src1', kind: 'source', layer: 1, x: 14, y: 66 },
+            { id: 'src2', kind: 'source', layer: 2, x: 14, y: 118 },
+            { id: 'src3', kind: 'source', layer: 3, x: 14, y: 170 },
+            { id: 'pass', kind: 'fade', x: 120, y: 40, params: { amount: 0 } },
+            { id: 'out', kind: 'output', x: 286, y: 40 },
+          ],
+          edges: [
+            { id: 'e0', from: frag ? 'src1' : 'src0', to: 'pass', toPort: 'in0' },
+            { id: 'e1', from: 'pass', to: 'out', toPort: 'in0' },
+          ],
+        };
+      });
+    },
+    { base, frag },
+  );
+}
+
+/** Freeze at T0 and T1 (each waits for a lit frame); keep both; return lit + moved share. */
+async function drawTwoTimes(page: Page, key: string): Promise<{ lit: number; total: number; moved: number }> {
+  await freezeAndWaitLit(page, T0, 0.05);
+  const s = await sampleCanvas(page);
+  await snap(page, `${key}@0`);
+  await freezeAndWaitLit(page, T1, 0.05);
+  await snap(page, `${key}@1`);
+  return { lit: s.lit, total: s.total, moved: await diffShare(page, `${key}@0`, `${key}@1`) };
+}
+
+test.describe('TOYBOX 2026-12 shader wave', () => {
+  test('@webgl-smoke every new GEN draws a non-blank, moving picture', async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await spawnToybox(page);
+
+    for (const id of WAVE_GENS) {
+      await setSingleLayer(page, 'gen', id);
+      const r = await drawTwoTimes(page, id);
+      expect(r.lit, `GEN "${id}" renders non-blank`).toBeGreaterThan(r.total * 0.05);
+      expect(r.moved, `GEN "${id}" moves between t=${T0} and t=${T1}`).toBeGreaterThan(MOVED_FLOOR);
+    }
+
+    expect(errors.filter((e) => !e.includes('AudioContext')), 'no GLSL/console errors').toEqual([]);
+  });
+
+  test('@webgl-smoke every new FRAG transforms the layer below and moves', async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await spawnToybox(page);
+
+    // The base alone, at T0: what each FRAG must visibly change.
+    await setFragOver(page, 'worley-cells', null);
+    await freezeAndWaitLit(page, T0, 0.1);
+    await snap(page, 'base');
+
+    for (const id of WAVE_FRAGS) {
+      await setFragOver(page, 'worley-cells', id);
+      const r = await drawTwoTimes(page, id);
+      expect(r.lit, `FRAG "${id}" renders non-blank`).toBeGreaterThan(r.total * 0.05);
+      expect(await diffShare(page, 'base', `${id}@0`), `FRAG "${id}" visibly transforms the layer below`)
+        .toBeGreaterThan(TRANSFORM_FLOOR);
+      expect(r.moved, `FRAG "${id}" picture moves between t=${T0} and t=${T1}`).toBeGreaterThan(MOVED_FLOOR);
+    }
+
+    expect(errors.filter((e) => !e.includes('AudioContext')), 'no GLSL/console errors').toEqual([]);
+  });
+
+  test('@webgl-smoke every new preset loads and draws a non-blank, moving picture', async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await spawnToybox(page);
+
+    for (const id of WAVE_PRESETS) {
+      const ok = await page.evaluate(async (id) => {
+        const w = globalThis as unknown as STGlobal;
+        w.__toyboxFreeze?.();
+        return (await w.__toyboxLoadPreset?.(id)) ?? false;
+      }, id);
+      expect(ok, `preset "${id}" loads`).toBe(true);
+      const r = await drawTwoTimes(page, `preset-${id}`);
+      expect(r.lit, `preset "${id}" renders non-blank`).toBeGreaterThan(r.total * 0.05);
+      expect(r.moved, `preset "${id}" moves between t=${T0} and t=${T1}`).toBeGreaterThan(MOVED_FLOOR);
+    }
+
+    expect(errors.filter((e) => !e.includes('AudioContext')), 'no GLSL/console errors').toEqual([]);
   });
 });
