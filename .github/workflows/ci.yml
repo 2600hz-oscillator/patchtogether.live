@@ -2,7 +2,7 @@ name: CI
 
 # Runs the full PR-gate suite (typecheck + unit + ART + Playwright E2E) on every
 # push to main and every PR targeting main. The whole pipeline executes inside
-# the project's Flox environment so the toolchain (Node 22.22.2, Faust 2.85.5,
+# the project's Flox environment so the toolchain (Node 22.24.0, Faust 2.85.5,
 # esbuild, go-task, git-lfs, gh) matches what developers run locally.
 #
 # ── 2026-08-17: NINE NON-GATING JOBS DELETED ────────────────────────────────
