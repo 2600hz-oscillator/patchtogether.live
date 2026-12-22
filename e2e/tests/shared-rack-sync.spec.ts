@@ -19,7 +19,9 @@
 //
 // Runs on CI (NOT skip-on-CI): the relay boots in in-memory mode (no
 // DATABASE_URL) so two contexts genuinely connect + sync without
-// Postgres. See packages/server/src/db.ts USE_MEMORY.
+// Postgres. (That was packages/server/src/db.ts USE_MEMORY; the relay was
+// retired 2026-12-18 and deleted 2026-12-21, and the pair now syncs over
+// WebRTC through the rendezvous Worker.)
 //
 // Run only this:  flox activate -- task e2e -- shared-rack-sync.spec.ts
 
@@ -229,10 +231,11 @@ test.describe('@collab shared-rack-sync', () => {
     // Guards the slot-leak fix from the user-visible side: a peer connects
     // and then disconnects (closing its context fires onDisconnect →
     // release). A later joiner must still be admitted and sync — i.e. the
-    // departed peer's slot was freed, not leaked. (The reaper unit tests in
-    // packages/server cover the no-clean-close path that this can't
-    // reproduce from a browser; this asserts the clean-close path end to
-    // end and that capacity accounting tracks real connections.)
+    // departed peer's slot was freed, not leaked. (The relay's reaper unit
+    // tests covered the no-clean-close path that this can't reproduce from
+    // a browser; they were deleted with packages/server. This asserts the
+    // clean-close path end to end and that capacity accounting tracks real
+    // connections.)
     const s = await openPair(browser);
     try {
       await bootAndAttach(s.pageA, s.rackId);

@@ -174,7 +174,6 @@ packages/web/src/lib/audio/     audio engine + module registry + AudioModuleDefs
 packages/web/src/lib/video/     video engine + module registry + VideoModuleDefs
 packages/dsp        Faust .dsp + TS AudioWorklets → built to packages/dsp/dist
 packages/signal     WebRTC rendezvous Worker: seats + sealed handshakes (ADR-021)
-packages/server     VESTIGIAL — the retired Hocuspocus relay (not deployed)
 db/                 Neon Postgres schema (apply in order)
 art/                Audio Regression Tests (offline render → FFT/PCM assertions)
 e2e/                Playwright end-to-end tests (full app, real Web Audio + WebGL2)
@@ -214,7 +213,7 @@ The PR gate (`flox activate -- task ci`) runs typecheck + unit + ART + E2E insid
 
 ### VRT gallery on GitHub Pages (one-time admin step)
 
-The VRT gallery publishes to GitHub Pages after every push to `main` via `.github/workflows/pages.yml`. This requires Pages to be enabled at the repo level — until that toggle is flipped, every `pages.yml` run fails at `actions/configure-pages@v5` with `Pages site failed. Please verify that the repository has Pages enabled`.
+The VRT gallery publishes to GitHub Pages after every push to `main` via `.github/workflows/pages.yml`. This requires Pages to be enabled at the repo level — until that toggle is flipped, every `pages.yml` run fails at `actions/configure-pages` with `Pages site failed. Please verify that the repository has Pages enabled`.
 
 To enable (repo admin, one-time):
 

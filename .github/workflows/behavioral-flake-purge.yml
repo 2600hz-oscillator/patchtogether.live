@@ -32,11 +32,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Install Flox
         uses: flox/install-flox-action@v2
       - name: Cache npm + Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -46,7 +46,7 @@ jobs:
             ${{ runner.os }}-deps-
       - name: Cache DSP dist
         id: cache-dsp-dist
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: packages/dsp/dist
           key: ${{ runner.os }}-dsp-dist-${{ hashFiles('packages/dsp/src/**', 'packages/dsp/scripts/**', 'packages/dsp/package.json', '.flox/env/manifest.toml') }}
@@ -55,7 +55,7 @@ jobs:
       - name: Build DSP worklets (Faust + esbuild)
         run: flox activate -- task dsp:build
       - name: Upload DSP dist artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dsp-dist
           path: packages/dsp/dist
@@ -70,13 +70,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           lfs: true
       - name: Install Flox
         uses: flox/install-flox-action@v2
       - name: Cache npm + Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -85,12 +85,12 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-deps-
       - name: Cache .svelte-kit
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: packages/web/.svelte-kit
           key: ${{ runner.os }}-svelte-kit-${{ hashFiles('packages/web/svelte.config.js', 'packages/web/src/routes/**', 'packages/web/package.json') }}
       - name: Download DSP dist artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsp-dist
           path: packages/dsp/dist
@@ -116,7 +116,7 @@ jobs:
           VITE_E2E_HOOKS: '1'
         run: flox activate -- task build:web
       - name: Upload web preview bundle artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: web-preview-dist
           path: packages/web/.svelte-kit/output
@@ -145,7 +145,7 @@ jobs:
       # the payload — mirrors the ci.yml behavioral-coverage lane's lfs:false
       # (cuts LFS budget across the 30-job fan-out).
       - name: Checkout (no LFS — behavioral serves the prebuilt bundle)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           lfs: false
 
@@ -161,7 +161,7 @@ jobs:
       - name: Install Flox
         uses: flox/install-flox-action@v2
       - name: Cache npm + Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.npm
@@ -172,12 +172,12 @@ jobs:
       - name: Install workspace deps + Playwright Chromium
         run: flox activate -- task setup
       - name: Download DSP dist artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsp-dist
           path: packages/dsp/dist
       - name: Download web preview bundle artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: web-preview-dist
           path: packages/web/.svelte-kit/output
@@ -199,7 +199,7 @@ jobs:
             --reporter=blob
       - name: Upload blob report (behavioral shard ${{ matrix.shard }} pass ${{ matrix.pass }})
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: behavioral-blob-report-${{ matrix.shard }}-${{ matrix.pass }}
           path: e2e/blob-report

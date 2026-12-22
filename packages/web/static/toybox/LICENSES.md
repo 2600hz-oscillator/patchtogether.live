@@ -4,8 +4,9 @@ Most shaders in `shaders/` are **original code, re-authored clean-room** from
 the named MIT reference function modules below (the MIT table). The EXCEPTIONS
 are the explicitly-attributed **Shadertoy ports under CC BY 3.0** listed in the
 separate CC-BY table further down — those are verbatim ports kept under their
-original CC BY 3.0 attribution licence. **No CC-BY-NC / non-commercial code is
-used anywhere.** For the MIT bank: the helper functions (simplex noise, FBM
+original CC BY 3.0 attribution licence — and the **ported third-party shaders**
+(CC0 / MIT, named authors) in the table after it. **No CC-BY-NC /
+non-commercial code is used anywhere.** For the MIT bank: the helper functions (simplex noise, FBM
 octave-sum, Worley neighbour-scan, HSV→RGB, IQ cosine-palette) are standard,
 widely-published formulations transcribed into GLSL ES 300; the driving fields
 and colour ramps are this project's own — unambiguously MIT and compatible with
@@ -89,6 +90,42 @@ non-commercial.
 > `growing-peak` preset (peak-common/peak-bufferA/peak-image, MIT, above), and
 > the growing-terrain niche by the original single-pass `growing-mountain` GEN.
 
+## Ported third-party shaders — permissive licences (2026-12 shader wave)
+
+These are ports of shaders whose authors state a permissive licence in the
+source itself (or, for the code libraries, in the repository's LICENSE file).
+Each ported file keeps the original licence header and lists what TOYBOX
+changed. Shadertoy's default licence is CC BY-NC-SA 3.0, so a Shadertoy shader
+is used here ONLY when its author put a CC0 / MIT line in the code. The
+Shadertoy site blocks automated fetches, so the code was read from a mirror of
+the site's public-API JSON; the licence line quoted is the author's own.
+
+| Asset | SPDX | Author | Source | Licence evidence (quoted) | What TOYBOX changed |
+| --- | --- | --- | --- | --- | --- |
+| `shaders/star-nest.frag.glsl` | MIT | Pablo Roman Andrioli (Kali) | Shadertoy "Star Nest", https://www.shadertoy.com/view/XlfGRj | "// Star Nest by Pablo Roman Andrioli // License: MIT" | speed / fold constant / brightness became faders; defines renamed to avoid fader names |
+| `shaders/golden-apollian.frag.glsl` | CC0-1.0 | mrange (Mårten Rånge) | Shadertoy "Golden apollian", https://www.shadertoy.com/view/WlcfRS | "// Licence CC0: Golden apollian" | speed + lens-warp faders; removed the 5 s fade-in; `tanh_approx` body → built-in `tanh` (unlabelled snippet) |
+| `shaders/alien-planet.frag.glsl` | CC0-1.0 | mrange (Mårten Rånge) | Shadertoy "A battered alien planet", https://www.shadertoy.com/view/wsjBD3 | "// License CC0: A battered alien planet" | flight-speed fader |
+| `shaders/topologica.frag.glsl` | CC0-1.0 | Otavio Good | Shadertoy "Topologica", https://www.shadertoy.com/view/4djXzz | "License CC0 - http://creativecommons.org/publicdomain/zero/1.0/" | orbit-speed + glow faders |
+| `shaders/hex-plasma.frag.glsl` | MIT | Nemerix | Shadertoy "Hexagon Plasma", https://www.shadertoy.com/view/3fy3z3 | "// Shader by Nemerix, 2025-05-26. // Code made available under the MIT license." | speed + zoom faders |
+| `shaders/neon-mandala.frag.glsl` | CC0-1.0 (+ MIT helpers) | mrange (Mårten Rånge) | Shadertoy "CC0: Quick hack on the train", https://www.shadertoy.com/view/mtjyz1 | "// CC0: Quick hack on the train"; helpers the author labels: `segment()` "License: MIT, author: Inigo Quilez", `mod1()` "License: MIT OR CC-BY-NC-4.0, author: mercury" (used under MIT, © 2011-2021 Mercury Demogroup) | speed + spoke-count faders |
+| `shaders/stripe-torus.frag.glsl` | CC0-1.0 (+ MIT helpers) | mrange (Mårten Rånge) | Shadertoy "Saturday Torus", https://www.shadertoy.com/view/fd33zn | "// License CC0: Saturday Torus"; `rayTorus()`/`torusNormal()` come from Inigo Quilez's "Torus - intersection" (Shadertoy 4sBGDy): "// The MIT License // Copyright © 2014 Inigo Quilez" | speed + stripe-count faders; `tanh_approx` (labelled "License: Unknown") → built-in `tanh` |
+| `shaders/aurora.frag.glsl` | CC0-1.0 | Zero Density ("ZD News Shaders") | https://github.com/zerodensity/ograf-studio/tree/main/plugins/zd-news-shaders (`src/11-aurora-curtains.glsl`) | pack LICENSE.txt: "Declared shader license: CC0-1.0"; file: "Original work for the ZD News Package, dedicated to the public domain under CC0-1.0." | brightness / waviness / flow became faders (brightness default 1.2 → 1.6) |
+| `shaders/lightning-storm.frag.glsl` | CC0-1.0 | Zero Density ("ZD News Shaders 2") | https://github.com/zerodensity/ograf-studio/tree/main/plugins/zd-news-shaders-2 (`src/29-lightning-storm.glsl`) | same pack declaration and file line as above | strike rate / flash / cloud drift became faders |
+| `shaders/energy-orb.frag.glsl` | CC0-1.0 | Zero Density ("ZD News Shaders") | https://github.com/zerodensity/ograf-studio/tree/main/plugins/zd-news-shaders (`src/16-energy-orb.glsl`) | same pack declaration and file line as above | swirl / veins / size became faders |
+| `shaders/frag-led-wall.frag.glsl` | CC0-1.0 | Zero Density ("ZD News Shaders 2") | https://github.com/zerodensity/ograf-studio/tree/main/plugins/zd-news-shaders-2 (`src/24-led-matrix.glsl`) | same pack declaration and file line as above | LED pitch / fill / bloom became faders; output flattened to an opaque colour |
+| `shaders/frag-oil-paint.frag.glsl` | MIT | Garrett Gunnell (Acerola) | https://github.com/GarrettGunnell/Post-Processing (`Assets/Kuwahara Filter/Kuwahara.shader`) | repo LICENSE.md: "MIT License / Copyright (c) 2022 Garrett Gunnell" | HLSL → GLSL ES 3.00 `mainImage`; fixed-size branch only; size / sample-spread / amount faders |
+| `shaders/frag-ink.frag.glsl` | MIT | Evan Wallace | glfx.js, https://github.com/evanw/glfx.js (`src/filters/fun/ink.js`) | repo LICENSE: "Copyright (C) 2011 by Evan Wallace" + MIT terms | WebGL1 → GLSL ES 3.00 `mainImage`; strength curve moved into the shader; new spread + paper-wash faders |
+| `shaders/frag-old-film.frag.glsl` | MIT | Mathew Groves, Chad Engler (PixiJS) | PixiJS Filters, https://github.com/pixijs/filters (`src/old-film/old-film.frag`) | repo LICENSE: "The MIT License / Copyright (c) 2013-2025 Mathew Groves, Chad Engler" | `mainImage` form; sepia / grain / scratch-density faders, other options fixed at Pixi defaults; per-frame random seed → hash of the 24 fps frame number |
+| `shaders/frag-reflection.frag.glsl` | MIT | Mathew Groves, Chad Engler (PixiJS) | PixiJS Filters, https://github.com/pixijs/filters (`src/reflection/reflection.frag`) | repo LICENSE as above | `mainImage` form with Pixi's top-down coords flipped; horizon / wave size / speed faders, other options fixed at Pixi defaults; opaque output |
+
+> Checked and NOT used (licence): Inigo Quilez's current Shadertoy shaders
+> (e.g. "Mandelbrot - distance") now carry an all-rights-reserved notice;
+> several xscreensaver-bundled Shadertoy ports are MIT only "by permission"
+> to that project, with no licence line from the author in the source;
+> shaders that embed nimitz / Aiekick code (CC BY-NC-SA) or snippets their
+> author marks "License: Unknown" were left out unless the snippet could be
+> swapped for a built-in. The PR lists every rejected candidate.
+
 ---
 
 Note: "re-authored" means the algorithm/technique was reimplemented from the
@@ -107,8 +144,10 @@ displace / mix) so they are meaningfully distinct from GEN.
 
 # TOYBOX model bank — licenses (Phase 3 OBJ layer)
 
-Every mesh in `models/` is **CC0 1.0 / public-domain**, fetched + license-
-verified from its named source. No attribution is legally required; the
+Every mesh in `models/` that came from outside this project is **CC0 1.0 /
+public-domain**, fetched + license-verified from its named source (the four
+meshes this project makes itself are listed in their own table below). No
+attribution is legally required for the CC0 meshes; the
 provenance is recorded here as good practice. The built-in primitives
 (CUBE / SPHERE / TORUS / HYPERCUBE) are generated procedurally in-house
 (`packages/web/src/lib/video/primitives.ts`) and ship no asset file. The OBJ
@@ -147,19 +186,42 @@ own code (`packages/web/src/lib/video/primitives.ts`), ZERO copied-asset
 license surface: `cube`, `sphere`, `torus`, `hypercube`, `tetrahedron`,
 `octahedron`, `icosahedron`, `cylinder`, `cone`, `torus-knot`.
 
+## Models this project makes itself
+
+These four are generated by `scripts/toybox-models/generate.mjs` (rerun it to
+remake them; the output is deterministic). The script uses two npm packages,
+both MIT: `harfbuzzjs` (Arabic text shaping) and `meshoptimizer` (mesh
+simplifying). No mesh was downloaded or traced from another model.
+
+| Asset | SPDX | What it is made from | Source |
+| --- | --- | --- | --- |
+| `models/cat.obj` (sitting cat) | MIT (this project) | Original: smooth signed-distance shapes (ellipsoids, round cones, a tube tail) blended and meshed by the script | (this project) |
+| `models/music-note.obj` (two beamed eighth notes) | MIT (this project) | Original 2D drawing (ovals, stems, beam) in the script, extruded with a rounded bevel | (this project) |
+| `models/treble-clef.obj` (G clef) | MIT (this project) | Original 2D drawing: one pen stroke of varying width through hand-placed points, plus the ball, extruded with a rounded bevel. No font glyph was traced. | (this project) |
+| `models/inshallah.obj` (Arabic "إن شاء الله", in shāʾ Allāh) | OFL-1.1 (letter shapes) | The glyph outlines of **Amiri Bold, version 1.002** (Copyright 2010-2022 The Amiri Project Authors, SIL Open Font License 1.1), shaped by HarfBuzz and extruded into a solid with a rounded bevel by the script | Font file: https://github.com/google/fonts/tree/c29af71b7353b0de06f47579a7d0ed1091d82664/ofl/amiri (SHA-256 of `Amiri-Bold.ttf`: `cfccb794268e7d573d857e6d6a67f89cf8a053e8ffd85dfa0c8ec1bb36fc4827`); project: https://github.com/aliftype/amiri |
+
+About the Amiri row: the font file itself is not in this repository and is not
+shipped; the script downloads the pinned copy above and checks its hash. Only
+the extruded letter shapes ship, as a mesh. The OFL FAQ (question 1.1) allows
+using OFL fonts "to manufacture objects based on their outlines" with no further
+permission, and its answer 1.1.1 says the maker of such an object keeps its
+copyright and the object is not restricted by the OFL. The row is tagged OFL-1.1
+anyway, so the source of the letter shapes stays visible.
+
 ---
 
 # CAT FEEDBACK preset — media provenance
 
 The bundled `cat-feedback` preset is the OBJ-surface-mapped-video → multi-feedback
-DEMO WIRING. It bundles **NO new media**: a verifiable-CC0 cat OBJ / cat video /
+DEMO WIRING. It bundles **NO downloaded media**: a verifiable-CC0 cat video /
 cat photo could not be sourced + license-verified clean-room, so per the
 no-fabricated-provenance discipline NOTHING unverified is shipped. Instead the
 preset is wired so the media is **user-supplied** and the deliverable is the
 correct routing:
 
-- **OBJ mesh** = `models/spot.obj` (the CC0 Spot the cow above) as a recognizable
-  animal-mesh STAND-IN. Drop a CC0 cat OBJ onto the layer to swap it.
+- **OBJ mesh** = `models/cat.obj`, this project's own CAT model (see "Models
+  this project makes itself" above). Until it existed the preset used Spot the
+  cow as a stand-in.
 - **Cat video** (the OBJ surface) = layer 1, `kind: 'video'`, `videoSource: 'file'`,
   `videoMeta.name: null`, `contentId: null` → **user drops their own cat video**.
   It is `material.surfaceSource`-mapped (=1) onto the OBJ so it textures the mesh.
@@ -169,6 +231,6 @@ correct routing:
   modes** (fb1 = TUNNEL droste-zoom, fb2 = ADDITIVE glow trails), lumakeyed over
   the background.
 
-No copied-asset license surface: the only bundled asset is the already-CC0 Spot
-mesh; the cat video + photo are local user files (the video bytes never ride the
+No copied-asset license surface: the only bundled asset is the project's own
+CAT mesh; the cat video + photo are local user files (the video bytes never ride the
 Y.Doc — VIDEOBOX behaviour — and the image is blank until the user picks one).
