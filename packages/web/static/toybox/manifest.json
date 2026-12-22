@@ -813,7 +813,11 @@
     { "id": "armabee-evolved", "label": "ARMABEE EVO", "obj": "/toybox/models/armabee-evolved.obj", "matcap": 2, "license": "CC0-1.0" },
     { "id": "chick",           "label": "CHICK",       "obj": "/toybox/models/chick.obj",           "matcap": 1, "license": "CC0-1.0" },
     { "id": "chicken",         "label": "CHICKEN",     "obj": "/toybox/models/chicken.obj",         "matcap": 0, "license": "CC0-1.0" },
-    { "id": "bat",             "label": "BAT",         "obj": "/toybox/models/bat.obj",             "matcap": 2, "license": "CC0-1.0" }
+    { "id": "bat",             "label": "BAT",         "obj": "/toybox/models/bat.obj",             "matcap": 2, "license": "CC0-1.0" },
+    { "id": "cat",             "label": "CAT",         "obj": "/toybox/models/cat.obj",             "matcap": 1, "license": "MIT" },
+    { "id": "music-note",      "label": "MUSIC NOTE",  "obj": "/toybox/models/music-note.obj",      "matcap": 2, "license": "MIT" },
+    { "id": "treble-clef",     "label": "TREBLE CLEF", "obj": "/toybox/models/treble-clef.obj",     "matcap": 0, "license": "MIT" },
+    { "id": "inshallah",       "label": "INSHALLAH",   "obj": "/toybox/models/inshallah.obj",       "matcap": 1, "license": "OFL-1.1" }
   ],
   "presets": [
     {
@@ -1203,12 +1207,12 @@
     {
       "id": "cat-feedback",
       "label": "CAT FEEDBACK (drop your media)",
-      "note": "CAT-FEEDBACK demo wiring (#39/#44 spirit): an OBJ layer (layer 0, Spot the cow as the bundled CC0 stand-in mesh — drop a CC0 cat OBJ in if you have one) whose SURFACE is layer 1's VIDEO mapped onto the mesh (material.surfaceSource = 1) — DROP YOUR CAT VIDEO onto layer 1 (kind 'video', file source, contentId/videoMeta unset → user-supplied; nothing unverified is bundled). Layer 2 is a BACKGROUND image — DROP YOUR CAT PHOTO/BACKGROUND there (kind 'image', imageBytes null → user-supplied). The chain routes the surface-mapped cat OBJ through TWO FEEDBACK combine nodes in different modes (fb1 TUNNEL droste-zoom trails, fb2 ADDITIVE glow trails), lumakeyed over the background. cv1 → fb1 ZOOM, cv2 → fb2 DECAY, cv3 spins the cow. The DELIVERABLE is the wiring; media is user-supplied so no unverified-license asset ships.",
+      "note": "CAT-FEEDBACK demo wiring (#39/#44 spirit): an OBJ layer (layer 0, the bundled CAT model) whose SURFACE is layer 1's VIDEO mapped onto the mesh (material.surfaceSource = 1) — DROP YOUR CAT VIDEO onto layer 1 (kind 'video', file source, contentId/videoMeta unset → user-supplied; nothing unverified is bundled). Layer 2 is a BACKGROUND image — DROP YOUR CAT PHOTO/BACKGROUND there (kind 'image', imageBytes null → user-supplied). The chain routes the surface-mapped cat OBJ through TWO FEEDBACK combine nodes in different modes (fb1 TUNNEL droste-zoom trails, fb2 ADDITIVE glow trails), lumakeyed over the background. cv1 → fb1 ZOOM, cv2 → fb2 DECAY, cv3 spins the cat. The DELIVERABLE is the wiring; media is user-supplied so no unverified-license asset ships.",
       "layers": [
         {
           "kind": "obj", "contentId": null, "params": {},
           "material": {
-            "modelId": "spot", "rotX": 0.3, "rotY": 0.6, "rotZ": 0.0,
+            "modelId": "cat",  "rotX": 0.3, "rotY": 0.6, "rotZ": 0.0,
             "scale": 1.0, "spin": 0.4, "matcap": 0, "tintR": 1.0, "tintG": 1.0, "tintB": 1.0,
             "surfaceSource": 1, "surfaceMix": 1.0
           }
@@ -1800,6 +1804,79 @@
         "cv3": { "target": "layer", "layer": 0, "param": "material:spin" },
         "cv1": { "target": "layer", "layer": 2, "param": "speed" },
         "cv5": { "target": "layer", "layer": 0, "param": "material:scale" }
+      }
+    },
+    {
+      "id": "spinning-clef",
+      "label": "SPINNING CLEF",
+      "note": "A chrome TREBLE CLEF (layer 1, this project's own model) spinning over the INTERFERENCE waves GEN (layer 0: rings spreading from a few moving points, like sound), luma-keyed. cv1 → wave FREQ, cv2 → wave HUE, cv3 → clef SPIN.",
+      "layers": [
+        { "kind": "gen", "contentId": "interference", "params": { "sources": 3.0, "freq": 18.0, "hue": 0.55 } },
+        {
+          "kind": "obj", "contentId": null, "params": {},
+          "material": {
+            "modelId": "treble-clef", "rotX": 0.12, "rotY": 0.0, "rotZ": 0.0,
+            "scale": 1.0, "spin": 0.7, "matcap": 0, "tintR": 1.0, "tintG": 1.0, "tintB": 1.0
+          }
+        },
+        { "kind": "off", "contentId": null, "params": {} },
+        { "kind": "off", "contentId": null, "params": {} }
+      ],
+      "combine": {
+        "nodes": [
+          { "id": "src0", "kind": "source", "layer": 0, "x": 14, "y": 14 },
+          { "id": "src1", "kind": "source", "layer": 1, "x": 14, "y": 66 },
+          { "id": "src2", "kind": "source", "layer": 2, "x": 14, "y": 118 },
+          { "id": "src3", "kind": "source", "layer": 3, "x": 14, "y": 170 },
+          { "id": "lk1", "kind": "lumakey", "x": 120, "y": 40, "params": { "amount": 0.05, "soft": 0.1, "invert": 0 } },
+          { "id": "out", "kind": "output", "x": 286, "y": 40 }
+        ],
+        "edges": [
+          { "id": "e0", "from": "src0", "to": "lk1", "toPort": "in0" },
+          { "id": "e1", "from": "src1", "to": "lk1", "toPort": "in1" },
+          { "id": "e2", "from": "lk1", "to": "out", "toPort": "in0" }
+        ]
+      },
+      "cvRoutes": {
+        "cv1": { "target": "layer", "layer": 0, "param": "freq" },
+        "cv2": { "target": "layer", "layer": 0, "param": "hue" },
+        "cv3": { "target": "layer", "layer": 1, "param": "material:spin" }
+      }
+    },
+    {
+      "id": "inshallah-sky",
+      "label": "INSHALLAH",
+      "note": "The Arabic words in sha Allah (إن شاء الله, this project's INSHALLAH model, letter shapes from the Amiri font) in gold over a drifting daytime sky (FLIGHTY SKY GEN, layer 0), luma-keyed. It holds still at a slight turn so the words stay readable; cv2 turns it, cv3 sets it spinning.",
+      "layers": [
+        { "kind": "gen", "contentId": "flighty-sky", "params": { "speed": 0.3, "cover": 0.35, "sun": 0.8 } },
+        {
+          "kind": "obj", "contentId": null, "params": {},
+          "material": {
+            "modelId": "inshallah", "rotX": 0.12, "rotY": -0.25, "rotZ": 0.0,
+            "scale": 1.6, "spin": 0.0, "matcap": 0, "tintR": 1.0, "tintG": 0.82, "tintB": 0.45
+          }
+        },
+        { "kind": "off", "contentId": null, "params": {} },
+        { "kind": "off", "contentId": null, "params": {} }
+      ],
+      "combine": {
+        "nodes": [
+          { "id": "src0", "kind": "source", "layer": 0, "x": 14, "y": 14 },
+          { "id": "src1", "kind": "source", "layer": 1, "x": 14, "y": 66 },
+          { "id": "src2", "kind": "source", "layer": 2, "x": 14, "y": 118 },
+          { "id": "src3", "kind": "source", "layer": 3, "x": 14, "y": 170 },
+          { "id": "lk1", "kind": "lumakey", "x": 120, "y": 40, "params": { "amount": 0.05, "soft": 0.1, "invert": 0 } },
+          { "id": "out", "kind": "output", "x": 286, "y": 40 }
+        ],
+        "edges": [
+          { "id": "e0", "from": "src0", "to": "lk1", "toPort": "in0" },
+          { "id": "e1", "from": "src1", "to": "lk1", "toPort": "in1" },
+          { "id": "e2", "from": "lk1", "to": "out", "toPort": "in0" }
+        ]
+      },
+      "cvRoutes": {
+        "cv2": { "target": "layer", "layer": 1, "param": "material:rotY" },
+        "cv3": { "target": "layer", "layer": 1, "param": "material:spin" }
       }
     }
   ]
