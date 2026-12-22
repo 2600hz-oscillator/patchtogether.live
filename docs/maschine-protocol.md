@@ -118,9 +118,19 @@ F0 7D 50 54 4D 30 <screen> <seq> <chunk msb> <chunk lsb> <count msb> <count lsb>
 
 `chunk` is 0-based and `count` is the number of chunks in the frame, both 14-bit
 with seven bits per byte, high byte first. `seq` is the same as in the packet's
-header. The daemon reassembles the chunks of one (screen, seq), keeps only the
-newest seq per screen, and drops a frame that is still incomplete when another
-seq starts. A frame dropped that way is acknowledged with result 1.
+header. The daemon reassembles the chunks of one (screen, seq) and keeps only
+one frame per screen at a time:
+
+- a chunk with another seq gives up the frame still in progress;
+- a bad chunk gives up its own frame: a count under 1, an index past the count,
+  a slice over 256 bytes, a short slice that is not the last one, or a count
+  that changed partway through;
+- once a frame is given up, its late chunks are ignored until a chunk with
+  another seq arrives, so one frame is never both dropped and shown.
+
+Each frame given up is acknowledged with result 1. The app's
+`MaschineChunkAssembler`, which the simulated device uses, follows the same
+rules.
 
 **8-to-7 packing.** Each group of up to seven bytes becomes one byte holding
 their top bits (bit *i* = top bit of byte *i* of the group), then the group's

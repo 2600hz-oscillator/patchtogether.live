@@ -291,15 +291,87 @@ describe('maschine protocol — video over SysEx', () => {
     expect([...chunks[199].slice(8, 12)]).toEqual([0x01, 0x47, 0x01, 0x48]);
   });
 
+  /** Decoded chunks of one packet (or of that many zero bytes), for the
+   *  reassembly tests. */
+  function chunksOf(screen: number, seq: number, packet: number | Uint8Array) {
+    const bytes = typeof packet === 'number' ? new Uint8Array(packet) : packet;
+    return chunkMaschineFrame(screen, seq, bytes).map((c) => {
+      const m = decodeMaschineSysex(c);
+      if (m?.cmd !== 'frameChunk') throw new Error('bad chunk');
+      return m;
+    });
+  }
+
   it('drops an incomplete frame when a newer seq starts on the same screen', () => {
-    const asm = new MaschineChunkAssembler();
-    const old = chunkMaschineFrame(0, 1, new Uint8Array(600)).map((c) => decodeMaschineSysex(c));
-    const next = chunkMaschineFrame(0, 2, new Uint8Array(10)).map((c) => decodeMaschineSysex(c));
-    if (old[0]?.cmd !== 'frameChunk' || next[0]?.cmd !== 'frameChunk') throw new Error('bad chunk');
+    const dropped: Array<[number, number]> = [];
+    const asm = new MaschineChunkAssembler((screen, seq) => dropped.push([screen, seq]));
+    const old = chunksOf(0, 1, 600);
+    const next = chunksOf(0, 2, 10);
     expect(asm.push(old[0])).toBeNull();
     expect(asm.push(next[0])?.length).toBe(10);
-    if (old[1]?.cmd !== 'frameChunk') throw new Error('bad chunk');
-    expect(asm.push(old[1])).toBeNull();
+    expect(dropped).toEqual([[0, 1]]);
+  });
+
+  it("ignores a dropped frame's late chunks, as the daemon does", () => {
+    // ⚠ The discriminating case: every chunk of seq 1 arrives after it was given
+    // up. An assembler that restarts on a seq change would rebuild it whole,
+    // so one frame would be both acked Dropped and shown.
+    const dropped: Array<[number, number]> = [];
+    const asm = new MaschineChunkAssembler((screen, seq) => dropped.push([screen, seq]));
+    const old = chunksOf(0, 1, 600);
+    asm.push(old[0]);
+    asm.push(chunksOf(0, 2, 10)[0]);
+    for (const c of old) expect(asm.push(c)).toBeNull();
+    expect(dropped).toEqual([[0, 1]]);
+    // A chunk with any other seq ends the ignoring, so seq 1 can come back
+    // after the 7-bit counter wraps.
+    asm.push(chunksOf(0, 3, 600)[0]);
+    let whole: Uint8Array | null = null;
+    for (const c of old) whole = asm.push(c) ?? whole;
+    expect(whole?.length).toBe(600);
+    expect(dropped).toEqual([[0, 1], [0, 3]]);
+  });
+
+  it('keeps each screen separate', () => {
+    const dropped: Array<[number, number]> = [];
+    const asm = new MaschineChunkAssembler((screen, seq) => dropped.push([screen, seq]));
+    const left = chunksOf(0, 4, 600);
+    const right = chunksOf(1, 9, 10);
+    asm.push(left[0]);
+    expect(asm.push(right[0])?.length).toBe(10);
+    asm.push(left[1]);
+    expect(asm.push(left[2])?.length).toBe(600);
+    expect(dropped).toEqual([]);
+  });
+
+  it('gives up a frame on a bad chunk and ignores the rest of it', () => {
+    const dropped: Array<[number, number]> = [];
+    const asm = new MaschineChunkAssembler((screen, seq) => dropped.push([screen, seq]));
+    const frame = chunksOf(0, 5, 600);
+    asm.push(frame[0]);
+    // The count changes mid-frame.
+    expect(asm.push({ ...frame[1], count: 4 })).toBeNull();
+    expect(dropped).toEqual([[0, 5]]);
+    expect(asm.push(frame[1])).toBeNull();
+    expect(asm.push(frame[2])).toBeNull();
+    // A short slice that is not the last one.
+    const short = chunksOf(0, 6, 600);
+    expect(asm.push({ ...short[0], bytes: short[0].bytes.subarray(1) })).toBeNull();
+    // An index past the count, and a count of zero.
+    expect(asm.push({ ...chunksOf(0, 7, 10)[0], index: 1 })).toBeNull();
+    expect(asm.push({ ...chunksOf(0, 8, 10)[0], count: 0 })).toBeNull();
+    expect(dropped).toEqual([[0, 5], [0, 6], [0, 7], [0, 8]]);
+  });
+
+  it('keeps the first copy of a repeated chunk', () => {
+    const asm = new MaschineChunkAssembler();
+    const payload = Uint8Array.from({ length: 600 }, (_, i) => i & 0xff);
+    const packet = packMaschineFrame(0, MaschineFrameFormat.Jpeg, 480, 272, 2, payload);
+    const [a, b, c] = chunksOf(0, 2, packet);
+    asm.push(a);
+    asm.push({ ...a, bytes: new Uint8Array(a.bytes.length) });
+    asm.push(b);
+    expect([...(asm.push(c) ?? [])]).toEqual([...packet]);
   });
 });
 

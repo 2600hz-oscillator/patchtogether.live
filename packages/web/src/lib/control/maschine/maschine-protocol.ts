@@ -495,16 +495,55 @@ export function chunkMaschineFrame(screen: number, seq: number, packet: Uint8Arr
 
 /** The daemon's half of the fallback, for the simulated device and the tests:
  *  feed it decoded chunks, get back a whole PTMF packet when one completes.
- *  Keeps only the newest seq per screen, as the daemon does. */
+ *
+ *  It follows the daemon's ChunkAssembler (packages/maschine-plus/internal/
+ *  protocol/chunks.go) rule for rule, so the simulator drops what the device
+ *  drops:
+ *   - one frame per screen at a time; a chunk with another seq gives up the
+ *     one in progress;
+ *   - a bad chunk (count under 1, index past count, a slice over 256 bytes, a
+ *     short slice that is not the last, or a count that changed) gives up its
+ *     own seq;
+ *   - once a seq is given up, its late chunks are ignored until a chunk with
+ *     another seq arrives, so a frame is never both dropped and shown.
+ *  `onAbandon` hears each frame given up, which the daemon acks as Dropped.
+ *  The daemon also caps the chunk count at its 2 MiB payload limit; that is a
+ *  memory bound on the device, not a rule the app's frames can reach. */
 export class MaschineChunkAssembler {
   private frames = new Map<
     number,
     { seq: number; count: number; got: number; parts: Array<Uint8Array | null> }
   >();
+  private dead = new Map<number, number>();
+
+  constructor(private readonly onAbandon?: (screen: number, seq: number) => void) {}
+
+  private drop(screen: number, seq: number): void {
+    this.frames.delete(screen);
+    this.dead.set(screen, seq);
+    this.onAbandon?.(screen, seq);
+  }
 
   push(chunk: { screen: number; seq: number; index: number; count: number; bytes: Uint8Array }): Uint8Array | null {
+    if (this.dead.get(chunk.screen) === chunk.seq) return null;
+    this.dead.delete(chunk.screen);
     let f = this.frames.get(chunk.screen);
-    if (!f || f.seq !== chunk.seq || f.count !== chunk.count) {
+    if (f && f.seq !== chunk.seq) {
+      this.drop(chunk.screen, f.seq);
+      f = undefined;
+    }
+    const bad =
+      chunk.count < 1
+      || chunk.index < 0
+      || chunk.index >= chunk.count
+      || chunk.bytes.length > MASCHINE_SYSEX_CHUNK_BYTES
+      || (chunk.index < chunk.count - 1 && chunk.bytes.length !== MASCHINE_SYSEX_CHUNK_BYTES)
+      || (f !== undefined && f.count !== chunk.count);
+    if (bad) {
+      this.drop(chunk.screen, chunk.seq);
+      return null;
+    }
+    if (!f) {
       f = {
         seq: chunk.seq,
         count: chunk.count,
@@ -513,9 +552,10 @@ export class MaschineChunkAssembler {
       };
       this.frames.set(chunk.screen, f);
     }
-    if (chunk.index < 0 || chunk.index >= f.count) return null;
-    if (f.parts[chunk.index] === null) f.got++;
-    f.parts[chunk.index] = chunk.bytes;
+    if (f.parts[chunk.index] === null) {
+      f.parts[chunk.index] = chunk.bytes;
+      f.got++;
+    }
     if (f.got < f.count) return null;
     this.frames.delete(chunk.screen);
     let total = 0;

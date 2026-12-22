@@ -53,8 +53,13 @@ export function createSimulatedMaschine(opts: SimulatedMaschineOptions = {}) {
   const slots = new Map<number, { label?: string; text?: string; position?: number; rgb?: number[] }>();
   const screens = new Map<number, { mode: number; title: string }>();
   const frames = new Map<number, SimulatedFrame[]>();
-  const pendingAcks: Array<{ screen: number; seq: number }> = [];
-  const assembler = new MaschineChunkAssembler();
+  const pendingAcks: Array<{ screen: number; seq: number; result: number }> = [];
+  let droppedChunked = 0;
+  // A frame given up half-sent is acked as Dropped, as the daemon does.
+  const assembler = new MaschineChunkAssembler((screen, seq) => {
+    droppedChunked++;
+    acknowledge(screen, seq, MaschineFrameResult.Dropped);
+  });
   let midiBytes = 0;
   let sockets = 0;
 
@@ -72,8 +77,12 @@ export function createSimulatedMaschine(opts: SimulatedMaschineOptions = {}) {
     const list = frames.get(header.screen) ?? [];
     list.push({ header, payload: Uint8Array.from(payload), transport });
     frames.set(header.screen, list);
-    if (ackMode === 'auto') toApp(frameFrameAck(header.screen, header.seq, MaschineFrameResult.Shown));
-    else if (ackMode === 'manual') pendingAcks.push({ screen: header.screen, seq: header.seq });
+    acknowledge(header.screen, header.seq, MaschineFrameResult.Shown);
+  }
+
+  function acknowledge(screen: number, seq: number, result: number): void {
+    if (ackMode === 'auto') toApp(frameFrameAck(screen, seq, result));
+    else if (ackMode === 'manual') pendingAcks.push({ screen, seq, result });
   }
 
   const output: MidiOutputLike = {
@@ -174,9 +183,13 @@ export function createSimulatedMaschine(opts: SimulatedMaschineOptions = {}) {
       }
     },
     /** Send every held ack ('manual' mode). */
+    /** SysEx frames given up incomplete (each acked as Dropped). */
+    get droppedChunked() {
+      return droppedChunked;
+    },
     ackAll(): number {
       const n = pendingAcks.length;
-      for (const a of pendingAcks.splice(0)) toApp(frameFrameAck(a.screen, a.seq, MaschineFrameResult.Shown));
+      for (const a of pendingAcks.splice(0)) toApp(frameFrameAck(a.screen, a.seq, a.result));
       return n;
     },
     turn: (slot: number, detents: number) =>
