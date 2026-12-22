@@ -24,11 +24,17 @@
 // The first of those is the one the default rail fails, and the last test in
 // the fitted block proves the measurement can see that failure.
 //
-// A pane SQUEEZED BELOW THE MODULE'S OWN WIDTH (a split beside a much wider
-// module) is a different state and is asserted separately: there the module
-// itself does not fit its pane, the rail scrolls sideways like the pane does,
-// and the claim that survives is "one row, no label clipped or wrapped, every
-// tab reachable".
+// A pane SQUEEZED BELOW THE MODULE'S OWN WIDTH is a different state and is
+// asserted separately: there the module itself does not fit its pane, the rail
+// scrolls sideways like the pane does, and the claim that survives is "one row,
+// no label clipped or wrapped, every tab reachable".
+//
+// ⚠ ONLY THE WINDOW CAN SQUEEZE A PANE NOW. This state used to be reached by
+// opening a much wider module beside the clip player, when two panes split the
+// dock between them. Owner ruling 2026-12-21 (the "scroll sideways" option):
+// panes keep their own size and the dock scrolls. So a neighbour no longer
+// narrows a pane, and that test asserts exactly that before it reaches the
+// squeezed state the one way that is left: a window narrower than the module.
 //
 // No waits on time: every wait is on an attribute, a visible element, or a
 // layout measurement retried until it holds.
@@ -46,8 +52,9 @@ const CONTROL = 'fit-control';
 /** A TABBED face with a panel cell that has not opted in to either option: the
  *  "nothing else moved" control. */
 const CONTROL_TYPE = 'pentemelodica';
-/** A face much wider than the clip player. Opened beside it, the split gives
- *  the clip player's pane less than its own faceplate width. */
+/** A face much wider than the clip player. Opened beside it, the two together
+ *  are wider than the window — which used to squeeze the clip player's pane and
+ *  now must leave it alone. */
 const WIDE_TYPE = 'dx7';
 
 /** Sub-pixel slack for comparing fractional layout boxes. */
@@ -318,7 +325,7 @@ for (const viewport of [
   });
 }
 
-test.describe('fitted rail — clip player squeezed beside a wider module, 1280×720', () => {
+test.describe('fitted rail — clip player squeezed by a window narrower than the module', () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
   test('one row, no label clipped or wrapped, every tab reachable', async ({ page, rack }) => {
@@ -330,7 +337,31 @@ test.describe('fitted rail — clip player squeezed beside a wider module, 1280�
     expect((await faceOptIns(page, 'clipplayer')).tabRail, RAIL_DECLARED).toBe('fit');
     const pane = await openPane(page, CLIP);
     const alone = await railGeometry(pane);
-    await openPane(page, WIDE);
+    const widePane = await openPane(page, WIDE);
+
+    // A NEIGHBOUR DOES NOT SQUEEZE. The two panes together are wider than the
+    // window (asserted, or this leg would prove nothing), and the clip player's
+    // pane is exactly as wide as it was alone.
+    await expect(async () => {
+      const g = await railGeometry(pane);
+      const wideWidth = await widePane.evaluate((el) => el.getBoundingClientRect().width);
+      const windowWidth = await page.evaluate(() => window.innerWidth);
+      expect(
+        g.paneWidth + wideWidth,
+        'the two panes fit the window side by side, so nothing here could have squeezed either',
+      ).toBeGreaterThan(windowWidth);
+      expect(
+        Math.abs(g.paneWidth - alone.paneWidth),
+        `a pane opened beside the clip player changed its width (${alone.paneWidth} px alone, ` +
+          `${g.paneWidth} px beside): panes keep their own size`,
+      ).toBeLessThanOrEqual(PX);
+    }).toPass({ timeout: BOOT_MS });
+
+    // THE WINDOW DOES. Narrower than the rail's own tabs need, so the rail has
+    // to scroll; the width comes from the measurement, not from a typed number,
+    // because how wide the tabs are depends on the machine's fonts.
+    const windowHeight = await page.evaluate(() => window.innerHeight);
+    await page.setViewportSize({ width: Math.floor(alone.railNeeds * 0.8), height: windowHeight });
 
     // What this guards: a fitted rail that "fits" by SHRINKING its tabs would
     // pass every test above and clip its labels here. The default rail also
@@ -339,14 +370,24 @@ test.describe('fitted rail — clip player squeezed beside a wider module, 1280�
     await expect(async () => {
       const g = await railGeometry(pane);
       // The precondition, asserted so the test cannot pass on an un-squeezed
-      // pane: the split gave the clip player LESS than its own faceplate.
-      expect(g.paneWidth, 'the split did not squeeze the clip player pane').toBeLessThan(alone.paneWidth - PX);
+      // pane: the window gave the clip player LESS than its tabs need, which
+      // is less again than its own faceplate.
+      expect(g.paneWidth, 'the narrow window did not squeeze the clip player pane').toBeLessThan(
+        alone.railNeeds - PX,
+      );
+      expect(g.paneWidth, 'the narrow window did not squeeze the clip player pane').toBeLessThan(
+        alone.paneWidth - PX,
+      );
       expect(g.attr, 'squeezed: the rail is not marked fitted').toBe('fit');
       expectLabelsIntactInOneRow(g, 'squeezed');
       // The rail's box stays inside the pane and inside the module; what it
       // cannot show at this width it scrolls.
       expect(g.railWidth, 'the rail is wider than its pane').toBeLessThanOrEqual(g.paneWidth + PX);
       expect(g.railWidth, 'the rail is wider than the module').toBeLessThanOrEqual(g.bodyWidth + PX);
+      expect(
+        g.railScrollWidth,
+        'the rail has nothing to scroll, so "every tab reachable" below would be true without it',
+      ).toBeGreaterThan(g.railClientWidth);
     }).toPass({ timeout: BOOT_MS });
 
     // Every tab can be brought fully into the rail's own box.

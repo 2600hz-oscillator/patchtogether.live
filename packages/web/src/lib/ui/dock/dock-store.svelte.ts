@@ -2,29 +2,39 @@
 //
 // One module-scope singleton, like skinStore. Two layers of state:
 //
-//  1. P1 PINNED-DRAWER OCCUPANCY (transient, per tab): which pinned M/E/C
-//     card the bottom drawer currently shows. Never persisted — a reload
-//     starts with the drawer closed, exactly like P1 shipped.
+//  1. PANE OCCUPANCY (transient, per tab): which modules have their full
+//     faceplate open in the bottom dock, in open order. Never persisted — a
+//     reload starts with the dock closed.
 //
-//  2. P2.5a DOCK ENTRIES (persisted per rackspace): {zone, order, scale,
-//     restorePosition} per docked nodeId + the TOMBSTONES of retired
-//     entries + rail sizes/collapsed flags. Keyed in localStorage as
-//     `pt.dock.v2:${rackspaceKey}` — Canvas binds the key on mount. GC
-//     runs through sweepDockState (dock-entries.ts): absent ids RETIRE to
-//     tombstones and REVIVE on reappearance, so quicksave slot round-trips
-//     never wipe dock state (the verifier's naive-prune correction).
+//  2. PERSISTED PER RACKSPACE, in localStorage as `pt.dock.v2:${rackspaceKey}`
+//     (Canvas binds the key on mount):
+//       · DOCK ENTRIES — {zone, order, scale, restorePosition} per node the
+//         player parked in a rail, plus the TOMBSTONES of retired entries;
+//       · rail sizes / collapsed flags (the bottom size is also the pane
+//         dock's S/M/L/XL height step);
+//       · PANE ZOOM — the scale of each pane that is not at 100%.
+//     GC runs through sweepDockState / sweepPaneScales (dock-entries.ts):
+//     absent ids RETIRE and REVIVE on reappearance, so quicksave slot
+//     round-trips never wipe dock state (the verifier's naive-prune correction).
 //
 // Dock state NEVER enters the Y.Doc (transient-state doctrine / the TOYBOX
-// write-storm lesson): membership, zone, order, scale, rail sizes are all
-// per-user view furniture. The only synced writes docking makes are the
-// position write-backs in Canvas (through the EXISTING layouts/
+// write-storm lesson): membership, zone, order, scale, pane zoom, rail sizes
+// are all per-user view furniture. The only synced writes docking makes are
+// the position write-backs in Canvas (through the EXISTING layouts/
 // node.position split).
+//
+// ── THERE IS NO PINNED DRAWER ANY MORE (owner request 2026-12-21) ──────────
+// The mixer (`m`) and Electra Control (`e`) used to open in a second kind of
+// bottom occupant — a tray that could not share the dock with a pane, so the
+// two were mutually exclusive and every entry point had to hand off between
+// them. They are panes now, opened through the same `toggleFullView` seam as
+// the clip player's `c` and every module's Expand pill. The tray's occupancy
+// state (`#docked`, `toggle`, `close`, `closeAll`, `dockedNodeId`, `anyOpen`,
+// `bottomOccupant`) had no other caller and is deleted with it, along with
+// the two-pane limit that only existed because panes were squeezed to share
+// one window width.
 
-import {
-  isImplementedDockZone,
-  toggleDockedId,
-  type DockZone,
-} from './dock';
+import { isImplementedDockZone, type DockZone } from './dock';
 import {
   DOCK_STORAGE_PREFIX,
   DEFAULT_ENTRY_SCALE,
@@ -32,7 +42,9 @@ import {
   parsePersistedDockState,
   stepScale,
   sweepDockState,
+  sweepPaneScales,
   type DockEntry,
+  type DockPaneScale,
   type DockPersistedState,
   type DockTombstone,
 } from './dock-entries';
@@ -43,9 +55,6 @@ export interface DockStorage {
   setItem(key: string, value: string): void;
 }
 
-/** Max side-by-side full-view panes (owner extension: 50/50 split of two). */
-export const MAX_FULLVIEW_PANES = 2;
-
 function defaultStorage(): DockStorage | null {
   try {
     return typeof localStorage !== 'undefined' ? localStorage : null;
@@ -55,54 +64,32 @@ function defaultStorage(): DockStorage | null {
 }
 
 class DockStore {
-  // ---- P1 pinned-drawer occupancy (transient) ----
-  #docked = $state<Partial<Record<DockZone, string | null>>>({});
-
-  // ---- P0.3b EXPANDED FULL-VIEW occupancy (transient, per tab) ----
+  // ---- PANE occupancy (transient, per tab) ----
   //
-  // The bottom drawer's "expanded full-view" occupants: the nodes whose FULL
-  // faceplates are currently open in the dock (ESC-closable). This is the
-  // shell-preview legacy-fallback's dock half — an UN-MIGRATED module's "open
-  // in dock" and a MIGRATED module's "Expand" both add here. NEVER a persisted
-  // dock ENTRY (so it doesn't swap the lane tile to a stub — the module keeps
-  // its curated/placeholder lane face) and NEVER written to the Y.Doc: pure
-  // transient view furniture, lost on reload exactly like the pinned drawer.
+  // The nodes whose FULL faceplates are open in the bottom dock, in OPEN order
+  // (index 0 = opened first = rendered LEFT). Every way of opening a pane adds
+  // here: a module's Expand pill, the clip player's `c`, the mixer's `m`,
+  // Electra Control's `e`, SYNESTHESIA's `s`. NEVER a persisted dock ENTRY (so
+  // it does not swap the lane tile for a stub) and NEVER written to the Y.Doc.
   //
-  // SIDE-BY-SIDE SPLIT (owner extension): the full-view holds UP TO TWO
-  // modules, 50/50 — an ordered list in OPEN order (index 0 = opened first =
-  // rendered LEFT). Expanding a third replaces the LEAST-RECENTLY-OPENED of
-  // the two (owner's "sensible default", pending confirmation). Closing one
-  // pane returns the other to full width.
-  //
-  // ONE BOTTOM OCCUPANT (owner design call, dock-unification): the pinned
-  // M/E occupant and the expanded full-view share a SINGLE bottom-drawer
-  // slot — pinned XOR full-view, never both. openFullView() closes the pinned
-  // bottom occupant; toggle('bottom', …) closes the ENTIRE full-view (both
-  // panes) and OPENS the requested pinned drawer (replace, not stack). The
-  // invariant lives HERE so every entry point (hotkeys, tile EXPAND pills,
-  // e2e hooks) inherits it — Canvas renders the two occupants from one
-  // {#if}/{:else} container on top.
-  //
-  // THE BUILT-IN CLIP PLAYER IS A PANE, NOT A DRAWER (owner 2026-07-26,
-  // superseding the earlier "c must not open behind the faceplate" fix): `c`
-  // routes through toggleFullView('pinned-clipplayer'), so it joins the split
-  // 50/50 beside a module exactly like a second EXPAND. Only M/E still take
-  // the pinned-drawer branch.
+  // NO LIMIT (owner request 2026-12-21). Opening a pane never closes another;
+  // each keeps its own width and the dock scrolls sideways when they do not
+  // all fit (owner ruling 1). The old cap of two — and the "third open evicts
+  // the least-recently-opened" rule that came with it — is gone.
   #fullView = $state<string[]>([]);
 
-  // FLIP SEAM (follow-up rear-card feature): the flip key (Tab) flips the open full-view to
-  // a rear/patch view — GLOBAL for the view (both panes flip together, per
-  // owner). Today it is state + a data-attr only; the rear-card renderer is
-  // separate work. Reset when the full-view empties.
+  // FLIP SEAM: the flip key (Tab) flips the open panes to their rear/patch
+  // face — GLOBAL for the dock (every pane flips together, per owner). Reset
+  // when the dock empties.
   #fullViewFlipped = $state(false);
 
-  // ---- P2.5a entries (persisted per rackspace) ----
+  // ---- persisted per rackspace ----
   #entries = $state<Record<string, DockEntry>>({});
   #tombstones: Record<string, DockTombstone> = {};
   #railSize = $state<Partial<Record<DockZone, number>>>({});
   #railCollapsed = $state<Partial<Record<DockZone, boolean>>>({});
-  /** Pinned-occupant scale (per node id; the trio isn't a dock ENTRY). */
-  #pinnedScale = $state<Record<string, number>>({});
+  /** Pane zoom per node id — only panes that are NOT at 100% have a key. */
+  #paneScales = $state<Record<string, DockPaneScale>>({});
 
   #rackKey: string | null = null;
   #storage: DockStorage | null = defaultStorage();
@@ -115,10 +102,9 @@ class DockStore {
   // ---------------- rackspace binding + persistence ----------------
 
   /** Bind to a rackspace (Canvas mount). Loads that rackspace's persisted
-   *  entries; clears the transient drawer occupancy. */
+   *  state; clears the transient pane occupancy. */
   bind(rackspaceKey: string): void {
     this.#rackKey = rackspaceKey;
-    this.#docked = {};
     this.#fullView = [];
     this.#fullViewFlipped = false;
     const parsed = parsePersistedDockState(
@@ -128,20 +114,20 @@ class DockStore {
     this.#tombstones = parsed.tombstones;
     this.#railSize = parsed.railSize;
     this.#railCollapsed = parsed.railCollapsed;
+    this.#paneScales = parsed.paneScales;
   }
 
-  /** Unbind (Canvas unmount): drop transient occupancy; entries stay
-   *  persisted for the next bind of the same rackspace. */
+  /** Unbind (Canvas unmount): drop transient occupancy; the persisted state
+   *  stays in storage for the next bind of the same rackspace. */
   unbind(): void {
     this.#rackKey = null;
-    this.#docked = {};
     this.#fullView = [];
     this.#fullViewFlipped = false;
     this.#entries = {};
     this.#tombstones = {};
     this.#railSize = {};
     this.#railCollapsed = {};
-    this.#pinnedScale = {};
+    this.#paneScales = {};
   }
 
   #persist(): void {
@@ -151,6 +137,7 @@ class DockStore {
       tombstones: this.#tombstones,
       railSize: this.#railSize,
       railCollapsed: this.#railCollapsed,
+      paneScales: this.#paneScales,
     };
     try {
       this.#storage.setItem(DOCK_STORAGE_PREFIX + this.#rackKey, JSON.stringify(payload));
@@ -159,101 +146,50 @@ class DockStore {
     }
   }
 
-  // ---------------- P1 pinned-drawer API (unchanged semantics) ----------------
+  // ---------------- pane occupancy (transient) ----------------
 
-  /** The pinned nodeId occupying `zone`'s drawer slot, or null. */
-  dockedNodeId(zone: DockZone): string | null {
-    return this.#docked[zone] ?? null;
-  }
-
-  /** True when any pinned drawer is open. */
-  get anyOpen(): boolean {
-    return Object.values(this.#docked).some((v) => v != null);
-  }
-
-  /** Toggle the pinned occupant of `zone` (same id closes; different id
-   *  replaces — one pinned card per zone). BOTTOM zone: when the expanded
-   *  full-view is open it is the CURRENT bottom occupant — the toggle closes
-   *  it and OPENS the requested pinned drawer (replace, not stack; the XOR
-   *  invariant means no pinned occupant can be open alongside it).
-   *
-   *  The M/E hotkeys route here. The clip player's `c` does NOT — it is a
-   *  full-view PANE (see toggleFullView). */
-  toggle(zone: DockZone, nodeId: string): void {
-    if (!isImplementedDockZone(zone)) return;
-    if (zone === 'bottom' && this.#fullView.length > 0) {
-      this.#fullView = []; // the WHOLE split closes (both panes)
-      this.#fullViewFlipped = false;
-      this.#docked[zone] = nodeId; // deterministic OPEN — never "both closed"
-      return;
-    }
-    this.#docked[zone] = toggleDockedId(this.dockedNodeId(zone), nodeId);
-  }
-
-  /** Close `zone`'s pinned drawer (no-op when already empty). */
-  close(zone: DockZone): void {
-    if (this.#docked[zone] != null) this.#docked[zone] = null;
-  }
-
-  /** Close every pinned drawer (rack mount/unmount hygiene). */
-  closeAll(): void {
-    this.#docked = {};
-    this.#fullView = [];
-    this.#fullViewFlipped = false;
-  }
-
-  // ---------------- P0.3b expanded full-view occupancy (transient) ----------------
-
-  /** The nodes whose full faceplates are open in the bottom dock full-view,
-   *  in OPEN order (index 0 = opened first = rendered LEFT; max
-   *  MAX_FULLVIEW_PANES). Empty when the full-view is closed. Reactive. */
+  /** The nodes whose full faceplates are open in the bottom dock, in OPEN
+   *  order (index 0 = opened first = rendered LEFT). No upper bound. Empty
+   *  when the dock is closed. Reactive. */
   get fullViewNodeIds(): readonly string[] {
     return this.#fullView;
   }
 
-  /** True while `nodeId` occupies a full-view pane (the tile's EXPAND↔CLOSE
-   *  pill tracks per-module presence in the split). Reactive. */
+  /** True while `nodeId` has a pane open (the tile's EXPAND↔CLOSE pill tracks
+   *  this). Reactive. */
   isFullView(nodeId: string): boolean {
     return this.#fullView.includes(nodeId);
   }
 
-  /** Open `nodeId`'s full faceplate in the bottom dock full-view (transient —
-   *  never a persisted entry). Un-collapses the bottom rail so the card shows.
-   *  SPLIT semantics (owner extension): a second module joins SIDE-BY-SIDE
-   *  (50/50); a third replaces the LEAST-RECENTLY-OPENED pane; re-opening a
-   *  current occupant is a no-op (the tile pill closes it instead). Any open
-   *  pinned M/E/C drawer CLOSES — one bottom occupant, never both. */
+  /** Open `nodeId`'s full faceplate as a pane (transient — never a persisted
+   *  entry). It is APPENDED: a pane opens to the right of the ones already
+   *  open and never closes any of them. Re-opening a current occupant is a
+   *  no-op (the tile pill and the hotkeys close it instead).
+   *
+   *  Also un-collapses the bottom rail, as it always has (kept as-is: a
+   *  collapsed parked-cards rail comes back expanded once the panes close). */
   openFullView(nodeId: string): void {
-    if (!this.#fullView.includes(nodeId)) {
-      const next = [...this.#fullView, nodeId];
-      // Over capacity → drop from the FRONT (index 0 = least-recently-opened).
-      this.#fullView = next.slice(Math.max(0, next.length - MAX_FULLVIEW_PANES));
-    }
-    if (this.#docked.bottom != null) this.#docked.bottom = null;
+    if (!this.#fullView.includes(nodeId)) this.#fullView = [...this.#fullView, nodeId];
     if (this.#railCollapsed.bottom) {
       this.#railCollapsed = { ...this.#railCollapsed, bottom: false };
     }
   }
 
-  /** TOGGLE `nodeId`'s full-view pane: open it when absent (full openFullView
-   *  semantics — LRU replacement at capacity + the pinned-drawer handoff),
-   *  close JUST that pane when it's already an occupant (any sibling pane
-   *  survives and returns to full width).
+  /** TOGGLE `nodeId`'s pane: open it when absent, close JUST that pane when
+   *  it is already open (every other pane stays).
    *
-   *  This is the seam the built-in CLIP PLAYER's `c` hotkey uses (owner
-   *  2026-07-26: "opening clip player with c is same as expanding any other
-   *  module") — one press opens the pane, a second closes it, and pressing it
-   *  twice can never stack two panes for the same node. Module EXPAND pills
-   *  drive the same pair of primitives from the tile side. */
+   *  This is the one seam every dock hotkey uses — `c` clip player, `m` mixer,
+   *  `e` Electra Control, `s` SYNESTHESIA — so one press opens the pane, a
+   *  second closes it, and pressing a key twice can never stack two panes for
+   *  the same node. Module EXPAND pills drive the same pair of primitives. */
   toggleFullView(nodeId: string): void {
     if (this.#fullView.includes(nodeId)) this.closeFullView(nodeId);
     else this.openFullView(nodeId);
   }
 
-  /** Close ONE full-view pane (`nodeId`) or — with no argument — the ENTIRE
-   *  full-view (ESC / the M-E-C handoff close the whole thing; a pane's ✕
-   *  closes just that pane, returning the survivor to full width). No-op when
-   *  already closed / not an occupant. */
+  /** Close ONE pane (`nodeId`) or — with no argument — EVERY pane (Esc). A
+   *  pane's own ✕ closes just that pane. No-op when already closed / not an
+   *  occupant. */
   closeFullView(nodeId?: string): void {
     if (this.#fullView.length === 0) return;
     this.#fullView =
@@ -261,27 +197,16 @@ class DockStore {
     if (this.#fullView.length === 0) this.#fullViewFlipped = false;
   }
 
-  /** The FLIP seam (rear-card follow-up): the flip key (Tab) flips the whole open full-view
-   *  to a rear/patch face — state + data-attr only for now. Reactive. */
+  /** The FLIP seam: the flip key (Tab) turns every open pane round to its
+   *  rear/patch face. Reactive. */
   get fullViewFlipped(): boolean {
     return this.#fullViewFlipped;
   }
 
-  /** Toggle the flip (no-op while the full-view is closed — nothing to flip). */
+  /** Toggle the flip (no-op while no pane is open — nothing to flip). */
   toggleFullViewFlipped(): void {
     if (this.#fullView.length === 0) return;
     this.#fullViewFlipped = !this.#fullViewFlipped;
-  }
-
-  /** The ONE bottom-drawer occupant (pinned XOR full-view — the unification
-   *  invariant, reactive). Null when the bottom drawer is closed. */
-  get bottomOccupant():
-    | { kind: 'fullView'; nodeIds: readonly string[] }
-    | { kind: 'pinned'; nodeId: string }
-    | null {
-    if (this.#fullView.length > 0) return { kind: 'fullView', nodeIds: this.#fullView };
-    const pinned = this.#docked.bottom ?? null;
-    return pinned !== null ? { kind: 'pinned', nodeId: pinned } : null;
   }
 
   // ---------------- P2.5a dock entries ----------------
@@ -313,6 +238,7 @@ class DockStore {
    *  node MOVES it (keeps scale + restorePosition). Expanding a collapsed
    *  rail on dock keeps the new card visible. */
   dock(nodeId: string, zone: DockZone, restorePosition: { x: number; y: number }): void {
+    if (!isImplementedDockZone(zone)) return; // 'right' has no rail to show it in
     const existing = this.#entries[nodeId];
     const orders = Object.values(this.#entries)
       .filter((e) => e.zone === zone)
@@ -347,7 +273,9 @@ class DockStore {
   noteExplicitDelete(nodeIds: Iterable<string>): string[] {
     const wasDocked: string[] = [];
     let touched = false;
+    let paneTouched = false;
     const next = { ...this.#entries };
+    const nextPane = { ...this.#paneScales };
     for (const id of nodeIds) {
       if (next[id]) {
         delete next[id];
@@ -358,9 +286,18 @@ class DockStore {
         delete this.#tombstones[id];
         touched = true;
       }
+      // …and its pane zoom: a deleted node's zoom must not wait out the
+      // absent-sweeps clock, and must not be handed to a later node that
+      // happens to reuse the id.
+      if (nextPane[id]) {
+        delete nextPane[id];
+        paneTouched = true;
+        touched = true;
+      }
     }
     if (touched) {
       this.#entries = next;
+      if (paneTouched) this.#paneScales = nextPane;
       this.#persist();
     }
     return wasDocked;
@@ -369,11 +306,13 @@ class DockStore {
   /** GC sweep against the live snapshot (see dock-entries.sweepDockState). */
   sweep(liveIds: ReadonlySet<string>): void {
     const res = sweepDockState(this.#entries, this.#tombstones, liveIds);
+    const pane = sweepPaneScales(this.#paneScales, liveIds);
     if (res.changed) {
       this.#entries = res.entries;
       this.#tombstones = res.tombstones;
-      this.#persist();
     }
+    if (pane.changed) this.#paneScales = pane.paneScales;
+    if (res.changed || pane.changed) this.#persist();
   }
 
   /** Tombstone count (unit-test observability). */
@@ -381,28 +320,60 @@ class DockStore {
     return Object.keys(this.#tombstones).length;
   }
 
-  // ---------------- independent zoom (per entry / per pinned card) ----------------
+  // ---------------- independent zoom: rail cards ----------------
 
-  /** Content scale for a docked entry OR a pinned drawer occupant. */
+  /** Content scale of a card parked in a rail (its dock ENTRY's scale). */
   scaleOf(nodeId: string): number {
-    return this.#entries[nodeId]?.scale ?? this.#pinnedScale[nodeId] ?? DEFAULT_ENTRY_SCALE;
+    return this.#entries[nodeId]?.scale ?? DEFAULT_ENTRY_SCALE;
   }
 
-  /** Set a card's scale (snapped to the discrete ZOOM_STEPS ladder). */
+  /** Set a parked card's scale (snapped to the discrete ZOOM_STEPS ladder).
+   *  No-op for a node that is not parked — a rail card always has an entry. */
   setScaleOf(nodeId: string, scale: number): void {
-    const snapped = clampScaleToStep(scale);
     const entry = this.#entries[nodeId];
-    if (entry) {
-      this.#entries = { ...this.#entries, [nodeId]: { ...entry, scale: snapped } };
-      this.#persist();
-    } else {
-      this.#pinnedScale = { ...this.#pinnedScale, [nodeId]: snapped };
-    }
+    if (!entry) return;
+    this.#entries = { ...this.#entries, [nodeId]: { ...entry, scale: clampScaleToStep(scale) } };
+    this.#persist();
   }
 
-  /** Step a card's scale up/down one 25% notch (clamps 50–150%). */
+  /** Step a parked card's scale up/down one 25% notch (clamps 50–150%). */
   stepScaleOf(nodeId: string, direction: 1 | -1): void {
     this.setScaleOf(nodeId, stepScale(this.scaleOf(nodeId), direction));
+  }
+
+  // ---------------- independent zoom: panes ----------------
+  //
+  // A pane's zoom is its OWN number, not the rail card's: the same node can be
+  // parked in a rail at 75% and opened as a pane at 125%, and they are two
+  // different surfaces at two different sizes. Remembered per node, per
+  // rackspace, in this browser only (owner ruling 3) — the same localStorage
+  // payload as the entries, never the Y.Doc.
+
+  /** Content scale of `nodeId`'s pane (100% when never changed). Reactive. */
+  paneScaleOf(nodeId: string): number {
+    return this.#paneScales[nodeId]?.scale ?? DEFAULT_ENTRY_SCALE;
+  }
+
+  /** Set a pane's scale (snapped to the ladder) and remember it. 100% REMOVES
+   *  the key, so the stored map only ever holds panes the player changed. */
+  setPaneScaleOf(nodeId: string, scale: number): void {
+    const snapped = clampScaleToStep(scale);
+    if (snapped === this.paneScaleOf(nodeId)) return;
+    const next = { ...this.#paneScales };
+    if (snapped === DEFAULT_ENTRY_SCALE) delete next[nodeId];
+    else next[nodeId] = { scale: snapped, absentSweeps: 0 };
+    this.#paneScales = next;
+    this.#persist();
+  }
+
+  /** Step a pane's scale up/down one 25% notch (clamps 50–150%). */
+  stepPaneScaleOf(nodeId: string, direction: 1 | -1): void {
+    this.setPaneScaleOf(nodeId, stepScale(this.paneScaleOf(nodeId), direction));
+  }
+
+  /** How many pane-zoom keys are stored (unit-test observability). */
+  get paneScaleCount(): number {
+    return Object.keys(this.#paneScales).length;
   }
 
   // ---------------- rails ----------------
