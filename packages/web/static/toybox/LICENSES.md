@@ -154,10 +154,11 @@ simplifying). No mesh was downloaded or traced from another model.
 
 About the Amiri row: the font file itself is not in this repository and is not
 shipped; the script downloads the pinned copy above and checks its hash. Only
-the extruded letter shapes ship, as a mesh. The OFL FAQ (question 1.1) says
-objects made from a font's outlines may be made and shared, and are not
-themselves the Font Software. The row is tagged OFL-1.1 so the source of the
-letter shapes stays visible.
+the extruded letter shapes ship, as a mesh. The OFL FAQ (question 1.1) allows
+using OFL fonts "to manufacture objects based on their outlines" with no further
+permission, and its answer 1.1.1 says the maker of such an object keeps its
+copyright and the object is not restricted by the OFL. The row is tagged OFL-1.1
+anyway, so the source of the letter shapes stays visible.
 
 ---
 
