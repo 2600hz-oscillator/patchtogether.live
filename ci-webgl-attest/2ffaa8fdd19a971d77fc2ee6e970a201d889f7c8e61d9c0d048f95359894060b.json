@@ -1,26 +1,26 @@
 {
   "schemaVersion": 1,
-  "webglContentHash": "ac12435e122abc0f9ec23f1c5de3d41d4f399095ba4199ebe779465d18c6a409",
-  "attestedAt": "2026-12-22T00:41:06.379Z",
+  "webglContentHash": "2ffaa8fdd19a971d77fc2ee6e970a201d889f7c8e61d9c0d048f95359894060b",
+  "attestedAt": "2026-12-22T02:13:52.668Z",
   "attestedBy": "patchtogether-maintainer",
-  "gitHeadAtAttest": "948c708dfc34827c4d635af067bbc690c0f8b9d1",
+  "gitHeadAtAttest": "4ce5c5620a5aa446b419f360e6835e3cb1134bd0",
   "playwrightVersion": "1.66.1",
   "os": "darwin 25.4.0 (arm64)",
   "machineClass": "local-trusted-gpu-workstation",
   "preflight": {
     "samples": 7,
     "windowMs": 10204,
-    "maxForeignCpu": 3.9,
+    "maxForeignCpu": 0,
     "thresholdCpu": 25,
-    "load1": 1.41015625,
+    "load1": 4.65087890625,
     "cores": 10
   },
   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
   "appServer": {
-    "url": "http://127.0.0.1:52297",
+    "url": "http://127.0.0.1:60812",
     "mode": "dev",
-    "root": "/Users/2600hz/Documents/workspace/patchtogether.live-deps",
-    "commit": "948c708dfc34827c4d635af067bbc690c0f8b9d1"
+    "root": "/Users/2600hz/Documents/workspace/patchtogether.live-perfvideo",
+    "commit": "4ce5c5620a5aa446b419f360e6835e3cb1134bd0"
   },
   "repeatEach": 1,
   "suites": {
@@ -57,5 +57,5 @@
       "flakyDetails": []
     }
   },
-  "durationSec": 208
+  "durationSec": 209
 }

@@ -39,7 +39,9 @@
 // mark, step, read — for the reason clipplayer-video-looks-picture.spec.ts gives
 // (the engine skips a module nobody watched in the last 1.5 s). The <video>
 // elements play in real time; each read polls until the picture is the expected
-// one or the bound runs out with a message saying what it was.
+// one or the bound runs out with a message saying what it was. One read is
+// event-driven instead: at a loop point of Y, inside the clip's own `seeking`
+// event (see "Y LOOPS WITH NO FLASH").
 //
 // ⚠ THE FILE NAME MATCHES NO HEAVY-WEBGL GLOB, ON PURPOSE (`toybox-*`,
 // `video-*` are not run on pull requests — e2e/webgl-heavy-globs.ts). The reads
@@ -310,63 +312,101 @@ interface Frame {
   main: [number, number, number];
   /** Share of the picture in that bucket, 0..1. */
   share: number;
+  /** For a read at a loop point: the layer element's readyState then. */
+  gapReadyState?: number;
 }
 
-/** Mark, step, read — ONE evaluate (see the header). */
-function readFrame(page: Page): Promise<Frame> {
+/** Bounds the wait for a loop point (Y is a ~2 s loop). A failure bound only:
+ *  the read itself is triggered by the element's own `seeking` event. */
+const LOOP_POINT_BOUND_MS = 20_000;
+
+/** Mark, step, read — ONE evaluate (see the header). With `atLoopPoint`, the
+ *  same read runs inside the layer element's next `seeking` event while the
+ *  element is below HAVE_CURRENT_DATA — the gap a loop opens (Chromium holds
+ *  readyState at HAVE_METADATA for the whole seek back to 0). The steps run in
+ *  that one task, so the element cannot leave the gap between them. */
+function readFrame(page: Page, opts: { atLoopPoint?: boolean } = {}): Promise<Frame> {
   return page.evaluate(
-    ({ id, steps }) => {
+    ({ id, steps, layer, atLoopPoint, boundMs }) => {
       const eng = (globalThis as unknown as PageGlobals).__engine();
       if (!eng) throw new Error('no engine');
       const vid = eng.getDomain('video');
       const gl = vid.gl;
-      while (gl.getError() !== gl.NO_ERROR) { /* drain what was there before */ }
-      const tex = vid.outputTexture(id); // the watch mark
-      const drawnBefore = vid.pullStats().framesDrawn[id] ?? 0;
-      const before = vid.currentFrameCount();
-      for (let i = 0; i < steps; i++) vid.step();
-      const framesDelta = vid.currentFrameCount() - before;
-      const stats = vid.pullStats();
-      const glErrors: number[] = [];
-      let e: number;
-      while ((e = gl.getError()) !== gl.NO_ERROR) glErrors.push(e);
-      const { width: W, height: H } = vid.res;
-      const fb = gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-      const fbComplete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-      const px = new Uint8Array(W * H * 4);
-      if (fbComplete) gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.deleteFramebuffer(fb);
-      while (gl.getError() !== gl.NO_ERROR) { /* drain the readback */ }
-      const counts = new Map<number, number>();
-      for (let i = 0; i < px.length; i += 4) {
-        const key = ((px[i]! >> 3) << 10) | ((px[i + 1]! >> 3) << 5) | (px[i + 2]! >> 3);
-        counts.set(key, (counts.get(key) ?? 0) + 1);
-      }
-      let best = 0;
-      let bestN = -1;
-      for (const [k, n] of counts) if (n > bestN) { best = k; bestN = n; }
-      const centre = (b: number): number => (b << 3) + 4;
-      return {
-        framesDelta,
-        drawn: (stats.framesDrawn[id] ?? 0) - drawnBefore,
-        cardVisible: stats.cardVisible[id],
-        fbComplete,
-        glErrors,
-        main: [centre((best >> 10) & 31), centre((best >> 5) & 31), centre(best & 31)] as [number, number, number],
-        share: px.length ? bestN / (px.length / 4) : 0,
+      const measure = (): Frame => {
+        while (gl.getError() !== gl.NO_ERROR) { /* drain what was there before */ }
+        const tex = vid.outputTexture(id); // the watch mark
+        const drawnBefore = vid.pullStats().framesDrawn[id] ?? 0;
+        const before = vid.currentFrameCount();
+        for (let i = 0; i < steps; i++) vid.step();
+        const framesDelta = vid.currentFrameCount() - before;
+        const stats = vid.pullStats();
+        const glErrors: number[] = [];
+        let e: number;
+        while ((e = gl.getError()) !== gl.NO_ERROR) glErrors.push(e);
+        const { width: W, height: H } = vid.res;
+        const fb = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+        const fbComplete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+        const px = new Uint8Array(W * H * 4);
+        if (fbComplete) gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.deleteFramebuffer(fb);
+        while (gl.getError() !== gl.NO_ERROR) { /* drain the readback */ }
+        const counts = new Map<number, number>();
+        for (let i = 0; i < px.length; i += 4) {
+          const key = ((px[i]! >> 3) << 10) | ((px[i + 1]! >> 3) << 5) | (px[i + 2]! >> 3);
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+        let best = 0;
+        let bestN = -1;
+        for (const [k, n] of counts) if (n > bestN) { best = k; bestN = n; }
+        const centre = (b: number): number => (b << 3) + 4;
+        return {
+          framesDelta,
+          drawn: (stats.framesDrawn[id] ?? 0) - drawnBefore,
+          cardVisible: stats.cardVisible[id],
+          fbComplete,
+          glErrors,
+          main: [centre((best >> 10) & 31), centre((best >> 5) & 31), centre(best & 31)] as [number, number, number],
+          share: px.length ? bestN / (px.length / 4) : 0,
+        };
       };
+      if (!atLoopPoint) return measure();
+      const v = document.querySelector(
+        `video[data-testid="toybox-layer-video-${layer}"][data-node-id="${id}"]`,
+      ) as HTMLVideoElement | null;
+      if (!v) throw new Error('no layer <video> to read a loop point of');
+      return new Promise<Frame>((resolve, reject) => {
+        let seekingEvents = 0;
+        const done = (): void => {
+          v.removeEventListener('seeking', onSeeking);
+          clearTimeout(bound);
+        };
+        const onSeeking = (): void => {
+          seekingEvents++;
+          // Already back above the gap: this event cannot test the gap, wait
+          // for the next loop.
+          const gapReadyState = v.readyState;
+          if (gapReadyState >= 2) return;
+          done();
+          resolve({ ...measure(), gapReadyState });
+        };
+        const bound = setTimeout(() => {
+          done();
+          reject(new Error(`no loop point below HAVE_CURRENT_DATA within ${boundMs} ms (${seekingEvents} seeking events, readyState ${v.readyState}, paused ${v.paused})`));
+        }, boundMs);
+        v.addEventListener('seeking', onSeeking);
+      });
     },
-    { id: TB, steps: STEPS },
+    { id: TB, steps: STEPS, layer: VLAYER, atLoopPoint: !!opts.atLoopPoint, boundMs: LOOP_POINT_BOUND_MS },
   );
 }
 
 /** The picture's main colour, after requiring that TOYBOX was really drawn in
  *  every frame stepped (a skipped module hands back a stale frame). */
-async function mainColour(page: Page): Promise<[number, number, number]> {
-  const f = await readFrame(page);
+async function mainColour(page: Page, opts: { atLoopPoint?: boolean } = {}): Promise<[number, number, number]> {
+  const f = await readFrame(page, opts);
   expect(f.fbComplete, 'the TOYBOX output can be read').toBe(true);
   expect(f.glErrors, 'no GL errors while drawing').toEqual([]);
   expect(f.framesDelta, 'the engine stepped exactly the frames asked for').toBe(STEPS);
@@ -608,14 +648,41 @@ test.describe('TOYBOX video layers — the file survives a reload and swaps with
     // THE DELETE GUARD: Y replaced X in the layer, and scene 1's look still
     // wants X — its bytes must still be here.
     expect(await storedBytes(page, idX), 'X is kept: a look still names it').toBe(X_BYTES);
+    // Y's OWN picture: apart from X AND from the idle picture, in the same
+    // reading. ⚠ "Apart from X" alone is met by the idle picture too (~70 from
+    // X). The old wait checked only that, so a read that landed on an idle
+    // frame became Y's reference (CI run 50938079544: "[12,20,28] vs
+    // [12,20,28]", read while Y had been playing for 6 s — a loop point, see
+    // below). A new file is idle until its first frame is uploaded, by design,
+    // so an idle reading here is simply "not Y yet".
     let refY: number[] = [];
     await expect
-      .poll(async () => dist((refY = await mainColour(page)), refX), {
-        timeout: 30_000,
-        message: `Y reaches TOYBOX's output and is a different picture from X (${JSON.stringify(refX)})`,
-      })
-      .toBeGreaterThanOrEqual(APART);
-    expect(dist(refY, idle), `Y's picture is not the idle picture (${JSON.stringify(refY)} vs ${JSON.stringify(idle)})`).toBeGreaterThanOrEqual(APART);
+      .poll(
+        async () => {
+          refY = await mainColour(page);
+          const fromX = dist(refY, refX);
+          const fromIdle = dist(refY, idle);
+          return fromX >= APART && fromIdle >= APART
+            ? 'Y'
+            : `main colour ${JSON.stringify(refY)}: ${fromX.toFixed(1)} from X, ${fromIdle.toFixed(1)} from idle`;
+        },
+        {
+          timeout: 30_000,
+          message: `Y reaches TOYBOX's output: a picture apart from X ${JSON.stringify(refX)} and from idle ${JSON.stringify(idle)}`,
+        },
+      )
+      .toBe('Y');
+    // ── Y LOOPS WITH NO FLASH. ── At each loop point Chromium holds the
+    // element below HAVE_CURRENT_DATA while it seeks back to 0. Before the
+    // same-source hold (video-frame-upload.ts), every engine frame in that gap
+    // drew the idle picture: a flash at every loop, on screen and here (the CI
+    // failure above was a read that landed in one). Read INSIDE the gap, at the
+    // loop's own `seeking` event: TOYBOX must still draw Y.
+    const atLoop = await mainColour(page, { atLoopPoint: true });
+    expect(
+      isPicture(atLoop, refY, [refX, idle]),
+      `at Y's loop point TOYBOX still draws Y ${JSON.stringify(refY)}, not idle ${JSON.stringify(idle)}: drew ${JSON.stringify(atLoop)}`,
+    ).toBe(true);
     // The instrument's own readings, kept on the report: what "X", "Y" and
     // "no video" looked like on this machine.
     test.info().annotations.push({
