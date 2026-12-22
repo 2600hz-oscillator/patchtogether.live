@@ -12,6 +12,7 @@
 import { test, expect } from './_fixtures';
 import { type Page, type Locator } from '@playwright/test';
 import { spawnPatch } from './_helpers';
+import { installRenderSmokeHooks, stepAndReadStats } from './_render-smoke';
 
 interface PatchNode {
   id: string;
@@ -633,6 +634,14 @@ test('simulated device: turning an encoder moves the assigned param, and the dev
 
 test('simulated device: a screen gets frames of its assigned video module, and follows a change of module', async ({ page }) => {
   await installSimulatedMaschine(page, 'open');
+  // ⚠ THE ENGINE LOOP IS PAUSED, AND THE TEST OWNS THE FRAMES. A screen's
+  // render lease takes the engine off its frame cap (it renders every display
+  // frame), and on CI's software renderer two live SHAPES then starve the main
+  // thread: run 51064057969 spent 0.5-3 s on every Playwright step and ran out
+  // of budget before the switch. What this test proves does not need a moving
+  // picture, so the sources are rendered a fixed number of frames and hold
+  // still; the pump still blits, captures, encodes and sends them for real.
+  await installRenderSmokeHooks(page);
   await page.goto('/rack?seed=none');
   await page.waitForLoadState('networkidle');
   // Two SHAPES at very different zooms, so their pictures differ in brightness
@@ -642,6 +651,8 @@ test('simulated device: a screen gets frames of its assigned video module, and f
     { id: 'shapes-a', type: 'shapes', position: { x: 60, y: 60 }, domain: 'video', params: { zoom: 0.3 } },
     { id: 'shapes-b', type: 'shapes', position: { x: 60, y: 420 }, domain: 'video', params: { zoom: 10 } },
   ]);
+  const drawn = await stepAndReadStats(page, { nodeId: 'shapes-a', steps: 3 });
+  expect(drawn.framesDelta, 'the engine drew exactly the frames this test stepped').toBe(3);
   const levelA = await meanLevel(page, 'shapes-a');
   const levelB = await meanLevel(page, 'shapes-b');
   // Precondition: if the two sources looked alike, this test could not tell
