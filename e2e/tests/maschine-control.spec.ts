@@ -20,16 +20,6 @@ interface PatchNode {
   data?: Record<string, unknown>;
 }
 
-async function readData(page: Page, id: string) {
-  return await page.evaluate((nodeId) => {
-    const w = window as unknown as { __patch: { nodes: Record<string, PatchNode> } };
-    const data = w.__patch.nodes[nodeId]?.data as
-      | { slots?: Record<string, unknown>; screens?: Record<string, unknown> }
-      | undefined;
-    return { slots: data?.slots ?? {}, screens: data?.screens ?? {} };
-  }, id);
-}
-
 async function readParam(page: Page, id: string, paramId: string) {
   return await page.evaluate(
     ([nodeId, p]) => {
@@ -37,6 +27,42 @@ async function readParam(page: Page, id: string, paramId: string) {
       return w.__patch.nodes[nodeId]?.params[p];
     },
     [id, paramId] as const,
+  );
+}
+
+/** Wait, inside the page, until the node's `data[field]` equals `want` (key
+ *  order ignored). */
+async function waitForData(
+  page: Page,
+  id: string,
+  field: 'slots' | 'screens',
+  want: Record<string, unknown>,
+) {
+  await page.waitForFunction(
+    ([nodeId, f, w]) => {
+      const canon = (v: unknown) =>
+        JSON.stringify(v, (_k, x: unknown) =>
+          x && typeof x === 'object' && !Array.isArray(x)
+            ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))
+            : x,
+        );
+      const win = window as unknown as { __patch: { nodes: Record<string, PatchNode> } };
+      const data = win.__patch.nodes[nodeId]?.data as Record<string, unknown> | undefined;
+      return canon(data?.[f] ?? {}) === canon(w);
+    },
+    [id, field, want] as const,
+  );
+}
+
+/** Wait, inside the page, until the encoders holding a pointer are exactly `keys`. */
+async function waitForSlotKeys(page: Page, id: string, keys: string[]) {
+  await page.waitForFunction(
+    ([nodeId, want]) => {
+      const win = window as unknown as { __patch: { nodes: Record<string, PatchNode> } };
+      const slots = (win.__patch.nodes[nodeId]?.data as { slots?: Record<string, unknown> } | undefined)?.slots ?? {};
+      return JSON.stringify(Object.keys(slots).sort()) === JSON.stringify([...want].sort());
+    },
+    [id, keys] as const,
   );
 }
 
@@ -93,14 +119,10 @@ test('Send to → Encoder assigns the pointer, the proxy drives the source, and 
   await setup(page);
 
   await sendToEncoder(page, 'attack', 5);
-  await expect.poll(async () => (await readData(page, 'mc-1')).slots).toEqual({
-    '5': { moduleId: 'adsr-1', paramId: 'attack' },
-  });
+  await waitForData(page, 'mc-1', 'slots', { '5': { moduleId: 'adsr-1', paramId: 'attack' } });
 
   await sendToEncoder(page, 'decay', 0);
-  await expect
-    .poll(async () => Object.keys((await readData(page, 'mc-1')).slots).sort())
-    .toEqual(['0', '5']);
+  await waitForSlotKeys(page, 'mc-1', ['0', '5']);
 
   // The board renders both as live proxies.
   const board = await openBoard(page);
@@ -114,23 +136,19 @@ test('Send to → Encoder assigns the pointer, the proxy drives the source, and 
     const w = window as unknown as { __patch: { nodes: Record<string, PatchNode> } };
     w.__patch.nodes['adsr-1'].params.attack = 0.9;
   });
-  await expect.poll(async () => await readParam(page, 'adsr-1', 'attack')).toBe(0.9);
+  await waitForParam(page, 'adsr-1', 'attack', 'eq', 0.9);
   await slot5.locator('[role="slider"]').dblclick();
-  await expect.poll(async () => await readParam(page, 'adsr-1', 'attack')).not.toBe(0.9);
+  await waitForParam(page, 'adsr-1', 'attack', 'ne', 0.9);
   await closeBoard(page);
 
   // Re-sending the same control to another encoder MOVES it.
   await sendToEncoder(page, 'attack', 7);
-  await expect
-    .poll(async () => Object.keys((await readData(page, 'mc-1')).slots).sort())
-    .toEqual(['0', '7']);
+  await waitForSlotKeys(page, 'mc-1', ['0', '7']);
 
   // "Remove from" clears it.
   await laneShell(page, 'adsr-1').locator('[data-testid="control-attack"]').click({ button: 'right' });
   await page.locator('[data-testid="ctx-maschine-mc-1-clear"]').click();
-  await expect
-    .poll(async () => Object.keys((await readData(page, 'mc-1')).slots))
-    .toEqual(['0']);
+  await waitForSlotKeys(page, 'mc-1', ['0']);
 });
 
 test('a screen can be pointed at a video module and back to legends', async ({ page }) => {
@@ -143,12 +161,10 @@ test('a screen can be pointed at a video module and back to legends', async ({ p
   await expect(pick.locator('option[value="adsr-1"]')).toHaveCount(0);
 
   await pick.selectOption('rec-1');
-  await expect.poll(async () => (await readData(page, 'mc-1')).screens).toEqual({
-    '1': { moduleId: 'rec-1' },
-  });
+  await waitForData(page, 'mc-1', 'screens', { '1': { moduleId: 'rec-1' } });
 
   await pick.selectOption('');
-  await expect.poll(async () => (await readData(page, 'mc-1')).screens).toEqual({});
+  await waitForData(page, 'mc-1', 'screens', {});
 });
 
 // ──────────────────────────── against a simulated device ────────────────────────────
@@ -366,6 +382,40 @@ async function waitForFrames(page: Page, screen: number, n: number) {
   );
 }
 
+/** Wait, inside the page, until a store param satisfies `op` against `ref`. */
+async function waitForParam(
+  page: Page,
+  nodeId: string,
+  paramId: string,
+  op: 'eq' | 'ne' | 'gt',
+  ref: number,
+) {
+  await page.waitForFunction(
+    ([id, p, o, r]) => {
+      const w = globalThis as unknown as { __patch: { nodes: Record<string, PatchNode> } };
+      const v = w.__patch.nodes[id]?.params[p];
+      if (typeof v !== 'number') return false;
+      return o === 'eq' ? v === r : o === 'ne' ? v !== r : v > r;
+    },
+    [nodeId, paramId, op, ref] as const,
+  );
+}
+
+/** Frames per second on `screen`, from the arrival times the device recorded
+ *  in the page, over frames `from`..end. Throws on too few samples, so a pump
+ *  that never sent and one that is paced cannot print the same answer. */
+async function measuredFps(page: Page, screen: number, from: number, minSamples: number) {
+  return await page.evaluate(
+    ([s, start, min]) => {
+      const t = (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.times[s].slice(start);
+      if (t.length < min) throw new Error(`only ${t.length} frames on screen ${s} (needed ${min})`);
+      const span = t[t.length - 1] - t[0];
+      return { fps: ((t.length - 1) * 1000) / span, samples: t.length, spanMs: span };
+    },
+    [screen, from, minSamples] as const,
+  );
+}
+
 async function pressConnect(page: Page) {
   const board = await openBoard(page);
   await board.locator('[data-cell-key="maschine-connect-button-{n}"] button').click();
@@ -417,7 +467,7 @@ test('simulated device: turning an encoder moves the assigned param, and the dev
     w.__patch.nodes['adsr-1'].params.attack = 0.05;
     w.__patch.nodes['adsr-1'].params.decay = 0.2;
   });
-  await expect.poll(async () => await readParam(page, 'adsr-1', 'attack')).toBe(0.05);
+  await waitForParam(page, 'adsr-1', 'attack', 'eq', 0.05);
   await pressConnect(page);
 
   await page.waitForFunction(() => {
@@ -439,8 +489,7 @@ test('simulated device: turning an encoder moves the assigned param, and the dev
     const s = (globalThis as unknown as { __maschineSim: Sim }).__maschineSim;
     for (let i = 0; i < 12; i++) s.turn(0, 8);
   });
-  await expect.poll(async () => await readParam(page, 'adsr-1', 'attack')).not.toBe(attack0);
-  expect(await readParam(page, 'adsr-1', 'attack')).toBeGreaterThan(attack0);
+  await waitForParam(page, 'adsr-1', 'attack', 'gt', attack0!);
   // The device is told the new value...
   await page.waitForFunction(
     (before) => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.values[0] !== before,
@@ -498,10 +547,8 @@ test('simulated device: a screen gets frames of its assigned video module, and f
   // which jitter by however long each JPEG took to encode, so the bound is the
   // one that still tells a capped pump (15) from an uncapped one (60). Measured
   // after the switch only: a new source is sent at once, by design.
-  const times = (await readSim(page)).times[0].slice(sent + 1);
-  const fps = ((times.length - 1) * 1000) / (times[times.length - 1] - times[0]);
-  expect(times.length).toBeGreaterThanOrEqual(5);
-  expect(fps, `${times.length} frames after the switch`).toBeLessThanOrEqual(20);
+  const pace = await measuredFps(page, 0, sent + 1, 5);
+  expect(pace.fps, `${pace.samples} frames over ${pace.spanMs.toFixed(0)} ms after the switch`).toBeLessThanOrEqual(20);
   expect((await readSim(page)).errors).toEqual([]);
 });
 
