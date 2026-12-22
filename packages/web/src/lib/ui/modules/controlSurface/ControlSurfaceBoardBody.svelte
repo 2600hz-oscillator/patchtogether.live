@@ -49,6 +49,7 @@
   // right-click "Send to …" gesture — the module's only discovery path, the
   // midiclock empty-state licence. No value, no measurement, no state word.
 
+  import { visualScaleOf } from '$lib/ui/dock/dock-zoom';
   import Knob from '$lib/ui/controls/Knob.svelte';
   import { patch } from '$lib/graph/store';
   import { nodeVersion, nodesStructuralVersion } from '$lib/graph/node-versions.svelte';
@@ -203,7 +204,11 @@
     );
   });
 
-  interface DragSession { moduleId: string; startX: number; startY: number; initX: number; initY: number; pointerId: number; }
+  // `zoomX/zoomY`: the pointer moves in SCREEN px, a group's position is stored
+  // in LAYOUT px. In a zoomed dock pane the two differ by the pane's scale, so
+  // the drag distance is divided by it — otherwise a group outruns the pointer
+  // at 125% and lags it at 75% (`visualScaleOf`, read once at grab).
+  interface DragSession { moduleId: string; startX: number; startY: number; initX: number; initY: number; pointerId: number; zoomX: number; zoomY: number; }
   let drag: DragSession | null = $state(null);
 
   function startDrag(e: PointerEvent, moduleId: string, pos: { x: number; y: number }) {
@@ -211,12 +216,13 @@
     e.preventDefault();
     e.stopPropagation();
     (e.target as Element).setPointerCapture?.(e.pointerId);
-    drag = { moduleId, startX: e.clientX, startY: e.clientY, initX: pos.x, initY: pos.y, pointerId: e.pointerId };
+    const zoom = visualScaleOf(e.currentTarget as HTMLElement | null);
+    drag = { moduleId, startX: e.clientX, startY: e.clientY, initX: pos.x, initY: pos.y, pointerId: e.pointerId, zoomX: zoom.x, zoomY: zoom.y };
   }
   function onPointerMove(e: PointerEvent) {
     if (!drag || e.pointerId !== drag.pointerId) return;
-    const nx = Math.max(0, drag.initX + (e.clientX - drag.startX));
-    const ny = Math.max(0, drag.initY + (e.clientY - drag.startY));
+    const nx = Math.max(0, drag.initX + (e.clientX - drag.startX) / drag.zoomX);
+    const ny = Math.max(0, drag.initY + (e.clientY - drag.startY) / drag.zoomY);
     setSurfaceGroupPosition(nodeId, drag.moduleId, nx, ny);
   }
   function onPointerUp(e: PointerEvent) {

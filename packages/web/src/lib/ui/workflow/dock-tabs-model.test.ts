@@ -388,7 +388,8 @@ describe('face.tabbed — the opt-in is NAMED, and cannot be taken quietly', () 
 
 describe('dockTabPlan — the DRAWER host paints no rail, so it is never tabbed (#1739)', () => {
   // The file header's argument, applied to a third consumer. `DockCardHost`
-  // (the pinned `m`/`e` tray) has no title bar and therefore no tab rail, so a
+  // (a card parked in a rail — and, until 2026-12-21, the `m`/`e` tray) has no
+  // title bar and therefore no tab rail, so a
   // tabbed answer there is a HIDE WITH NO RAIL — the blank faceplate this model
   // exists to prevent. Driven ABOVE the threshold, where the two answers
   // actually differ; below it they agree trivially and the leg would be vacuous.

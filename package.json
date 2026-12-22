@@ -6,7 +6,6 @@
   "license": "AGPL-3.0-or-later",
   "workspaces": [
     "packages/dsp",
-    "packages/server",
     "packages/signal",
     "packages/web",
     "art",
@@ -16,8 +15,8 @@
     "yjs": "^13.6.0",
     "@types/node": "^22.20.8",
     "svelte": "~5.61.1",
-    "vite": "^7.3.8",
-    "@sveltejs/vite-plugin-svelte": "^6.2.4"
+    "vite": "^8.4.4",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3"
   },
   "scripts": {
     "dev": "npm run dev -w packages/web",
@@ -41,7 +40,9 @@
     "globals": "^17.15.0",
     "pixelmatch": "^8.0.0",
     "svelte-eslint-parser": "^1.13.0",
+    "tsx": "^4.23.16",
     "typescript-eslint": "^8.76.0",
-    "ws": "^8.23.4"
+    "ws": "^8.23.4",
+    "yaml": "^2.9.1"
   }
 }

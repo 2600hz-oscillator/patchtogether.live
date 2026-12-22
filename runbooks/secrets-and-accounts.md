@@ -8,16 +8,12 @@ values from the relevant provider dashboard or the operator's local secrets file
 
 The operator maintains a local, gitignored secrets file at
 `~/.config/patchtogether/cf.env` (override with `PATCHTOGETHER_ENV_FILE`).
-`scripts/sync-secrets.sh` reads it and pushes the lockstep secrets to both Fly
-(relay) and Cloudflare Pages (web). Login (v1.5.2) and the relay (2026-12-18,
-ADR-021) are retired, so nothing needs to be kept in step any more and a deploy
-does not run this. The commands, for the record:
-
-```sh
-flox activate -- task sync-secrets -- dev                      # dry-run: print names + fingerprints
-flox activate -- task sync-secrets -- dev --apply             # push to dev + autotest
-flox activate -- task sync-secrets -- prod --apply --yes-prod # prod (extra confirmation)
-```
+`scripts/sync-secrets.sh` (`task sync-secrets`) used to read it and push the
+lockstep secrets to both Fly (relay) and Cloudflare Pages (web). Login (v1.5.2)
+and the relay (2026-12-18, ADR-021) are retired, so nothing needs to be kept in
+step any more, and the script was deleted with the relay's code on 2026-12-21.
+To set a Cloudflare Pages secret by hand, use `wrangler pages secret put`
+(always `secret_text`).
 
 There is **no** fallback to a cloud secrets manager — back up `cf.env` before
 changing it.
@@ -31,36 +27,36 @@ the server at request time, **local** = operator's `cf.env` / `.env.local`.
 
 | Name | Where it lives | Purpose | Notes |
 | --- | --- | --- | --- |
-| `INVITE_SECRET` | CF (runtime) + Fly + local | HMAC-SHA256 key for anonymous invite codes | Invites went with the relay; today only `/api/health` reads it (for its fingerprint). Was: **≥ 32 chars**, must match web ↔ relay. |
+| `INVITE_SECRET` | CF (runtime) + local (Fly: retired) | HMAC-SHA256 key for anonymous invite codes | Invites went with the relay; today only `/api/health` reads it (for its fingerprint). Was: **≥ 32 chars**, must match web ↔ relay. |
 | `CLERK_SECRET_KEY` | CF (runtime) + Fly + GH (smoke) + local | Clerk backend key for JWT verification | **retired in v1.5.2** — nothing deployed reads it. |
 | `PUBLIC_CLERK_PUBLISHABLE_KEY` | CF (Variable, public) | Clerk frontend key | **retired in v1.5.2** — nothing deployed reads it. |
-| `DATABASE_URL` | CF (runtime, Neon HTTP) + Fly (TCP) + local | Postgres connection string | Neon is retired; only `/api/health` and the test-only seeding route read it. Was: different strings for web (HTTP) and relay (TCP). |
+| `DATABASE_URL` | CF (runtime, Neon HTTP) + local (Fly: retired) | Postgres connection string | Neon is retired; only `/api/health` and the test-only seeding route read it. Was: different strings for web (HTTP) and relay (TCP). |
 | `BETA_GATE_PASS` | CF (runtime) + GH (smoke) + local | basic-auth password for deployed tiers | unset = gate disabled (local dev). Different per tier. |
 | `BETA_GATE_USER` | CF (Variable) + local | basic-auth username | defaults to a placeholder `<beta-user>` if unset. |
 | `VITE_SIGNAL_URL` | build | WebRTC rendezvous Worker URL per tier | baked at build by the deploy job from `deploy-signal.sh`'s output; not a stored secret. |
 | `VITE_E2E_HOOKS` | build | exposes in-page test globals (`__patch`/`__ydoc`/…) | `1` on autotest/dev/preview; **never prod**. |
 | `VITE_VIDEO_WORKER` | build | enable WebGL video worker | build-time toggle. |
 | `RACKSPACE_SEED_ENABLED` | CF (runtime) | enable `POST /api/test/seed-rackspace` | **autotest only** (or local dev). Security risk elsewhere. |
-| `RELAY_MEM_WARN_MB` | Fly (optional) | memory warn threshold | default 384; tunable without redeploy. |
-| `RELAY_MEM_CRIT_MB` | Fly (optional) | memory crit threshold | default 480; fires live-smoke alert. |
-| `ALLOW_MEMORY_STORE` | Fly (optional) | allow ephemeral in-memory prod run | escape hatch; `1` only. Not recommended. |
+| `RELAY_MEM_WARN_MB` | Fly (optional) | relay memory warn threshold | **retired with the relay**; its code was deleted 2026-12-21. |
+| `RELAY_MEM_CRIT_MB` | Fly (optional) | relay memory crit threshold | **retired with the relay**; its code was deleted 2026-12-21. |
+| `ALLOW_MEMORY_STORE` | Fly (optional) | allow an ephemeral in-memory relay | **retired with the relay**; its code was deleted 2026-12-21. |
 | `ALLOW_LOCALHOST_DB` | CF (optional) | use localhost DB on a deployed worker | rare debugging only. |
-| `NODE_ENV` | Fly `[env]` / process | `production` on all tiers | triggers prod fail-fast + anon rack-existence checks. |
-| `PORT` / `HOST` | Fly `[env]` | relay listen port/bind | 8080 on Fly; 1235 locally. |
+| `NODE_ENV` | Fly `[env]` / process | `production` on all relay tiers | **retired with the relay** (it set the relay's prod fail-fast checks). |
+| `PORT` / `HOST` | Fly `[env]` | relay listen port/bind | **retired with the relay**; was 8080 on Fly, 1235 locally. |
 | `CLOUDFLARE_API_TOKEN` | GH | wrangler deploy token | workflow-only. Needs **Pages: Edit** and **Workers Scripts: Edit** — every web deploy also deploys the rendezvous Worker and fails without the second. |
 | `CLOUDFLARE_ACCOUNT_ID` | GH | Cloudflare account id | workflow-only. |
 | `FLY_API_TOKEN` | GH | (retired 2026-12-18 with the relay; no workflow reads it) | safe to delete. |
 | `GITHUB_TOKEN` | GH (auto-injected) | `gh` CLI / branch checks in CI | provided by Actions. |
 | `AUTOTEST_BETA_GATE_PASS` | GH | basic-auth pass for autotest smoke | smoke-live job. |
-| `AUTOTEST_INVITE_SECRET` | GH | canonical autotest `INVITE_SECRET` for smoke cross-check | smoke-live job. |
+| `AUTOTEST_INVITE_SECRET` | GH | canonical autotest `INVITE_SECRET` for the anon-handshake cross-check | **unused**: no workflow reads it, and the anon-handshake smoke was deleted with the relay on 2026-12-21. Safe to delete if it still exists. |
 | `DEV_BETA_GATE_PASS` | GH | basic-auth pass for dev | live-smoke-alert. |
 | `CHAOS_RACKSPACE_URL` | GH | invite-link URL for chaos bot | chaos-24-7. |
-| `LIVE_SMOKE_WEB_URL` / `LIVE_SMOKE_RELAY_URL` / `LIVE_SMOKE_CRIT_MB` | GH Variables (optional) | live-smoke probe targets/threshold | non-secret config. |
+| `LIVE_SMOKE_WEB_URL` / `LIVE_SMOKE_RELAY_URL` / `LIVE_SMOKE_CRIT_MB` | GH Variables (optional) | live-smoke probe targets/threshold | non-secret config. The workflow is disabled; the relay ones point at a retired service. |
 
 ### Local-only source keys in `cf.env`
 
 These exist in the operator's local secrets file as the source the sync script
-reads; they are **not** stored in the repo:
+used to read (it was deleted on 2026-12-21); they are **not** stored in the repo:
 
 `INVITE_SECRET_{DEV,AUTOTEST,PROD}`, `CLERK_SECRET_KEY` / `CLERK_SECRET_KEY_LIVE`,
 `NEON_{DEV,AUTOTEST,PROD}_URL` (web — Neon **pooled**, HTTP driver),
@@ -73,17 +69,14 @@ reads; they are **not** stored in the repo:
 > host was decommissioned with the Fly Managed Postgres stack (`db/README.md`).
 > `scripts/sync-secrets.sh` read it for the relay's `DATABASE_URL` until
 > 2026-08-11 — pushing it would have pointed the relay at a dead host and
-> silently stopped Yjs snapshot persistence. The script now reads
-> `NEON_{TIER}_DIRECT_URL` and hard-refuses any non-Neon host. Delete the
+> silently stopped Yjs snapshot persistence. The script was deleted with the
+> relay on 2026-12-21, so nothing in the repo reads these keys. Delete the
 > `FLY_PG_*` keys from `cf.env` once you have confirmed nothing else reads them.
 > There is only ONE database — see `runbooks/architecture.md`.
 
 ## Inspect what's set (names only — values are redacted by the providers)
 
 ```sh
-flox activate -- flyctl secrets list -a patchtogether-server
-flox activate -- flyctl secrets list -a patchtogether-server-dev
-flox activate -- flyctl secrets list -a patchtogether-server-autotest
 flox activate -- wrangler pages secret list --project-name=patchtogether-live
 flox activate -- wrangler pages secret list --project-name=patchtogether-live-dev
 flox activate -- wrangler pages secret list --project-name=patchtogether-live-autotest
@@ -122,7 +115,8 @@ are kept as history.
 
 - ~~**`INVITE_SECRET` must match web ↔ relay per tier.**~~ Drift = every anon guest
   silently rejected at the WS handshake. Always push via `sync-secrets.sh` and
-  verify with `task smoke:anon-handshake`.
+  verify with `task smoke:anon-handshake` (both deleted with the relay on
+  2026-12-21).
 - ~~**`CLERK_SECRET_KEY` differs by tier**~~ (test vs live). Wrong-tier key silently
   breaks JWT verification.
 - ~~**`DATABASE_URL` is two different strings**~~ (Neon HTTP for web, Postgres TCP for

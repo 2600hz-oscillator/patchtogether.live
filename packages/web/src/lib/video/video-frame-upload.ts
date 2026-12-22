@@ -79,7 +79,9 @@ export interface VideoFrameUploader {
   detach(): void;
   /** Upload the latest decoded frame if a new one is available. Returns true
    *  when there's a valid frame in the texture to sample (whether or not
-   *  THIS call uploaded), false when the element isn't ready (-> idle). */
+   *  THIS call uploaded), false when the element has no frame of its CURRENT
+   *  source yet (-> idle). A gap inside the same source — a seek, the loop
+   *  back to the start — keeps the last frame (see SAME-SOURCE HOLD). */
   uploadIfReady(): boolean;
   /** Free the GL texture + drop references. Call from module dispose(). */
   dispose(): void;
@@ -113,6 +115,17 @@ export function createVideoFrameUploader(
   // Firefox fallback: track the last currentTime we uploaded so we can skip
   // re-uploading an unchanged frame when rVFC is unavailable.
   let lastUploadedTime = -1;
+
+  // SAME-SOURCE HOLD. The source the texture's last frame came from, or null
+  // when there is no frame worth holding (nothing uploaded since the element
+  // was attached, or it was detached). While the element drops below
+  // HAVE_CURRENT_DATA on that SAME source — Chromium does this for the whole
+  // of a seek, and a looping element seeks back to 0 at every loop point — the
+  // last frame is still the right picture, so uploadIfReady() keeps it rather
+  // than painting the module's idle pattern for those frames. A NEW source on
+  // the element (another file, a camera, src removed) does not match, so the
+  // module goes idle until that source's first frame, as it always has.
+  let heldFrom: { src: string; obj: unknown } | null = null;
 
   // Downscale surface — engine-resolution OffscreenCanvas the decoded frame
   // is drawn into before upload. Lazily created so a module that never gets
@@ -210,6 +223,23 @@ export function createVideoFrameUploader(
     rvfcId = null;
   }
 
+  /** What the element is playing: its resolved URL and any srcObject. */
+  function sourceOf(el: HTMLVideoElement): { src: string; obj: unknown } {
+    return { src: el.currentSrc ?? '', obj: el.srcObject ?? null };
+  }
+
+  /** Is the texture's last frame one of the source `el` is still on, with
+   *  nothing wrong with it? NETWORK_EMPTY is an element whose source was
+   *  removed (`removeAttribute('src'); load()`); a media error is a source
+   *  that will never give a frame. Either is idle, not a hold. */
+  function holdsSameSource(el: HTMLVideoElement): boolean {
+    if (!heldFrom || !texture || !texAllocated) return false;
+    if (el.error) return false;
+    if (el.networkState === 0) return false; // NETWORK_EMPTY
+    const now = sourceOf(el);
+    return now.src === heldFrom.src && now.obj === heldFrom.obj;
+  }
+
   return {
     get texture(): WebGLTexture | null {
       return texture;
@@ -237,6 +267,10 @@ export function createVideoFrameUploader(
 
     attach(el: HTMLVideoElement): void {
       detachRvfc();
+      // Another element's last frame is not this one's to hold. Re-attaching
+      // the SAME element (a source swap re-attaches) keeps it: holdsSameSource
+      // still compares the source.
+      if ((el ?? null) !== videoEl) heldFrom = null;
       videoEl = el ?? null;
       // New element -> its frame dimensions / decode timeline are fresh.
       // Force a first upload regardless of rVFC so a stream that never fires
@@ -251,11 +285,14 @@ export function createVideoFrameUploader(
     detach(): void {
       detachRvfc();
       videoEl = null;
+      heldFrom = null;
     },
 
     uploadIfReady(): boolean {
       if (!videoEl) return false;
-      if (videoEl.readyState < 2) return false; // HAVE_CURRENT_DATA
+      // Below HAVE_CURRENT_DATA: a seek or a loop on the source we already
+      // hold a frame of keeps that frame; anything else is idle.
+      if (videoEl.readyState < 2) return holdsSameSource(videoEl);
       if (videoEl.videoWidth === 0 || videoEl.videoHeight === 0) return false;
 
       // Decide whether a NEW frame is available since our last upload.
@@ -327,6 +364,7 @@ export function createVideoFrameUploader(
         uploadCount++;
         frameDirty = false;
         lastUploadedTime = videoEl.currentTime;
+        heldFrom = sourceOf(videoEl);
       } catch (err) {
         console.warn('[videobox/upload] texture upload failed:', err);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
@@ -344,6 +382,7 @@ export function createVideoFrameUploader(
         texture = null;
       }
       texAllocated = false;
+      heldFrom = null;
       canvas = null;
       canvas2d = null;
     },

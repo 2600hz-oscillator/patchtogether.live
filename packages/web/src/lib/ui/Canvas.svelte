@@ -370,8 +370,8 @@
     pickTimelordeDefaultPosition,
   } from '$lib/audio/modules/timelorde-autospawn';
   // THE SHELL. WorkflowTopbar (File.. menu = recomposed existing handlers),
-  // the left rail, the pinned M/E/C singleton trio, and the docked drawer (the
-  // first dock zone — $lib/ui/dock). None of it is conditional: there is one
+  // the left rail, the pinned M/E/C singleton trio, and the dock (parked-card
+  // rails + the pane dock — $lib/ui/dock). None of it is conditional: there is one
   // rack shell, so the fork that used to gate every branch here is gone.
   import WorkflowTopbar from '$lib/ui/workflow/WorkflowTopbar.svelte';
   import HelpOverlays from '$lib/ui/help/HelpOverlays.svelte';
@@ -419,9 +419,9 @@
   // The workflow lane tile: one faceplate component every module renders as,
   // registered as a node type alongside dockStub.
   import ModuleShell from '$lib/ui/modules/ModuleShell.svelte';
-  // The bottom-drawer EXPANDED full-view faceplate (its own
-  // full-width RACKLINE faceplate, NOT routed through DockCardHost's card flex).
-  import DockFullView from '$lib/ui/dock/DockFullView.svelte';
+  // The PANE DOCK: every open pane (a module's full faceplate) in a row along
+  // the bottom — sideways scroll, per-pane zoom, one height button.
+  import DockPanes from '$lib/ui/dock/DockPanes.svelte';
   // Off-screen lifecycle host for DOM-source video modules the shell swapped out.
   import NodeVizSurfaceHost from '$lib/ui/media/NodeVizSurfaceHost.svelte';
   import { SHELL_TILE_W, SHELL_TILE_H_SLOT, SHELL_VIDEO_ZONE_TILE_INSET_Y, videoZonePackedXs, spineCableVar } from '$lib/ui/workflow/module-shell-model';
@@ -432,10 +432,9 @@
   import { hasEs9Bridge } from '$lib/audio/es9/bridge-owner';
   import type { DockZone } from '$lib/ui/dock/dock';
   import {
-    WORKFLOW_PINNED_MODULES,
     WORKFLOW_PIN_SPAWN_ORIGIN,
     WORKFLOW_DEFAULT_WIRE_LATCH,
-    DRAWER_KEY_TO_PINNED,
+    DOCK_KEY_TO_PINNED,
     SYNESTHESIA_HOTKEY,
     planPinnedSpawns,
     planPinnedIdentityRepairs,
@@ -1829,7 +1828,7 @@
     }, LOCAL_ORIGIN);
   });
 
-  // ---------------- WORKFLOW MODE P1: pinned M/E/C trio + dock drawer ----------------
+  // ---------------- WORKFLOW MODE P1: pinned M/E/C trio + their dock panes ----------------
   // ---------------- WORKFLOW MODE P2: + the topbar surface pins ----------------
   //
   // ENSURE: every workflow rack always holds one pinned MIXMSTRS, one
@@ -1899,7 +1898,7 @@
           id: spec.id,
           type: spec.type,
           domain: spec.domain,
-          // Position is inert while drawer-only (flowNodes skips pinned);
+          // Position is inert while dock-only (flowNodes skips pinned);
           // kept sane in case the Q3 default is reversed to on-canvas.
           position: { x: 24, y: 24 },
           params: {},
@@ -2172,16 +2171,13 @@
     }
   });
 
-  // DOCK KEYMAP: M / E / C toggle their pinned singleton's bottom-dock
-  // surface — WHICH surface is declared per spec (workflow-pins.ts
-  // `PinnedSurface`):
-  //   * M / E ('drawer')   → the pinned M/E drawer (one card per zone, so
-  //     opening the other replaces it);
-  //   * C     ('fullView') → the built-in CLIP PLAYER as a dock FULL-VIEW
-  //     PANE, exactly like a module's EXPAND pill (owner 2026-07-26) — so it
-  //     sits SIDE-BY-SIDE 50/50 with a module instead of being mutually
-  //     exclusive with it.
-  // ESC closes whichever occupant is open. Workflow-only; inert while typing
+  // DOCK KEYMAP: M / E / C each toggle their pinned singleton's dock PANE —
+  // the mixer, Electra Control and the clip player — through the same
+  // `toggleFullView` seam as a module's EXPAND pill. All three are ordinary
+  // panes: they open beside whatever is already open and close only
+  // themselves (owner request 2026-12-21; ruling 4 for `e`). `s` does the same
+  // for the rack's SYNESTHESIA.
+  // ESC closes every open pane. Workflow-only; inert while typing
   // (input/textarea/select/contenteditable — isTypingTarget) and under any
   // modifier. Plain listener (not capture) so capture-phase ESC consumers
   // (pickup-cancel, lasso, the File.. menu) win first.
@@ -2228,25 +2224,20 @@
         return;
       }
       if (e.key === 'Escape') {
-        // ONE bottom occupant (dock unification): pinned XOR full-view — ESC
-        // closes whichever is open. The full-view closes AS A WHOLE (both
-        // split panes at once — the chosen ESC semantics; per-pane close is
-        // the faceplate's own ✕). (The order below is belt-and-braces; the
-        // store invariant means at most one branch can ever be live.)
+        // ESC closes EVERY open pane at once; closing just one is that pane's
+        // own ✕. With no pane open ESC is not ours — a parked-cards rail has
+        // nothing to close.
         if (dockStore.fullViewNodeIds.length > 0) {
           e.preventDefault();
           dockStore.closeFullView();
-        } else if (dockStore.dockedNodeId('bottom')) {
-          e.preventDefault();
-          dockStore.close('bottom');
         }
         return;
       }
       if (isRackFlipKey(e)) {
         // FLIP SEAM (rear card): the bare flip key (Tab, see workflow-pins.ts
-        // `isRackFlipKey`) flips the OPEN full-view to its rear/patch face —
-        // both panes together (global flip). Only claim it while the
-        // full-view is open; with it closed the canvas-wide `isFlip` below
+        // `isRackFlipKey`) flips the OPEN panes to their rear/patch face —
+        // every pane together (global flip). Only claim it while a pane
+        // is open; with it closed the canvas-wide `isFlip` below
         // owns the same key (SINGLE-OWNER, by occupancy).
         //
         // Tab-as-flip is an OWNER RULING (#1629): the flip gesture outranks
@@ -2275,30 +2266,21 @@
         dockStore.toggleFullView(target);
         return;
       }
-      const spec = DRAWER_KEY_TO_PINNED.get(e.key.toLowerCase());
+      const spec = DOCK_KEY_TO_PINNED.get(e.key.toLowerCase());
       if (!spec) return;
       // Only toggle once the pinned node exists (the ensure above lands it
       // within the same tick on an empty rack; pre-sync there's nothing to
       // show yet).
       if (!patch.nodes[spec.id]) return;
       e.preventDefault();
-      if (spec.surface === 'fullView') {
-        // C = EXPAND (owner 2026-07-26, superseding the one-drawer-occupancy
-        // rule for the clip player): the built-in CLIP PLAYER opens as a dock
-        // FULL-VIEW PANE, identical to a module's EXPAND pill — so it can sit
-        // SIDE-BY-SIDE 50/50 with a module instead of replacing it. It is a
-        // REAL node (`pinned-clipplayer`), so it rides the SAME
-        // fullViewNodeIds machinery: same faceplate + per-pane ✕, LRU
-        // third-expand replacement, the flip key (Tab) flips it with its sibling. Toggling is
-        // idempotent-by-construction (openFullView de-dupes), so two presses
-        // can never stack two clip-player panes.
-        dockStore.toggleFullView(spec.id);
-        return;
-      }
-      // M/E (surface 'drawer'): toggle() owns the occupancy handoff — while
-      // the full-view is open it closes and the requested pinned drawer OPENS
-      // (replace, not stack).
-      dockStore.toggle('bottom', spec.id);
+      // M / E / C = EXPAND. Each pinned singleton is a REAL node
+      // (`pinned-mixmstrs`, `pinned-electraControl`, `pinned-clipplayer`), so
+      // it rides the same fullViewNodeIds machinery as any module: same
+      // faceplate, same per-pane ✕ and zoom, and the flip key (Tab) turns it
+      // round with its neighbours. Toggling is idempotent by construction
+      // (openFullView de-dupes), so two presses can never stack two panes for
+      // one node.
+      dockStore.toggleFullView(spec.id);
     }
     window.addEventListener('keydown', onDockKey);
     return () => window.removeEventListener('keydown', onDockKey);
@@ -2428,7 +2410,7 @@
 
   // Dock hygiene + P2.5a persistence binding: each Canvas mount binds the
   // dock store to THIS rackspace's localStorage scope (loading its docked
-  // entries + tombstones) and clears the transient pinned-drawer occupancy;
+  // entries + tombstones + pane zoom) and clears the transient pane occupancy;
   // unmount unbinds (rackspace navigation remounts Canvas via
   // {#key rackspace.id}, so state never leaks across racks).
   $effect(() => {
@@ -2465,19 +2447,6 @@
       });
     });
   });
-
-  // The docked pinned node (bottom zone), resolved from the snapshot; the
-  // container only renders while it exists.
-  let dockedBottomNode = $derived.by(() => {
-    const id = dockStore.dockedNodeId('bottom');
-    if (!id) return null;
-    return snapshot.nodes.find((n) => n.id === id && isPinnedNode(n)) ?? null;
-  });
-  let dockedBottomSpec = $derived(
-    dockedBottomNode
-      ? WORKFLOW_PINNED_MODULES.find((s) => s.type === dockedBottomNode!.type) ?? null
-      : null,
-  );
 
   // ---------------- DOCKING P2.5a: dock/undock + rails + GC ----------------
   //
@@ -2593,37 +2562,27 @@
     };
   });
 
-  /** One DockRail occupant. */
+  /** One DockRail occupant: a module the player parked in a rail. */
   interface DockRailCardSpec {
     node: ModuleNode;
     title: string;
-    pinned: boolean;
   }
 
-  /** Rail card lists (top/left; bottom adds the pinned occupant below).
-   *  A docked id whose node is mid-retirement resolves to nothing here —
-   *  the rail slot simply disappears until the tombstone revives. */
+  /** Rail card lists. A docked id whose node is mid-retirement resolves to
+   *  nothing here — the rail slot simply disappears until the tombstone
+   *  revives. */
   function railCards(zone: DockZone): DockRailCardSpec[] {
     const out: DockRailCardSpec[] = [];
     for (const { nodeId } of dockStore.entriesFor(zone)) {
       const node = snapshot.nodes.find((n) => n.id === nodeId);
       if (!node) continue;
-      // ⚠ `pinned` IS RAIL CHROME, NOT A RENDER INPUT (owner P0, 2026-09-03).
-      // This line used to feed a rule that required `pinned` to render the
-      // module's own faceplate, so docking one swapped it back to the
-      // pre-promotion instrument in the one place the player had just chosen
-      // to keep it. The rail reads `pinned` for its own chrome and nothing
-      // else; there is one thing to render either way.
-      out.push({
-        node,
-        title: dockDisplayName(node),
-        pinned: false,
-      });
+      out.push({ node, title: dockDisplayName(node) });
     }
     return out;
   }
   let topRailCards = $derived(railCards('top'));
   let leftRailCards = $derived(railCards('left'));
+  let bottomRailCards = $derived(railCards('bottom'));
 
   // ---------------- DOCKING P2.5b: the pan-gesture cable tail ----------------
   //
@@ -2800,12 +2759,10 @@
     trace(`workflow: pushed ${pushes.length} module(s) up to clear grown lanes`);
   });
 
-  /** P0.3b — the transient EXPANDED FULL-VIEW occupants (owner extension: up
-   *  to TWO side-by-side 50/50 panes, open order = left→right): each is a
-   *  node whose full faceplate is open in the bottom dock. NEVER persisted
-   *  entries — a pane closes to
-   *  dockStore.closeFullView(id) and keeps the module's lane
-   *  placeholder/shell in place (Option #1). */
+  /** The open PANES, in open order (= left→right): each is a node whose full
+   *  faceplate is open in the bottom dock. Any number of them. NEVER persisted
+   *  entries — a pane closes through dockStore.closeFullView(id) and the
+   *  module's lane tile stays in place throughout (Option #1). */
   let fullViewCards = $derived.by(() => {
     const out: Array<{ node: ModuleNode; title: string }> = [];
     for (const id of dockStore.fullViewNodeIds) {
@@ -3239,29 +3196,6 @@
     };
   });
 
-  let bottomRailCards = $derived.by(() => {
-    const docked = railCards('bottom');
-    const out: DockRailCardSpec[] = [];
-    // The pinned M/E/C occupant renders FIRST, alongside docked cards —
-    // the P1 drawer generalized (pinned stays drawer-only per owner Q2).
-    // NOTE: the EXPANDED full-view no longer routes through this card flex — it
-    // owns its own full-width <DockFullView> faceplate below the bottom rail
-    // (P0.3b re-spec); this list holds only the pinned occupant + docked entries.
-    if (dockedBottomNode && dockedBottomSpec) {
-      // ⚠ THE TRAY IS THE PINNED OCCUPANT'S ONLY SURFACE — canvas-hidden ⇒ no
-      // lane tile, no EXPAND pill, no route to DockFullView. #1739 is why the
-      // `m` key stopped being the one place in the app that painted a
-      // pre-promotion instrument.
-      out.push({
-        node: dockedBottomNode,
-        title: dockedBottomSpec.label,
-        pinned: true,
-      });
-    }
-    out.push(...docked);
-    return out;
-  });
-
   // ---------------- WORKFLOW MODE P2: topbar surface plumbing ----------------
   //
   // Snapshot-derived nodes/state the three topbar surfaces (clock / MIDI
@@ -3333,7 +3267,7 @@
   let topNodeId = $state<string | null>(null);
 
   // WORKFLOW MODE P1/P4 — ids of every canvas-hidden node: the pinned
-  // drawer/topbar singletons (P1/P2) plus the hiddenCard headless camera
+  // dock/topbar singletons (P1/P2) plus the hiddenCard headless camera
   // instances (P4), for the defensive edge filter below.
   let canvasHiddenNodeIds = $derived.by<Set<string>>(() => {
     const ids = new Set<string>();
@@ -3492,7 +3426,7 @@
       // xyflow doesn't draw a fallback white box at the spawn point.
       if (n.type === 'cadillac') continue;
       // CANVAS-HIDDEN workflow nodes: PINNED singletons (data.pinned —
-      // graph/workflow-pins.ts; drawer-only is the REVERSIBLE Q3 default)
+      // graph/workflow-pins.ts; dock-only is the REVERSIBLE Q3 default)
       // and hiddenCard headless instances (data.hiddenCard —
       // graph/hidden-card.ts; the P4 camera manager's mapped cameras,
       // whose face is the topbar 📷 menu).
@@ -3796,7 +3730,7 @@
       for (const id of Object.keys(patch.edges)) delete patch.edges[id];
       for (const id of Object.keys(patch.nodes)) {
         // PINNED workflow singletons survive Clear — they're structural to
-        // a workflow rack (always-on M/E/C drawers). Their edges still go
+        // a workflow rack (the always-on M/E/C modules). Their edges still go
         // (Clear = unpatch everything).
         if (isPinnedNode(patch.nodes[id])) continue;
         // RESERVED DEVICE SLOTS survive it too, and by their ID rather than a
@@ -5532,7 +5466,7 @@
         if (live) delete patch.edges[id];
       }
       for (const n of payload.nodes) {
-        // Pinned drawer singletons never render as flow nodes, so they
+        // Pinned dock singletons never render as flow nodes, so they
         // can't be in a SvelteFlow delete payload — but guard anyway (the
         // shared delete discipline: pinned nodes are undeletable).
         if (isPinnedNode(patch.nodes[n.id])) continue;
@@ -7090,7 +7024,7 @@
    *  panel (DockCardHost's [data-dock-card-frame]) while its only
    *  .svelte-flow__node element — if any — is the small canvas stub.
    *  Menus for a dock-hosted card must anchor to the face the user
-   *  actually clicked: the pinned drawer occupants have NO canvas element
+   *  actually clicked: the pinned M/E/C modules have NO canvas element
    *  at all, so the old stub-only lookup returned null and the patch-to
    *  picker fell back to a stale (0,0) → "menu spawns at the top-left of
    *  the screen" (owner report 2026-07-11). Canvas cards resolve exactly
@@ -7889,7 +7823,7 @@
     }
     // Shared delete primitive (graph/mutate.ts): removes the node + every
     // touching edge in one undoable transact, and REFUSES pinned workflow
-    // singletons (node-level data.pinned — the M/E/C drawer trio).
+    // singletons (node-level data.pinned — the M/E/C trio).
     //
     // BRIDGE-ON-DELETE (#1821): when the doomed node is a scoped 1-video-in /
     // 1-video-out PASS-THROUGH with BOTH sides patched, the same transact also
@@ -9565,54 +9499,19 @@
       </div>
     {/if}
 
-    <!-- THE BOTTOM DRAWER — ONE container, ONE occupant (dock unification,
-         owner design call): EITHER the expanded full-view faceplate OR the
-         P2.5a rail (the toggled pinned M/E/C occupant + cards docked to
-         'bottom'). The {#if}/{:else} makes the exclusivity STRUCTURAL — the
-         two bottom elements can never coexist in the DOM, so there is no
-         z-fight for hotkeys to lose (the "c behind the full-view" bug). The
-         dockStore occupancy invariant (pinned XOR full-view) keeps the state
-         side equally exclusive; ESC closes whichever is open (dock-key
-         handler above). Preview-off, fullViewCards is always empty → the
-         rail renders exactly as shipped. -->
+    <!-- THE BOTTOM EDGE — EITHER the pane dock (any pane open) OR the
+         parked-cards rail (cards docked to 'bottom'). The {#if}/{:else} makes
+         it STRUCTURAL: the two can never coexist in the DOM, so there is no
+         z-fight between them. ESC closes every pane (dock-key handler above).
+         With no pane open and nothing parked, neither renders a pixel. -->
     {#if fullViewCards.length > 0}
-      <!-- EXPANDED FULL-VIEW (P0.3b re-spec + owner split extension): up to
-           TWO RACKLINE faceplates SIDE-BY-SIDE (50/50, open order =
-           left→right), each an independently scrollable pane (its own
-           overflow container — no shared scrollbar). A pane's ✕ closes just
-           that pane (the survivor returns to full width); ESC / the M-E-C
-           handoff close the whole view. data-fullview-flipped is the flip-key
-           rear-card seam: ONE view-global flag, so with the 50/50 split
-           BOTH panes flip together — each pane renders its RearCard (the
-           flip-side patch field) while flipped. -->
-      <div
-        class="dock-fullview-drawer"
-        data-testid="dock-fullview-drawer"
-        data-pane-count={fullViewCards.length}
-        data-fullview-flipped={dockStore.fullViewFlipped}
-      >
-        {#each fullViewCards as fv (fv.node.id)}
-          <div class="dock-fullview-pane" data-testid="dock-fullview-pane" data-pane-node={fv.node.id}>
-            <DockFullView
-              node={fv.node}
-              title={fv.title}
-              onClose={() => dockStore.closeFullView(fv.node.id)}
-              onCollapse={() => dockStore.closeFullView(fv.node.id)}
-              flipped={dockStore.fullViewFlipped}
-            />
-          </div>
-        {/each}
-      </div>
+      <DockPanes panes={fullViewCards} />
     {:else}
-      <!-- The P1 M/E/C drawer GENERALIZED (P2.5a): the pinned occupant
-           (drawer-only forever, owner Q2) alongside docked cards. Renders
-           zero pixels when nothing is pinned-open or docked. -->
       <DockRail
         zone="bottom"
         cards={bottomRailCards}
         {rackSizeByType}
         onUndock={undockNode}
-        onClosePinned={() => dockStore.close('bottom')}
         {rearView}
       />
     {/if}
@@ -10000,42 +9899,6 @@
   .canvas-row > .flow {
     flex: 1 1 auto;
     min-width: 0;
-  }
-  /* DOCK UNIFICATION + owner split extension: the bottom drawer's full-view
-   * container — the ONE bottom overlay while any faceplate is expanded (the
-   * DockRail branch renders instead when it's closed). Up to two panes share
-   * it 50/50; each pane is its OWN scroll context (DockFullView's
-   * .faceplate-scroll), so the panes scroll independently in both axes. */
-  .dock-fullview-drawer {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    /* Panes re-enable this. Without it the full-width drawer keeps eating
-       pointer events over the area it no longer paints, so the canvas would
-       LOOK exposed and not be clickable — visually fixed, functionally not. */
-    pointer-events: none;
-    z-index: 31;
-    display: flex;
-    flex-direction: row;
-    gap: 8px;
-    padding: 0 8px 8px;
-    max-height: min(60vh, 680px);
-  }
-  .dock-fullview-pane {
-    /* SHRINK-WRAP (#1573): panes size to their content instead of dividing the
-       viewport. A ~400px card used to sit in a ~2000px tray, hiding the canvas
-       behind 1600px of empty chrome and parking the ⤡/✕ controls a screen-width
-       away from the card they act on.
-       `0 1 auto` = never grow, still allowed to shrink; the content's own
-       min-width governs (the 900px kit for curated faces, max-content
-       otherwise). */
-    flex: 0 1 auto;
-    min-width: 0;
-    display: flex;
-    /* The drawer spans the viewport for POSITIONING only; re-enable hit-testing
-       on the pane itself so the exposed canvas stays clickable. */
-    pointer-events: auto;
   }
   /* DOCKING P2.5a: transient dock toast (auto-evict / delete notices). */
   .dock-toast {

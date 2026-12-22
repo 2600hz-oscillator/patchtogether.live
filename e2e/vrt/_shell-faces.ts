@@ -1385,6 +1385,16 @@ export const FACES = [
     // MARGINAL miss, which is why it rode under the tolerance until it did not,
     // and why no merge in that window is responsible for it.
     //
+    // ⚠ AND THE THREE GLOBALS WERE NOT ENOUGH EITHER (2026-12-20). Two boots that
+    // agree cannot see a 1-in-N miss. With the clock pinned the analytic rings
+    // never aged, and every draw still added that frame's drops, so the held
+    // frame still counted the draws before `freeze` landed: one more draw, one
+    // more dimple. It failed `vrt-strict` on main at 63 px (run 50719468873),
+    // and at 92 px after v1.5.1. The module now takes its rings from
+    // `pinnedRings` whenever the clock is pinned, a pure function of that clock,
+    // and `mirrorpool.test.ts` drives the real draw 3 times and 40 times and
+    // asserts the same uploads (it fails on the old code).
+    //
     // ⚠ THREE GLOBALS, NOT ONE, and each is load-bearing: the seed alone fixes
     // WHICH drops spawn but not HOW MANY frames of them landed, and the clock
     // alone pins `tSec` while the ping-pong field keeps integrating — the
@@ -1399,8 +1409,10 @@ export const FACES = [
         why:
           'pins `tSec`, the wall-clock term every analytic ring ages against. Without it the '
           + 'ring shapes advance with elapsed milliseconds, which is a different number on every '
-          + 'boot. Necessary but NOT sufficient — the module reads this flag and its own comment '
-          + 'records that pinning time alone leaves the height field integrating.',
+          + 'boot. While it is set the analytic rings are also a pure function of it (`pinnedRings`), '
+          + 'so the number of draws before the freeze no longer matters. Necessary but NOT '
+          + 'sufficient — the module reads this flag and its own comment records that pinning time '
+          + 'alone leaves the float height field integrating.',
       },
       {
         global: '__mirrorpoolVrtSeed',

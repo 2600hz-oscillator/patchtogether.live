@@ -33,7 +33,7 @@ name: CI
 # Job shape (as of 2026-08-17):
 #
 #   typecheck       ~30 s  | independent setup
-#   unit            ~90 s  | independent setup (server + web vitest)
+#   unit            ~90 s  | independent setup (dsp + signal + web vitest)
 #   dsp-build       ~1-2 min | compiles Faust worklets ONCE → dsp-dist artifact
 #                            | (cache hit ~10 s); art/build/e2e/collab/
 #                            | vrt-strict-shard `needs:` it + restore
@@ -310,9 +310,9 @@ jobs:
         run: flox activate -- task typecheck
 
   # -----------------------------------------------------------------------
-  # unit — `task test` (server + web vitest). ~45 s of work; ~120 s with
-  # setup. Most server tests use an in-memory Hocuspocus harness and don't
-  # need a DB, BUT the joinRackspace capacity-race test
+  # unit — `task test` (dsp + signal + web vitest, plus the scripts lane).
+  # ~45 s of work; ~120 s with setup. Most tests don't need a DB, BUT the
+  # joinRackspace capacity-race test
   # (packages/web/src/lib/server/rackspaces-capacity.test.ts) speaks REAL
   # Postgres via a pg-pool shim to prove pg_advisory_xact_lock actually
   # holds. Per memory `feedback_collab_tests_vacuous_without_db` that test
@@ -439,7 +439,7 @@ jobs:
       - name: Apply DB schema (for capacity-race test)
         run: flox activate -- scripts/apply-db-schema.sh "$PG_TEST_URL"
 
-      - name: Run unit tests (server + web)
+      - name: Run unit tests (dsp + signal + web + scripts)
         run: flox activate -- task test
 
   # -----------------------------------------------------------------------

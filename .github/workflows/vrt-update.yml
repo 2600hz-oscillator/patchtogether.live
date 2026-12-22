@@ -190,10 +190,10 @@ jobs:
     #     at all; `routes/+page.ts` sets `prerender = true` and reads no auth.
     #   * There is no root `+layout.server.ts` any more (it only read login
     #     state and went with the login service in v1.5.2). `hooks.server.ts`
-    #     reads no DB. The only DATABASE_URL consumers are lib/server/db.ts
-    #     (reached solely from /api) and packages/server.
-    #   * vrt.config.ts's webServer is `vite dev` ALONE — the Hocuspocus relay,
-    #     the other DATABASE_URL consumer, is never started in this lane.
+    #     reads no DB. The only DATABASE_URL consumer is lib/server/db.ts
+    #     (reached solely from /api). The Hocuspocus relay, which also read it,
+    #     was deleted with packages/server on 2026-12-21.
+    #   * vrt.config.ts's webServer is `vite dev` ALONE.
     #   * The one `/api/*` request in the tree (interactions.spec.ts →
     #     /api/saved-groups) is `page.route`-stubbed and never reaches a server.
     #   * POSITIVE CONTROL, running today: ci.yml's REQUIRED `vrt-strict-shard`
