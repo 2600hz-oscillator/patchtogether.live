@@ -17,8 +17,6 @@ curl https://dev.patchtogether.live/api/health
 
 Reports (shape; verify current fields in `packages/web/src/routes/api/health/+server.ts`):
 
-- `CLERK_SECRET_KEY` present (true/false)
-- `PUBLIC_CLERK_PUBLISHABLE_KEY` present (true/false)
 - `INVITE_SECRET` fingerprint (length + short SHA-256 prefix — used to confirm web
   and relay share the same secret)
 

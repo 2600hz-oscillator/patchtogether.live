@@ -5,8 +5,8 @@
 //   1. '1'..'8' → pan so THAT channel column is horizontally CENTERED in the
 //      viewport with its BASELINE (where the number sits) at the viewport BOTTOM,
 //      at the CURRENT zoom.
-//   2. 'v'/'V'  → pan so the VIDEO ZONE's lower-left corner maps to the
-//      viewport's lower-left corner.
+//   2. 'v'/'V'  → pan so the VIDEO ZONE's top-left corner maps to the
+//      viewport's top-left corner.
 //   3. GUARD: pressing a number while a text input is focused does NOT pan (the
 //      isTypingTarget typing-guard) — the number must be free to type into a card.
 //
@@ -17,7 +17,7 @@
 // lane (no DB/relay).
 
 import { test, expect, type Page } from '@playwright/test';
-import { SHELL_COLUMN_W } from '../../packages/web/src/lib/graph/channel-columns';
+import { SHELL_COLUMN_W, videoAreaBand } from '../../packages/web/src/lib/graph/channel-columns';
 import { installRenderSmokeHooks } from './_render-smoke';
 import { BOOT_MS, SLOW_BOOT_TEST_TIMEOUT_MS } from '../_helpers/boot-budget';
 
@@ -48,11 +48,13 @@ const COLUMN_W = 34 * HP_UNIT; // 765
 const COLUMN_SLOT_H = RACK_UNIT * 4; // 720
 const COLUMN_MAX_SLOTS = 6;
 const COLUMN_BASELINE_Y = COLUMN_SLOT_H * COLUMN_MAX_SLOTS; // 4320
-const VIDEO_AREA_HEIGHT = RACK_UNIT * 3; // 540
 // ⚠ THE SHELL PITCH, imported — the default shell packs lanes at
 // SHELL_COLUMN_W (225), not the legacy 765 band this file was written against.
 const columnBandCenterX = (ch: number) => (ch - 1) * SHELL_COLUMN_W + SHELL_COLUMN_W / 2;
-const videoArea = () => ({ x0: 0, y1: COLUMN_BASELINE_Y + VIDEO_AREA_HEIGHT });
+// ⚠ THE VIDEO ZONE IS IMPORTED, not re-typed. This file used to carry its own
+// copy of the zone's height, so doubling the zone would have left the copy
+// asserting the old corner and passing against nothing.
+const videoArea = () => videoAreaBand(SHELL_COLUMN_W);
 
 async function waitForPinnedTrio(page: Page): Promise<void> {
   await page.waitForFunction(
@@ -161,7 +163,7 @@ test.describe('workflow viewport navigation (keyboard pan)', () => {
       .toEqual({ x: 'at viewport center-x', y: 'near viewport bottom' });
   });
 
-  test("'V' snaps the video area's lower-left corner to the viewport's lower-left corner", async ({ page }) => {
+  test("'V' snaps the video area's top-left corner to the viewport's top-left corner", async ({ page }) => {
     await page.goto('/rack');
     await waitForPinnedTrio(page);
     await waitForFlowHook(page);
@@ -175,16 +177,16 @@ test.describe('workflow viewport navigation (keyboard pan)', () => {
     await expect
       .poll(
         async () => {
-          const { rect, point } = await paneAndPoint(page, { x: b.x0, y: b.y1 });
-          // Lower-LEFT of the video zone → lower-LEFT of the viewport.
+          const { rect, point } = await paneAndPoint(page, { x: b.x0, y: b.y0 });
+          // Top-LEFT of the video zone → top-LEFT of the viewport.
           return {
             x: near(point.x, rect.left, 6, 'at viewport left'),
-            y: near(point.y, rect.top + rect.height, 6, 'near viewport bottom'),
+            y: near(point.y, rect.top, 6, 'at viewport top'),
           };
         },
-        { message: "'V' snaps the video area's lower-left corner to the pane's lower-left" },
+        { message: "'V' snaps the video area's top-left corner to the pane's top-left" },
       )
-      .toEqual({ x: 'at viewport left', y: 'near viewport bottom' });
+      .toEqual({ x: 'at viewport left', y: 'at viewport top' });
   });
 
   test('GUARD: a number pressed while a text input is focused does NOT pan', async ({ page }) => {

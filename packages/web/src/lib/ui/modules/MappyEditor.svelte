@@ -6,6 +6,7 @@
   // mappy-edit helpers (Yjs in-place discipline).
 
   import { onMount, onDestroy } from 'svelte';
+  import { portal } from '$lib/ui/menu-viewport-action';
   import { useEngine } from '$lib/audio/engine-context';
   import { patch } from '$lib/graph/store';
   import { nodeVersion } from '$lib/graph/node-versions.svelte';
@@ -213,6 +214,13 @@
   }
 </script>
 
+<!-- PORTALED TO <body>. The overlay is `position: fixed; inset: 0` — it means
+     "cover the window". A transformed ancestor turns itself into the containing
+     block of a fixed descendant, and a ZOOMED dock pane is exactly that: at any
+     zoom but 100% this editor would open squeezed inside its own pane, scaled
+     with it. Out here it always covers the window, at its own size. The same
+     `portal` recipe every menu in a pane already uses. -->
+<div use:portal>
 <!-- svelte-ignore a11y_no_static_element_interactions — the pointerdown is a BACKDROP-close
      guard (`e.target === e.currentTarget`), not an action of its own. The dialog is already
      focusable (tabindex="-1") and closes from the keyboard via its own Escape handling. -->
@@ -373,6 +381,7 @@
       </p>
     </div>
   </div>
+</div>
 </div>
 
 <style>

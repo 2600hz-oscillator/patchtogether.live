@@ -221,7 +221,7 @@ function downloadWav(bufL: Float32Array, bufR: Float32Array, bufLen: number, lab
 export const twotracksDef: AudioModuleDef = {
   type: 'twotracks',
   label: 'twotracks', // MUST be lowercase (card CSS uppercases for display)
-  palette: { top: 'Audio modules', sub: 'VCOs' },
+  palette: { top: 'Audio modules', sub: 'Modular / complex' },
   domain: 'audio',
   category: 'effects',
 

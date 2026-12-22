@@ -23,15 +23,15 @@
 // ⚠ THE TWO SURFACES ARE ON DIFFERENT PAGES OF A TABBED FACE, AND THIS FILE
 // USED TO ASSUME THEY WERE BOTH ON SCREEN AT ONCE. That was true of the card,
 // which stacked the launch grid and the piano roll in one column. The faceplate
-// is railed (`face.tabbed`, owner P0 2026-09-04): the grid is the `session`
-// page, the roll is `editor`, and a railed face renders exactly ONE band — the
+// is railed (`face.tabbed`, owner P0 2026-09-04): the grid is the `play`
+// page, the roll is `edit`, and a railed face renders exactly ONE band — the
 // others are `display:none`, so a pad locator resolves to a real element with a
 // 0×0 box and every click on it times out.
 //
 // So the page is SELECTED before each surface is used, which is also what a
-// player does. Double-clicking a pad SWITCHES the face to `editor` on its own
+// player does. Double-clicking a pad SWITCHES the face to `edit` on its own
 // (that is the gesture's product behaviour, not a test detail), so anything
-// that touches a pad afterwards has to come back to `session` first.
+// that touches a pad afterwards has to come back to `play` first.
 
 import { test, expect } from './_fixtures';
 import { spawnPatch } from './_helpers';
@@ -80,7 +80,7 @@ async function spawn(page: Page) {
  * cell in the same breath races the band swap, and the attribute is the state
  * the swap actually commits.
  */
-async function showPage(page: Page, pageId: 'session' | 'editor') {
+async function showPage(page: Page, pageId: 'play' | 'edit') {
   const tab = page.getByTestId('dock-full-view').getByTestId(`faceplate-tab-${pageId}`);
   await tab.click();
   await expect(tab, `the ${pageId} page opens`).toHaveAttribute('aria-selected', 'true');
@@ -91,7 +91,7 @@ async function showPage(page: Page, pageId: 'session' | 'editor') {
  *  place notes. On the face the grid and the roll are both always on screen, so
  *  there is no view to return to. */
 async function drawClip(page: Page, idx: number, cells: Array<[row: number, step: number]>) {
-  await showPage(page, 'session');
+  await showPage(page, 'play');
   await page.locator(`[data-clip="${idx}"]`).dblclick();
   await expect(page.getByTestId('clipplayer-pianoroll')).toBeVisible();
   for (const [row, step] of cells) await page.getByTestId(`clipplayer-cell-${row}-${step}`).click();
@@ -100,7 +100,7 @@ async function drawClip(page: Page, idx: number, cells: Array<[row: number, step
 
 /** Right-click a launcher PAD — the surface in the owner's screenshot. */
 async function openPadMenu(page: Page, idx: number) {
-  await showPage(page, 'session');
+  await showPage(page, 'play');
   await page.locator(`[data-clip="${idx}"]`).click({ button: 'right' });
   const menu = page.getByTestId('clipplayer-clip-prob-menu-cp');
   await expect(menu).toBeVisible();
@@ -109,9 +109,9 @@ async function openPadMenu(page: Page, idx: number) {
 
 /** Right-click the note in the piano roll — the editor surface. */
 async function openNoteMenu(page: Page, idx: number) {
-  await showPage(page, 'session');
+  await showPage(page, 'play');
   await page.locator(`[data-clip="${idx}"]`).dblclick();
-  // The dblclick is what moves the face to `editor`; assert the roll rather
+  // The dblclick is what moves the face to `edit`; assert the roll rather
   // than the chip, so a change to that gesture reds here by name.
   await expect(page.getByTestId('clipplayer-pianoroll')).toBeVisible();
   await page.locator('[data-testid="clipplayer-pianoroll"] .cell.note').first().click({ button: 'right' });

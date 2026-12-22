@@ -22,11 +22,12 @@
       remotes = readRemotePresence(awareness, awareness.clientID);
     };
     refresh();
+    // `change` only: `update` also fires for a peer's unchanged keep-alive
+    // and for every repeat of the same state, which would rebuild this list
+    // for nothing.
     awareness.on('change', refresh);
-    awareness.on('update', refresh);
     return () => {
       awareness.off('change', refresh);
-      awareness.off('update', refresh);
     };
   });
 

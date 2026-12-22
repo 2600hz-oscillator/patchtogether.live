@@ -44,6 +44,27 @@ export interface DockPersistedState {
   railSize: Partial<Record<DockZone, number>>;
   /** Per-zone collapsed flag (snap-to-collapse grabbers). */
   railCollapsed: Partial<Record<DockZone, boolean>>;
+  /** Per-node PANE zoom — only nodes whose pane is NOT at 100% have a key.
+   *  Added after the v2 payload shipped, so it is OPTIONAL ON READ: a payload
+   *  written before it parses to `{}` (see parsePersistedDockState). */
+  paneScales: Record<string, DockPaneScale>;
+}
+
+/**
+ * One pane's remembered zoom (owner ruling 2026-12-21: "a pane remembers its
+ * zoom per module, per rack, on this computer only").
+ *
+ * A pane is NOT a dock entry — opening one never swaps the lane tile for a
+ * stub — so its zoom cannot ride on `DockEntry.scale`. It is keyed by node id
+ * beside the entries instead, in the same per-rackspace payload, and is
+ * garbage-collected by the same absent-sweeps clock the tombstones use so a
+ * deleted node cannot leave a key behind forever.
+ */
+export interface DockPaneScale {
+  /** A ZOOM_STEPS member, never DEFAULT_ENTRY_SCALE (100% is "no key"). */
+  scale: number;
+  /** How many GC sweeps the node id has been absent from the snapshot. */
+  absentSweeps: number;
 }
 
 /** localStorage key prefix — bump the suffix on breaking shape changes. */
@@ -164,12 +185,61 @@ export function sweepDockState(
   return { entries: nextEntries, tombstones: nextTombstones, revived, changed };
 }
 
+// ---------------- Pane zoom GC (pure) ----------------
+
+/** Max pane-zoom keys kept for ids that are ABSENT from the snapshot
+ *  (oldest-absent dropped first). Live ids are never capped: a key for a node
+ *  that is on screen is a setting the player can see and reset. */
+export const PANE_SCALE_ABSENT_CAP = TOMBSTONE_CAP;
+
+/**
+ * One GC sweep of the pane-zoom map against the live snapshot. The same clock
+ * as `sweepDockState`, for the same reason: a quickload swaps a different
+ * patch into the rackspace and back, so an absent id is RETIRED (aged), not
+ * dropped — its zoom is still there when the node comes back. It hard-drops
+ * after TOMBSTONE_MAX_ABSENT_SWEEPS sweeps spent absent, or past
+ * PANE_SCALE_ABSENT_CAP absent keys (oldest first).
+ *
+ * Pure: returns a fresh map and whether anything changed.
+ */
+export function sweepPaneScales(
+  paneScales: Readonly<Record<string, DockPaneScale>>,
+  liveIds: ReadonlySet<string>,
+): { paneScales: Record<string, DockPaneScale>; changed: boolean } {
+  const next: Record<string, DockPaneScale> = {};
+  const absent: string[] = [];
+  let changed = false;
+  for (const [id, ps] of Object.entries(paneScales)) {
+    if (liveIds.has(id)) {
+      if (ps.absentSweeps !== 0) changed = true;
+      next[id] = ps.absentSweeps === 0 ? ps : { scale: ps.scale, absentSweeps: 0 };
+      continue;
+    }
+    changed = true; // aging (or dropping) is a persisted change
+    const aged = ps.absentSweeps + 1;
+    if (aged > TOMBSTONE_MAX_ABSENT_SWEEPS) continue; // hard-drop by age
+    next[id] = { scale: ps.scale, absentSweeps: aged };
+    absent.push(id);
+  }
+  if (absent.length > PANE_SCALE_ABSENT_CAP) {
+    absent.sort((a, b) => next[a]!.absentSweeps - next[b]!.absentSweeps);
+    for (const id of absent.slice(PANE_SCALE_ABSENT_CAP)) delete next[id];
+  }
+  return { paneScales: next, changed };
+}
+
 // ---------------- Persistence (guarded parse) ----------------
 
 /** Parse a persisted payload; ANY malformed shape → clean empty state
  *  (never throw on a stale/corrupt localStorage blob). */
 export function parsePersistedDockState(raw: string | null): DockPersistedState {
-  const empty: DockPersistedState = { entries: {}, tombstones: {}, railSize: {}, railCollapsed: {} };
+  const empty: DockPersistedState = {
+    entries: {},
+    tombstones: {},
+    railSize: {},
+    railCollapsed: {},
+    paneScales: {},
+  };
   if (!raw) return empty;
   try {
     const p = JSON.parse(raw) as Partial<DockPersistedState> | null;
@@ -211,11 +281,32 @@ export function parsePersistedDockState(raw: string | null): DockPersistedState 
           : 0,
       };
     }
+    // PANE ZOOM — optional on read. A payload written before the field
+    // existed has no `paneScales` at all and must still parse (it does: the
+    // `?? {}` below), and a malformed member is skipped rather than poisoning
+    // the whole payload. 100% is "no key", so a stored default is dropped too.
+    const paneScales: Record<string, DockPaneScale> = {};
+    const rawPane = (p as { paneScales?: unknown }).paneScales;
+    if (rawPane && typeof rawPane === 'object') {
+      for (const [id, v] of Object.entries(rawPane as Record<string, unknown>)) {
+        if (!v || typeof v !== 'object') continue;
+        const rawScale = (v as DockPaneScale).scale;
+        if (!Number.isFinite(rawScale)) continue;
+        const scale = clampScaleToStep(rawScale);
+        if (scale === DEFAULT_ENTRY_SCALE) continue;
+        const absent = (v as DockPaneScale).absentSweeps;
+        paneScales[id] = {
+          scale,
+          absentSweeps: Number.isFinite(absent) && absent > 0 ? Math.floor(absent) : 0,
+        };
+      }
+    }
     return {
       entries,
       tombstones,
       railSize: typeof p.railSize === 'object' && p.railSize ? p.railSize : {},
       railCollapsed: typeof p.railCollapsed === 'object' && p.railCollapsed ? p.railCollapsed : {},
+      paneScales,
     };
   } catch {
     return empty;
@@ -315,4 +406,41 @@ export function nextDrawerStep(currentPx: number | null, viewportH: number): str
   const cur = drawerStepFor(currentPx, viewportH);
   const i = DRAWER_HEIGHT_STEPS.findIndex((s) => s.id === cur);
   return DRAWER_HEIGHT_STEPS[(i + 1) % DRAWER_HEIGHT_STEPS.length]!.id;
+}
+
+// ---------------- PANE DOCK HEIGHT (owner ruling 2026-12-21) ----------------
+//
+// The same S/M/L/XL button, on the pane dock: ONE control for every open pane,
+// top right. It reads and writes the SAME stored quantity as the rail's button
+// (`railSize('bottom')`), so there is still one number and one ladder.
+//
+// What differs is only the ceiling the fraction is taken of. A pane has always
+// been allowed to be taller than the rail (`.dock-faceplate`
+// `max-height: min(60vh, 680px)` against the rail's `min(48vh, 620px)`), and
+// resolving the pane's step against the RAIL's ceiling would have made XL —
+// the default — shorter than every pane was before the button existed.
+//
+// ⚠ A STEP IS A CEILING, NOT A HEIGHT. A pane shorter than the chosen step
+// keeps its own height; a taller one stops at the step and scrolls inside
+// itself. Padding a three-knob pane out to "L" would be exactly the blank
+// plate the compact-by-default ruling removed.
+
+/** The pane's CSS ceiling for a viewport height — mirrors `.dock-faceplate`
+ *  `max-height: min(60vh, 680px)`. */
+export function paneCeilingPx(viewportH: number): number {
+  return Math.min(0.6 * viewportH, 680);
+}
+
+/** The pane max-height (px) for a ladder step, clamped to the same floor as
+ *  the rail so the title bar — and its close button — always shows. */
+export function paneMaxHeightPx(stepId: string, viewportH: number): number {
+  const step = DRAWER_HEIGHT_STEPS.find((s) => s.id === stepId) ?? DRAWER_HEIGHT_STEPS[0]!;
+  return Math.max(DRAWER_HEIGHT_MIN_PX, Math.round(step.frac * paneCeilingPx(viewportH)));
+}
+
+/** True for the step that IS the stylesheet's own ceiling. The pane dock sets
+ *  no inline limit for it, so the default state is the plain CSS rule and not
+ *  a rounded copy of it. */
+export function isFullDrawerStep(stepId: string): boolean {
+  return stepId === DRAWER_HEIGHT_STEPS[DRAWER_HEIGHT_STEPS.length - 1]!.id;
 }

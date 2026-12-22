@@ -58,7 +58,7 @@ beforeAll(async () => {
     registeredName = n;
     Samsloop = ctor;
   };
-  // @ts-expect-error import-less worklet has no module shape; side-effect import only (registerProcessor captures the class)
+  // Side-effect import only: registerProcessor (above) captures the class.
   await import('./samsloop');
   if (!Samsloop) throw new Error('samsloop did not registerProcessor');
 });

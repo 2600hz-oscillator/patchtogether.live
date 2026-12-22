@@ -237,3 +237,54 @@ export function snapBeat(beat: number, snapTo: number): number {
   if (snapTo <= 0) return Math.max(0, beat);
   return Math.max(0, Math.round(beat / snapTo) * snapTo);
 }
+
+// ── WHICH SCENE THE ARRANGEMENT IS IN (for the video looks) ────────────────
+//
+// A scene's video look comes on when the arrangement moves into that scene,
+// the same way it does when the scene is launched by hand. But the log has no
+// scenes in it: a scene launch is recorded as one launch (or stop) per lane,
+// and those can land a tick apart, be dragged apart on the timeline, or be
+// stepped to another slot one block at a time. So the scene is read off what
+// the arrangement is PLAYING, after each change it makes: the row (slot) that
+// most of its playing lanes come from.
+//
+// A clear majority, not "every lane": a lane the log never stops keeps
+// playing into the next pass of a looping arrangement, and one block moved or
+// stepped to another clip must not stop the rest of the scene from bringing
+// its look on. A tie means the arrangement is between two scenes, and the
+// picture stays as it is until one of them wins.
+
+/**
+ * The scene the arrangement is in: the slot that more of its playing lanes
+ * play than any other slot. null when none of its lanes is playing, or when
+ * two slots tie for the most. PURE.
+ *
+ * `touched[L]` is true once the arrangement has launched or stopped lane L
+ * since it started playing from the top. A lane it has not touched yet is
+ * still playing whatever was on before (a clip launched by hand), which is
+ * not part of the arrangement, so it has no say.
+ */
+export function arrangeSceneOf(
+  active: readonly (number | null)[],
+  touched: readonly boolean[],
+): number | null {
+  const votes = new Map<number, number>();
+  for (let lane = 0; lane < active.length; lane++) {
+    const slot = active[lane];
+    if (!touched[lane] || slot === null || slot === undefined) continue;
+    votes.set(slot, (votes.get(slot) ?? 0) + 1);
+  }
+  let best: number | null = null;
+  let bestVotes = 0;
+  let tie = false;
+  for (const [slot, n] of votes) {
+    if (n > bestVotes) {
+      best = slot;
+      bestVotes = n;
+      tie = false;
+    } else if (n === bestVotes) {
+      tie = true;
+    }
+  }
+  return tie ? null : best;
+}

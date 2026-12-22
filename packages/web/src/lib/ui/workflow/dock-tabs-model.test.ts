@@ -11,6 +11,9 @@
 // diff.
 
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { listModuleDefs } from '$lib/audio/module-registry';
 import { listVideoModuleDefs } from '$lib/video/module-registry';
 import { dockFacePlan, type DockFaceBand, type FaceDefLike } from './curated-face';
@@ -18,6 +21,7 @@ import {
   activeDockTab,
   dockBandVisible,
   dockTabPlan,
+  dockTabRailFit,
   faceForcesTabs,
   DOCK_TAB_MIN_BANDS,
 } from './dock-tabs-model';
@@ -384,7 +388,8 @@ describe('face.tabbed — the opt-in is NAMED, and cannot be taken quietly', () 
 
 describe('dockTabPlan — the DRAWER host paints no rail, so it is never tabbed (#1739)', () => {
   // The file header's argument, applied to a third consumer. `DockCardHost`
-  // (the pinned `m`/`e` tray) has no title bar and therefore no tab rail, so a
+  // (a card parked in a rail — and, until 2026-12-21, the `m`/`e` tray) has no
+  // title bar and therefore no tab rail, so a
   // tabbed answer there is a HIDE WITH NO RAIL — the blank faceplate this model
   // exists to prevent. Driven ABOVE the threshold, where the two answers
   // actually differ; below it they agree trivially and the leg would be vacuous.
@@ -417,5 +422,125 @@ describe('dockTabPlan — the DRAWER host paints no rail, so it is never tabbed 
     expect(plan.filter((b) => !dockBandVisible(b.id, tabs, 'p0')).map((b) => b.id)).toEqual(
       plan.slice(1).map((b) => b.id),
     );
+  });
+});
+
+// ── THE FITTED RAIL (`face.tabRail: 'fit'`) ─────────────────────────────────
+//
+// A layout variant of a rail that is ALREADY painted: tabs keep only the
+// padding their labels need and share the faceplate's width in one row. Opt-in
+// per face. The property that matters most is the negative one: a face that
+// does not declare it gets exactly the rail it always had. The pure half is
+// here; the named adopters and the "declared where it does nothing" lint are
+// in module-face-lint.test.ts, and the real geometry is in
+// e2e/tests/dock-fitted-tab-rail.spec.ts.
+
+describe("dockTabRailFit — face.tabRail: 'fit'", () => {
+  const railed = dockTabPlan(bands(DOCK_TAB_MIN_BANDS));
+  const forced = dockTabPlan(bands(3), 'dock-full', { face: { tabbed: true } });
+
+  it('a railed face that declares it gets the fitted rail', () => {
+    expect(dockTabRailFit(railed, { face: { tabRail: 'fit' } })).toBe(true);
+    expect(dockTabRailFit(forced, { face: { tabbed: true, tabRail: 'fit' } })).toBe(true);
+  });
+
+  it('a railed face that does NOT declare it is unchanged', () => {
+    // Same rosters as above, so the only thing that differs is the field.
+    expect(railed, 'the control needs a real rail').not.toBeNull();
+    expect(dockTabRailFit(railed, undefined)).toBe(false);
+    expect(dockTabRailFit(railed, {})).toBe(false);
+    expect(dockTabRailFit(railed, { face: {} })).toBe(false);
+    expect(dockTabRailFit(forced, { face: { tabbed: true } })).toBe(false);
+  });
+
+  it('declaring it never creates a rail: no roster, no fit', () => {
+    // Under the threshold with no `tabbed`, and the drawer host, both answer
+    // "no rail" — and a fitted rail that is not painted is nothing.
+    const def = { face: { tabRail: 'fit' as const } };
+    expect(dockTabPlan(bands(3), 'dock-full', def), 'the field does not force tabs').toBeNull();
+    expect(dockTabRailFit(dockTabPlan(bands(3), 'dock-full', def), def)).toBe(false);
+    expect(
+      dockTabRailFit(dockTabPlan(bands(DOCK_TAB_MIN_BANDS + 2), 'drawer', def), def),
+      'the drawer paints no rail at any band count',
+    ).toBe(false);
+    expect(dockTabRailFit(null, def)).toBe(false);
+    expect(dockTabRailFit(undefined, def)).toBe(false);
+    expect(dockTabRailFit([], def)).toBe(false);
+  });
+
+  it('the roster and the hide are the same with and without it — only the layout moves', () => {
+    const plain = { face: { tabbed: true as const } };
+    const fitted = { face: { tabbed: true as const, tabRail: 'fit' as const } };
+    const few = bands(5);
+    expect(dockTabPlan(few, 'dock-full', fitted)).toEqual(dockTabPlan(few, 'dock-full', plain));
+    const tabs = dockTabPlan(few, 'dock-full', fitted);
+    expect(few.filter((b) => dockBandVisible(b.id, tabs, 'p2')).map((b) => b.id)).toEqual(['p2']);
+  });
+});
+
+describe('the fitted rail — where it is painted, read from SOURCE', () => {
+  const HERE = dirname(fileURLToPath(import.meta.url));
+  const view = readFileSync(resolve(HERE, '../dock/DockFullView.svelte'), 'utf8');
+  const css = readFileSync(resolve(HERE, '../dock/_dock-faceplate.css'), 'utf8').replace(
+    /\/\*[\s\S]*?\*\//g,
+    '',
+  );
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+    selector: m[1]!.trim().replace(/\s+/g, ' '),
+    body: m[2]!.replace(/\s+/g, ' ').trim(),
+  }));
+  const rule = (selector: string) => rules.find((r) => r.selector === selector);
+
+  it('the rail asks the ONE authority, and marks itself with an attribute that is absent otherwise', () => {
+    expect(view, 'DockFullView must derive the fit from dockTabRailFit(tabs, def)').toMatch(
+      /dockTabRailFit\(\s*tabs\s*,/,
+    );
+    // `undefined` removes the attribute, so an un-fitted rail's markup is the
+    // markup it had before this option existed. A `class:` directive would
+    // not be: it makes the class attribute dynamic on every rail.
+    expect(view).toMatch(/<div class="tabrail" role="tablist" data-testid="faceplate-tabrail" data-rail=\{railFit \? 'fit' : undefined\}>/);
+    expect(view, 'no class: directive on the rail').not.toMatch(/class="tabrail"[^>]*class:/);
+  });
+
+  it('every fitted rule is scoped to the attribute, and none is keyed to a module', () => {
+    const fitted = rules.filter((r) => r.selector.includes('data-rail'));
+    expect(fitted.map((r) => r.selector)).toEqual([
+      ".dock-faceplate .tabrail[data-rail='fit']",
+      ".dock-faceplate .tabrail[data-rail='fit'] .tab",
+      ".dock-faceplate .tabrail[data-rail='fit'] .tab.on::after",
+    ]);
+    for (const r of fitted) {
+      expect(r.selector, 'a fitted rule that names an occupant').not.toMatch(
+        /data-shell-type|data-dock-type|:has\(|faceplate-body/,
+      );
+    }
+    // What makes it "fitted": tabs grow to share the row and never shrink
+    // below their label.
+    expect(rule(".dock-faceplate .tabrail[data-rail='fit'] .tab")!.body).toMatch(/flex: 1 0 auto;/);
+  });
+
+  it('THE DEFAULT RAIL DID NOT MOVE — its rules are the ones every other face is baselined on', () => {
+    expect(rule('.dock-faceplate .tabrail')!.body).toBe(
+      'display: flex; gap: 4px; padding: 9px 16px 0; border-bottom: 1px solid var(--line); overflow-x: auto;',
+    );
+    expect(rule('.dock-faceplate .tab')!.body).toBe(
+      'display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 15px 10px; ' +
+        'border: 1px solid transparent; border-bottom: none; border-radius: var(--tab-radius); ' +
+        'cursor: pointer; white-space: nowrap; color: var(--dim); background: transparent; ' +
+        'position: relative; top: 1px;',
+    );
+    expect(rule('.dock-faceplate .tab.on::after')!.body).toMatch(/left: 12px; right: 12px;/);
+  });
+
+  it('NEGATIVE CONTROL: the rule reader sees a moved default and an unscoped fitted rule', () => {
+    const parse = (text: string) =>
+      [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+        selector: m[1]!.trim().replace(/\s+/g, ' '),
+        body: m[2]!.replace(/\s+/g, ' ').trim(),
+      }));
+    const moved = parse('.dock-faceplate .tab { padding: 8px 4px 10px; }');
+    expect(moved.find((r) => r.selector === '.dock-faceplate .tab')!.body).not.toMatch(/8px 15px 10px/);
+    const leaked = parse(".dock-faceplate:has([data-shell-type='x']) .tabrail[data-rail='fit'] { gap: 0; }");
+    expect(leaked.some((r) => r.selector.includes('data-rail') && /data-shell-type/.test(r.selector))).toBe(true);
   });
 });

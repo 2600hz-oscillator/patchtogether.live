@@ -8,8 +8,10 @@
 // A silent prerender skip is a build failure. This check makes it LOUD and
 // contemporaneous: the build that produced the bad artifact fails with its
 // own logs attached, instead of an e2e shard failing an hour later with no
-// trail. Sentinels are the lowercase tile labels (CSS uppercases them) and
-// the static sign-in link — content that only exists in a real prerender.
+// trail. Sentinels are lowercase tile labels (CSS uppercases them) from the
+// first and the last tile, and the tile grid's test id — content that only
+// exists in a real prerender. (One sentinel used to be the header's "sign in"
+// link; that link was removed with login on 2026-12-19.)
 
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
@@ -18,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const OUT = resolve(__dirname, '../.svelte-kit/cloudflare/index.html');
 
-const SENTINELS = ['new rack', 'sign in', 'landing-tiles'];
+const SENTINELS = ['new rack', 'vrt gallery', 'landing-tiles'];
 
 let html;
 try {

@@ -355,11 +355,23 @@ export const tvLibrarianDef: VideoModuleDef = {
         g.useProgram(program);
         g.uniform1f(uHasInput, uploaded ? 1.0 : 0.0);
         g.uniform1f(uGain, params.gain);
-        if (uploaded && sourceTexture) {
-          g.activeTexture(g.TEXTURE0);
-          g.bindTexture(g.TEXTURE_2D, sourceTexture);
-          g.uniform1i(uTex, 0);
-        }
+        // ALWAYS bind unit 0: the frame when there is one, else null. This is
+        // the #1390 fix (video-out.ts, recorderbox.ts) applied here. `uHasInput`
+        // only decides whether the shader READS uTex; GL still checks the
+        // binding on every draw. When nothing is tuned, unit 0 keeps whatever
+        // was bound last, and that is often THIS node's own output: createFbo
+        // leaves it bound, and the preview blit that paints the dock screen
+        // and the lane thumbnail binds it every frame. Our FBO is the render
+        // target, so the draw is a feedback loop and GL drops it. Measured
+        // on CI (PR #2471, run 50851442809): 88 "Feedback loop formed"
+        // warnings for 89 draws, and the screen stayed black because the
+        // idle gradient was never drawn once. Whether ANY draw got through
+        // depended on which preview blit ran last before the step, so a
+        // change in loop timing (the frame cap) was enough to flip it.
+        // A null binding reads as black and can never be the render target.
+        g.activeTexture(g.TEXTURE0);
+        g.bindTexture(g.TEXTURE_2D, uploaded && sourceTexture ? sourceTexture : null);
+        g.uniform1i(uTex, 0);
         ctx.drawFullscreenQuad();
         g.bindFramebuffer(g.FRAMEBUFFER, null);
       },

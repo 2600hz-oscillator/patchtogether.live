@@ -5,6 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
+  resolveSynesthesiaHotkeyTarget,
   COLUMN_COUNT,
   COLUMN_W,
   SHELL_COLUMN_W,
@@ -509,11 +510,11 @@ describe('column geometry', () => {
 
   // ---- VIDEO AREA + default videoOut ----
   describe('video area (purple zone) + default videoOut', () => {
-    it('videoAreaBand sits directly below the baseline, backdraft-tall, over the column band', () => {
+    it('videoAreaBand sits directly below the baseline, six units tall, over the column band', () => {
       const b = videoAreaBand();
       expect(b.y0).toBe(COLUMN_BASELINE_Y);
       expect(b.y1 - b.y0).toBe(VIDEO_AREA_HEIGHT);
-      expect(VIDEO_AREA_HEIGHT).toBe(RACK_UNIT * 3); // backdraft default = 3u/540px
+      expect(VIDEO_AREA_HEIGHT).toBe(RACK_UNIT * 6); // 6u/1080px — twice the old 3u zone
       expect(b.x0).toBe(columnXBand(1)[0]);
       expect(b.x1).toBe(columnXBand(COLUMN_COUNT)[1]); // spans all 8 columns
     });
@@ -525,7 +526,7 @@ describe('column geometry', () => {
       expect(p.x).toBeGreaterThanOrEqual(b.x0);
       expect(p.x + VIDEO_OUT).toBeLessThanOrEqual(b.x1);
       expect(p.y).toBeGreaterThanOrEqual(b.y0);
-      expect(p.y + VIDEO_OUT).toBeLessThanOrEqual(b.y1); // fits within the 540px zone
+      expect(p.y + VIDEO_OUT).toBeLessThanOrEqual(b.y1); // fits within the zone
       expect(p.x % (RACK_UNIT / 8)).toBe(0); // on the HP grid
       expect(p.y % RACK_UNIT).toBe(0); // on the U grid
     });
@@ -807,8 +808,8 @@ describe('viewport navigation (workflow keyboard pan) — keeps zoom, pure trans
     });
   });
 
-  describe('videoAreaViewport — video zone lower-left maps to viewport lower-left', () => {
-    it('maps (minX, maxY) of the video area to screen (0, heightPx), keeping zoom', () => {
+  describe('videoAreaViewport — video zone top-left maps to viewport top-left', () => {
+    it('maps (minX, minY) of the video area to screen (0, 0), keeping zoom', () => {
       const b = videoAreaBand();
       for (const vp of [
         { widthPx: 1000, heightPx: 800, zoom: 1 },
@@ -817,8 +818,24 @@ describe('viewport navigation (workflow keyboard pan) — keeps zoom, pure trans
         const t = videoAreaViewport(vp);
         expect(t.zoom).toBe(vp.zoom);
         expect(project(b.x0, { pan: t.x, zoom: t.zoom })).toBeCloseTo(0, 6); // left edge → screen x 0
-        expect(project(b.y1, { pan: t.y, zoom: t.zoom })).toBeCloseTo(vp.heightPx, 6); // bottom → screen bottom
+        expect(project(b.y0, { pan: t.y, zoom: t.zoom })).toBeCloseTo(0, 6); // top edge → screen top
       }
+    });
+
+    it('keeps the default output row on screen on a short viewport, which the old bottom anchor did not', () => {
+      // The row the key exists to show: the default tiles sit one rack unit
+      // under the zone's top edge and are one unit tall.
+      const b = videoAreaBand();
+      const rowTop = b.y0 + RACK_UNIT;
+      const rowBottom = rowTop + RACK_UNIT;
+      const vp = { widthPx: 1280, heightPx: 720, zoom: 1 }; // shorter than the 1080px zone
+      const t = videoAreaViewport(vp);
+      expect(project(rowTop, { pan: t.y, zoom: t.zoom })).toBeGreaterThanOrEqual(0);
+      expect(project(rowBottom, { pan: t.y, zoom: t.zoom })).toBeLessThanOrEqual(vp.heightPx);
+      // NEGATIVE CONTROL: the bottom anchor this replaced puts that row above
+      // the top of the same viewport, so the assertion above is not vacuous.
+      const oldY = vp.heightPx - b.y1 * vp.zoom;
+      expect(project(rowTop, { pan: oldY, zoom: vp.zoom })).toBeLessThan(0);
     });
   });
 
@@ -1101,5 +1118,36 @@ describe('reconcileSendOrder (send membership heal)', () => {
     ]);
     expect(reconcileSendOrder(['r'], 1, nodes)).toEqual(['r', 't']);
     expect(reconcileSendOrder(['r', 's'], 2, nodes)).toEqual(['s']);
+  });
+});
+
+describe('resolveSynesthesiaHotkeyTarget — what `s` opens', () => {
+  it('prefers the seeded default over any other synesthesia', () => {
+    expect(
+      resolveSynesthesiaHotkeyTarget([
+        { id: 'aaa', type: 'synesthesia' },
+        { id: DEFAULT_SYNESTHESIA_ID, type: 'synesthesia' },
+      ]),
+    ).toBe(DEFAULT_SYNESTHESIA_ID);
+  });
+
+  // A loaded rack carries its own instance under another id; the seed respects
+  // it and never adds the default. The key still has to find it.
+  it('falls back to the lowest-id synesthesia, whatever order the list is in', () => {
+    const a = { id: 'syn-b', type: 'synesthesia' };
+    const b = { id: 'syn-a', type: 'synesthesia' };
+    expect(resolveSynesthesiaHotkeyTarget([a, b])).toBe('syn-a');
+    expect(resolveSynesthesiaHotkeyTarget([b, a])).toBe('syn-a');
+  });
+
+  it('is null when the rack has none, so the key does nothing rather than respawn a deleted module', () => {
+    expect(resolveSynesthesiaHotkeyTarget([])).toBeNull();
+    expect(resolveSynesthesiaHotkeyTarget([{ id: 'x', type: 'analogVco' }])).toBeNull();
+  });
+
+  // The default id alone is not enough: a node of another type that somehow
+  // holds it must not be opened as "the synesthesia".
+  it('goes by type, not by id', () => {
+    expect(resolveSynesthesiaHotkeyTarget([{ id: DEFAULT_SYNESTHESIA_ID, type: 'analogVco' }])).toBeNull();
   });
 });

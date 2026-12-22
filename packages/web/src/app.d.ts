@@ -1,11 +1,7 @@
 // app.d.ts — SvelteKit's type augmentations.
 //
-// Clerk's locals.auth() returns a discriminated union covering session-token,
-// machine-to-machine, and oauth-token requests. svelte-clerk only ever issues
-// session tokens, so SessionAuthObject is the right narrow type — gives us
-// `userId: string | null` without any-casts in every loader.
-
-import type { SessionAuthObject } from '@clerk/backend';
+// There is no `auth` on Locals: nobody signs in (the login service was removed
+// in v1.5.2).
 
 declare global {
   /** Product version string (e.g. `"1.1.0"`), inlined at build time from the
@@ -16,7 +12,6 @@ declare global {
 
   namespace App {
     interface Locals {
-      auth: () => SessionAuthObject;
       /** Per-request correlation id, set by the requestIdAndLog handle in
        *  hooks.server.ts and echoed as the `x-request-id` response header.
        *  Lets a Better Stack Logs query stitch a browser report to its server

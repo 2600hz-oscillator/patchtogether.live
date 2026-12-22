@@ -7,6 +7,11 @@
 // spec named `toybox-face.spec.ts` would therefore be green forever without
 // executing once. Checked against that list before writing, not assumed.
 //
+// E2E_CONTENTION_RENDER — every test here boots TOYBOX's full WebGL console
+// under SwiftShader. That token puts this spec in the shard planner's 'render'
+// class (scripts/e2e-contention-scan.mjs), so it never shares a shard with the
+// render or parity sweeps.
+//
 // ⚠ WHY THIS FILE EXISTS ALONGSIDE THE TWENTY EXISTING TOYBOX SPECS. Every one
 // of those was written against the PRE-PROMOTION surface, which is exactly the
 // one promotion does not change — so all twenty stay green and all twenty stop

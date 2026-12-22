@@ -44,9 +44,9 @@ import { noUserControlIds } from './no-user-control';
 import { staticKey, type LegendEntry } from '$lib/docs/control-doc-resolver';
 import { STRICT_FACES } from './strict-faces';
 import { curatedFace, dockFacePlan, dockPlanControls, type FaceDefLike } from './curated-face';
-import { DOCK_TAB_MIN_BANDS, dockTabPlan } from './dock-tabs-model';
+import { DOCK_TAB_MIN_BANDS, dockTabPlan, dockTabRailFit } from './dock-tabs-model';
 import { glyphBinding } from './shell-glyph-live';
-import { bandHeaderPlan, faceAnnotations, facePageHeader, heroFacePlan, heroFacePlanIsTotal, type FaceplateDefLike } from './dock-faceplate-model';
+import { bandHeaderPlan, faceAnnotations, faceDropsPanelCaptions, facePageHeader, heroFacePlan, heroFacePlanIsTotal, type FaceplateDefLike } from './dock-faceplate-model';
 import { paintsReadout } from '$lib/ui/controls/knob-vocabulary-model';
 // The channel list mixmstrs' ACKNOWLEDGED_LATCHING entries are DERIVED from —
 // see the entry itself for why eight identical enables are generated rather
@@ -3676,3 +3676,246 @@ describe('module-face lint — STRICT_FACES is DERIVED FROM THE ARTIFACT, not fl
     });
   });
 });
+
+// ── THE TWO LAYOUT OPT-INS: `face.tabRail` AND `face.panelCaptions` ─────────
+//
+// Both change how a faceplate is LAID OUT and nothing else: `tabRail: 'fit'`
+// makes a rail that is already painted share the faceplate's width in one row,
+// and `panelCaptions: false` stops the shell painting a panel cell's registry
+// label under the panel. Both are opt-in per face, because every dock faceplate
+// has a Linux-authored baseline and a default that moved would move them all.
+//
+// Three things are held here:
+//   1. a declaration that DOES NOTHING is refused (a fitted rail on a face with
+//      no rail; no captions on a face with no panel) — the declaration would be
+//      a claim about a surface that is not there;
+//   2. every adopter is NAMED, with what was accepted and by whom, and the
+//      roster equals the set of defs that declare the field, in both directions;
+//   3. the shell's one caption site for panels goes through the plan, and the
+//      other cell kinds' captions are untouched.
+// The pure plans are unit-tested beside their models (dock-tabs-model.test.ts,
+// dock-faceplate-model.test.ts); the real DOM is e2e/tests/dock-fitted-tab-rail.spec.ts.
+
+type LayoutOptInField = 'tabRail' | 'panelCaptions';
+
+interface LayoutOptIn {
+  type: string;
+  field: LayoutOptInField;
+  /** Who decided, and their words VERBATIM. */
+  ruling: string;
+  /** The proposal those words accepted, as it was put to them. Kept apart from
+   *  the ruling on purpose: the owner accepted a proposal, they did not write it. */
+  proposal: string;
+}
+
+const FACE_LAYOUT_OPT_INS: readonly LayoutOptIn[] = [
+  {
+    type: 'clipplayer',
+    field: 'tabRail',
+    ruling:
+      'Owner, 2026-12-19, of the clip player redesign page and the decisions on it: ' +
+      '"i accept all your proposals on that we can build it."',
+    proposal:
+      'Decision 2 on that page: "Proposed: one fitted row. Needs a small change to the shared ' +
+      'tab rail, which today overflows the module even with four tabs."',
+  },
+  {
+    type: 'clipplayer',
+    field: 'panelCaptions',
+    ruling:
+      'Owner, 2026-12-19, of the clip player redesign page and the decisions on it: ' +
+      '"i accept all your proposals on that we can build it."',
+    proposal:
+      'The build plan on that page, under "Shell": "Two small shared changes: a fitted tab ' +
+      'rail, and a way for a module to drop the generic panel captions ("the launch grid")."',
+  },
+];
+
+/** A layout opt-in declared where it can do nothing, or with a value the shell
+ *  does not read. Pure (`panelKeys` is injected so the controls can drive it). */
+function layoutOptInProblems(def: FaceDef, panelKeys: ReadonlySet<string>): string[] {
+  const face = def.face;
+  if (!face) return [];
+  const out: string[] = [];
+  const rail: unknown = face.tabRail;
+  if (rail !== undefined) {
+    if (rail !== 'fit') {
+      out.push(`${def.type}: face.tabRail = ${JSON.stringify(rail)} — the only value the shell reads is 'fit'`);
+    }
+    // The SAME question DockFullView asks: the post-hero bands, through dockTabPlan.
+    const plan = dockFacePlan(def as unknown as FaceDefLike);
+    const bands = plan ? heroFacePlan(def as unknown as FaceplateDefLike, plan).bands : null;
+    const tabs = dockTabPlan(bands, 'dock-full', def as unknown as FaceplateDefLike);
+    if (!dockTabRailFit(tabs, { face: { tabRail: 'fit' } })) {
+      out.push(
+        `${def.type}: face.tabRail is declared on a face with NO tab rail (${bands?.length ?? 0} ` +
+          `bands, under DOCK_TAB_MIN_BANDS, and no face.tabbed) — it lays out a rail and cannot ` +
+          `create one. Remove it.`,
+      );
+    }
+  }
+  const caps: unknown = face.panelCaptions;
+  if (caps !== undefined) {
+    if (caps !== false) {
+      out.push(
+        `${def.type}: face.panelCaptions = ${JSON.stringify(caps)} — the only legal value is false ` +
+          `(captions painted is the default; say nothing).`,
+      );
+    }
+    if (!face.order.some((k) => panelKeys.has(k))) {
+      out.push(
+        `${def.type}: face.panelCaptions is declared on a face with NO panel cell — there is no ` +
+          `caption for it to remove. Remove it.`,
+      );
+    }
+  }
+  return out;
+}
+
+describe('module-face lint — LAYOUT OPT-INS (face.tabRail / face.panelCaptions)', () => {
+  const declared = (): string[] =>
+    allDefs()
+      .flatMap((d) => [
+        d.face?.tabRail !== undefined ? `${d.type}:tabRail` : null,
+        d.face?.panelCaptions !== undefined ? `${d.type}:panelCaptions` : null,
+      ])
+      .filter((x): x is string => x !== null)
+      .sort();
+
+  it('no face declares a layout opt-in where it does nothing', () => {
+    const problems = allDefs().flatMap((d) => layoutOptInProblems(d, new Set(panelCellKeys(d.type))));
+    expect(problems.join('\n')).toBe('');
+  });
+
+  it('THE ROSTER: the defs that declare one ARE the named adopters, in both directions', () => {
+    // A def that declares one with no entry took a layout change nobody
+    // accepted for it; an entry whose def no longer declares it is a licence
+    // waiting for whatever takes its name next. One set identity covers both.
+    expect(
+      declared(),
+      'the set of (module, field) layout opt-ins in the registry differs from FACE_LAYOUT_OPT_INS. ' +
+        'Declared without an entry: add one that quotes who accepted it. Entry without a ' +
+        'declaration: delete it.',
+    ).toEqual(FACE_LAYOUT_OPT_INS.map((e) => `${e.type}:${e.field}`).sort());
+  });
+
+  it('every entry quotes a ruling and the proposal it accepted, and names a real faced module', () => {
+    const types = new Set(allDefs().filter((d) => d.face).map((d) => d.type));
+    for (const e of FACE_LAYOUT_OPT_INS) {
+      expect(types.has(e.type), `${e.type}: not a registered module with a face`).toBe(true);
+      expect(e.ruling, `${e.type}.${e.field}: the ruling must QUOTE the words used`).toMatch(/["“”]/);
+      expect(e.ruling.trim().length, `${e.type}.${e.field}: ruling`).toBeGreaterThan(40);
+      expect(e.proposal, `${e.type}.${e.field}: the proposal must be quoted`).toMatch(/["“”]/);
+      expect(e.proposal.trim().length, `${e.type}.${e.field}: proposal`).toBeGreaterThan(40);
+    }
+  });
+
+  it('the fields are read through their ONE reader each — the roster and the shell agree', () => {
+    // `declared()` above reads the raw keys; the shell reads these two
+    // functions. If they ever disagreed, a face could be on the roster and
+    // not fitted, or fitted and not on it.
+    for (const d of allDefs()) {
+      if (!d.face) continue;
+      expect(faceDropsPanelCaptions(d as unknown as FaceplateDefLike), `${d.type} panelCaptions`).toBe(
+        d.face.panelCaptions !== undefined,
+      );
+      const plan = dockFacePlan(d as unknown as FaceDefLike);
+      const bands = plan ? heroFacePlan(d as unknown as FaceplateDefLike, plan).bands : null;
+      const tabs = dockTabPlan(bands, 'dock-full', d as unknown as FaceplateDefLike);
+      expect(dockTabRailFit(tabs, d as unknown as FaceplateDefLike), `${d.type} tabRail`).toBe(
+        d.face.tabRail !== undefined,
+      );
+    }
+  });
+
+  it('NEGATIVE CONTROL: each refusal fires on a fixture, and a sound declaration passes', () => {
+    const panelKey = 'synthetic-panel-{n}';
+    const panelKeys = new Set([panelKey]);
+    const base = {
+      type: 'layout-opt-in-fixture',
+      params: [],
+      controlFamilies: [
+        { id: 'synthetic-panel', label: 'panel' },
+        { id: 'synthetic-row', label: 'row' },
+      ],
+    };
+    const pages = [
+      { id: 'a', label: 'a', controls: [panelKey] },
+      { id: 'b', label: 'b', controls: ['synthetic-row-{n}'] },
+    ];
+    const order = [panelKey, 'synthetic-row-{n}'];
+
+    // Sound: railed (forced) and holds a panel.
+    const sound = {
+      ...base,
+      face: { order, pages, tabbed: true, tabRail: 'fit', panelCaptions: false },
+    } as unknown as FaceDef;
+    expect(layoutOptInProblems(sound, panelKeys)).toEqual([]);
+
+    // A fitted rail on a face with no rail: two bands, no `tabbed`.
+    const noRail = { ...base, face: { order, pages, tabRail: 'fit' } } as unknown as FaceDef;
+    const railProblems = layoutOptInProblems(noRail, panelKeys);
+    expect(railProblems).toHaveLength(1);
+    expect(railProblems[0]).toContain('NO tab rail');
+
+    // No captions on a face with no panel cell (the same keys, none registered as a panel).
+    const noPanel = { ...base, face: { order, pages, panelCaptions: false } } as unknown as FaceDef;
+    const capProblems = layoutOptInProblems(noPanel, new Set());
+    expect(capProblems).toHaveLength(1);
+    expect(capProblems[0]).toContain('NO panel cell');
+
+    // Values the shell does not read.
+    const wrong = {
+      ...base,
+      face: { order, pages, tabbed: true, tabRail: 'two-rows', panelCaptions: true },
+    } as unknown as FaceDef;
+    const wrongProblems = layoutOptInProblems(wrong, panelKeys).join('\n');
+    expect(wrongProblems).toContain("the only value the shell reads is 'fit'");
+    expect(wrongProblems).toContain('the only legal value is false');
+
+    // And a face that declares neither is silent, whatever else it is.
+    const plain = { ...base, face: { order, pages } } as unknown as FaceDef;
+    expect(layoutOptInProblems(plain, panelKeys)).toEqual([]);
+  });
+
+  describe('the shell — one caption site for panels, read from SOURCE', () => {
+    const SHELL = () =>
+      readFileSync(fileURLToPath(new URL('../modules/ModuleShell.svelte', import.meta.url)), 'utf8');
+    /** The panel branch of `controlCell`: from its `{:else if}` to the next branch. */
+    const panelBranch = (src: string): string => {
+      const start = src.indexOf("{:else if cell?.kind === 'panel'}");
+      const end = src.indexOf('{:else}', start);
+      return start < 0 || end < 0 ? '' : src.slice(start, end);
+    };
+
+    it('the panel cell is named by panelCaptionPlan: a caption OR an accessible name', () => {
+      const branch = panelBranch(SHELL());
+      expect(branch, 'the panel branch was not found — this probe is blind').not.toBe('');
+      expect(branch).toMatch(/panelCaptionPlan\(\s*def as FaceplateDefLike \| undefined,\s*cell\.label,\s*faceplateView\s*\)/);
+      expect(branch).toContain("role={naming.ariaLabel ? 'group' : undefined}");
+      expect(branch).toContain('aria-label={naming.ariaLabel ?? undefined}');
+      expect(branch).toContain('{#if naming.caption}<span class="cell-cap">{naming.caption}</span>{/if}');
+      // The unconditional form it replaced must not come back beside it.
+      expect(branch).not.toContain('{#if faceplateView}<span class="cell-cap">');
+    });
+
+    it('ONLY panel cells: the selector and entry captions still paint for every face', () => {
+      const src = SHELL();
+      expect(src.split('panelCaptionPlan(').length - 1, 'call sites of the plan').toBe(1);
+      const rest = src.replace(panelBranch(src), '');
+      expect(
+        rest.split('{#if faceplateView}<span class="cell-cap">').length - 1,
+        'the other cell kinds\' captions are their controls\' only names; this option does not reach them',
+      ).toBe(2);
+    });
+
+    it('NEGATIVE CONTROL: the probe sees the old unconditional caption', () => {
+      const old =
+        "{:else if cell?.kind === 'panel'}<div class=\"kcol ms-cell-panel\"><Panel nodeId={id} />" +
+        '{#if faceplateView}<span class="cell-cap">{cell.label}</span>{/if}</div>{:else}';
+      expect(panelBranch(old)).toContain('{#if faceplateView}<span class="cell-cap">');
+      expect(panelBranch(old)).not.toContain('panelCaptionPlan(');
+    });
+  });
+});
+

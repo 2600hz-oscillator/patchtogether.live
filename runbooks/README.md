@@ -59,7 +59,7 @@ Full step-by-step, including the version-bump-gates-prod rule and rollback, is i
 
 ```sh
 # Web tier (no auth needed on /api/health):
-curl https://dev.patchtogether.live/api/health         # Clerk-env presence + INVITE_SECRET fingerprint
+curl https://dev.patchtogether.live/api/health         # version, status, INVITE_SECRET fingerprint
 
 # Relay tier:
 curl https://patchtogether-server-dev.fly.dev/health   # {ok, boot_id, persist}
@@ -78,9 +78,10 @@ GitHub issue if the relay is unhealthy or memory-critical. See
 | Provider | Role | Dashboard |
 | --- | --- | --- |
 | **Cloudflare Pages** | hosts the static web app (4 projects) | <https://dash.cloudflare.com> |
-| **Fly.io** | hosts the 3 Hocuspocus relay apps | <https://fly.io/dashboard> |
-| **Neon** | serverless Postgres (per-tier branches) | <https://console.neon.tech> |
-| **Clerk** | authentication / identity | <https://dashboard.clerk.com> |
+| **Cloudflare Workers** | hosts the rendezvous Worker per tier (`packages/signal`) | <https://dash.cloudflare.com> |
+| ~~Fly.io~~ | retired 2026-12-18 (ADR-021); used to host the Hocuspocus relay | <https://fly.io/dashboard> |
+| ~~Neon~~ | retired 2026-12-18 (ADR-021); used to store saved racks | <https://console.neon.tech> |
+| ~~Clerk~~ | retired in v1.5.2; used to handle sign-in | <https://dashboard.clerk.com> |
 | **GitHub Actions** | CI/CD | <https://github.com> repo → Actions |
 
 Details and what we use each for: [secrets-and-accounts.md](secrets-and-accounts.md)
@@ -88,17 +89,19 @@ and the per-provider docs under [integrations/](integrations/).
 
 ### 5. Where secrets live
 
-There is **no secret value in this repo.** Secrets live in three places:
+There is **no secret value in this repo.** Secrets live in two places:
 
 - **GitHub Actions secrets** (deploy tokens) — repo → Settings → Secrets and variables → Actions.
 - **Cloudflare Pages** project Variables + Secrets (per project, production/preview scope).
-- **Fly.io** per-app secrets (`flyctl secrets set -a <app> …`).
+
+(Fly.io per-app secrets also exist, but the relay apps are retired.)
 
 The operator's local **source of truth** is `~/.config/patchtogether/cf.env`
 (gitignored, never committed). `scripts/sync-secrets.sh` reads it and pushes the
-lockstep secrets (`INVITE_SECRET`, `CLERK_SECRET_KEY`, `DATABASE_URL`) to both Fly
-and Cloudflare so they never drift. Full inventory:
-[secrets-and-accounts.md](secrets-and-accounts.md).
+secrets that used to be kept in step between the relay and the web app
+(`INVITE_SECRET`, `CLERK_SECRET_KEY`, `DATABASE_URL`) to both Fly and Cloudflare.
+With login and the relay retired it is no longer part of a deploy. Full
+inventory: [secrets-and-accounts.md](secrets-and-accounts.md).
 
 ---
 
@@ -111,14 +114,14 @@ and Cloudflare so they never drift. Full inventory:
 | [build.md](build.md) | Full build pipeline: SvelteKit/Vite, adapter-cloudflare, DSP dist, DOOM WASM |
 | [testing.md](testing.md) | Unit / E2E / VRT / ART / behavioral / collab layers, running, sharding, flake discipline |
 | [ci.md](ci.md) | Every GitHub Actions workflow, required checks, **how to read a failure** |
-| [deployment.md](deployment.md) | Tier map + triggers + exact by-hand deploy commands, rollback, single-machine invariant |
+| [deployment.md](deployment.md) | Tier map + triggers (what ships prod today) + exact by-hand deploy commands, rollback |
 | [observability.md](observability.md) | `/health` + `/metrics`, memory alarm, live-smoke-alert, BetterStack pointer |
 | [native-shell.md](native-shell.md) | Electron desktop shell + native helpers: install, build, run, harness, Electron pin bumps |
 | [secrets-and-accounts.md](secrets-and-accounts.md) | Table of every secret/env var (values redacted) + every external account |
 | [integrations/cloudflare.md](integrations/cloudflare.md) | Cloudflare Pages deep dive |
-| [integrations/clerk.md](integrations/clerk.md) | Clerk auth deep dive |
-| [integrations/fly.md](integrations/fly.md) | Fly relay (Hocuspocus) deep dive |
-| [integrations/neon-postgres.md](integrations/neon-postgres.md) | Neon Postgres deep dive |
+| [integrations/clerk.md](integrations/clerk.md) | Clerk sign-in (retired in v1.5.2; kept as history) |
+| [integrations/fly.md](integrations/fly.md) | Fly relay (Hocuspocus), retired 2026-12-18; kept as history |
+| [integrations/neon-postgres.md](integrations/neon-postgres.md) | Neon Postgres, retired 2026-12-18; kept as history |
 
 ---
 

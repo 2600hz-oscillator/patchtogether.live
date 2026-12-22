@@ -27,6 +27,7 @@ import {
   requestHandleReadPermission,
   type StoredFileHandle,
 } from '$lib/video/video-file-store';
+import { mayDropReplacedVideoFile } from '$lib/graph/video-looks-store';
 import {
   registerVideoExport,
   unregisterVideoExport,
@@ -35,6 +36,7 @@ import { nodeMedia } from './node-media-registry';
 import type { VideoSourceHandleHooks } from './node-video-source-registry';
 import {
   createNodeVarispeedRegistry,
+  inputIsPatched,
   varispeedSlotKey,
   VARISPEED_DEFAULT_LOOP,
   NO_VARISPEED,
@@ -119,14 +121,11 @@ function adaptEngine(engine: PatchEngine | null): VarispeedEngine | null {
       return def?.defaultValue ?? 0;
     },
     isConnected(node, portId) {
-      // Same predicate the card used: scan the live edge map for anything
-      // landing on this node's port. An UNPATCHED cv input is ignored by the
-      // window math; one patched and sitting at zero is not.
-      for (const e of Object.values(patch.edges)) {
-        const edge = e as { to?: { nodeId?: string; portId?: string } };
-        if (edge?.to?.nodeId === node.id && edge?.to?.portId === portId) return true;
-      }
-      return false;
+      // Scan the live edge map for a cable landing on this node's port. An
+      // UNPATCHED cv input is ignored by the window math; one patched and
+      // sitting at zero is not. The scan lives in `inputIsPatched`, typed
+      // against `Edge`: see its comment for the wrong-field bug it replaced.
+      return inputIsPatched(patch.edges, node.id, portId);
     },
   };
 }
@@ -190,8 +189,12 @@ const registry = createNodeVarispeedRegistry<HTMLElement>({
     writeFileMeta(nodeId, meta) {
       // Drop a stale remembered handle in THIS browser's IDB when the id
       // changes (a fresh pick); a reload reuses the same id, so no churn there.
+      //
+      // ⚠ NOT WHEN A SAVED VIDEO LOOK STILL NAMES IT. "Replaced" is not
+      // "unused" any more: scene 1's look can want this exact file back when
+      // its scene is launched, and the bytes live nowhere else.
       const prevId = (patch.nodes[nodeId]?.data as VarispeedData | undefined)?.fileMeta?.handleId;
-      if (prevId && prevId !== meta.handleId) void deleteVideoFileHandle(prevId);
+      if (mayDropReplacedVideoFile(prevId, meta.handleId)) void deleteVideoFileHandle(prevId);
       ydoc.transact(() => {
         const t = patch.nodes[nodeId];
         if (!t) return;

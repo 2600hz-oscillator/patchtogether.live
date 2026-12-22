@@ -59,15 +59,18 @@ function repoRoot(): string {
 
 // ── THE REAL PREDICATE ─────────────────────────────────────────────────────
 //
-// playwright-core's exports map does not export `./lib/server/utils/*`, so
-// this loads by ABSOLUTE FILE PATH — which also means a playwright bump that
-// moves the module fails LOUDLY here (require throws) rather than silently
-// testing nothing. vrt.config.ts's tolerance block names this same file as
-// the mechanics reference; if it moves, both must follow it together.
-const COMPARATORS_PATH = resolve(
-  repoRoot(),
-  'node_modules/playwright-core/lib/server/utils/comparators.js',
-);
+// playwright-core's exports map does not export its `lib/` internals, so this
+// loads by ABSOLUTE FILE PATH — which also means a playwright bump that moves
+// the module fails LOUDLY here (require throws) rather than silently testing
+// nothing. vrt.config.ts's tolerance block names this same file as the
+// mechanics reference; if it moves, both must follow it together.
+//
+// IT HAS MOVED ONCE. Through 1.59.1 the comparator was its own file,
+// `lib/server/utils/comparators.js`. By 1.66.1 playwright-core ships bundled:
+// that file is gone and `getComparator` is `utils.getComparator` on
+// `lib/coreBundle.js`. Same function, same `35215 * threshold²` bar (every leg
+// below passes unchanged against it) — only the address changed.
+const COMPARATORS_PATH = resolve(repoRoot(), 'node_modules/playwright-core/lib/coreBundle.js');
 // The PNG codec is playwright-core's own bundled one — encode with the exact
 // decoder family the comparator reads through, not a second codec.
 const UTILS_BUNDLE_PATH = resolve(repoRoot(), 'node_modules/playwright-core/lib/utilsBundle.js');
@@ -82,10 +85,10 @@ type Comparator = (
 ) => CompareResult;
 
 function loadComparator(): Comparator {
-  const { getComparator } = requireCjs(COMPARATORS_PATH) as {
-    getComparator: (mime: string) => Comparator;
+  const { utils } = requireCjs(COMPARATORS_PATH) as {
+    utils: { getComparator: (mime: string) => Comparator };
   };
-  return getComparator('image/png');
+  return utils.getComparator('image/png');
 }
 
 // ── THE GATE'S OWN SETTINGS, read from the artifact that declares them ─────
@@ -186,8 +189,8 @@ describe('VRT comparator band: the gate predicate at its configured settings', (
   it('instrument check: the real comparator loads and the gate settings parse', () => {
     expect(
       existsSync(COMPARATORS_PATH),
-      `playwright-core moved server/utils/comparators.js — this test AND the ` +
-        `mechanics note in e2e/vrt/vrt.config.ts's tolerance block must follow it`,
+      `playwright-core moved lib/coreBundle.js (home of utils.getComparator) — this test AND ` +
+        `the mechanics note in e2e/vrt/vrt.config.ts's tolerance block must follow it`,
     ).toBe(true);
     expect(typeof loadComparator(), 'getComparator("image/png") must yield a function').toBe(
       'function',
@@ -319,7 +322,7 @@ describe('VRT comparator band: the gate predicate at its configured settings', (
 
   it('the per-scene face budget rejects one over-band pixel too (the _shell-faces shape)', () => {
     // The face specs pass COMPACT_MAX_DIFF / DOCK_MAX_DIFF as per-assertion
-    // maxDiffPixels ON TOP of the config ratio; comparators.js takes
+    // maxDiffPixels ON TOP of the config ratio; the comparator takes
     // min(maxDiffPixels, w*h*ratio). Drive that exact shape once so the
     // face lane's zero is validated through the same predicate, not assumed.
     const r = loadComparator()(makePng(W, H, grayShift(3)), makePng(W, H), {

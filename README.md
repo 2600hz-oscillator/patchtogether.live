@@ -2,7 +2,7 @@
 
 Multiplayer browser-native modular synthesizer. Audio + video domains. Patches are CRDT-shared (Yjs); rendering is local (Web Audio + WebGL2).
 
-> Status: Stage B (multi-user). 125 audio modules · 69 video modules · cross-domain CV bridge.
+> Status: Stage B (multi-user). 126 audio modules · 69 video modules · cross-domain CV bridge.
 
 In-app docs: <https://patchtogether.live/docs>.
 
@@ -29,7 +29,7 @@ If you stay inside one `flox activate` shell, drop the `flox activate --` prefix
 ## Run locally as a standalone demo (no network)
 
 The public canvas at `/` is architected so it boots with no network
-dependency: SvelteKit serves it from your localhost dev server, all 124
+dependency: SvelteKit serves it from your localhost dev server, all 126
 audio + 69 video modules render in-process (Web Audio + WebGL2), and the
 runtime-fetched assets (wavetable WAVs, TR-808 samples, glitch image,
 SM64 bundle) ship inside the repo under `packages/web/static/`. Use it as
@@ -78,9 +78,11 @@ spin up, and patches make sound.
 
 Works offline (single-machine, single-user):
 
-- Spawning any of the 125 audio / 69 video modules from the palette
+- Spawning any of the 126 audio / 69 video modules from the palette
 - Patching cables, including the cross-domain CV bridge
-- Saving + loading patches via "Save Perf" / "Load Perf" (browser local storage)
+- Keeping your rack across reloads (the browser saves every change to
+  IndexedDB), and File → Save performance / Load performance (a `.ptperf.zip`
+  file)
 - Loading any of the bundled example patches
 - Switching to most skins (the default skin uses local fonts)
 - SM64 + DOOM modules — once their assets are present (see prep above);
@@ -88,13 +90,12 @@ Works offline (single-machine, single-user):
 
 Doesn't work offline (visible but harmlessly inert):
 
-- The "Sign in" link routes to `/dashboard`, which returns 503 with a
-  clear "Auth not configured" message. Same for `/sign-in`, `/sign-up`
-  and `/r/[id]` (multiplayer rooms). Clicking these does nothing
-  destructive — you stay on the public canvas.
-- Multiplayer (Yjs sync over WebRTC) — the public canvas at `/`
-  never attaches a network provider, so this is silently absent rather
-  than retry-spamming the console.
+- Shared racks (`/r/[id]`, Yjs sync over WebRTC) need the network to
+  find the other people in the rack. The public canvas at `/` never
+  attaches a network provider, so this is silently absent rather than
+  retry-spamming the console.
+- There is no sign-in. `/dashboard`, `/sign-in` and `/sign-up` were
+  removed in v1.5.2 and answer 404, online or not.
 - A handful of optional skins (LCARS, MATRIXCOWBOY, DINER, VINTAGE)
   pull their display font from `fonts.googleapis.com`. Offline they
   fall back to the system monospace; the rest of the skin still
@@ -128,7 +129,7 @@ Doesn't work offline (visible but harmlessly inert):
 
 ## Modules
 
-200 modules total (125 audio · 69 video · 6 meta), registered across three per-domain catalogs (`packages/web/src/lib/audio/module-registry.ts`, `.../video/module-registry.ts` and `.../meta/module-registry.ts`). Registration is glob-driven, so these counts are asserted against the live registries by `packages/web/src/lib/docs/docs-facts.test.ts` rather than maintained by hand. The full I/O + param tables are auto-generated from the registries and published at <https://patchtogether.live/docs/modules>; right-clicking any module on the canvas opens its per-module docs page in a new tab.
+201 modules total (126 audio · 69 video · 6 meta), registered across three per-domain catalogs (`packages/web/src/lib/audio/module-registry.ts`, `.../video/module-registry.ts` and `.../meta/module-registry.ts`). Registration is glob-driven, so these counts are asserted against the live registries by `packages/web/src/lib/docs/docs-facts.test.ts` rather than maintained by hand. The full I/O + param tables are auto-generated from the registries and published at <https://patchtogether.live/docs/modules>; right-clicking any module on the canvas opens its per-module docs page in a new tab.
 
 ### Audio (30)
 
@@ -191,7 +192,7 @@ Three tiers, fan-out from this repo:
 | autotest | `autotest.patchtogether.live`    | every push to `main`                     | `beta:robotsonly` |
 | dev      | `dev.patchtogether.live`         | every push to `main`                     | `beta:2600hz`     |
 
-PR previews land at `pr-N.patchtogether-live-autotest.pages.dev` (autotest project) so the test Clerk env is reachable. Each tier maps to its own Cloudflare Pages project, Fly Hocuspocus app, and Neon Postgres branch. See `.github/workflows/deploy.yml`, `db/README.md`, and `/docs/deploy`.
+PR previews land at `pr-N.patchtogether-live-autotest.pages.dev` (the autotest project). Each tier has its own Cloudflare Pages project and its own rendezvous Worker (`packages/signal`), deployed by the same job. Production ships when a merge to `main` changes the version in `package.json`, or by a manual dispatch of the same workflow; the old nightly prod deploy (`daily-prod-deploy.yml`) is turned off. See `.github/workflows/deploy.yml`, `runbooks/deployment.md` and `/docs/deploy`.
 
 ## Testing
 

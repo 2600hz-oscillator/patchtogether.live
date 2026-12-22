@@ -10,11 +10,6 @@ vi.mock('$env/dynamic/private', () => ({ env: {} }));
 // PUBLIC_SENTRY_DSN is deliberately ABSENT here — this is the no-op gating
 // case the whole Sentry wiring is built around (local/CI/prod-pre-DSN).
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
-// withClerkHandler reads from process.env synchronously and bombs out at
-// import time when its expected vars are missing. Stub the whole module.
-vi.mock('svelte-clerk/server', () => ({
-  withClerkHandler: () => async (_args: unknown) => new Response(''),
-}));
 // Spy on the server-side Sentry module so we can assert it is NEVER touched
 // when the DSN is unset. If the gate regressed, ensureSentryServer would be
 // imported + called and this mock would record it.
@@ -25,7 +20,15 @@ vi.mock('$lib/observability/sentry-server', () => ({
   captureServerError,
 }));
 
-import { accessLogShipTarget, handleError, isBetaGatePublic } from './hooks.server';
+import { env as privateEnv } from '$env/dynamic/private';
+import {
+  accessLogShipTarget,
+  betaGate,
+  betaGateApplies,
+  handleError,
+  isBetaGateOpenHost,
+  isBetaGatePublic,
+} from './hooks.server';
 
 describe('isBetaGatePublic', () => {
   it('exempts /api/health (uptime probe)', () => {
@@ -65,6 +68,117 @@ describe('isBetaGatePublic', () => {
     expect(isBetaGatePublic('/sign-in')).toBe(false);
     expect(isBetaGatePublic('/r/abc123')).toBe(false);
     expect(isBetaGatePublic('/api/rackspaces')).toBe(false);
+  });
+});
+
+describe('the live site is public; every other tier keeps its password', () => {
+  const PASS = 'a-password-that-is-set';
+  const applies = (href: string) => betaGateApplies(PASS, new URL(href));
+  /** Paths the gate guards on a gated tier: the app, and the routes beside it. */
+  const GATED_PATHS = ['/rack', '/r/abc123', '/media', '/present', '/dashboard', '/api/rackspaces'];
+
+  it('asks for no password on patchtogether.live or www.patchtogether.live, on any path', () => {
+    for (const host of ['patchtogether.live', 'www.patchtogether.live']) {
+      expect(isBetaGateOpenHost(host)).toBe(true);
+      for (const path of GATED_PATHS) {
+        expect(applies(`https://${host}${path}`), `${host}${path}`).toBe(false);
+      }
+    }
+    // A URL's hostname is already lower-case; the bare function is too.
+    expect(isBetaGateOpenHost('WWW.PatchTogether.Live')).toBe(true);
+  });
+
+  it('still asks on dev, autotest, PR previews and the pages.dev addresses', () => {
+    for (const host of [
+      'dev.patchtogether.live',
+      'autotest.patchtogether.live',
+      'pr-2452.patchtogether-live-autotest.pages.dev',
+      'patchtogether-live-dev.pages.dev',
+      // The prod PROJECT's own pages.dev names are not the live site.
+      'patchtogether-live.pages.dev',
+      '1a2b3c4d.patchtogether-live.pages.dev',
+    ]) {
+      expect(isBetaGateOpenHost(host), host).toBe(false);
+      for (const path of GATED_PATHS) {
+        expect(applies(`https://${host}${path}`), `${host}${path}`).toBe(true);
+      }
+    }
+  });
+
+  it('is an exact match: a name that only contains or ends with the live name stays gated', () => {
+    for (const host of [
+      'patchtogether.live.example.com',
+      'www.patchtogether.live.example.com',
+      'notpatchtogether.live',
+      'evil-patchtogether.live',
+      'x.www.patchtogether.live',
+      'localhost',
+    ]) {
+      expect(isBetaGateOpenHost(host), host).toBe(false);
+      expect(applies(`https://${host}/rack`), host).toBe(true);
+    }
+  });
+
+  it('leaves the public paths public on a gated tier, and asks for nothing where no password is set', () => {
+    expect(applies('https://dev.patchtogether.live/')).toBe(false);
+    expect(applies('https://dev.patchtogether.live/api/health')).toBe(false);
+    expect(applies('https://dev.patchtogether.live/docs/modules')).toBe(false);
+    // Called directly: `applies` defaults a missing password to a set one.
+    for (const unset of [undefined, '']) {
+      expect(betaGateApplies(unset, new URL('https://dev.patchtogether.live/rack'))).toBe(false);
+      expect(betaGateApplies(unset, new URL('http://localhost:5173/rack'))).toBe(false);
+    }
+  });
+});
+
+describe('the gate handle itself, with a password set on the tier', () => {
+  const PASS = 'a-password-that-is-set';
+  /** Run the real handle for one request. `resolved` says whether the request
+   *  got through to the app. */
+  async function request(href: string, authorization?: string): Promise<{ status: number; resolved: boolean; challenge: string | null }> {
+    const env = privateEnv as Record<string, string | undefined>;
+    const before = env.BETA_GATE_PASS;
+    env.BETA_GATE_PASS = PASS;
+    try {
+      let resolved = false;
+      const url = new URL(href);
+      const event = {
+        url,
+        request: new Request(href, authorization ? { headers: { authorization } } : undefined),
+      } as unknown as Parameters<typeof betaGate>[0]['event'];
+      const response = await betaGate({
+        event,
+        resolve: async () => {
+          resolved = true;
+          return new Response('the app', { status: 200 });
+        },
+      });
+      return { status: response.status, resolved, challenge: response.headers.get('www-authenticate') };
+    } finally {
+      if (before === undefined) delete env.BETA_GATE_PASS;
+      else env.BETA_GATE_PASS = before;
+    }
+  }
+
+  it('serves the live site with no credentials at all', async () => {
+    for (const host of ['patchtogether.live', 'www.patchtogether.live']) {
+      const r = await request(`https://${host}/rack`);
+      expect(r, host).toEqual({ status: 200, resolved: true, challenge: null });
+    }
+  });
+
+  it('answers dev with a 401 and a browser prompt, and lets the right password in', async () => {
+    const anon = await request('https://dev.patchtogether.live/rack');
+    expect(anon.status).toBe(401);
+    expect(anon.resolved).toBe(false);
+    expect(anon.challenge).toMatch(/^Basic realm=/);
+
+    const wrong = await request('https://dev.patchtogether.live/rack', 'Basic ' + btoa('beta:not-the-password'));
+    expect(wrong.status).toBe(401);
+    expect(wrong.resolved).toBe(false);
+
+    const right = await request('https://dev.patchtogether.live/rack', 'Basic ' + btoa(`beta:${PASS}`));
+    expect(right).toEqual({ status: 200, resolved: true, challenge: null });
   });
 });
 

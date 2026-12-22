@@ -23,9 +23,11 @@ export default defineConfig({
     environment: 'node',
     globals: false,
     // The scaffolder tests run against a throwaway fixture tree, never the
-    // real registry files (see scripts/new-module.test.ts). Single fork is
-    // kept so scripts tests don't race on shared temp/process state.
+    // real registry files (see scripts/new-module.test.ts). The files run one
+    // at a time so scripts tests don't race on shared temp/process state
+    // (`maxWorkers: 1` replaces `poolOptions.forks.singleFork`, which Vitest 4
+    // removed; each file gets its own fresh fork).
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
+    maxWorkers: 1,
   },
 });

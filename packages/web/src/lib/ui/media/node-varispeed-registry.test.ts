@@ -17,7 +17,7 @@
 // in `node-source-videovarispeed.spec.ts` against a real clip player.
 
 import { describe, it, expect } from 'vitest';
-import type { ModuleNode } from '$lib/graph/types';
+import type { Edge, ModuleNode } from '$lib/graph/types';
 import '$lib/audio/modules';
 import '$lib/video/modules';
 import { listModuleDefs } from '$lib/audio/module-registry';
@@ -27,6 +27,7 @@ import { ASSET_SLOTS, ASSET_SLOT_NOTES } from '$lib/video/asset-select';
 import { VIDEOVARISPEED_MAX_SLOT_BYTES } from '$lib/video/modules/videovarispeed';
 import {
   createNodeVarispeedRegistry,
+  inputIsPatched,
   varispeedSlotKey,
   NODE_VARISPEED_TYPES,
   NO_VARISPEED,
@@ -1134,5 +1135,39 @@ describe('⚠ A RESTORE THAT OUTLIVES THE DOC IT WAS STARTED FOR — the CI catc
     await settle();
     expect(h.metaWrites.at(-1)?.meta).toMatchObject({ name: 'v1.webm', handleId: 'h-v1' });
     expect(h.state.get('v1')!.fileMeta?.handleId).toBe('h-v1');
+  });
+});
+
+describe('REGRESSION: a cable into START CV / END CV was read as "not patched"', () => {
+  // The adapter scanned the edge map for `edge.to`, and an edge keeps its
+  // destination in `edge.target`, so every cable read as absent and the window
+  // ignored the cv. These edges are built as the graph stores them (`Edge`).
+  const cable = (id: string, from: [string, string], to: [string, string]): Edge => ({
+    id,
+    source: { nodeId: from[0], portId: from[1] },
+    target: { nodeId: to[0], portId: to[1] },
+    sourceType: 'cv',
+    targetType: 'cv',
+  });
+
+  it('sees a cable that lands on the port', () => {
+    const edges = { e1: cable('e1', ['lfo', 'out'], ['vv', 'startCv']) };
+    expect(inputIsPatched(edges, 'vv', 'startCv')).toBe(true);
+  });
+
+  it('does not count another port, another node, or a cable that LEAVES the node', () => {
+    const edges = {
+      e1: cable('e1', ['lfo', 'out'], ['vv', 'startCv']),
+      e2: cable('e2', ['vv', 'endCv'], ['elsewhere', 'in']),
+      e3: cable('e3', ['lfo', 'out'], ['other', 'endCv']),
+    };
+    expect(inputIsPatched(edges, 'vv', 'endCv')).toBe(false);
+    expect(inputIsPatched(edges, 'other', 'startCv')).toBe(false);
+    expect(inputIsPatched({}, 'vv', 'startCv')).toBe(false);
+  });
+
+  it('steps over a hole in the edge map', () => {
+    const edges = { gone: undefined, e1: cable('e1', ['lfo', 'out'], ['vv', 'endCv']) };
+    expect(inputIsPatched(edges, 'vv', 'endCv')).toBe(true);
   });
 });

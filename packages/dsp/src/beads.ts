@@ -1,6 +1,7 @@
 // The official Beads C++ DSP, compiled to WASM; see native/beads/README.md.
 import { BEADS_CONTROLS, BEADS_INPUTS, type BeadsExports } from "./lib/beads-contract";
 import { GATE_HI } from "../../web/src/lib/audio/gate-trigger";
+import { isDisposeMessage } from "./lib/worklet-dispose";
 
 export class BeadsProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -24,7 +25,7 @@ export class BeadsProcessor extends AudioWorkletProcessor {
     this.input = BEADS_INPUTS.map((_, i) => new Float32Array(memory, this.wasm.beads_input() + i * 128 * 4, 128));
     this.output = [0, 1].map(i => new Float32Array(memory, this.wasm.beads_output() + i * 128 * 4, 128));
     this.controls = new Float32Array(memory, this.wasm.beads_controls(), BEADS_CONTROLS.length);
-    this.port.onmessage = event => { if (event.data === "dispose") this.disposed = true; };
+    this.port.onmessage = event => { if (isDisposeMessage(event.data)) this.disposed = true; };
   }
 
   process(inputs: Float32Array[][], outputs: Float32Array[][], parameters: Record<string, Float32Array>): boolean {

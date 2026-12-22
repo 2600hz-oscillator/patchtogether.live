@@ -49,7 +49,12 @@
     type RearSection,
   } from './rear-card-model';
   import { connectDragState } from '$lib/ui/connect-drag-state.svelte';
-  import { stereoPairForPort, type StereoPairDefLike } from '$lib/graph/stereo-pairs';
+  import {
+    isExpandableStereoJackModule,
+    stereoPairForPort,
+    type StereoPairDefLike,
+  } from '$lib/graph/stereo-pairs';
+  import { expandedLeftIdsFor } from '$lib/ui/stereo-jack-expansion.svelte';
   import { canConnectToPort, type CableType } from '$lib/graph/types';
   import { portConnections } from '$lib/ui/port-patch-helpers';
   import { remoteEndpointsTitle } from '$lib/ui/patch-panel-labels';
@@ -70,7 +75,25 @@
   }
   let { nodeId, def }: Props = $props();
 
-  let plan = $derived(rearFieldPlan(def));
+  // ── EXPANDABLE STEREO JACKS (the same opt-in + the same view state as the
+  // front PatchPanel). On a module that opted in (MIXMSTRS), a stereo jack can
+  // be shown as its two legs; the per-viewer expansion set is shared with the
+  // PatchPanel, so the two surfaces always agree. See `RearExpandedJacks`.
+  let moduleType = $derived.by<string | undefined>(() => {
+    void nodesStructuralVersion();
+    void nodeVersion(nodeId);
+    return (patch.nodes[nodeId] as ModuleNode | undefined)?.type;
+  });
+  let expandable = $derived(isExpandableStereoJackModule(moduleType));
+
+  let plan = $derived(
+    expandable
+      ? rearFieldPlan(def, {
+          input: expandedLeftIdsFor(nodeId, 'input'),
+          output: expandedLeftIdsFor(nodeId, 'output'),
+        })
+      : rearFieldPlan(def),
+  );
 
   // ---- live patch status (same pump recipe as PatchPanel's back panel) ----
   let edgeVersion = $derived(edgesVersion() + nodesStructuralVersion() + nodeVersion(nodeId));
@@ -242,17 +265,37 @@
       // UNPATCHED stereo OUTPUT → the "patch only L / only R" picker, the same
       // Canvas-owned menu the front panel's output rows open. Parity matters:
       // the rear card is the ONLY patch surface a dock full-view card has.
+      if (hole.direction === 'output' && hasStereoImage(hole)) {
+        e.preventDefault();
+        e.stopPropagation();
+        host.dispatchEvent(
+          new CustomEvent('patchpanel:portmenu', {
+            bubbles: true,
+            detail: { nodeId, portId: hole.portId, direction: 'output', x: e.clientX, y: e.clientY },
+          }),
+        );
+        return;
+      }
+      // UNPATCHED stereo INPUT on a module that opted in → the "show L and R
+      // jacks" menu, the same Canvas-owned menu (and the same event) the front
+      // panel's rows open. Resolved from the DEF, not from the hole, so it
+      // works in both states: a collapsed hole and either expanded leg name
+      // the same pair, and the gesture that expands a jack collapses it again.
+      if (hole.direction === 'input' && expandable) {
+        const pair = stereoPairForPort(def as StereoPairDefLike, hole.portId, 'input');
+        if (pair) {
+          e.preventDefault();
+          e.stopPropagation();
+          host.dispatchEvent(
+            new CustomEvent('patchpanel:stereoexpand', {
+              bubbles: true,
+              detail: { nodeId, portId: pair.left, direction: 'input', x: e.clientX, y: e.clientY },
+            }),
+          );
+        }
+      }
       // Anything else is left completely alone (no preventDefault), so every
       // other rear-hole right-click behaves exactly as before.
-      if (hole.direction !== 'output' || !hasStereoImage(hole)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      host.dispatchEvent(
-        new CustomEvent('patchpanel:portmenu', {
-          bubbles: true,
-          detail: { nodeId, portId: hole.portId, direction: 'output', x: e.clientX, y: e.clientY },
-        }),
-      );
       return;
     }
     // A collapsed hole names whichever leg actually holds a cable (preferring

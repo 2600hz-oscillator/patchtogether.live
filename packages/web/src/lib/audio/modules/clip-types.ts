@@ -177,9 +177,15 @@ export function clipPlayerDataNeedsLoadSeam(data: unknown): boolean {
     automation?: unknown;
     sceneRepeats?: unknown;
     song?: unknown;
+    videoLooks?: unknown;
+    videoMedia?: unknown;
   };
   if (d.sv !== CLIP_SCHEMA_VERSION) return true;
   return (
+    !d.videoLooks ||
+    typeof d.videoLooks !== 'object' ||
+    !d.videoMedia ||
+    typeof d.videoMedia !== 'object' ||
     !d.audio ||
     typeof d.audio !== 'object' ||
     !d.auto ||
@@ -517,6 +523,30 @@ export interface ClipPlayerData {
    *  SAME scene resets its count — manual always wins). LIVE state, never
    *  duplicated. */
   sceneLaunch?: { slot: number; n: number };
+  // ── VIDEO LOOKS (the purple column) ──
+  /** One saved VIDEO LOOK per scene — a sparse map keyed by the scene SLOT
+   *  ('0'..'63'). A look is the saved state of every module in the purple
+   *  video area (`$lib/graph/video-looks.ts` owns the shape; it is typed
+   *  `unknown` here so this file does not import the graph layer). SYNCED
+   *  CONTENT, PER-KEY writes into a container made at the load seam — the same
+   *  merge discipline as `sceneRepeats`. Readers: `clip-video.ts`. */
+  videoLooks?: Record<string, unknown>;
+  /** The looks' MEDIA POOL: content key → a long string (a picture, a shader)
+   *  that one or more looks point at. A look never holds the string itself, so
+   *  the same picture in eight scenes is stored once. SYNCED CONTENT, per-key
+   *  writes, container made at the load seam. */
+  videoMedia?: Record<string, string>;
+  /** The scene slot whose look is ON (the last one applied), or null. LIVE. */
+  videoPlaying?: number | null;
+  /** A look waiting for the bar line: the scene slot, or null. LIVE. Written
+   *  by a click on a purple cell and by every whole-scene launch whose row
+   *  holds a look; consumed by the engine tick that applies it. */
+  videoQueued?: number | null;
+  /** The NOW modifier for the queued look (skip the bar line). LIVE. */
+  videoQueuedImmediate?: boolean;
+  /** Bumped (n+1) every time a look is applied — a resetNonce-style counter a
+   *  browser can watch to run its own after-recall step. LIVE. */
+  videoApplied?: { slot: number; n: number };
   // ── SONG MODE (arranger) ──
   /** The recorded arrangement (an event log of clip launches over song time).
    *  Absent = none recorded. See clip-arrange.ts. */
@@ -928,6 +958,12 @@ const CLIP_PLAYER_TRANSIENT_DATA_FIELD_KINDS = {
   autoAssign: 'live', // module→lane claims (globally exclusive — never copied)
   resetNonce: 'live', // reset intent counter
   sceneLaunch: 'live', // scene-launch intent marker (sceneRepeats itself is CONTENT — copied)
+  // VIDEO LOOKS: which look is on / waiting is session state (`videoLooks` and
+  // `videoMedia` themselves are CONTENT — copied).
+  videoPlaying: 'live',
+  videoQueued: 'live',
+  videoQueuedImmediate: 'live',
+  videoApplied: 'live',
 } as const satisfies Record<string, 'arm' | 'live'>;
 
 /** One live-performance field name. */

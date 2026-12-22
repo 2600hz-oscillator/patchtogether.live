@@ -80,16 +80,48 @@ async function installSim(page: Page): Promise<boolean> {
   });
 }
 
-/** Put a finger on the pad, gate high. Coordinates are the pad's own 0..1. */
-async function simTouch(page: Page, ch: number, x: number, y: number): Promise<void> {
-  await page.evaluate(
-    ({ ch, x, y }) => {
-      const w = globalThis as unknown as { __trailsSim?: TrailsSim };
+/** Put a finger on the pad, gate high, and return what the module decoded:
+ *  its axis count and the touched channel, read IN THE SAME PAGE CALL.
+ *  Coordinates are the pad's own 0..1.
+ *
+ *  ⚠ THE SAME CALL, NOT A SECOND ROUND TRIP. `touch` sends CC, and a CC takes
+ *  the axis back from the note `gateOn` held (trails-decode releases it), so
+ *  from then on the gate is the ACTIVITY gate: high for
+ *  TRAILS_ACTIVITY_GATE_TIMEOUT_MS (120 ms) after the last CC, then dropped by
+ *  the next scheduler tick. That is the module behaving correctly. A separate
+ *  `trailsState` call could land after those 120 ms on a busy runner and read
+ *  the gate low (CI run 50708019945, shard 9: false, then true on retry). The
+ *  MIDI path is synchronous, so the read here sees the touch and nothing after
+ *  it — the same in-page shape the streaming count below waits with. */
+async function simTouch(
+  page: Page,
+  nodeId: string,
+  ch: number,
+  x: number,
+  y: number,
+): Promise<{ axisMessages: number; channel: { x: number; y: number; gate: boolean } | undefined } | null> {
+  return page.evaluate(
+    ({ id, ch, x, y }) => {
+      const w = globalThis as unknown as {
+        __trailsSim?: TrailsSim;
+        __engine?: () => { read: (n: unknown, k: string) => unknown } | null;
+        __patch: { nodes: Record<string, unknown> };
+      };
       if (!w.__trailsSim) throw new Error('__trailsSim missing — install the simulated Trails first');
       w.__trailsSim.gateOn(ch);
       w.__trailsSim.touch(ch, x, y);
+      const node = w.__patch.nodes[id];
+      const st = node
+        ? (w.__engine?.()?.read(node, 'state') as {
+            axisMessages: number;
+            channels: Array<{ x: number; y: number; gate: boolean }>;
+          } | null)
+        : null;
+      if (!st) return null;
+      const c = st.channels[ch - 1];
+      return { axisMessages: st.axisMessages, channel: c ? { x: c.x, y: c.y, gate: c.gate } : undefined };
     },
-    { ch, x, y },
+    { id: nodeId, ch, x, y },
   );
 }
 
@@ -210,12 +242,10 @@ test('@trails a simulated touch reaches x1 and opens a real VCA → audible RMS'
 
   // (3) A finger lands near the right edge of the pad on channel 1. These are
   //     REAL 14-bit CC byte pairs on wire channel 0.
-  await simTouch(page, 1, 0.9, 0.5);
-
-  const streamed = await trailsState(page, 'tr');
+  const streamed = await simTouch(page, 'tr', 1, 0.9, 0.5);
   expect(streamed?.axisMessages, 'the assembler decoded the touch').toBeGreaterThan(0);
-  expect(streamed?.channels[0]?.x).toBeCloseTo(0.9, 2);
-  expect(streamed?.channels[0]?.gate).toBe(true);
+  expect(streamed?.channel?.x).toBeCloseTo(0.9, 2);
+  expect(streamed?.channel?.gate).toBe(true);
 
   // (4) THE AUDIBLE ASSERTION. x1 ≈ 0.9 is the VCA's gain now, so the oscillator
   //     reaches the scope.
@@ -283,6 +313,10 @@ test('@trails a simulated touch reaches x1 and opens a real VCA → audible RMS'
 // the real 14-bit CC byte pairs a playing gesture produces, and `loopRestart`
 // sends the real 0xFA the device sends "every time the playhead restarts from
 // the beginning of the track".
+
+/** Axis messages that show playback is really streaming: more than two
+ *  bursts' worth (each 30 ms burst glides 4 steps on two axes, 8 values). */
+const STREAMING_MIN_AXIS_MESSAGES = 20;
 
 /** How many loop repetitions the test announces. Small enough to stay fast,
  *  more than two so an off-by-one cannot pass. */
@@ -426,8 +460,28 @@ test('@trails a looping gesture strikes the gate ONCE PER REPETITION → audible
   //     120 ms activity timeout, so pinning it would be asserting on the test
   //     rig's timer rather than on the module. The DELTA below is measured
   //     inside a single page call, so no round trip can land in it.
+  //
+  //     ⚠ WAIT FOR THE STREAM, THEN READ IT. The audible window above exits as
+  //     soon as the rms floor is reached, so how much playback has happened by
+  //     now is a matter of time, not of the module: each 30 ms burst glides 4
+  //     steps on two axes (8 axis values), and on CI run 50665233274 (a fast
+  //     shard) this read 16 — two bursts' worth. Waiting in the page for the count is
+  //     waiting for the premise ("it really is streaming") as observable state.
+  await page.waitForFunction(
+    ({ id, min }) => {
+      const w = globalThis as unknown as {
+        __engine?: () => { read: (n: unknown, k: string) => unknown } | null;
+        __patch: { nodes: Record<string, unknown> };
+      };
+      const node = w.__patch.nodes[id];
+      const st = node ? (w.__engine?.()?.read(node, 'state') as { axisMessages?: number } | null) : null;
+      return (st?.axisMessages ?? 0) > min;
+    },
+    { id: 'tr', min: STREAMING_MIN_AXIS_MESSAGES },
+    { timeout: AUDIBLE_CAP_MS },
+  );
   const streaming = await trailsState(page, 'tr');
-  expect(streaming?.axisMessages, 'the gesture really is streaming').toBeGreaterThan(20);
+  expect(streaming?.axisMessages, 'the gesture really is streaming').toBeGreaterThan(STREAMING_MIN_AXIS_MESSAGES);
   expect(streaming?.loopRestarts, 'no repetition has been announced yet').toBe(0);
 
   // (5) Now the device announces each repetition, as it does on hardware.

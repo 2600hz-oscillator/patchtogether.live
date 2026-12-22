@@ -53,6 +53,9 @@ import {
   cameraBasis,
   spawnDrops,
   clampCfl,
+  advanceRings,
+  pinnedRings,
+  type RainRing,
 } from '$lib/video/mirrorpool-core';
 
 // Reduced render resolution (software-GL feasibility — the mandelbulb pattern).
@@ -66,6 +69,9 @@ const SIM_DAMP = 0.994;
 const MAX_RINGS = 8;
 const MAX_IMPACTS = 12;
 const RING_LIFETIME_S = 2.4; // analytic rings older than this are dropped
+// Under a pinned clock the analytic rings are replayed as if drawn at this rate
+// (`pinnedRings`). 60 is the engine's own seeded frame-rate estimate.
+const PINNED_REPLAY_FPS = 60;
 
 // ── Sim pass: velocity-form wave equation, one-shot rain impulses ────────────
 // State texel = (R = height, G = velocity). Rain impulses are added to the
@@ -464,9 +470,10 @@ export const mirrorpoolDef: VideoModuleDef = {
     //     write back every draw) fed by `spawnDrops(rain, seed, frameIndex)`,
     //     and `frameIndex` advances per frame regardless of the clock. So even
     //     with time pinned the height field keeps integrating and new rain
-    //     impacts keep landing — the analytic fallback keeps its own
-    //     `activeRings` history for the same reason. A screenshot can never
-    //     settle against that.
+    //     impacts keep landing. A screenshot can never settle against that.
+    //     (The analytic fallback used to have the same fault through its
+    //     `activeRings` history; under a pinned clock it now draws
+    //     `pinnedRings`, a pure function of that clock — see `draw`.)
     //
     // Written ONLY by the VRT harness — see `videoFaceWhy` on this module's
     // FACES roster entry, and the `noUserControl` entry below. At >= 0.5 `draw`
@@ -752,7 +759,7 @@ export const mirrorpoolDef: VideoModuleDef = {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 
     // Active analytic rings (fallback path): world centre + amp + spawnTime.
-    const activeRings: { cx: number; cz: number; amp: number; spawn: number }[] = [];
+    const activeRings: RainRing[] = [];
     let frameIndex = 0;
     const startWallMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
@@ -781,7 +788,8 @@ export const mirrorpoolDef: VideoModuleDef = {
         if ((params.freeze ?? 0) >= 0.5) return;
 
         const freezeT = (globalThis as unknown as { __videoEngineFreezeTime?: number }).__videoEngineFreezeTime;
-        const tSec = typeof freezeT === 'number' && Number.isFinite(freezeT)
+        const pinned = typeof freezeT === 'number' && Number.isFinite(freezeT);
+        const tSec = pinned
           ? freezeT
           : ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startWallMs) / 1000;
 
@@ -824,16 +832,24 @@ export const mirrorpoolDef: VideoModuleDef = {
           g.uniform1i(sU.uImpactCount, n);
           ctx.drawFullscreenQuad();
           simFrontIsA = !simFrontIsA;
-        } else {
+        } else if (!pinned) {
           // Fallback: maintain the analytic-ring history from the same drops.
-          for (const d of drops) {
-            activeRings.push({ cx: (d.x - 0.5) * WORLD_SCALE, cz: (d.y - 0.5) * WORLD_SCALE, amp: d.amp, spawn: tSec });
-          }
-          while (activeRings.length > MAX_RINGS) activeRings.shift();
-          for (let i = activeRings.length - 1; i >= 0; i--) {
-            if (tSec - activeRings[i].spawn > RING_LIFETIME_S) activeRings.splice(i, 1);
-          }
+          advanceRings(activeRings, drops, tSec, MAX_RINGS, RING_LIFETIME_S);
         }
+        // ⚠ UNDER A PINNED CLOCK THE RINGS ARE A PURE FUNCTION OF THAT CLOCK.
+        // Folding this draw's drops into `activeRings` at a time that never
+        // moves made the held picture a count of how many draws had happened
+        // (one more draw, one more dimple), so a VRT scene's frame depended on
+        // runner speed. `pinnedRings` gives the same answer on every draw at the
+        // same pinned time. The live history is left alone while pinned. The
+        // float sim still steps per draw; that path has no closed form.
+        const heldRings: readonly RainRing[] = useSim
+          ? []
+          : pinned
+            ? pinnedRings(params.rain, seed(), tSec, {
+              fps: PINNED_REPLAY_FPS, maxRings: MAX_RINGS, lifetimeS: RING_LIFETIME_S, cap: MAX_IMPACTS,
+            })
+            : activeRings;
 
         // ── Render pass ──
         // cameraBasis places the eye on the ORBIT sphere (az × el × dist) and
@@ -881,12 +897,12 @@ export const mirrorpoolDef: VideoModuleDef = {
         g.uniform1f(rU.uSurfaceMode, params.surface_mode);
         g.uniform3f(rU.uSkyColor, SKY_COLOR[0], SKY_COLOR[1], SKY_COLOR[2]);
         const rings = new Float32Array(MAX_RINGS * 4);
-        const rn = useSim ? 0 : Math.min(activeRings.length, MAX_RINGS);
+        const rn = Math.min(heldRings.length, MAX_RINGS);
         for (let i = 0; i < rn; i++) {
-          rings[i * 4] = activeRings[i].cx;
-          rings[i * 4 + 1] = activeRings[i].cz;
-          rings[i * 4 + 2] = activeRings[i].amp;
-          rings[i * 4 + 3] = activeRings[i].spawn;
+          rings[i * 4] = heldRings[i].cx;
+          rings[i * 4 + 1] = heldRings[i].cz;
+          rings[i * 4 + 2] = heldRings[i].amp;
+          rings[i * 4 + 3] = heldRings[i].spawn;
         }
         g.uniform4fv(rU.uRings, rings);
         g.uniform1i(rU.uRingCount, rn);

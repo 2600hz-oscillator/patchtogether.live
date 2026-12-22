@@ -1,13 +1,18 @@
 # Deployment
 
-Two deploy targets per tier:
+Two parts per tier, deployed together by the same job:
 
+- **Rendezvous Worker** (`packages/signal`) → Cloudflare Workers
+  (`.github/scripts/deploy-signal.sh <tier>`), deployed first
 - **Web** → Cloudflare Pages (`wrangler pages deploy`)
-- **Relay** → Fly.io (`flyctl deploy --config fly.<tier>.toml`)
 
-Deploys are normally automatic via `.github/workflows/deploy.yml` and
-`.github/workflows/daily-prod-deploy.yml`. This doc covers the triggers and the
-**exact by-hand commands** for a manual takeover.
+The Fly relay was retired 2026-12-18 (ADR-021); its section below is a record.
+
+Deploys are normally automatic via `.github/workflows/deploy.yml`.
+`.github/workflows/daily-prod-deploy.yml` is still in the repo but is
+**disabled in GitHub** (`gh workflow list --all` shows it as
+`disabled_manually`; its last run was on 2026-11-09), so it ships nothing. This
+doc covers the triggers and the **exact by-hand commands** for a manual takeover.
 
 ## Tier map
 
@@ -28,21 +33,33 @@ Every web deploy first deploys that tier's rendezvous Worker, in the same job.
 | --- | --- |
 | **PR opened / synced** | deploy the **autotest** Worker, then the PR preview (autotest project, branch `pr-<N>`) |
 | **push to `main`** | deploy **autotest + dev** (Worker, then web, each) |
-| **version bump on `main`** (package.json `.version` differs vs `HEAD~1`) | deploy **prod** |
-| **nightly production cron** | deploy the latest fully-green `main` SHA to **prod** |
+| **version bump on `main`** (package.json `.version` differs vs `HEAD~1`) | deploy **prod** (as well as autotest + dev) |
 | **`workflow_dispatch`** | deploy chosen tier(s) — escape hatch |
+| ~~nightly production cron~~ (`daily-prod-deploy.yml`) | **disabled in GitHub**: does nothing today |
 
 A PR that changes `packages/signal` therefore redeploys the **autotest** Worker
 that `autotest.patchtogether.live` and every other open preview are using.
 
 Notes:
 
-- **Routine merges deploy autotest+dev; nightly ships prod.** The daily workflow
-  selects the latest fully-green `main` SHA. A version bump still ships prod
-  immediately through `deploy.yml`.
-- **`workflow_dispatch` requires latest CI green** on the chosen branch
-  (`verify-ci` job). Automatic push/version-bump deploys rely on branch protection
-  having required CI to be green before merge.
+- **Prod is public; every other tier asks for a password.** Since v1.5.0 the
+  beta gate lets the live hostnames through in code (`BETA_GATE_OPEN_HOSTS` in
+  `packages/web/src/hooks.server.ts`), and both prod deploy paths end by
+  asserting the app answers HTTP 200 with no credentials
+  (`scripts/assert-site-open.sh`). Dev, autotest and PR previews are gated by
+  their project's `BETA_GATE_PASS` and assert HTTP 401
+  (`scripts/assert-beta-gate.sh`). The prod project's own `*.pages.dev`
+  addresses are not the live site and stay gated while its secret is set.
+- **Routine merges deploy autotest+dev. Only a version bump ships prod on its
+  own.** To release, merge a PR that changes `version` in the root
+  `package.json`.
+- **The version-bump prod deploy does not wait for CI on `main`.** It starts as
+  soon as the commit lands, alongside that commit's own CI run. What keeps a red
+  build out is the repository rule that a PR's required checks must pass before
+  it can merge.
+- **`workflow_dispatch` requires that exact commit's CI to be green** (the
+  `verify-ci` job, `scripts/verify-deploy-sha.mjs`). It looks up the CI run for
+  the commit being deployed, not the newest run on the branch.
 - **The Worker is deployed before the pages that use it**, and the job stops if
   that deploy fails (most likely cause: `CLOUDFLARE_API_TOKEN` without Workers
   Scripts: Edit). `scripts/deploy-signal-order.test.ts` holds this in place.
@@ -136,19 +153,15 @@ The `deploy.yml` `smoke-live` job runs the `@smoke`-tagged e2e against autotest
 right after deploy, including a real two-tab share over WebRTC through the
 deployed Worker. See [observability.md](observability.md).
 
-## Secrets must be in lockstep before deploy
+## Secrets lockstep (retired)
 
-`INVITE_SECRET`, `CLERK_SECRET_KEY`, and `DATABASE_URL` must match between the web
-tier (CF Pages) and the relay tier (Fly), or anon invites silently fail and auth
-breaks. Push the canonical values from the operator's local source-of-truth:
-
-```sh
-flox activate -- task sync-secrets -- dev                      # dry-run (default)
-flox activate -- task sync-secrets -- dev --apply             # apply to dev + autotest
-flox activate -- task sync-secrets -- prod --apply --yes-prod # prod (extra confirmation)
-```
-
-See [secrets-and-accounts.md](secrets-and-accounts.md).
+This step used to come before every deploy: `INVITE_SECRET`, `CLERK_SECRET_KEY`
+and `DATABASE_URL` had to match between the web tier and the Fly relay, or guest
+invites and sign-in broke. Login and the relay are gone (v1.5.2, ADR-021), so
+there is no second tier to keep in step and a deploy no longer needs it.
+`task sync-secrets` (`scripts/sync-secrets.sh`) still exists and still targets
+the retired Fly apps and the Clerk key; it is not part of a deploy. See
+[secrets-and-accounts.md](secrets-and-accounts.md).
 
 ## Rollback
 
@@ -159,15 +172,13 @@ known-good version.
   per project; you can "Rollback to this deployment" from the dashboard, or
   re-run the by-hand deploy from a known-good commit/branch. *Verify the exact
   rollback affordance in the Cloudflare Pages dashboard.*
-- **Relay (Fly):** redeploy the previous good image. `flyctl releases -a <app>`
-  lists releases; `flyctl deploy` from the previous good commit rebuilds it. *Verify
-  the release-rollback affordance in the Fly dashboard / `flyctl` for your version.*
-- **Prod gating:** nightly selects a fully-green `main` SHA and version bumps
-  can ship immediately. A bad prod deploy is rolled back by deploying a known
-  good build (and after every relay redeploy, re-verify the single-machine
-  invariant).
+- **Rendezvous Worker:** redeploy it from the known-good commit with
+  `.github/scripts/deploy-signal.sh <tier>`.
+- **Prod gating:** only a version bump (or a manual dispatch) ships prod. A bad
+  prod deploy is rolled back by deploying a known good build.
 
 ## Long-lived video branch
 
 `feat/video-domain` has its own workflow (`deploy-video-branch.yml`) that deploys
-to the **dev tier only** on push, giving a stable URL without touching prod.
+to the **dev tier only** on push, giving a stable URL without touching prod. It
+is disabled in GitHub too.

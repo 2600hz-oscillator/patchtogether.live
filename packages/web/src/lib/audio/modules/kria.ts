@@ -30,7 +30,7 @@ import type { AudioModuleDef } from '$lib/audio/module-registry';
 import { patch as livePatch } from '$lib/graph/store';
 import { getSchedulerClock } from '$lib/audio/scheduler-clock';
 import { createEdgeCounter } from '$lib/audio/edge-detect';
-import { isInputPortConnected } from './transport-helpers';
+import { firstLiveNodeOfType, liveInputConnected } from '$lib/graph/live-graph-index';
 import {
   activePattern,
   patternAt,
@@ -340,19 +340,16 @@ export const kriaDef: AudioModuleDef = {
       d.cued = null;
     }
     function isClockConnected(): boolean {
-      return isInputPortConnected(Object.values(livePatch.edges), nodeId, 'clock');
+      return liveInputConnected(nodeId, 'clock');
     }
 
     /** Find the TIMELORDE node's bpm + running, if one exists. */
     function readTimelorde(): { bpm: number; running: boolean } | null {
-      for (const n of Object.values(livePatch.nodes)) {
-        if (n?.type === 'timelorde') {
-          const bpm = typeof n.params?.bpm === 'number' && n.params.bpm > 0 ? n.params.bpm : 120;
-          const running = (typeof n.params?.running === 'number' ? n.params.running : 1) >= 0.5;
-          return { bpm, running };
-        }
-      }
-      return null;
+      const n = firstLiveNodeOfType('timelorde');
+      if (!n) return null;
+      const bpm = typeof n.params?.bpm === 'number' && n.params.bpm > 0 ? n.params.bpm : 120;
+      const running = (typeof n.params?.running === 'number' ? n.params.running : 1) >= 0.5;
+      return { bpm, running };
     }
 
     function resolveTransport(): { bpm: number; running: boolean } {

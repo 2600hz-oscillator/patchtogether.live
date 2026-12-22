@@ -35,6 +35,7 @@ export const FACES = [
   // batch 1
   { type: 'tidyVco', pages: 5 },
   { type: 'kickdrum', pages: 5 },
+  { type: 'cymbal', pages: 5 },
   { type: 'adsr', pages: 1 },
   // PHASES rests on its untriggered horizontal SVG envelope. The shared
   // audio freeze pins the real playhead; edited states live in vrt-phases.
@@ -66,7 +67,7 @@ export const FACES = [
   // FACE BATCH 3 (2026-08-03) — the PF-20 wave. `pages` is the POST-hero-split
   // band count the dock renders, which is the declared `face.pages` length
   // unless a promotion empties a band (heroFacePlan drops an emptied band).
-  { type: 'clap', pages: 4 },
+  { type: 'clap', pages: 5 },
   { type: 'drummergirl', pages: 2 },
   // ⚠ THE ONLY FREE-RUNNING VOICE IN THIS ROSTER, and therefore the only entry
   // that EXERCISES the audio freeze above rather than being indifferent to it.
@@ -1384,6 +1385,16 @@ export const FACES = [
     // MARGINAL miss, which is why it rode under the tolerance until it did not,
     // and why no merge in that window is responsible for it.
     //
+    // ⚠ AND THE THREE GLOBALS WERE NOT ENOUGH EITHER (2026-12-20). Two boots that
+    // agree cannot see a 1-in-N miss. With the clock pinned the analytic rings
+    // never aged, and every draw still added that frame's drops, so the held
+    // frame still counted the draws before `freeze` landed: one more draw, one
+    // more dimple. It failed `vrt-strict` on main at 63 px (run 50719468873),
+    // and at 92 px after v1.5.1. The module now takes its rings from
+    // `pinnedRings` whenever the clock is pinned, a pure function of that clock,
+    // and `mirrorpool.test.ts` drives the real draw 3 times and 40 times and
+    // asserts the same uploads (it fails on the old code).
+    //
     // ⚠ THREE GLOBALS, NOT ONE, and each is load-bearing: the seed alone fixes
     // WHICH drops spawn but not HOW MANY frames of them landed, and the clock
     // alone pins `tSec` while the ping-pong field keeps integrating — the
@@ -1398,8 +1409,10 @@ export const FACES = [
         why:
           'pins `tSec`, the wall-clock term every analytic ring ages against. Without it the '
           + 'ring shapes advance with elapsed milliseconds, which is a different number on every '
-          + 'boot. Necessary but NOT sufficient — the module reads this flag and its own comment '
-          + 'records that pinning time alone leaves the height field integrating.',
+          + 'boot. While it is set the analytic rings are also a pure function of it (`pinnedRings`), '
+          + 'so the number of draws before the freeze no longer matters. Necessary but NOT '
+          + 'sufficient — the module reads this flag and its own comment records that pinning time '
+          + 'alone leaves the float height field integrating.',
       },
       {
         global: '__mirrorpoolVrtSeed',
@@ -5979,11 +5992,12 @@ export const FACES = [
   // clipplayer specs, and by `clipplayer-face-model.test.ts`.
   {
     type: 'clipplayer',
-    // FOUR bands: session (the launch grid + the scene repeats its rows are),
+    // FIVE bands since the five-tab face (2026-12-19): play (the launch grid),
+    // edit, rec (the Audio Recorder), arrange, setup. It was four — session,
     // channels, editor, playback. Unpadded — nothing is invented to reach
     // `DOCK_TAB_MIN_BANDS`.
-    pages: 4,
-    // ⚠ RAILED BY DECLARATION, THREE BANDS UNDER THE THRESHOLD, AND THE REASON
+    pages: 5,
+    // ⚠ RAILED BY DECLARATION, TWO BANDS UNDER THE THRESHOLD, AND THE REASON
     // IS NOT DENSITY. Owner P0, 2026-09-04: "we do NOT want the clip viewer
     // always visible. we want to see it when we double click on a grid cell, at
     // which point, we do not see the grid." The launcher and the piano roll are
@@ -8168,7 +8182,7 @@ async function spawnVideoZoneMember(page: Page, type: string): Promise<string> {
       __spawnFromPalette: (t: string) => void;
     };
     // Inside the purple VIDEO ZONE: the band starts at the channel-lane
-    // baseline (COLUMN_BASELINE_Y = 4320) and is VIDEO_AREA_HEIGHT (3u = 540)
+    // baseline (COLUMN_BASELINE_Y = 4320) and is VIDEO_AREA_HEIGHT (6u = 1080)
     // tall, spanning columns 1..8 from COLUMN_ORIGIN_X. A point comfortably
     // inside it, since the drop hit-test is 2-D.
     w.__setSpawnFlowPos({ x: 200, y: 4560 });

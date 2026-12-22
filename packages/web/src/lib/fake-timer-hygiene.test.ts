@@ -2,6 +2,14 @@
 //
 // A test file that fakes the global clock must put it back.
 //
+// ⚠ POOL NOTE (vitest 5). The incident below happened when the suite shared ONE
+// process (`poolOptions.forks.singleFork`). Vitest 4 removed that option; the
+// config now runs one file at a time with a FRESH fork per file (`maxWorkers: 1`,
+// default isolation), so a patched global no longer reaches a later FILE. The
+// gate stays: an unrestored fake clock still reaches every later test in the
+// SAME file, and it is what keeps the suite safe if the pool is ever shared
+// again (the `isolate: false` mapping was measured and leaks module state).
+//
 // THE INCIDENT (#1728's PR, 2026-08-16). `node-launchpad-monitor-registry.test.ts`
 // called `vi.useFakeTimers()` in two `beforeEach` blocks and never restored.
 // `packages/web/vitest.config.ts` runs the WHOLE unit suite in ONE process
@@ -92,11 +100,12 @@ describe('a test that fakes the global clock puts it back (single-process pool)'
       .filter((rel) => fakesTheClockWithoutRestoring(readFileSync(join(SRC_ROOT, rel), 'utf8')));
     expect(
       offenders,
-      'this suite runs in ONE process (singleFork), so an unrestored vi.useFakeTimers() ' +
-        'patches the global clock for every LATER test file. The symptom is unrelated files ' +
-        'timing out on `await new Promise(r => setTimeout(r, n))`, and it reproduces only in ' +
-        "the sequencer order a FRESH checkout picks — so it reads as \"passes locally, fails " +
-        'on CI". Restore in an afterEach, or in a try/finally.',
+      'an unrestored vi.useFakeTimers() patches the global clock for every LATER test that ' +
+        'shares the process — the rest of the file today, and every later FILE whenever the ' +
+        'pool shares one process (it did until vitest 5). The symptom is unrelated tests ' +
+        'timing out on `await new Promise(r => setTimeout(r, n))`; across files it reproduced ' +
+        "only in the sequencer order a FRESH checkout picks — so it read as \"passes locally, " +
+        'fails on CI". Restore in an afterEach, or in a try/finally.',
     ).toEqual([]);
   });
 

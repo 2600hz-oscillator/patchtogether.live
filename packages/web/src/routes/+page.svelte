@@ -8,8 +8,9 @@
   // in the scoped style block: the two orb bands, the NEW RACK hero, and the
   // tile grid. Palette values come from house.css's .docs-root custom props.
   //
-  // Fully STATIC (prerender=true in +page.ts): reads NO auth state, so the
-  // header is a plain "sign in" link and there is nothing to glitch. Magenta
+  // Fully STATIC (prerender=true in +page.ts): reads NO auth state, and the
+  // header has no sign-in link (racks are shared by link; nobody signs in —
+  // owner direction 2026-12-19), so there is nothing to glitch. Magenta
   // appears ONLY inside the #8 logo PNG — every CSS color here is
   // black/blue/white.
   import '$lib/styles/house.css';
@@ -108,12 +109,6 @@
       freshScratch: true,
     },
     {
-      id: 'rackspaces',
-      label: 'my rackspaces',
-      href: '/dashboard',
-      blurb: 'your saved racks and shared multiplayer sessions.',
-    },
-    {
       id: 'modules',
       label: 'modules',
       href: '/docs/modules',
@@ -149,7 +144,7 @@
     content="patchtogether.live is a collaborative modular synthesizer that runs in your browser. Patch modules, make sound, share a rack."
   />
   <!-- Above-the-fold assets: preload the header band + the logo. -->
-  <link rel="preload" as="image" href="/landing/sun.png" />
+  <link rel="preload" as="image" type="image/webp" href="/landing/sun.webp" />
   <link rel="preload" as="image" href="/landing/logo-256.png" />
 </svelte:head>
 
@@ -172,7 +167,6 @@
       <nav>
         <a href="/docs">docs</a>
         <a href="/docs/modules">modules</a>
-        <a class="signin" href="/sign-in" data-testid="header-signin">sign in</a>
         <!-- __APP_VERSION__ = the compile-time define from the ROOT package.json
              (vite.config.ts), NOT BUILD_INFO.version — that one is the deploy
              stamp (VITE_APP_VERSION env), which is unset outside the deploy
@@ -292,10 +286,10 @@
     mask-image: repeating-linear-gradient(to right, #000 0 6px, transparent 6px 11px);
   }
   .band-header {
-    background-image: url('/landing/sun.png');
+    background-image: url('/landing/sun.webp');
   }
   .band-footer {
-    background-image: url('/landing/invert.png');
+    background-image: url('/landing/invert.webp');
     height: clamp(72px, 10vw, 120px);
     margin: 14px 0 6px;
   }

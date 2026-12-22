@@ -284,15 +284,20 @@
       <span class="dm-arrow" aria-hidden="true">▶</span>
       <span class="dm-mod dm-mod-into">{plan.into.label}</span>
     </div>
-    <span
+    <!-- The flip, as a button as well as a key: clicking it does exactly what
+         Tab does. It names the RESULT of the flip in the same "from ▶ into"
+         form as the line beside it, because "invert — put lines upstream"
+         was jargon a newcomer could not act on (owner ruling, 2026-12-20). -->
+    <button
+      type="button"
       class="dm-tab"
       class:is-pressed={tabPressed}
       data-testid="drop-tab-hint"
       data-direction={dir}
+      onclick={flip}
     >
-      <kbd>tab</kbd> invert — put <b>{plan.into.label}</b>
-      {dir === 'downstream' ? 'upstream' : 'downstream'}
-    </span>
+      <kbd>tab</kbd> flip to <b>{plan.into.label} ▶ {plan.from.label}</b>
+    </button>
   </header>
 
   <div class="dm-body">
@@ -515,7 +520,7 @@
   </div>
 
   <footer class="dm-foot">
-    <span class="dm-hint"><kbd>tab</kbd> invert</span>
+    <span class="dm-hint"><kbd>tab</kbd> flip</span>
     <span class="dm-hint"><kbd>enter</kbd> commit</span>
     <span class="dm-hint"><kbd>esc</kbd> cancel</span>
     {#if live}
@@ -609,8 +614,19 @@
   }
   .dm-tab {
     margin-left: auto;
+    padding: 2px 6px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: none;
     color: var(--dm-dim);
+    font: inherit;
     font-size: 11px;
+    cursor: pointer;
+  }
+  .dm-tab:hover,
+  .dm-tab:focus-visible {
+    border-color: var(--dm-line);
+    color: var(--dm-text);
   }
   .dm-tab b {
     color: var(--dm-text);

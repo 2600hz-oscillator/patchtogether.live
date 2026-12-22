@@ -370,6 +370,32 @@ export function invertDirection(d: DropDirection): DropDirection {
 }
 
 /**
+ * Which way the patch bay OPENS. `preferred` (the dropped module downstream)
+ * unless nothing fits that way and something fits the other way.
+ *
+ * Owner ruling, 2026-12-20, after a newcomer got stuck on tutorial step 11:
+ * dropping LINES on OUTPUT opened as `output1 ▶ lines`, where every row is
+ * refused, and they never found Tab. A direction with nothing in it is never
+ * the one anybody meant, so the bay starts the way that can patch. When BOTH
+ * ways fit, or neither does, nothing changes: the default rule ("drop backdraft
+ * onto camera ⇒ camera feeds backdraft") stays the rule, and Tab still flips.
+ *
+ * Judged with the same predicate `dropHasAnyOffer` uses, so "the bay opens"
+ * and "which way it opens" cannot disagree about what fits.
+ */
+export function startDirection(
+  dropped: DropSideInput,
+  onto: DropSideInput,
+  preferred: DropDirection = 'downstream',
+  opts: { adoption?: AdoptionGraph } = {},
+): DropDirection {
+  const fits = (d: DropDirection) => buildDropPlan(dropped, onto, d, opts).census.offeredInputs > 0;
+  if (fits(preferred)) return preferred;
+  const other = invertDirection(preferred);
+  return fits(other) ? other : preferred;
+}
+
+/**
  * One staged or committed edge. It names the SUPPLYING node+port and the
  * RECEIVING node+port, never "the dropped one" and "the one underneath" — so
  * the same edge is the same edge on both sides of a Tab flip, which is what

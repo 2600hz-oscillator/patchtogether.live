@@ -116,19 +116,19 @@ for (const aspect of ['4:3', '16:9']) test(`RECORDERBOX starts from a fresh nati
     await expect(dock.getByTestId('recorderbox-face-recover')).toHaveCount(0);
     await record.click();
     await expect.poll(() => page.evaluate(async () => {
-      const dir = (window as unknown as { __recordingDestination: FileSystemDirectoryHandle & { values(): AsyncIterable<FileSystemFileHandle> } }).__recordingDestination;
+      const dir = (window as unknown as { __recordingDestination: { values(): AsyncIterable<FileSystemFileHandle> } }).__recordingDestination;
       for await (const handle of dir.values()) if ((await handle.getFile()).size > 1000) return true;
       return false;
     }), { timeout: 30_000, message: 'the finalized recording reached its destination' }).toBe(true);
     await expect(dock.getByTestId('recorderbox-face-recover')).toHaveCount(0);
     const savedBytes = await page.evaluate(async () => {
-      const dir = (window as unknown as { __recordingDestination: FileSystemDirectoryHandle & { values(): AsyncIterable<FileSystemFileHandle> } }).__recordingDestination;
+      const dir = (window as unknown as { __recordingDestination: { values(): AsyncIterable<FileSystemFileHandle> } }).__recordingDestination;
       for await (const handle of dir.values()) return Array.from(new Uint8Array(await (await handle.getFile()).arrayBuffer()));
       throw new Error('No saved take');
     });
     await testInfo.attach('recorded-take', { body: Buffer.from(savedBytes), contentType: 'video/mp4' });
     const decoded = await page.evaluate(async () => {
-      const dir = (window as unknown as { __recordingDestination: FileSystemDirectoryHandle & {
+      const dir = (window as unknown as { __recordingDestination: {
         values(): AsyncIterable<FileSystemFileHandle>;
       } }).__recordingDestination;
       let file: File | undefined;

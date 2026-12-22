@@ -39,16 +39,21 @@ vi.mock('@clerk/backend', () => ({ verifyToken: vi.fn() }));
 // Real modules — NOT re-implementations. Importing the actual exports is what
 // makes this catch drift: if either file changes, the imported behavior changes.
 const { getInviteCode } = await import('./invites');
-// Relative path into the SERVER package's real verifier. The path is built at
-// runtime (not a static string literal) so svelte-check doesn't try to
-// type-resolve a cross-package `.ts` import — vitest's resolver handles it
-// fine at run time. We still import the REAL module, so drift is caught.
-const RELAY_AUTH_REL = ['..', '..', '..', '..', 'server', 'src', 'auth.ts'].join('/');
-const { verifyToken: relayVerifyToken } = await import(/* @vite-ignore */ RELAY_AUTH_REL);
-
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WEB_INVITES_SRC = resolve(__dirname, './invites.ts');
 const RELAY_AUTH_SRC = resolve(__dirname, '../../../../server/src/auth.ts');
+// The SERVER package's real verifier. The specifier is computed at runtime
+// (not a static string literal) so svelte-check doesn't try to type-resolve a
+// cross-package `.ts` import. We still import the REAL module, so drift is
+// caught.
+//
+// ABSOLUTE on purpose. Under vitest 5.1.2 the runtime-built RELATIVE specifier
+// (`../../../../server/src/auth.ts`) stopped reaching the file: the run failed
+// with "Cannot find module '/server/src/auth.ts'", i.e. it was resolved as if
+// this file sat at `/src/lib/server/` under the Vite root, where four `..`
+// segments run out of parents. Vitest 3.2.4 reached the file with the same
+// specifier. The absolute filesystem path names the same file under either.
+const { verifyToken: relayVerifyToken } = await import(/* @vite-ignore */ RELAY_AUTH_SRC);
 
 describe('invite mint/verify lockstep (web ↔ relay)', () => {
   it('a code MINTED by the web verifies as ACCEPTED by the relay', async () => {

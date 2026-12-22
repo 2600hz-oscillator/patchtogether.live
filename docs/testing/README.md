@@ -58,9 +58,10 @@ Notable specifics:
   the only lane that COMPARES a baseline. The baselines themselves are untouched
   and still authored by `vrt-update.yml` / `task vrt:commit`.
 - **`collab`** (@collab multi-context) is un-gated pending a flake-purge, and is
-  now the ONLY informational lane. It was explicitly kept: the nightly
-  multiplayer backstop runs at 09:00 UTC and the prod deploy at 04:00 UTC, so
-  without it a multiplayer regression ships before any multiplayer lane runs.
+  now the ONLY informational lane. It was explicitly kept because the nightly
+  multiplayer backstop ran at 09:00 UTC, five hours after the nightly prod deploy
+  at 04:00 UTC. Both nightly workflows are now disabled in GitHub and prod ships
+  on a version bump, so this is the one `@collab` lane that still runs.
 
 Bucket 3 of the ledger is the generated list, and it now has one entry.
 

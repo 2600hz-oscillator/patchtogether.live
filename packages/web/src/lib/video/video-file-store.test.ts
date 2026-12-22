@@ -10,7 +10,7 @@
 // general-purpose fake — keeping it inline avoids a fake-indexeddb dep that
 // isn't installed in this package.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   canPersistVideoHandles,
   newVideoFileId,
@@ -131,12 +131,17 @@ function fakeHandle(
   };
 }
 
-const g = globalThis as Record<string, unknown>;
+// Every global below goes through vi.stubGlobal, and afterEach puts the real
+// value back. Deleting or overwriting it by hand leaks into whatever runs next
+// in the same process.
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('video-file-store: missing-API fallbacks', () => {
   beforeEach(() => {
-    delete g.indexedDB;
-    delete g.showOpenFilePicker;
+    vi.stubGlobal('indexedDB', undefined);
+    vi.stubGlobal('showOpenFilePicker', undefined);
   });
 
   it('canPersistVideoHandles is false without indexedDB + showOpenFilePicker', () => {
@@ -170,12 +175,8 @@ describe('video-file-store: missing-API fallbacks', () => {
 
 describe('video-file-store: with a fake IndexedDB', () => {
   beforeEach(() => {
-    g.indexedDB = makeFakeIndexedDB() as unknown as IDBFactory;
-    g.showOpenFilePicker = () => Promise.resolve([]);
-  });
-  afterEach(() => {
-    delete g.indexedDB;
-    delete g.showOpenFilePicker;
+    vi.stubGlobal('indexedDB', makeFakeIndexedDB());
+    vi.stubGlobal('showOpenFilePicker', () => Promise.resolve([]));
   });
 
   it('canPersistVideoHandles is true when both APIs exist', () => {

@@ -10,6 +10,8 @@
 //   server → {t:'signal', from, data}
 //   client → {t:'stateless', payload}                  clock-ping only
 //   server → {t:'stateless', payload}
+//   client → {"t":"ping"}  (exactly these bytes)       keepalive, every 25 s
+//   server → {"t":"pong"}                              from the runtime, see KEEPALIVE
 //
 // What this service can and cannot do, by construction:
 //   - It decides seats. A peer's role is whatever the roster says.
@@ -41,6 +43,16 @@ import {
   ACCEPT_BURST, ACCEPT_PER_S,
   CLOSE_BAD_FRAME, CLOSE_HELLO_TIMEOUT, CLOSE_RATE, HELLO_DEADLINE_MS, MAX_FRAME, MAX_SOCKETS,
 } from './limits';
+
+/**
+ * The keepalive and its answer. The first keepalive a room object sees arms
+ * the runtime to answer every later one itself, without waking the object or
+ * reaching webSocketMessage, so a quiet room can sleep. That first one gets
+ * no answer; clients ignore the answer anyway, since the keepalive only has
+ * to keep the socket from looking idle. This object's own code never sends a
+ * pong, which is how a test can tell the runtime answered.
+ */
+const KEEPALIVE = { ping: '{"t":"ping"}', pong: '{"t":"pong"}' } as const;
 
 export interface Env {
   ROOM: DurableObjectNamespace;
@@ -93,7 +105,9 @@ function isMember(a: Stored): a is Attachment {
 }
 
 export class Room implements DurableObject {
-  /** Changes whenever this object is re-created; the clock estimator resets on it. */
+  /** Changes whenever this object is re-created, which includes every wake
+   *  from hibernation. Clients before 2026-12-20 reset their clock estimate
+   *  on a change; newer ones do not (shared-clock.svelte.ts). */
   private readonly session = crypto.randomUUID();
 
   /** Message allowances. In memory only: a socket busy enough to need one
@@ -208,6 +222,10 @@ export class Room implements DurableObject {
     }
     if (!me) return;
 
+    if (msg.t === 'ping') {
+      this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(KEEPALIVE.ping, KEEPALIVE.pong));
+      return;
+    }
     if (msg.t === 'signal' && typeof msg.to === 'string' && typeof msg.data === 'string') {
       const target = this.seated().find((s) => s.a.id === msg.to);
       if (target) this.send(target.ws, { t: 'signal', from: me.id, data: msg.data });

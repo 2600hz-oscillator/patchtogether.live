@@ -193,7 +193,7 @@ export function dx7VoiceSignature(voice: DX7Voice): string {
 
 export const dx7Def: AudioModuleDef = {
   type: 'dx7',
-  palette: { top: 'Audio modules', sub: 'VCOs' },
+  palette: { top: 'Audio modules', sub: 'Full voices' },
   domain: 'audio',
   label: 'dx7',
   category: 'sources',

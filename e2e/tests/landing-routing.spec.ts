@@ -116,8 +116,9 @@ test.describe('landing routing', () => {
       // BETA_GATE_PASS) this is a redirect/200 and we skip the negative half —
       // the deterministic isBetaGatePublic unit test guards the carve-out
       // there. maxRedirects:0 so we read the RAW gate status, not the
-      // post-redirect sign-in page.
-      const gated = await anon.get('/dashboard', { maxRedirects: 0 });
+      // followed response. (`/rack` is the probe: a real page on every tier.
+      // It used to be /dashboard, which no longer exists.)
+      const gated = await anon.get('/rack', { maxRedirects: 0 });
       if (gated.status() === 401) {
         // Gate active → the `/` 200 above is a genuine carve-out, not gate-off.
         expect(
@@ -138,16 +139,19 @@ test.describe('landing routing', () => {
     // client-only render. (A csr-only page would ship an empty shell.) The
     // tile labels are lowercase in the markup — CSS uppercases them for display.
     expect(html).toContain('new rack');
-    expect(html).toContain('sign in');
+    // No login any more: the prerendered page carries no sign-in link at all.
+    expect(html).not.toContain('sign in');
+    expect(html).not.toContain('/sign-in');
+    expect(html).not.toContain('/dashboard');
     // ONE rack tile now — the second one existed only to select the other
     // shell. Asserted as an ABSENCE so this cannot quietly pass if it returns.
     expect(html).not.toContain('new workflow rack');
 
     // The landing reads NO auth state: none of the canvas's per-request header
     // chip markers (the signed-in `account-link` / signed-out `signin-link`)
-    // appear here — the header is a plain static "sign in" link.
+    // appear here, and neither does a static sign-in link.
     expect(html).not.toContain('account-link');
     expect(html).not.toContain('signin-link');
-    await expect(page.getByTestId('header-signin')).toHaveAttribute('href', '/sign-in');
+    await expect(page.getByTestId('header-signin')).toHaveCount(0);
   });
 });

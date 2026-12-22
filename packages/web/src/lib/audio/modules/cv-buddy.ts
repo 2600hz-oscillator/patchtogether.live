@@ -64,6 +64,7 @@
 import type { AudioDomainNodeHandle } from '$lib/audio/engine';
 import type { AudioModuleDef } from '$lib/audio/module-registry';
 import { patch as livePatch } from '$lib/graph/store';
+import { firstLiveNodeOfType, liveNodeKeysOfType } from '$lib/graph/live-graph-index';
 import { getSchedulerClock } from '$lib/audio/scheduler-clock';
 import { openGate, closeGate, GATE_HI } from '$lib/audio/gate-trigger';
 import { createWorkletNode } from '$lib/audio/worklet-guard';
@@ -177,12 +178,8 @@ const CLOCK_LOOKAHEAD_S = 0.2;
 /** Read the single TIMELORDE transport node from the live patch (mirrors
  *  clipplayer's transport reads). */
 function timelordeNode(): { params?: Record<string, number> } | undefined {
-  for (const n of Object.values(livePatch.nodes)) {
-    if (n && (n as { type?: string }).type === 'timelorde') {
-      return n as { params?: Record<string, number> };
-    }
-  }
-  return undefined;
+  // Indexed (live-graph-index): read on every scheduler tick.
+  return firstLiveNodeOfType('timelorde') as { params?: Record<string, number> } | undefined;
 }
 function transportRunning(): boolean {
   const t = timelordeNode();
@@ -201,11 +198,15 @@ function ownsTransport(thisId: string): boolean {
   // BOTH kinds compete for the clock: the id-smallest CV Buddy of either kind
   // owns RUN + CLOCK. Counting only 'cvBuddy' here would let a rack of minis
   // believe nobody owned the transport, and jacks 7/8 would go dead.
+  //
+  // Indexed (live-graph-index): this runs on every scheduler tick, so the two
+  // types are looked up instead of walking every node through the proxy.
   const insts: CvBuddyInstance[] = [];
-  for (const n of Object.values(livePatch.nodes)) {
-    const t = (n as { type?: string } | undefined)?.type;
-    if (t === 'cvBuddy') insts.push({ id: (n as { id: string }).id, kind: 'full' });
-    else if (t === 'cvBuddyMini') insts.push({ id: (n as { id: string }).id, kind: 'mini' });
+  for (const key of liveNodeKeysOfType('cvBuddy')) {
+    insts.push({ id: (livePatch.nodes[key] as { id: string }).id, kind: 'full' });
+  }
+  for (const key of liveNodeKeysOfType('cvBuddyMini')) {
+    insts.push({ id: (livePatch.nodes[key] as { id: string }).id, kind: 'mini' });
   }
   return allocateCvBuddySlots(insts).get(thisId)?.ownsClock === true;
 }

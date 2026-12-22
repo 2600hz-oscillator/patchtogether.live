@@ -1,0 +1,273 @@
+/* The clip player face's shared look (owner-accepted design, 2026-12-19).
+ *
+ * Five tabs are painted by five different panels. They share these classes so
+ * a lane column, a small button or a section card is the same size and colour
+ * on every tab. Plain global CSS, every class prefixed `cpf-`, imported by
+ * each panel (the `_dock-faceplate.css` precedent). Layout that only one
+ * panel needs stays in that panel's own <style>.
+ *
+ * THE LANE GRID is the one rule every tab keeps: a 35 px label column, then
+ * eight 28 px lane columns with 3 px gaps, so lane 1 starts 38 px in. Those
+ * are the launch grid's own numbers (a pad is 28 px), which makes a row on
+ * any tab line up with the pads' columns. FIXED pixels, not fractions: whole
+ * pixel tracks are what keep the pad geometry identical on every capture host.
+ */
+
+.cpf-grid {
+  display: grid;
+  grid-template-columns: 35px repeat(8, 28px);
+  gap: 3px;
+  align-items: center;
+  width: max-content;
+}
+.cpf-lab {
+  font: 700 8.5px var(--mono);
+  letter-spacing: 0.06em;
+  color: var(--ink-faint);
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.cpf-lab.auto {
+  color: #38d3c8;
+}
+
+/* A lane's numbered colour chip: the column header on every tab. */
+.cpf-chip {
+  height: 14px;
+  border-radius: 3px;
+  font: 700 9px var(--mono);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgb(0 0 0 / 0.72);
+  background: var(--lane-color, #3a3f47);
+}
+
+/* One lane-wide button. */
+.cpf-cell {
+  appearance: none;
+  height: 22px;
+  min-width: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: #23272d;
+  color: #c9cfd8;
+  font: 600 9.5px var(--font);
+  cursor: pointer;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cpf-cell:hover:not(:disabled) {
+  border-color: #566070;
+}
+.cpf-cell:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.cpf-cell.on {
+  background: #4a3a12;
+  border-color: #ffb347;
+  color: #ffe9c2;
+}
+.cpf-cell.rec.on {
+  background: #4a1d20;
+  border-color: #ff5a5f;
+  color: #ffd9da;
+}
+.cpf-cell.auto.on {
+  background: #123a38;
+  border-color: #38d3c8;
+  color: #d6fffb;
+}
+/* Shows a fact about the lane; not pressable. */
+.cpf-cell.ghost {
+  border-style: dashed;
+  color: var(--ink-faint);
+  cursor: default;
+  background: transparent;
+}
+
+/* A row of small controls. */
+.cpf-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.cpf-sp {
+  flex: 1;
+}
+.cpf-btn {
+  appearance: none;
+  height: 22px;
+  min-width: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: #23272d;
+  color: #c9cfd8;
+  font: 600 10px var(--font);
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.cpf-btn:hover:not(:disabled) {
+  border-color: #566070;
+}
+.cpf-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cpf-btn.sq {
+  width: 22px;
+  padding: 0;
+}
+.cpf-btn.on {
+  background: #3a2a52;
+  border-color: #b57bff;
+  color: #fff;
+}
+.cpf-btn.rec.on {
+  background: #4a1d20;
+  border-color: #ff5a5f;
+  color: #ffd9da;
+}
+.cpf-btn.auto.on {
+  background: #123a38;
+  border-color: #38d3c8;
+  color: #d6fffb;
+}
+
+/* A caption beside a control. */
+.cpf-cap {
+  font: 700 9.5px var(--font);
+  letter-spacing: 0.09em;
+  color: #c9cfd8;
+  white-space: nowrap;
+  text-transform: uppercase;
+}
+.cpf-cap.dim {
+  color: var(--ink-faint);
+}
+
+/* Two or three choices, one lit. */
+.cpf-seg {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  overflow: hidden;
+  height: 22px;
+}
+.cpf-seg button {
+  appearance: none;
+  border: 0;
+  background: #23272d;
+  color: #9aa2ad;
+  font: 600 9.5px var(--font);
+  letter-spacing: 0.05em;
+  padding: 0 8px;
+  cursor: pointer;
+  text-transform: uppercase;
+}
+.cpf-seg button.on {
+  background: #3a2a52;
+  color: #fff;
+}
+
+/* − number + */
+.cpf-step {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  overflow: hidden;
+  height: 22px;
+}
+.cpf-step button {
+  appearance: none;
+  border: 0;
+  background: #23272d;
+  color: #c9cfd8;
+  width: 20px;
+  font: 600 12px var(--font);
+  cursor: pointer;
+}
+.cpf-step output {
+  font: 600 11.5px var(--mono);
+  font-variant-numeric: tabular-nums;
+  min-width: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--module-bg-deep);
+  color: var(--text);
+}
+
+/* A titled section under the main thing on a tab. */
+.cpf-card {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 8px;
+  margin-top: 8px;
+  background: #191c20;
+}
+.cpf-card > h4 {
+  margin: 0 0 6px;
+  font: 700 8.5px var(--mono);
+  letter-spacing: 0.14em;
+  color: var(--ink-faint);
+  text-transform: uppercase;
+}
+
+/* A card that holds a LANE GRID drops its side border and padding, so the grid
+   inside stays on the same eight columns as the grid above it and the tab
+   stays one lane grid wide. It keeps the top rule and the title. */
+.cpf-card.flush {
+  border-width: 1px 0 0;
+  border-radius: 0;
+  padding: 8px 0 0;
+  background: none;
+}
+
+/* One short sentence that says what will happen. */
+.cpf-msg {
+  font: 500 10.5px var(--font);
+  color: #9aa2ad;
+  margin-top: 6px;
+  line-height: 1.35;
+}
+.cpf-msg.live {
+  color: #ffd9da;
+}
+
+/* A small lamp. */
+.cpf-led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #1a1d21;
+  border: 1px solid #3a3f47;
+  flex: none;
+}
+.cpf-led.g {
+  background: #7ee06a;
+  border-color: #7ee06a;
+  box-shadow: 0 0 6px rgb(126 224 106 / 0.6);
+}
+.cpf-led.r {
+  background: #ff5a5f;
+  border-color: #ff5a5f;
+  box-shadow: 0 0 6px rgb(255 90 95 / 0.6);
+}
+.cpf-led.t {
+  background: #38d3c8;
+  border-color: #38d3c8;
+}

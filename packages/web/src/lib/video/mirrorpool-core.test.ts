@@ -14,6 +14,9 @@ import {
   rainLambda,
   dropAmplitude,
   spawnDrops,
+  advanceRings,
+  pinnedRings,
+  type RainRing,
   cameraBasis,
   WATER_F0,
   WATER_ETA,
@@ -166,6 +169,53 @@ describe('rain scheduler', () => {
   it('respects the impact cap', () => {
     for (let f = 0; f < 60; f++) {
       expect(spawnDrops(1, 3, f, 12).length).toBeLessThanOrEqual(12);
+    }
+  });
+});
+
+describe('pinnedRings: the analytic rings for a pinned clock', () => {
+  const OPTS = { fps: 60, maxRings: 8, lifetimeS: 2.4, cap: 12 };
+  // The same replay with no window: every frame from 0.
+  function replayFromZero(rain: number, seed: number, tSec: number): RainRing[] {
+    const last = Math.round(tSec * OPTS.fps);
+    const rings: RainRing[] = [];
+    for (let k = 0; k <= last; k++) {
+      const nowS = tSec - (last - k) / OPTS.fps;
+      advanceRings(rings, spawnDrops(rain, seed, k, OPTS.cap), nowS, OPTS.maxRings, OPTS.lifetimeS);
+    }
+    return rings;
+  }
+
+  it('skipping frames older than the lifetime changes nothing', () => {
+    // Long pinned times, so the window really skips frames; sparse rain (age
+    // decides) and heavy rain (the cap decides).
+    for (const rain of [0.08, 0.3, 0.95]) {
+      for (const t of [3, 7.5, 40]) {
+        const got = pinnedRings(rain, 0x51ee, t, OPTS);
+        expect(got, `rain ${rain} t ${t}`).toEqual(replayFromZero(rain, 0x51ee, t));
+      }
+    }
+    // Anti-vacuity: sparse rain at a late time holds fewer than the cap, so the
+    // AGE rule (not the cap) is what the comparison above exercised there.
+    expect(pinnedRings(0.08, 0x51ee, 40, OPTS).length).toBeLessThan(OPTS.maxRings);
+  });
+
+  it('is a pure function of (rain, seed, tSec), and each input moves it', () => {
+    const base = pinnedRings(0.3, 7, 1.0, OPTS);
+    expect(pinnedRings(0.3, 7, 1.0, OPTS)).toEqual(base);
+    expect(base.length).toBeGreaterThan(0);
+    expect(pinnedRings(0.3, 8, 1.0, OPTS)).not.toEqual(base);
+    expect(pinnedRings(0.6, 7, 1.0, OPTS)).not.toEqual(base);
+    expect(pinnedRings(0.3, 7, 1.5, OPTS)).not.toEqual(base);
+    expect(pinnedRings(0, 7, 1.0, OPTS)).toEqual([]);
+  });
+
+  it('no ring is younger than 0 or older than the lifetime at the pinned time', () => {
+    for (const t of [0, 0.5, 1, 9]) {
+      for (const r of pinnedRings(0.5, 3, t, OPTS)) {
+        expect(t - r.spawn).toBeGreaterThanOrEqual(-1e-12);
+        expect(t - r.spawn).toBeLessThanOrEqual(OPTS.lifetimeS);
+      }
     }
   });
 });

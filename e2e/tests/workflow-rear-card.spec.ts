@@ -6,8 +6,8 @@
 //      again returns — the front face is HIDDEN, not remounted, so flipping
 //      back restores the same controls. The flip rides
 //      dockStore.fullViewFlipped — the ONE view-global flip seam the
-//      dock-unification split landed — so with the 50/50 side-by-side BOTH
-//      panes flip together (asserted below).
+//      dock-unification split landed — so with panes side by side EVERY
+//      pane flips together (asserted below with two).
 //
 //      ⚠ The flip key is BARE TAB by owner ruling (#1629 — the #1508→#1599
 //      rebind to `f` was reversed): the flip gesture deliberately consumes
@@ -91,7 +91,7 @@ async function gotoWorkflow(page: Page): Promise<void> {
 
 /** Open a node's TRANSIENT dock full-view via the same dockStore call the
  *  shell tiles' EXPAND buttons make (the shipped __openDockFullView hook).
- *  Waits on the node's OWN pane (a second call = the 50/50 split). */
+ *  Waits on the node's OWN pane (a second call = a second pane beside it). */
 async function openFullView(page: Page, nodeId: string): Promise<void> {
   await page.waitForFunction(
     () => typeof (globalThis as unknown as { __openDockFullView?: unknown }).__openDockFullView === 'function',
@@ -479,9 +479,11 @@ test('clicking holes patches through the shipped carry seam (pickup ghost, compa
   );
 });
 
-// ── (4) the 50/50 side-by-side split: ONE press flips BOTH panes together ──
+// ── (4) two panes side by side: ONE press flips BOTH panes together ──
+// (They used to share the dock 50/50; since 2026-12-21 each keeps its own
+// width and the row scrolls. The flip seam is unchanged: one, view-global.)
 
-test('50/50 split: the flip key flips BOTH panes to their rear cards together (one global flip seam)', async ({
+test('two panes: the flip key flips BOTH panes to their rear cards together (one global flip seam)', async ({
   page,
 }) => {
   await gotoWorkflow(page);
@@ -504,7 +506,7 @@ test('50/50 split: the flip key flips BOTH panes to their rear cards together (o
     await expect(paneOf(page, nodeId).getByTestId('rear-card')).toBeVisible();
     await expect(paneOf(page, nodeId).getByTestId('faceplate-editor')).toBeHidden();
   }
-  // Half-width panes stay FLAT (section columns wrap — no menus, no elision,
+  // Side-by-side panes stay FLAT (section columns wrap — no menus, no elision,
   // and since #1800 no disclosure either): the busiest field still shows every
   // patch point.
   // (Scoped INSIDE the rear card — the hidden front face keeps its legacy

@@ -43,6 +43,7 @@
   // Template: `ruttetra/RuttetraOutputBody.svelte`, the module that proved this
   // seam. Copying it is the point — a second spelling of `previewCollapsed` or
   // of the drag is how these fork.
+  import { visualScaleOf } from '$lib/ui/dock/dock-zoom';
   import { patch } from '$lib/graph/store';
   import { mutateNode } from '$lib/graph/mutate';
   import { useEngine } from '$lib/audio/engine-context';
@@ -146,13 +147,18 @@
     ev.stopPropagation();
     const startX = ev.clientX;
     const startY = ev.clientY;
+    // ZOOM. The pointer moves in SCREEN px; the box is sized in LAYOUT px. In a
+    // zoomed dock pane those differ by the pane's scale, so the distance is
+    // divided by it — otherwise the corner outruns the pointer at 125% and lags
+    // it at 75%. Read once, off the handle itself (`visualScaleOf`).
+    const zoom = visualScaleOf(ev.currentTarget as HTMLElement | null);
     const w0 = boxW;
     const h0 = boxH;
     resizing = true;
     const ac = new AbortController();
     const move = (e: PointerEvent): void => {
-      const w = Math.max(MILKDROP_MONITOR_BOX.minW, Math.round(w0 + (e.clientX - startX)));
-      const h = Math.max(MILKDROP_MONITOR_BOX.minH, Math.round(h0 + (e.clientY - startY)));
+      const w = Math.max(MILKDROP_MONITOR_BOX.minW, Math.round(w0 + (e.clientX - startX) / zoom.x));
+      const h = Math.max(MILKDROP_MONITOR_BOX.minH, Math.round(h0 + (e.clientY - startY) / zoom.y));
       // guard:allow-raw-write — fires per pointermove during a drag; a tracked
       // write per frame would storm the doc and flood the undo stack.
       const target = patch.nodes[nodeId];

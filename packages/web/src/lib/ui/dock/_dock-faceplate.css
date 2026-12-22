@@ -4,14 +4,15 @@
  * Ported VERBATIM from the RACKLINE full-card kit (scratchpad/fullcard-mocks/
  * index.html §1 tokens + domain setters, §3 .faceplate frame, §4 .section) and
  * the dock DOM (ux-fullview.html:668-884). EVERYTHING is scoped under the
- * `.dock-faceplate` root so the kit tokens (--line2/--raised2/--domain*/…) never
+ * `.dock-faceplate` root so the kit tokens (--line2, --raised2, --domain-2, …) never
  * leak into the rest of the app. The five domain hues track the app's live
  * --cable-* palette so a skin swap recolours the faceplate too; the structural
  * kit tokens are the mock literals.
  *
  * A domain class (.audio/.cv/.gate/.video/.poly) on the `.faceplate` element
  * paints its accent lip, badge, spine, tab underline and glow — no per-module
- * special-case (DX7 reads violet because it is a video/poly module).
+ * special-case. The class is the module's first output cable
+ * (`domainClassForDef`), so DX7, whose first output is audio, reads teal.
  * ────────────────────────────────────────────────────────────────────── */
 
 .dock-faceplate {
@@ -147,8 +148,8 @@
  * review of one screenshot. A default that needs a new exemption per review is
  * the wrong default; the exemptions were the rule trying to state itself. Both
  * are now gone, replaced by the thing they had in common — content sizing —
- * which is also what the pinned tray host has always done
- * (`.dock-natural-sized { width: max-content }`, DockFullView.svelte).
+ * which is also what the parked-card host has always done
+ * (`.dock-natural-sized { width: max-content }`, DockCardHost.svelte).
  *
  * ⚠ AND THERE IS DELIBERATELY NO `max-width` HERE. Adding one looks like the
  * safe way to keep the no-sideways-scroll guarantee and is the exact opposite:
@@ -332,8 +333,18 @@
   display: flex;
   gap: 7px;
   flex: none;
+  /* The positioned parent of the pane's zoom control, which hangs under these
+     buttons and is NOT one of them: it is absolutely placed, so it is not a
+     flex item here and adds nothing to this box or to the bar. */
+  position: relative;
 }
-.dock-faceplate .win-ctrls button {
+/* With a zoom control under them the buttons sit at the top of the row, level
+   with the badge, which leaves the bar's bottom padding for the control. */
+.dock-faceplate .win-ctrls.with-zoom {
+  align-self: flex-start;
+}
+/* `> button`: the window buttons themselves, not the zoom control's. */
+.dock-faceplate .win-ctrls > button {
   width: 26px;
   height: 26px;
   border-radius: 6px;
@@ -346,11 +357,11 @@
   cursor: pointer;
   padding: 0;
 }
-.dock-faceplate .win-ctrls button:hover {
+.dock-faceplate .win-ctrls > button:hover {
   color: var(--text);
   border-color: var(--domain);
 }
-.dock-faceplate .win-ctrls button svg {
+.dock-faceplate .win-ctrls > button svg {
   width: 13px;
   height: 13px;
 }
@@ -410,6 +421,48 @@
   border-radius: 2px;
   background: var(--domain);
   box-shadow: 0 0 8px var(--domain);
+}
+
+/* ---- TAB RAIL, FITTED (`face.tabRail: 'fit'`, per face) ----
+ *
+ * The default rail above pads every tab 15 px a side, so a few long labels make
+ * a rail wider than the module's own controls, and the rail then sets the width
+ * of the whole faceplate (the limiter the #1794 note further up this file
+ * measured and left filed). A face that declares `tabRail: 'fit'` gets this
+ * instead:
+ *
+ *   - tabs keep only the padding a label needs, so the rail is as narrow as its
+ *     labels allow and the CONTROLS decide the faceplate's width;
+ *   - `flex: 1 0 auto` then shares whatever width the controls did claim, so the
+ *     row always ends where the faceplate ends;
+ *   - a tab never shrinks below its label (`0` shrink, `nowrap` from `.tab`), so
+ *     a label is never clipped. A pane squeezed narrower than the labels
+ *     themselves scrolls the rail sideways, as the default rail does.
+ *
+ * Nothing here is keyed to a module, and no selector touches `.faceplate-body`:
+ * the faceplate is still exactly as wide as its content
+ * (`face-width-source.test.ts`). A face that does not opt in never gets the
+ * `data-rail` attribute (`dockTabRailFit`), so none of these rules can reach
+ * it. */
+.dock-faceplate .tabrail[data-rail='fit'] {
+  gap: 2px;
+  padding: 9px 6px 0;
+}
+/* 2px a side, not 4, because how wide a label is depends on the machine. The
+   app asks for Inter and does not ship it, so a machine without Inter draws
+   these labels in its own system font. In DejaVu Sans, which is what Linux CI
+   has, the clip player's five labels at 4px needed 348.3px of a 349px
+   faceplate: under a pixel from scrolling the rail sideways. At 2px they need
+   328.3. The tabs still share the spare width (`1 0 auto`), so each tab comes
+   out exactly as wide as it was. (Figures from CI's fonts loaded on a Mac, a
+   stand-in that reproduces CI's own measurements to the 1/64 px.) */
+.dock-faceplate .tabrail[data-rail='fit'] .tab {
+  flex: 1 0 auto;
+  padding: 8px 2px 10px;
+}
+.dock-faceplate .tabrail[data-rail='fit'] .tab.on::after {
+  left: 6px;
+  right: 6px;
 }
 
 /* ---- PAGE grid: the editor, full width ----

@@ -19,7 +19,7 @@ import { holdParamAtSeam, HOLD_NOW_EPS_S } from './hold-param';
 import { createEdgeCounter, type EdgeCounter } from './edge-detect';
 import { GATE_HI } from './gate-trigger';
 import { getSchedulerClock } from './scheduler-clock';
-import { createWorkletNode } from './worklet-guard';
+import { createWorkletNode, releaseOwnedWorklets } from './worklet-guard';
 import {
   ensureGateEdgeWorklet,
   isGateEdgeWorkletRegistered,
@@ -224,6 +224,20 @@ export class AudioEngine implements DomainEngine {
   /** edge id → bookkeeping so removeEdge can untap. */
   private paramTapEdges = new Map<string, { tapKey: string; src: AudioNode; output: number }>();
   private paramTapBuf = new Float32Array(32);
+  /**
+   * The exact object each installed node's factory was handed. Worklets built
+   * through the seam are filed under it (worklet-guard.ts), so removing the
+   * node can send them the dispose message and let the browser collect them.
+   */
+  private nodeOwners = new Map<string, object>();
+  /**
+   * Factory builds still awaiting, per node id. Two concurrent addNode calls
+   * for one id can share an owner object, and the loser of that race may yet
+   * be installed after the winner is removed; while any build for an id is in
+   * flight, its owner's worklets are NOT released (they may be the ones that
+   * end up live). Skipping costs only what every removal cost before.
+   */
+  private addsInFlight = new Map<string, number>();
 
   constructor(ctx: AudioContext) {
     this.ctx = ctx;
@@ -296,6 +310,7 @@ export class AudioEngine implements DomainEngine {
         if (evictHandle) {
           evictHandle.dispose();
           this.nodes.delete(evictId);
+          this.releaseWorkletsFor(evictId);
         }
         // Keep `nodeTypes` in sync with the eviction so a subsequent exact
         // count doesn't see the dropped instance (removeNode does the same).
@@ -326,16 +341,27 @@ export class AudioEngine implements DomainEngine {
     // survives a module that is internally mono. Everything else is passed
     // straight through to the factory. See dual-mono.ts for the ledger, the
     // up-mix hazard, and what this seam is structurally unable to see.
-    const handle = await materializeAudioHandle(
-      this.ctx, def as AudioModuleDef, spawnNode as ModuleNode,
-    );
+    this.addsInFlight.set(node.id, (this.addsInFlight.get(node.id) ?? 0) + 1);
+    let handle: AudioDomainNodeHandle;
+    try {
+      handle = await materializeAudioHandle(
+        this.ctx, def as AudioModuleDef, spawnNode as ModuleNode,
+      );
+    } finally {
+      const left = (this.addsInFlight.get(node.id) ?? 1) - 1;
+      if (left > 0) this.addsInFlight.set(node.id, left);
+      else this.addsInFlight.delete(node.id);
+    }
     // Re-check after the await: another reconcile may have raced and added it.
+    // (Its worklets are deliberately NOT released here: this build may share
+    // its owner object with the one that won, whose worklets are live.)
     if (this.nodes.has(node.id)) {
       handle.dispose();
       return;
     }
     this.nodes.set(node.id, handle);
     this.nodeTypes.set(node.id, String(node.type));
+    this.nodeOwners.set(node.id, spawnNode);
     // Seed the knob cache with the patch-graph values + the def's defaults
     // for any unseeded params. addEdge will read these to bake the LUT.
     // Reads the RESTED params for the same reason the factory did: a cached
@@ -357,6 +383,12 @@ export class AudioEngine implements DomainEngine {
     handle.dispose();
     this.nodes.delete(nodeId);
     this.nodeTypes.delete(nodeId);
+    // Let the removed module's worklet processors go (they would otherwise
+    // stay alive, buffers and all, for the life of the page). AFTER
+    // handle.dispose(), so a module's own last messages reach its processor
+    // first. A re-add of this id builds new worklets, so nothing released here
+    // is ever used again.
+    this.releaseWorkletsFor(nodeId);
     // Drop any cached knob values for this node so a re-spawn at the same
     // id starts fresh from its def defaults. Also clear any per-param
     // modulator-tap AnalyserNodes keyed by this node — without this, the
@@ -917,6 +949,20 @@ export class AudioEngine implements DomainEngine {
     return src ?? null;
   }
 
+  /**
+   * Send the dispose message to every worklet the node's factory built (see
+   * worklet-guard.ts `releaseOwnedWorklets`). Call only once the handle is
+   * disposed and out of `nodes`. Skipped while another build for the same id
+   * is still in flight — see `addsInFlight`.
+   */
+  private releaseWorkletsFor(nodeId: string): void {
+    const owner = this.nodeOwners.get(nodeId);
+    this.nodeOwners.delete(nodeId);
+    if (!owner) return;
+    if ((this.addsInFlight.get(nodeId) ?? 0) > 0) return;
+    releaseOwnedWorklets(owner, this.ctx);
+  }
+
   dispose(): void {
     for (const undo of this.edges.values()) undo();
     this.edges.clear();
@@ -926,6 +972,7 @@ export class AudioEngine implements DomainEngine {
     this.paramTaps.clear();
     this.paramTapEdges.clear();
     for (const handle of this.nodes.values()) handle.dispose();
+    for (const id of this.nodes.keys()) this.releaseWorkletsFor(id);
     this.nodes.clear();
     this.nodeTypes.clear();
     this.knobValues.clear();

@@ -1,44 +1,47 @@
 <script lang="ts">
-  // ClipplayerDeckBody — the clip player's `fullViewBody`: everything on the
-  // legacy card that is a GESTURE rather than a cell-shaped control.
+  // ClipplayerDeckBody — the clip player's `fullViewBody`: THE HEADER that stays
+  // on screen above all five tabs (play / edit / audio recorder / arrange /
+  // setup).
   //
-  // WHAT LIVES HERE AND WHY IT CANNOT BE A CELL: the TRANSPORT (it writes
-  // TIMELORDE's params, another node's, which no `face.order` key can address —
-  // the electraControl addressability argument), the clip-undo stack, the
-  // per-lane MUTE/STOP deck, the tempo nudge, the monome GRID bind, the two
-  // independent RECORDERS (arranger launches, song print) and the AUTOMATION
-  // status block. None of them is a ParamDef and none is a family that could
-  // carry an honest operability probe.
+  // OWNER-ACCEPTED REDESIGN, 2026-12-19 ("i accept all your proposals on that we
+  // can build it", on the design page for this face). Before it, this body
+  // drew four rows above every tab: transport, two song recorders that both
+  // read SES, and an automation status row. Now it is ONE transport row and ONE
+  // lamp strip, and everything else moved to the tab it belongs to:
   //
-  // ⚠ THE FOUR VIEW BUTTONS OF THE CARD'S CONTROL STRIP ARE THE FACE'S TAB
-  // RAIL. This comment used to read "ARE NOT REPRODUCED, AND NOTHING IS LOST
-  // WITH THEM", on the reasoning that the faceplate holds the launch grid, the
-  // note editor and this deck AT ONCE so there is no selection left to make.
-  // ⚠ THAT WAS THE OWNER'S 2026-09-04 P0, verbatim: "we do NOT want the clip
-  // viewer always visible. we want to see it when we double click on a grid
-  // cell, at which point, we do not see the grid." The selection is real, the
-  // card was right to make it, and it now lives where a faceplate makes
-  // selections — `face.tabbed`, painted by the dock pane as the rail
-  // (session / channels / editor / playback).
+  //   · RST and the monome GRID bind  → Setup › Devices
+  //   · ■ ALL                         → Play, the corner of the stop row
+  //   · SES/ARR, RPL/OVR, ARR ⤢       → Arrange
+  //   · the printed-song row          → Arrange › Print
+  //   · ASSIGNED / REC / MAX lamps and the override button
+  //                                   → Audio Recorder › Automation recorder
   //
-  // Buttons 1 (transport), 6 (undo), 7 (redo) and the shift-equivalent are
-  // still HERE, because those are gestures rather than views — and this deck
-  // stays on screen across every tab, exactly as the card's strip sits above
-  // every `cardView` branch rather than inside one.
+  // WHAT STAYS, AND WHY IT CANNOT BE A CELL: the TRANSPORT and the tempo nudge
+  // write TIMELORDE's params (another node's, which no `face.order` key can
+  // address); the clip-undo stack is a one-shot gesture with no ParamDef; and
+  // the ARRANGEMENT RECORD button is `node.data` state that has to be reachable
+  // while you are launching clips on the Play tab, so it cannot live only on
+  // the Arrange tab (design decision 4).
   //
-  // ⚠ THREE READOUTS BECOME LAMPS, per the 2026-08-17/19 rulings. The per-lane
-  // ASSIGNED-MODULE count chips, the MAX track-cap badge and the automation
-  // OVERRIDE dot all painted a derived value at rest; each is now a
-  // `StatusLed` whose caption is static and whose measurement reaches
-  // `aria-label`/`title`. The OVERRIDE lamp keeps its click (re-enable all) —
-  // it was always a button, and a lamp that is also a button is still a lamp.
+  // ⚠ THE TEMPO NUMBER IS PAINTED. This reverses the earlier "announced, not
+  // painted" choice recorded here (the tempo belongs to the rack clock, so it
+  // was a lamp with − and + either side and no number). The owner accepted
+  // showing it (design decision 3): two buttons that change a number you
+  // cannot see are not usable.
   //
-  // ⚠ ONE rAF LOOP FOR THE WHOLE SURFACE, and it is the card's, moved. It reads
-  // transport state, the automation countdown, the override set and the
-  // track-cap flag once per frame and reassigns only on a real change. It runs
-  // in the DOCK BODY — a surface that exists only while the full view is open —
-  // never in the lane tile, which is the #2314 rule: nothing expensive on a
-  // surface that mounts with every rack boot.
+  // ⚠ THE LAMP STRIP says, from any tab, what is driving playback and what is
+  // armed: the arrangement record, how many lanes are armed for audio, how many
+  // for automation. Each lamp is a button that opens the tab where that thing
+  // is set. The two counts are painted for the same reason the tempo is.
+  //
+  // ⚠ ONE rAF LOOP FOR THE WHOLE SURFACE, and it is still here. It reads
+  // transport state, which lanes are writing automation, the override set and
+  // the track-cap flag once per frame. The lamps that show three of those now
+  // sit on the Audio Recorder tab, so the loop PUBLISHES them through
+  // `clipplayer-deck-live.svelte.ts` and the panel reads that; a panel must not
+  // poll (the track-cap read consumes its flag, so a second reader would steal
+  // it). It runs in the DOCK BODY, which exists only while the full view is
+  // open, never in the lane tile (the #2314 rule).
   //
   // ── ⚠ AND THE CRASH-RECOVERY PROMPT, WHICH HAD NO FACE HOME AT ALL ─────────
   //
@@ -75,31 +78,9 @@
   import { setNodeParam } from '$lib/graph/mutate';
   import { useEngine } from '$lib/audio/engine-context';
   import type { ModuleNode } from '$lib/graph/types';
-  import StatusLed from '$lib/ui/controls/StatusLed.svelte';
-  import MidiAssignButton from '$lib/ui/controls/MidiAssignButton.svelte';
-  import {
-    CLIP_LANES,
-    autoAssignCounts,
-    coerceAutoAssign,
-    type ClipPlayerData,
-  } from '$lib/audio/modules/clip-types';
-  import {
-    coerceSongRecState,
-    songHasContent,
-    songLengthBeats,
-    songNoteCount,
-    type SongData,
-  } from '$lib/audio/modules/clip-song';
-  import {
-    automationCountdownColor,
-    automationCountdownOn,
-    getAutomationRender,
-  } from '$lib/audio/modules/clip-automation-render';
-  import {
-    consumeTrackCapHitFor,
-    overriddenKeysFor,
-    reEnableAllFor,
-  } from '$lib/audio/automation-touch';
+  import { coerceAutoAssign, type ClipPlayerData } from '$lib/audio/modules/clip-types';
+  import { getAutomationRender } from '$lib/audio/modules/clip-automation-render';
+  import { consumeTrackCapHitFor, overriddenKeysFor } from '$lib/audio/automation-touch';
   import {
     clipCanRedo,
     clipCanUndo,
@@ -107,33 +88,19 @@
     clipUndo,
   } from '$lib/control/clip-undo';
   import {
-    serialAvailable as gridSerialAvailable,
-    connect as gridConnect,
-    isConnected as gridIsConnected,
-    connectedRune as gridConnectedRune,
-  } from '$lib/control/monome/monome-device.svelte';
-  import {
-    bindGridToClip,
-    unbindGrid,
-    boundClipNode,
-    bindingRune,
-  } from '$lib/control/monome/monome-control.svelte';
-  import {
     clipRecoveryLabel,
     discardClipTake,
     recoverClipTake,
     scanClipRecoveries,
     type ClipRecoveryCandidate,
   } from '../clip-media-recovery';
-  import ClipArrangeEditor from '../ClipArrangeEditor.svelte';
+  import { requestFaceTab } from '$lib/ui/workflow/face-tab-request.svelte';
+  import { timelordeDef } from '$lib/audio/modules/timelorde';
+  import { paramSpec } from '../card-kit';
   import { clipplayerLaneViews } from './clipplayer-face-model';
-  import {
-    resetClipplayerLanes,
-    stopAllClipplayerLanes,
-    toggleClipplayerSongRec,
-    toggleClipplayerSongRecMode,
-    writeClipplayerData,
-  } from './clipplayer-face-actions';
+  import { writeClipplayerData } from './clipplayer-face-actions';
+  import { clearClipplayerDeckLive, publishClipplayerDeckLive } from './clipplayer-deck-live.svelte';
+  import './_clipplayer-face.css';
 
   interface Props {
     nodeId: string;
@@ -141,13 +108,17 @@
   let { nodeId }: Props = $props();
 
   const engineCtx = useEngine();
+  const BPM = paramSpec(timelordeDef, 'bpm');
 
   let live = $derived.by(() => ({
     v: nodeVersion(nodeId),
     n: patch.nodes[nodeId] as ModuleNode | undefined,
   }));
   let data = $derived(live.n?.data as ClipPlayerData | undefined);
-  let lanes = $derived(clipplayerLaneViews(data, (mid) => !!patch.nodes[mid]));
+  // ⚠ `live.v` IS READ HERE ON PURPOSE. `data` is a stable store proxy, `===`
+  // to itself across every edit, so a `$derived` that reads only `data` never
+  // recomputes: the lamp strip's armed counts would freeze at first render.
+  let lanes = $derived((live.v, clipplayerLaneViews(data, (mid) => !!patch.nodes[mid])));
 
   // ── TRANSPORT (TIMELORDE's, not this module's) ───────────────────────────
   function timelordeId(): string | null {
@@ -157,37 +128,38 @@
     return null;
   }
   let hasTimelorde = $derived((live.v, nodesStructuralVersion(), timelordeId() !== null));
+  /** TIMELORDE's tempo, or null when the rack has no TIMELORDE.
+   *
+   *  ⚠ A PARAM STILL AT ITS DEFAULT IS NOT STORED, so `params.bpm` is absent on
+   *  a fresh rack. Reading that as "no tempo" is what left the old BPM lamp
+   *  dark on every new rack; the def's own default is the tempo then. */
   let tempoBpm = $derived.by(() => {
     void live.v;
     void nodesStructuralVersion();
     const tid = timelordeId();
-    const n = tid ? patch.nodes[tid] : null;
-    return typeof n?.params?.bpm === 'number' ? Math.round(n.params.bpm) : null;
+    if (!tid) return null;
+    const stored = patch.nodes[tid]?.params?.bpm;
+    return Math.round(typeof stored === 'number' ? stored : BPM.defaultValue);
   });
   function toggleTransport() {
     const tid = timelordeId();
     if (!tid) return;
     setNodeParam(tid, 'running', transportRunning ? 0 : 1);
   }
-  /** Nudge TIMELORDE bpm by ±delta, clamped 10..300 — the same reach + clamp
-   *  the Launchpad's control view uses. No-op with no TIMELORDE. */
+  /** Nudge TIMELORDE bpm by ±delta, clamped to the param's own range (read
+   *  from TIMELORDE's def, never re-typed here). No-op with no TIMELORDE. */
   function nudgeTempo(delta: number) {
     const tid = timelordeId();
     if (!tid) return;
-    const n = patch.nodes[tid];
-    const cur = typeof n?.params?.bpm === 'number' ? n.params.bpm : 120;
-    setNodeParam(tid, 'bpm', Math.max(10, Math.min(300, cur + delta)));
+    const stored = patch.nodes[tid]?.params?.bpm;
+    const cur = typeof stored === 'number' ? stored : BPM.defaultValue;
+    setNodeParam(tid, 'bpm', Math.max(BPM.min, Math.min(BPM.max, cur + delta)));
   }
 
   // ── THE ONE POLL ─────────────────────────────────────────────────────────
   let transportRunning = $state(false);
   let externallyClocked = $state(false);
-  let autoOverridden = $state(false);
-  let capBadge = $state(false);
-  let recordingLanes = $state(0);
-  let countdownLit = $state(false);
   let capHitUntil = 0;
-  let cdSig = '';
 
   let autoTrackKeys = $derived.by<Set<string>>(() => {
     void live.v;
@@ -217,38 +189,34 @@
         const ec = e.read(node, 'externallyClocked');
         if (typeof ec === 'number') externallyClocked = ec >= 0.5;
       }
-      // Override: lit when a param THIS player automates is suspended by a live
-      // grab. Client-local touch state, so it is polled, never derived.
+      // Override: a param THIS player automates is suspended by a live grab.
+      // Client-local touch state, so it is polled, never derived.
       const keys = overriddenKeysFor(nodeId);
-      autoOverridden =
+      const overridden =
         keys.length > 0 &&
         keys.some((k) => autoTrackKeys.has(k) || assignedModuleIds.has(k.split('::')[0] ?? ''));
-      // The 🟡🟡🔴🔴 countdown, collapsed to ONE lamp for the surface: which
-      // lane is counting is already shown by its armed ◉, and eight per-lane
-      // lamps would be eight readouts of one fact.
-      const rs = getAutomationRender(nodeId);
-      let sig = '';
-      let recCount = 0;
-      let lit = false;
-      for (const l of rs?.lanes ?? []) {
-        if (!l.recording) continue;
-        recCount++;
-        const color = automationCountdownColor(l.beatsToLoopEnd);
-        if (color && automationCountdownOn(l.beatPhase)) lit = true;
-        sig += `${l.lane}:${color ?? ''}:${lit ? 1 : 0};`;
+      // Which lanes are writing automation right now. The lamp that shows it
+      // is lit for as long as a lane writes; it used to light only in the last
+      // four beats before a clip wrapped, and was dark the rest of the time.
+      const writingLanes: number[] = [];
+      for (const l of getAutomationRender(nodeId)?.lanes ?? []) {
+        if (l.recording) writingLanes.push(l.lane);
       }
-      if (sig !== cdSig) {
-        cdSig = sig;
-        recordingLanes = recCount;
-        countdownLit = lit;
-      }
+      // ⚠ THIS READ CONSUMES THE FLAG, which is why there is one reader.
       if (consumeTrackCapHitFor(nodeId)) capHitUntil = performance.now() + 4000;
-      const capNow = performance.now() < capHitUntil;
-      if (capNow !== capBadge) capBadge = capNow;
+      publishClipplayerDeckLive(nodeId, {
+        transportRunning,
+        writingLanes,
+        capFull: performance.now() < capHitUntil,
+        overridden,
+      });
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearClipplayerDeckLive(nodeId);
+    };
   });
 
   let showTransport = $derived(hasTimelorde && !externallyClocked);
@@ -264,72 +232,35 @@
   // must — outside the UI — so re-mounting it on a face surface would add a
   // second janitor for a job the platform finished.
 
-  let assignedTotal = $derived(autoAssignCounts(data, (mid) => !!patch.nodes[mid]).reduce((a, b) => a + b, 0));
-
   // ── UNDO / REDO ──────────────────────────────────────────────────────────
   let canUndo = $derived((live.v, clipCanUndo(nodeId)));
   let canRedo = $derived((live.v, clipCanRedo(nodeId)));
 
-  // ── monome GRID bind ─────────────────────────────────────────────────────
-  const gridSupported = gridSerialAvailable();
-  let gridBoundHere = $derived((bindingRune(), gridConnectedRune(), boundClipNode() === nodeId));
-  async function toggleGrid() {
-    if (boundClipNode() === nodeId) {
-      unbindGrid();
-      return;
-    }
-    const ok = await gridConnect();
-    if (ok || gridIsConnected()) bindGridToClip(nodeId);
-  }
-
-  // ── the two recorders ────────────────────────────────────────────────────
-  let arrangeMode = $derived((live.v, data?.clipMode === 'arrangement'));
+  // ── THE ARRANGEMENT RECORD, AND WHAT THE LAMP STRIP SAYS ─────────────────
+  //
+  // `recording` captures clip LAUNCHES onto the arrangement timeline. It is not
+  // the per-lane audio arm or the automation arm; both of those are on the
+  // Audio Recorder tab and show here only as counts.
   let recording = $derived((live.v, data?.recording === true));
   let recordMode = $derived((live.v, data?.recordMode === 'overdub' ? 'overdub' : 'replace'));
-  let songMode = $derived((live.v, data?.clipMode === 'song'));
-  let songRecArmed = $derived((live.v, coerceSongRecState(data?.songRec)?.armed === true));
-  let songRecMode = $derived(
-    (live.v, coerceSongRecState(data?.songRec)?.mode === 'overdub' ? 'overdub' : 'replace'),
-  );
-  let songNotes = $derived((live.v, songNoteCount(data?.song as SongData | undefined)));
-  let songBars = $derived(
-    (live.v, Math.max(1, Math.round(songLengthBeats(data?.song as SongData | undefined, 4) / 4))),
-  );
-  let songHasAny = $derived((live.v, songHasContent(data?.song as SongData | undefined)));
-
-  const toggleArrangeMode = () =>
-    writeClipplayerData(nodeId, (d) => {
-      d.clipMode = d.clipMode === 'arrangement' ? 'session' : 'arrangement';
-    });
   const toggleRecord = () =>
     writeClipplayerData(nodeId, (d) => {
       d.recording = !d.recording;
     });
-  const toggleRecordMode = () =>
-    writeClipplayerData(nodeId, (d) => {
-      d.recordMode = d.recordMode === 'overdub' ? 'replace' : 'overdub';
-    });
-  const toggleSongMode = () =>
-    writeClipplayerData(nodeId, (d) => {
-      d.clipMode = d.clipMode === 'song' ? 'session' : 'song';
-    });
-  const toggleSongRec = () => toggleClipplayerSongRec(nodeId);
-  const toggleSongRecMode = () => toggleClipplayerSongRecMode(nodeId);
+  /** What is driving playback: the live grid, the arrangement, or the print. */
+  let drive = $derived.by<{ word: string; detail: string }>(() => {
+    void live.v;
+    if (data?.clipMode === 'arrangement') {
+      return { word: 'ARRANGE', detail: 'the arrangement timeline is driving playback' };
+    }
+    if (data?.clipMode === 'song') {
+      return { word: 'PRINT', detail: 'the printed song is driving playback' };
+    }
+    return { word: 'SESSION', detail: 'the launch grid is driving playback' };
+  });
+  let audioArmed = $derived(lanes.filter((l) => l.recArmed).length);
+  let autoArmed = $derived(lanes.filter((l) => l.armed).length);
 
-  let arrangeEditorOpen = $state(false);
-
-  // ── CRASH RECOVERY: takes this node was still recording when its tab died ──
-  //
-  // Scanned ONCE per mount of this body, which is once per Expand — the card
-  // scanned once per card mount and there is no other trigger on either
-  // surface, so a manifest written after the pane opened is not read until the
-  // next one. That is the recorderbox contract too, and it is stated rather than
-  // hidden because it is what the e2e has to seed AROUND.
-  //
-  // ⚠ `untrack` IS LOAD-BEARING. `rescanRecoveries` writes `recoveries`, and
-  // without it the write re-runs the effect that made it — a self-feeding loop
-  // that would put an OPFS read on a permanent cycle. The sibling
-  // `RecorderboxCaptureBody` mount effect is untracked for exactly this reason.
   let recoveries = $state<ClipRecoveryCandidate[]>([]);
   async function rescanRecoveries(): Promise<void> {
     try {
@@ -391,13 +322,13 @@
     </div>
   {/if}
 
-  <!-- TRANSPORT + the clip-undo stack: the surviving half of the card's control
-       strip. `disabled` rather than hidden when there is no TIMELORDE to drive,
-       so the gesture's absence reads as a fact about the rack. -->
-  <div class="row" role="toolbar" aria-label="clip player transport">
+  <!-- THE ONE TRANSPORT ROW: clock, arrangement record, tempo, and the clip
+       undo stack pushed to the right. The transport button is absent, not
+       disabled, when there is no TIMELORDE or an external clock is driving. -->
+  <div class="cpf-row bar" role="toolbar" aria-label="clip player transport">
     {#if showTransport}
       <button
-        class="btn"
+        class="cpf-btn sq"
         class:on={transportRunning}
         title={transportRunning ? 'Stop transport (TIMELORDE)' : 'Start transport (TIMELORDE)'}
         aria-label="transport"
@@ -406,7 +337,36 @@
       >
     {/if}
     <button
-      class="btn"
+      class="cpf-btn sq rec"
+      class:on={recording}
+      aria-pressed={recording}
+      aria-label="record arrangement"
+      title={recording
+        ? 'Recording: every clip you launch lands on the Arrange timeline. Click to stop. (Audio and automation are armed on the Audio Recorder tab.)'
+        : `Record this performance into the arrangement (${recordMode === 'overdub' ? 'overdub' : 'replace'}; change it on the Arrange tab). Audio and automation are armed on the Audio Recorder tab.`}
+      data-testid={`clipplayer-record-${nodeId}`}
+      onclick={toggleRecord}>●</button
+    >
+    <span class="cpf-step" role="group" aria-label="tempo" title="TIMELORDE tempo (±2 bpm)">
+      <button
+        aria-label="tempo down"
+        data-testid={`clipplayer-tempo-down-${nodeId}`}
+        onclick={() => nudgeTempo(-2)}>−</button
+      >
+      <!-- The number, painted (design decision 3). -->
+      <output
+        aria-label={tempoBpm !== null ? `${tempoBpm} beats per minute` : 'no TIMELORDE in this rack'}
+        data-testid={`clipplayer-tempo-${nodeId}`}>{tempoBpm ?? '–'}</output
+      >
+      <button
+        aria-label="tempo up"
+        data-testid={`clipplayer-tempo-up-${nodeId}`}
+        onclick={() => nudgeTempo(2)}>+</button
+      >
+    </span>
+    <span class="cpf-sp"></span>
+    <button
+      class="cpf-btn sq"
       disabled={!canUndo}
       title="Undo the last clip edit"
       aria-label="undo"
@@ -414,198 +374,62 @@
       onclick={() => clipUndo(nodeId)}>↶</button
     >
     <button
-      class="btn"
+      class="cpf-btn sq"
       disabled={!canRedo}
       title="Redo the last undone clip edit"
       aria-label="redo"
       data-testid={`clipplayer-strip-7-${nodeId}`}
       onclick={() => clipRedo(nodeId)}>↷</button
     >
-    <MidiAssignButton moduleId={nodeId} paramId="reset" label="RESET" momentary={false} onToggle={() => resetClipplayerLanes(nodeId)}>
-      <button
-        class="btn"
-        title="Reset all active clips to step 1 (re-anchors lane clock phase; queued launches keep). Right-click to MIDI-assign."
-        data-testid="clipplayer-reset"
-        onclick={() => resetClipplayerLanes(nodeId)}>RST</button
-      >
-    </MidiAssignButton>
-    <button
-      class="btn stopall"
-      title="Stop all lanes"
-      data-testid={`clipplayer-stopall-${nodeId}`}
-      onclick={() => stopAllClipplayerLanes(nodeId)}>■ ALL</button
-    >
-    <span class="tempo" title="TIMELORDE tempo (±2 bpm)">
-      <button
-        class="btn"
-        aria-label="tempo down"
-        data-testid={`clipplayer-tempo-down-${nodeId}`}
-        onclick={() => nudgeTempo(-2)}>−</button
-      >
-      <!-- The BPM is the rack transport's own number and the module does not
-           own it; it is announced, not painted. -->
-      <StatusLed
-        caption="BPM"
-        lit={tempoBpm !== null}
-        detail={tempoBpm !== null ? `TIMELORDE is at ${tempoBpm} bpm` : 'no TIMELORDE in this rack'}
-        testid={`clipplayer-tempo-${nodeId}`}
-      />
-      <button
-        class="btn"
-        aria-label="tempo up"
-        data-testid={`clipplayer-tempo-up-${nodeId}`}
-        onclick={() => nudgeTempo(2)}>+</button
-      >
-    </span>
-    <button
-      class="btn"
-      class:on={gridBoundHere}
-      disabled={!gridSupported}
-      title={!gridSupported
-        ? 'monome grid needs WebSerial (Chromium only)'
-        : gridBoundHere
-          ? 'Disconnect monome grid'
-          : 'Connect a monome grid to launch clips'}
-      data-testid={`clipplayer-grid-${nodeId}`}
-      onclick={toggleGrid}>GRID</button
-    >
   </div>
 
-  <!-- THE TWO RECORDERS, kept visibly apart exactly as the card keeps them: the
-       ARRANGER record captures clip LAUNCHES onto a timeline; SONG-REC prints a
-       concrete performance. Neither is the per-lane automation arm, which
-       records knob moves and lives on its own cell. -->
-  <div class="row" role="group" aria-label="arranger record">
+  <!-- THE LAMP STRIP: what is driving playback and what is armed, readable
+       from any tab. Each lamp opens the tab where that thing is set. -->
+  <div class="strip" role="group" aria-label="what is playing and what is armed">
     <button
-      class="btn"
-      class:on={arrangeMode}
-      title={arrangeMode
-        ? 'ARRANGEMENT (experimental) — playing the recorded song. Click for SESSION.'
-        : 'SESSION — launch clips live. Click for ARRANGEMENT (experimental — play the recorded song).'}
-      data-testid={`clipplayer-mode-${nodeId}`}
-      onclick={toggleArrangeMode}>{arrangeMode ? 'ARR' : 'SES'}</button
+      class="lit"
+      aria-label={`${drive.detail}; open the Arrange tab`}
+      title={`${drive.detail}. Click for the Arrange tab.`}
+      data-drive={drive.word.toLowerCase()}
+      data-testid={`clipplayer-lamp-drive-${nodeId}`}
+      onclick={() => requestFaceTab(nodeId, 'arrange')}
+      ><span class="cpf-led g" aria-hidden="true"></span>{drive.word}</button
     >
     <button
-      class="btn rec"
-      class:on={recording}
-      aria-pressed={recording}
-      title={recording
-        ? 'ARRANGER RECORD (experimental): recording clip LAUNCHES to the song timeline — click to stop. (This is NOT clip record — the per-lane ◉ arms record knob moves.)'
-        : `ARRANGER RECORD (experimental): record clip LAUNCHES into the arrangement (${recordMode === 'overdub' ? 'OVERDUB' : 'REPLACE'}). NOT clip record.`}
-      data-testid={`clipplayer-record-${nodeId}`}
-      onclick={toggleRecord}>●</button
+      class:lit={recording}
+      aria-label={recording
+        ? 'the arrangement is recording; open the Arrange tab'
+        : 'the arrangement is not recording; open the Arrange tab'}
+      title={recording ? 'Recording into the arrangement' : 'Not recording into the arrangement'}
+      data-lit={recording ? '1' : '0'}
+      data-testid={`clipplayer-lamp-arrrec-${nodeId}`}
+      onclick={() => requestFaceTab(nodeId, 'arrange')}
+      ><span class="cpf-led" class:r={recording} class:blink={recording} aria-hidden="true"></span>ARR REC</button
     >
     <button
-      class="btn"
-      class:on={recordMode === 'overdub'}
-      aria-pressed={recordMode === 'overdub'}
-      title={recordMode === 'overdub'
-        ? 'OVERDUB — arranger record keeps the take + merges new launches. Click for REPLACE.'
-        : 'REPLACE — arranger record clears + records fresh. Click for OVERDUB.'}
-      data-testid={`clipplayer-recmode-${nodeId}`}
-      onclick={toggleRecordMode}>{recordMode === 'overdub' ? 'OVR' : 'RPL'}</button
+      class:lit={audioArmed > 0}
+      aria-label={`${audioArmed} lane${audioArmed === 1 ? '' : 's'} armed for audio; open the Audio Recorder tab`}
+      title={`${audioArmed} lane${audioArmed === 1 ? '' : 's'} armed to record audio`}
+      data-count={audioArmed}
+      data-testid={`clipplayer-lamp-audio-${nodeId}`}
+      onclick={() => requestFaceTab(nodeId, 'rec')}
+      ><span class="cpf-led" class:r={audioArmed > 0} aria-hidden="true"></span>AUDIO{audioArmed > 0
+        ? ` ${audioArmed}`
+        : ''}</button
     >
     <button
-      class="btn"
-      title="Open the full-window arranger editor"
-      data-testid={`clipplayer-arrange-open-${nodeId}`}
-      onclick={() => (arrangeEditorOpen = true)}>ARR ⤢</button
-    >
-  </div>
-
-  <div class="row" role="group" aria-label="song record">
-    <button
-      class="btn"
-      class:on={songMode}
-      aria-pressed={songMode}
-      title={songMode
-        ? 'SONG playback (authoritative) — song time drives the printed channels out the lane outputs; clips do not launch live. Click for SESSION.'
-        : 'SESSION — launch clips live (perform + PRINT here under SONG-REC). Click to PLAY the recorded SONG.'}
-      data-testid={`clipplayer-song2-mode-${nodeId}`}
-      onclick={toggleSongMode}>{songMode ? 'SONG' : 'SES'}</button
-    >
-    <button
-      class="btn rec"
-      class:on={songRecArmed}
-      aria-pressed={songRecArmed}
-      title={songRecArmed
-        ? 'SONG-REC armed — perform in SESSION and the concrete result PRINTS to the song channels. Click to disarm (punch out).'
-        : `SONG-REC (${songRecMode === 'overdub' ? 'OVERDUB' : 'REPLACE'}): arm, then perform in SESSION to PRINT into the song.`}
-      data-testid={`clipplayer-song2-rec-${nodeId}`}
-      onclick={toggleSongRec}>● SONG</button
-    >
-    <button
-      class="btn"
-      class:on={songRecMode === 'overdub'}
-      aria-pressed={songRecMode === 'overdub'}
-      title={songRecMode === 'overdub'
-        ? 'OVERDUB — SONG-REC keeps the take + merges new performance. Click for REPLACE.'
-        : 'REPLACE — SONG-REC clears + prints fresh. Click for OVERDUB.'}
-      data-testid={`clipplayer-song2-recmode-${nodeId}`}
-      onclick={toggleSongRecMode}>{songRecMode === 'overdub' ? 'OVR' : 'RPL'}</button
-    >
-    <StatusLed
-      caption="SONG"
-      lit={songHasAny}
-      detail={songHasAny
-        ? `${songNotes} printed notes over ${songBars} bars`
-        : 'nothing printed to the song yet'}
-      testid={`clipplayer-song2-info-${nodeId}`}
-    />
-  </div>
-
-  <!-- AUTOMATION STATUS. Three former readouts, three lamps. The OVERRIDE lamp
-       is still the click that re-enables every suspended param at once. -->
-  <div class="row" role="group" aria-label="automation status">
-    <StatusLed
-      caption="ASSIGNED"
-      lit={assignedTotal > 0}
-      detail={assignedTotal > 0
-        ? `${assignedTotal} module${assignedTotal === 1 ? '' : 's'} assigned across the eight automation lanes (${lanes
-            .filter((l) => l.assigned > 0)
-            .map((l) => `lane ${l.lane + 1}: ${l.assigned}`)
-            .join(', ')})`
-        : 'no modules assigned — right-click a module card and choose Assign to automation lane'}
-      testid={`clipplayer-auto-assigned-${nodeId}`}
-    />
-    <StatusLed
-      caption="REC"
-      lit={recordingLanes > 0 && countdownLit}
-      detail={recordingLanes > 0
-        ? `${recordingLanes} lane${recordingLanes === 1 ? '' : 's'} overdubbing; the lamp pulses on the last four beats before each clip wraps`
-        : 'no lane is recording automation'}
-      testid={`clipplayer-auto-countdown-${nodeId}`}
-    />
-    <StatusLed
-      caption="MAX"
-      lit={capBadge}
-      tone="warn"
-      detail={capBadge
-        ? 'track cap reached — this clip already automates the maximum number of controls; the existing tracks keep recording, the over-cap control is not captured'
-        : 'the recording clip is under its automation track cap'}
-      testid={`clipplayer-auto-cap-${nodeId}`}
-    />
-    <button
-      class="btn override"
-      class:on={autoOverridden}
-      disabled={!autoOverridden}
-      aria-label="re-enable automation"
-      title={autoOverridden
-        ? 'A grabbed control is overriding automation playback (live wins) — click to re-enable all'
-        : 'Nothing is overriding automation playback'}
-      data-testid={`clipplayer-auto-override-${nodeId}`}
-      onclick={() => reEnableAllFor(nodeId)}>●</button
+      class:lit={autoArmed > 0}
+      aria-label={`${autoArmed} lane${autoArmed === 1 ? '' : 's'} armed for automation; open the Audio Recorder tab`}
+      title={`${autoArmed} lane${autoArmed === 1 ? '' : 's'} armed to record automation`}
+      data-count={autoArmed}
+      data-testid={`clipplayer-lamp-auto-${nodeId}`}
+      onclick={() => requestFaceTab(nodeId, 'rec')}
+      ><span class="cpf-led" class:t={autoArmed > 0} aria-hidden="true"></span>AUTO{autoArmed > 0
+        ? ` ${autoArmed}`
+        : ''}</button
     >
   </div>
 </div>
-
-{#if arrangeEditorOpen}
-  <ClipArrangeEditor
-    id={nodeId}
-    node={live.n}
-    onClose={() => (arrangeEditorOpen = false)}
-  />
-{/if}
 
 <style>
   .deck {
@@ -613,54 +437,48 @@
     gap: 5px;
     width: 100%;
   }
-  .row {
+  .bar {
+    margin-bottom: 0;
+  }
+  .strip {
     display: flex;
-    flex-wrap: wrap;
+    gap: 10px;
     align-items: center;
-    gap: 4px;
+    min-height: 16px;
+    font: 700 8.5px var(--mono);
+    letter-spacing: 0.1em;
+    color: var(--ink-faint);
   }
-  .btn {
-    height: 16px;
-    min-width: 16px;
-    padding: 0 5px;
-    font-size: 9px;
-    line-height: 1;
-    letter-spacing: 0.05em;
-    color: rgb(255 255 255 / 0.42);
-    background: rgb(255 255 255 / 0.05);
-    border: 1px solid rgb(255 255 255 / 0.1);
-    border-radius: 2px;
-    cursor: pointer;
-  }
-  .btn:hover:not(:disabled) {
-    color: #fff;
-  }
-  .btn:disabled {
-    color: rgb(255 255 255 / 0.18);
-    cursor: default;
-  }
-  .btn.on {
-    color: #fff;
-    border-color: var(--domain, #4dd6c1);
-    background: color-mix(in srgb, var(--domain, #4dd6c1) 24%, transparent);
-  }
-  /* Both RECORD buttons are red when armed, and neither is the automation arm:
-     the card keeps the two recorders visually apart and so does this. */
-  .btn.rec.on,
-  .btn.override.on {
-    color: #fff;
-    background: hsl(0 62% 38%);
-    border-color: hsl(0 70% 58%);
-  }
-  .btn.stopall {
-    letter-spacing: 0.08em;
-  }
-  .tempo {
+  .strip button {
+    appearance: none;
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
     display: inline-flex;
+    gap: 4px;
     align-items: center;
-    gap: 3px;
+    cursor: pointer;
+    white-space: nowrap;
   }
-
+  .strip button.lit {
+    color: #d9dee6;
+  }
+  .strip button:hover {
+    color: var(--text);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .strip :global(.cpf-led.blink) {
+      animation: cp-rec-blink 1s steps(2, start) infinite;
+    }
+  }
+  @keyframes cp-rec-blink {
+    to {
+      opacity: 0.35;
+    }
+  }
   /* THE RECOVERY PROMPT. Ordinary flow content, not an overlay: the card had to
      float this over its grid because `.card` is `overflow: hidden` under a
      rack-pinned height and its buttons were clipped away unreachable. A dock

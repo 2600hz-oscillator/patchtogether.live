@@ -267,6 +267,8 @@ describe('clipPlayerDataNeedsLoadSeam (fleet-audit #5 — the tick re-arm)', () 
     automation: { lanes: {} },
     sceneRepeats: {},
     song: { v: 1, notes: {}, auto: {}, arrangerAuto: { tracks: {} }, arrangerAssign: {} },
+    videoLooks: {},
+    videoMedia: {},
   });
 
   it('fires on a pre-`sv` (legacy stride-8) data object — the audited case', () => {
@@ -274,7 +276,9 @@ describe('clipPlayerDataNeedsLoadSeam (fleet-audit #5 — the tick re-arm)', () 
   });
 
   it('fires when an LWW-hardening container is missing on stamped v2 data', () => {
-    for (const missing of ['auto', 'audio', 'autoAssign', 'automation', 'sceneRepeats', 'song'] as const) {
+    for (const missing of [
+      'auto', 'audio', 'autoAssign', 'automation', 'sceneRepeats', 'song', 'videoLooks', 'videoMedia',
+    ] as const) {
       const d = seamed() as Record<string, unknown>;
       delete d[missing];
       expect(clipPlayerDataNeedsLoadSeam(d), `missing ${missing}`).toBe(true);
@@ -287,7 +291,10 @@ describe('clipPlayerDataNeedsLoadSeam (fleet-audit #5 — the tick re-arm)', () 
     // seam: migrate + create the containers, then assert quiet.
     const d = { clips: { '9': defaultNoteClip() } } as Record<string, unknown>;
     migrateClipPlayerData(d as never);
-    Object.assign(d, { audio: {}, auto: {}, autoAssign: {}, automation: {}, sceneRepeats: {}, song: {} });
+    Object.assign(d, {
+      audio: {}, auto: {}, autoAssign: {}, automation: {}, sceneRepeats: {}, song: {},
+      videoLooks: {}, videoMedia: {},
+    });
     expect(clipPlayerDataNeedsLoadSeam(d)).toBe(false);
   });
 

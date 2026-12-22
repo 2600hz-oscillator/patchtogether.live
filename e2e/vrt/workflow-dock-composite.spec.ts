@@ -1,21 +1,25 @@
 // VRT: the WORKFLOW bottom dock — two composite scenes.
 //
-//  1. `workflow-dock-patch` — the pinned MIXMSTRS open in the bottom dock with
-//     its patch-to picker OPEN. Pins the MENU POSITION visually (the
+//  1. `workflow-dock-patch` — a MIXMSTRS PARKED in the bottom rail with its
+//     patch-to picker OPEN. Pins the MENU POSITION visually (the
 //     owner-reported "patch to is a mess in terms of where the menu spawns":
 //     for a dock-hosted card the picker used to open at the (0,0) viewport
 //     origin instead of adjacent to the card; see Canvas.cardRectFor's
-//     dock-frame resolution). RE-CAPTURED twice: 2026-07-26 when `c` moved the
-//     clip player into a full-view pane, and again when that pane's jack rail
-//     turned out not to exist (`ModuleShell` gates it on `view !== 'dock-full'`)
-//     — the drill needs a rail, so the scene moved to the surface that has one.
-//     The CONTRACT is unchanged and so is the precondition it rests on: a
-//     PINNED occupant has no canvas element, so the picker can only be placed
-//     from the dock frame.
+//     dock-frame resolution). RE-CAPTURED three times: 2026-07-26 when `c`
+//     moved the clip player into a full-view pane; again when that pane's
+//     jack rail turned out not to exist (`ModuleShell` gates it on
+//     `view !== 'dock-full'`), which moved the scene to the pinned mixer's
+//     `m` tray; and 2026-12-21 when the owner made `m` open an ordinary pane
+//     too, so the tray no longer exists. The drill needs a jack rail, and the
+//     one host that still has one is a PARKED card — so that is the scene.
+//     The CONTRACT is unchanged: the picker is placed from the dock frame,
+//     beside the card in the rail, not from the card's canvas stub and not at
+//     the viewport origin.
 //  2. `workflow-dock-clip-split` — the OWNER ASK itself: the clip player pane
-//     SIDE-BY-SIDE 50/50 with a module pane. The spatial relationship (two
-//     equal faceplates, each with its own title bar + ✕, sharing the drawer)
-//     IS the deliverable, so it gets its own pixel gate.
+//     SIDE-BY-SIDE with a module pane. The spatial relationship (two
+//     faceplates at their own widths, each with its own title bar, zoom and ✕,
+//     sharing the dock under one height button) IS the deliverable, so it gets
+//     its own pixel gate.
 //
 // PAGE-level capture (the cellshade-composite pattern) because the spatial
 // relationship IS the assertion. SvelteFlow floating chrome (controls /
@@ -87,8 +91,9 @@ async function settleHeight(el: ReturnType<Page['locator']>): Promise<void> {
 }
 
 test.describe('VRT: workflow bottom dock composites', () => {
-  test('docked clipplayer with its patch-to picker open matches baseline', async ({ page }) => {
+  test('a parked mixer with its patch-to picker open matches baseline', async ({ page }) => {
     const id = 'workflow-dock-patch';
+    const PARKED = 'vrt-mix';
 
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -98,42 +103,49 @@ test.describe('VRT: workflow bottom dock composites', () => {
     await page.waitForLoadState('networkidle');
     await awaitVrtFonts(page);
     await waitForPin(page, 'pinned-mixmstrs');
+
+    // ⚠ THE OCCUPANT IS A PARKED MIXMSTRS, AND THE SUBJECT IS WHY. This scene
+    // is the DOCK-HOSTED-CARD + PATCH-PICKER composite: it pins, in pixels,
+    // the geometry `Canvas.cardRectFor` resolves from a
+    // `[data-dock-card-frame]` for a card whose real face is in a rail.
+    //
+    // ⚠ IT USED TO BE THE PINNED MIXMSTRS IN THE `m` TRAY, a card with no
+    // canvas element at all. Owner, 2026-12-21: the mixer "should just open as
+    // a dock module like anything else does", so `m` opens a pane — and a pane
+    // deliberately has no jack rail (`ModuleShell` gates it on
+    // `view !== 'dock-full'`; a pane patches through its REAR CARD), so there
+    // is no `patch-trigger` there to start this drill from. The host that
+    // still mounts the rail is `DockCardHost`, i.e. a card a player PARKED, so
+    // the scene parks one. The matching e2e assertion (`workflow-dock.spec.ts`)
+    // re-points the same way, and adds what a picture cannot: that the picker
+    // is nearer the rail card than the canvas stub.
+    //
+    // ⚠ THE BASELINE THEREFORE CHANGES, DELIBERATELY: the canvas now shows the
+    // parked module's stub, and the rail card is a user-parked one. Re-capture
+    // on Linux CI via a scoped `task vrt:commit` and review the bot's diff —
+    // the picture must still show a picker adjacent to the rail card, never
+    // one at the viewport origin or beside the stub.
+    await spawnPatch(page, [{ id: PARKED, type: 'mixmstrs', position: { x: 760, y: 60 } }]);
+    await waitForPin(page, 'pinned-mixmstrs'); // spawnPatch wiped the rack; ensure re-spawns
+    await expect(page.locator(`.svelte-flow__node[data-id="${PARKED}"]`)).toBeVisible({ timeout: 15_000 });
     await freezeChrome(page);
 
-    // ⚠ THE OCCUPANT IS THE PINNED MIXMSTRS, AND THE SUBJECT IS WHY. This scene
-    // is the DOCK-HOSTED-CARD + PATCH-PICKER composite: it pins, in pixels, the
-    // geometry `Canvas.cardRectFor` resolves from a `[data-dock-card-frame]`
-    // for an occupant with NO canvas element (`isCanvasHiddenNode`) to fall
-    // back to. Every pinned singleton has that shape, so the claim is unchanged.
-    //
-    // ⚠ IT USED TO DRIVE THE CLIP PLAYER'S FULL-VIEW PANE, AND THAT PANE HAS NO
-    // JACK RAIL. `ModuleShell` gates the rail on `view !== 'dock-full'` — a
-    // full-view pane deliberately drops it and patches through its REAR CARD
-    // (Tab) — so there is no `patch-trigger` in that pane to start this drill
-    // from. The scene had been forcing the pane onto a second render branch to
-    // borrow a rail; that branch is deleted, so the honest subject is the
-    // surface that genuinely owns the gesture: the M drawer, whose
-    // `DockCardHost` mounts the rail as the tray's only patch surface. The
-    // matching e2e assertion (`workflow-dock.spec.ts`) re-points the same way,
-    // so the pixel gate and the behavioural gate describe one surface.
-    //
-    // ⚠ THE BASELINE THEREFORE CHANGES, DELIBERATELY: a different pinned module
-    // in a different bottom-dock host. Re-capture on Linux CI via a scoped
-    // `task vrt:commit` and review the bot's diff — the picture must still show
-    // a picker adjacent to the dock frame, never one at the viewport origin.
-
-    // Open the pinned MIXMSTRS in the dock (the M keymap → the pinned drawer),
-    // then drive the real patch flow: trigger → OUTPUT → jack-click row →
-    // "patch to…".
-    await page.locator('.flow .svelte-flow__pane').first().click({ position: { x: 500, y: 380 } });
-    await page.keyboard.press('m');
+    // Park it in the bottom rail through the same function the node menu's
+    // "Dock to bottom drawer" calls, then drive the real patch flow:
+    // trigger → OUTPUT → jack-click row → "patch to…".
+    await page.evaluate((nodeId) => {
+      (globalThis as unknown as { __dock: { dock: (id: string, zone: string) => void } }).__dock.dock(
+        nodeId,
+        'bottom',
+      );
+    }, PARKED);
     const drawer = page.getByTestId('dock-zone-bottom');
     await expect(drawer).toBeVisible();
-    const card = drawer.locator('[data-dock-card="pinned-mixmstrs"]');
+    const card = drawer.locator(`.dock-card[data-dock-card="${PARKED}"]`);
     await expect(card).toBeVisible();
 
     await card.getByTestId('patch-trigger').click();
-    const chrome = page.locator('[data-patch-panel-chrome="pinned-mixmstrs"]');
+    const chrome = page.locator(`[data-patch-panel-chrome="${PARKED}"]`);
     await expect(chrome).toBeVisible();
     await chrome.locator('[data-testid="patch-panel-nav"][data-nav="outputs"]').click();
     await chrome
@@ -168,9 +180,10 @@ test.describe('VRT: workflow bottom dock composites', () => {
 
   // THE OWNER ASK, as pixels: "need to be able to have clip player (built in)
   // open along side a module in drawer." A module EXPANDed first (left pane) +
-  // the clip player joined with `c` (right pane), 50/50, each pane carrying
-  // its own faceplate chrome + ✕. Runs under `?shell=1` so the module's lane
-  // tile carries the EXPAND pill — the real gesture the owner uses.
+  // the clip player joined with `c` (right pane), each at its own width, each
+  // pane carrying its own faceplate chrome, zoom and ✕, under the dock's one
+  // height button. The module's lane tile carries the EXPAND pill — the real
+  // gesture the owner uses.
   test('clip player SIDE-BY-SIDE with a module pane matches baseline', async ({ page }) => {
     const id = 'workflow-dock-clip-split';
 

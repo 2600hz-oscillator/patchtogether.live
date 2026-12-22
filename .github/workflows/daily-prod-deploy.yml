@@ -220,11 +220,12 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: packages/web
           command: pages deploy .svelte-kit/cloudflare --project-name=patchtogether-live --branch=main --commit-message=daily-${{ needs.find-green.outputs.short }}
-      # Post-deploy: assert the beta gate is UP (HTTP 401 at `/`). Same safety
-      # net as deploy.yml — a wiped plain_text BETA_GATE_PASS would silently open
-      # prod; this fails the ship loudly if `/` ever serves non-401.
-      - name: Verify beta gate is up (prod)
-        run: flox activate -- bash scripts/assert-beta-gate.sh https://www.patchtogether.live/
+      # Post-deploy: assert the live site is OPEN (HTTP 200 at /rack, no creds).
+      # Same check as deploy.yml's prod job: production has been public since
+      # v1.5.0 (owner direction, 2026-12-19), and this fails the ship loudly if
+      # the live site ever answers a visitor with a password prompt again.
+      - name: Verify the live site is open (prod)
+        run: flox activate -- bash scripts/assert-site-open.sh https://www.patchtogether.live/
 
   # ---- 4. Record the shipped SHA so tomorrow's run is idempotent ----
   record:

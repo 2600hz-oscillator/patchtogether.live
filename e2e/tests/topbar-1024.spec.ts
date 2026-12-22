@@ -38,10 +38,10 @@ async function boot(page: Page): Promise<void> {
  *
  *  ⚠ THE SUBJECT CHANGED, so the RIGHTMOST CONTROL changed with it. This file
  *  was written around the auth control: the old topbar ended in a `signin-link`
- *  and the owner's screenshot showed it pushed clean off the header. Auth now
- *  lives INSIDE the File.. menu (`workflow-file-signin`), so there is no
- *  `signin-link` in the header at any width and asserting on it could only ever
- *  fail. Re-pointed at the surface-slot cluster, which is what the one topbar
+ *  and the owner's screenshot showed it pushed clean off the header. Auth then
+ *  moved INSIDE the File.. menu, and on 2026-12-19 went away altogether (racks
+ *  are shared by link; nobody signs in), so there is no `signin-link` in the
+ *  header at any width and asserting on it could only ever fail. Re-pointed at the surface-slot cluster, which is what the one topbar
  *  actually ends in — the overflow claim is unchanged, only what sits at the
  *  right edge is. */
 async function assertTopbarContained(page: Page, width: number): Promise<void> {

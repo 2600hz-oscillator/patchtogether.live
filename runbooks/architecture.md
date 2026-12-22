@@ -42,7 +42,7 @@ Neon describe **vestigial** code.
 | Rendezvous service | Cloudflare Worker + one Durable Object per room (`packages/signal`) | Cloudflare Workers, one Worker per tier |
 | ~~Real-time relay~~ (retired) | Hocuspocus (Yjs CRDT over WebSocket) | was Fly.io; not deployed |
 | ~~Database~~ (retired) | Postgres | was Neon — **one database**; web uses the pooled endpoint over the HTTP driver, relay uses the direct (non-pooled) endpoint over `pg`/TCP |
-| ~~Auth~~ (retired) | Clerk (session JWTs) | was Clerk-hosted; routes remain, unsupported |
+| ~~Auth~~ (removed in v1.5.2) | Clerk (session JWTs) | was Clerk-hosted; the web app's handler, the `/dashboard`, `/sign-in` and `/sign-up` pages and the user-scoped API routes are deleted |
 | DSP | Faust `.dsp` → WASM + TS AudioWorklets | client browser |
 | Emulator modules | Emscripten-compiled C (DOOM, …) → WASM | client browser |
 | Present shell | Electron kiosk wrapper (`packages/present-shell/`) — loads the hosted web app, no runtime bridge | operator's machine, hand-run at a venue |

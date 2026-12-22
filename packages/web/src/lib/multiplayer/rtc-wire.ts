@@ -50,6 +50,119 @@ export function queuePosition(me: Member, roster: readonly Member[]): number | n
 }
 
 // ---------------------------------------------------------------------------
+// Passing presence on
+//
+// The plan above links everyone to every collaborator, and only collaborators
+// publish presence. So when every link is up, nobody needs presence passed on
+// second-hand. But links are not always up: one may still be opening, and with
+// no TURN relay some pairs never connect at all. Passing everything on to
+// everyone (what this used to do) covered those cases and, in a full room,
+// sent each cursor move 57 times where 15 reach everyone.
+//
+// So each peer tells its links which publishers it hears directly (the Yjs
+// client ids of its linked peers whose hello has arrived), and a collaborator
+// passes a publisher's change on only to links that do not hear it themselves.
+// A peer that never says (an older build) is sent everything, as before.
+// ---------------------------------------------------------------------------
+
+/**
+ * The awareness clients, out of `changed`, to send on one link. `self` is this
+ * tab's own client id: its own changes always go, because this tab is where
+ * they come from. `hears` is what the peer on that link last said it hears
+ * directly; null when it has not said.
+ */
+export function presenceToPassOn(
+  changed: readonly number[], self: number, hears: ReadonlySet<number> | null,
+): number[] {
+  if (!hears) return [...changed];
+  return changed.filter((c) => c === self || !hears.has(c));
+}
+
+/** Clients a peer used to hear directly and no longer does: they need the
+ *  latest state from us now, not at their next change. */
+export function noLongerHeard(before: ReadonlySet<number> | null, after: ReadonlySet<number>): number[] {
+  if (!before) return [];
+  return [...before].filter((c) => !after.has(c));
+}
+
+// ---------------------------------------------------------------------------
+// Asking for the rack
+//
+// A tab that joins asks its linked collaborators what it lacks. Asking all of
+// them at once with the same (empty) state vector makes every one of them send
+// the whole rack — up to four copies of a rack that may hold megabytes of
+// samples, over someone's home upload. So a tab that does not have the rack yet
+// asks one link, and asks the rest once that answer is in, with the state
+// vector the answer brought. A tab that has the rack asks every new link at
+// once: its question is small and so is each answer.
+//
+// Observers are never asked: whatever they send is discarded (view-only is
+// enforced by the receiver), so their answer would be wasted bytes.
+//
+// The one link asked may be a collaborator that is itself still waiting for
+// the rack. Its answer is then only what it has so far, and taking that for
+// the rack sends a second copy: the rest are asked with a state vector that
+// lacks the rack, and that collaborator passes the rack on as soon as it gets
+// it (CI run 50812619105, PR #2473). So every answer is preceded by a word
+// saying whether the one answering holds the rack, and a tab that comes to
+// hold it says so again on every link. Given "not yet", the newcomer keeps
+// waiting on that link: it has the peer's whole copy, every later change is
+// passed on to it, and when the peer says it holds the rack, so does the
+// newcomer. Only then are the rest asked.
+//
+// It waits only on a peer that joined before it. Two newcomers that reach each
+// other first would otherwise wait on each other until the fallback; this way
+// every wait points back in join order, and the earliest one asks on. An older
+// build never says, and its answer is taken as the rack, as it always was.
+// ---------------------------------------------------------------------------
+
+export interface AskState {
+  /** The data channel is open. */
+  open: boolean;
+  /** The peer is a collaborator, so what it sends is accepted. */
+  source: boolean;
+  /** We have asked on this link. */
+  asked: boolean;
+  /** Its answer has arrived. */
+  synced: boolean;
+  /** What the peer last said about holding the rack; null if it never said. */
+  holdsRack: boolean | null;
+  /** The peer joined the room before us. */
+  earlier: boolean;
+}
+
+/** We are still waiting on this link for the rack. */
+export function waitingForRack(l: AskState): boolean {
+  if (!l.open || !l.source || !l.asked) return false;
+  return !l.synced || (l.holdsRack === false && l.earlier);
+}
+
+/** The links to ask now. */
+export function linksToAsk<T extends AskState>(links: readonly T[], haveRack: boolean): T[] {
+  const unasked = links.filter((l) => l.open && l.source && !l.asked);
+  if (haveRack) return unasked;
+  if (links.some(waitingForRack)) return [];
+  return unasked.slice(0, 1);
+}
+
+// ---------------------------------------------------------------------------
+// Retrying
+// ---------------------------------------------------------------------------
+
+/**
+ * How long to wait before retry `attempt` (0-based) of something that keeps
+ * failing: doubling from `baseMs` up to `capMs`, and anywhere in the upper half
+ * of that, so tabs that failed together (the service restarted, a shared
+ * network dropped) do not all come back in the same instant.
+ */
+export function backoffDelay(
+  attempt: number, baseMs: number, capMs: number, random: () => number = Math.random,
+): number {
+  const ceiling = Math.min(capMs, baseMs * 2 ** Math.min(Math.max(0, attempt), 30));
+  return Math.round(ceiling / 2 + (ceiling / 2) * random());
+}
+
+// ---------------------------------------------------------------------------
 // Fragmentation
 //
 // A data channel message has a size ceiling (16 KiB is the only figure every

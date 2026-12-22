@@ -18,9 +18,11 @@
 //   2. Per-peer POV: B is a joined player (mySlot=1) → it renders its OWN
 //      runtime framebuffer (isHost=false but mySlot!=null means NO host
 //      mirror; the surface's onIncomingFrame early-returns for joined players).
-//   3. Cross-peer visibility: snapshot B's canvas, hold ArrowUp on A for a
-//      beat, snapshot B's canvas again → the two differ (B saw A's marine
-//      move through B's own POV).
+//   3. Cross-peer visibility: hash the part of B's canvas where A's marine
+//      appears, hold ArrowUp on A until B's sim has A at least
+//      IN_VIEW_UNITS forward, hash it again → the two differ (B saw A's
+//      marine walk into B's own POV). The same area must NOT change across
+//      a no-input window first, or the probe could pass on its own.
 //
 // QUARANTINE (task #97): the @collab 2-context Hocuspocus relay drops peer B
 // under CI shard load. Skip on CI; runs locally. The identity mapping is
@@ -31,7 +33,7 @@
 
 import { test, expect, type Page, type Browser } from '@playwright/test';
 import { spawnPatch, type SpawnNode } from './_helpers';
-import { waitTics, MOVE_EPS, manhattan } from './_doom-helpers';
+import { waitTics, MAP_UNIT, MOVE_EPS, manhattan } from './_doom-helpers';
 import { SYNC_BUDGET_MS } from './_collab-helpers';
 
 const GS_LEVEL = 0;
@@ -197,20 +199,33 @@ async function cardState(page: Page, nodeId: string): Promise<CardState | null> 
   }, nodeId);
 }
 
-/** Hash the visible DOOM canvas pixels (the faceplate's 2D blit of this peer's
- *  OWN framebuffer). Returns a cheap rolling checksum so we can detect that
- *  B's POV changed when A moved. */
-async function canvasHash(page: Page): Promise<number> {
+/** How far forward (map units) B's sim must see A's marine before A is on B's
+ *  screen. E1M1's co-op starts put A (P1, 1056,-3616) behind and to the right
+ *  of B (P2, 1008,-3600), both facing north, so A is OUTSIDE B's 90° view at
+ *  the start. A's sprite first reaches the edge of B's view after ~44 units
+ *  of walking north (measured in a two-peer lockstep run of the real WASM);
+ *  64 clears that with margin. Releasing the key as soon as A moved at all
+ *  (one map unit) left A off B's screen, and the old whole-canvas hash then
+ *  passed or failed on B's own animation — a distant sprite that flips every
+ *  6 tics and the status-bar face — never on A. */
+const IN_VIEW_UNITS = 64;
+
+/** Hash the part of B's DOOM canvas where A's marine walks into view: the
+ *  right quarter of the 3D view (canvas x 480–639), above the status bar
+ *  (y 0–335 of the 640×400 backing store). Every RGB byte, no sampling: a
+ *  sliver of sprite at the screen edge is a handful of pixels. Nothing in
+ *  this area animates while nobody moves — the in-test no-input control
+ *  checks exactly that. -1 when the canvas is absent. */
+async function viewBandHash(page: Page): Promise<number> {
   return await page.evaluate(() => {
     const cv = document.querySelector('[data-testid="doom-canvas"]') as HTMLCanvasElement | null;
     if (!cv) return -1;
     const ctx = cv.getContext('2d');
     if (!ctx) return -1;
-    const { data } = ctx.getImageData(0, 0, cv.width, cv.height);
+    const { data } = ctx.getImageData(480, 0, 160, 336);
     let h = 2166136261;
-    // Sample every 64th byte (1/16th of the pixels) — enough to detect a
-    // viewport change, cheap enough to run twice.
-    for (let i = 0; i < data.length; i += 64) {
+    for (let i = 0; i < data.length; i++) {
+      if ((i & 3) === 3) continue; // alpha is always 255
       h ^= data[i]!;
       h = Math.imul(h, 16777619);
     }
@@ -339,36 +354,41 @@ test.describe('@collab DOOM identity + cross-peer visibility (slice 5)', () => {
       expect(await waitTics(pair.pageB, NODE, 2)).toBeGreaterThanOrEqual(2);
       const stationary = await readRemote();
       expect(stationary).not.toBeNull();
+      const bBandStill = await viewBandHash(pair.pageB);
       expect(await waitTics(pair.pageB, NODE, 12)).toBeGreaterThanOrEqual(12);
       const beforeMove = await readRemote();
       expect(beforeMove).not.toBeNull();
       expect(manhattan(stationary!, beforeMove!), 'no-input control on the remote marine').toBeLessThan(MOVE_EPS);
 
-      // ─── Cross-peer visibility: snapshot B's POV, move A, snapshot again ───
-      const bHashBefore = await canvasHash(pair.pageB);
+      // ─── Cross-peer visibility: hash where A will appear, walk A in, hash again ───
+      const bBandBefore = await viewBandHash(pair.pageB);
+      expect(bBandStill, 'B canvas present before').not.toBe(-1);
+      // No-input control on the probe itself: 12 tics with nobody moving must
+      // leave this area of B's screen unchanged, so a change below is A.
+      expect(bBandBefore, "no-input control: B's view where A will appear stays still for 12 tics").toBe(bBandStill);
 
       await pair.pageA.evaluate(id => (window as any).__doomCards[id].forceClaimKeyboard(), NODE);
       await pair.pageA.evaluate(() => {
         window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', bubbles: true }));
       });
-      // The actual remote player's position must change, not merely an animated
-      // framebuffer hash. A stalled or disconnected peer cannot satisfy this.
-      await pair.pageB.waitForFunction(({ id, before, epsilon }) => {
+      // Keep walking until B's OWN sim has A far enough forward to be on B's
+      // screen. The remote player's real position is the gate: a stalled or
+      // disconnected peer cannot satisfy it.
+      await pair.pageB.waitForFunction(({ id, y0, dy }) => {
         const now = (window as any).__doomCards[id].getSlotState(0);
-        return now && Math.abs(now.x - before.x) + Math.abs(now.y - before.y) >= epsilon;
-      }, { id: NODE, before: beforeMove!, epsilon: MOVE_EPS }, { timeout: SYNC_BUDGET_MS });
+        return now && now.y - y0 >= dy;
+      }, { id: NODE, y0: beforeMove!.y, dy: IN_VIEW_UNITS * MAP_UNIT }, { timeout: SYNC_BUDGET_MS });
       await pair.pageA.evaluate(() => {
         window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowUp', bubbles: true }));
       });
       expect(await waitTics(pair.pageB, NODE, 2)).toBeGreaterThanOrEqual(2);
 
-      const bHashAfter = await canvasHash(pair.pageB);
-      expect(bHashBefore, 'B canvas had pixels before').not.toBe(-1);
-      expect(bHashAfter, 'B canvas had pixels after').not.toBe(-1);
+      const bBandAfter = await viewBandHash(pair.pageB);
+      expect(bBandAfter, 'B canvas present after').not.toBe(-1);
       expect(
-        bHashAfter,
-        "B's own-POV framebuffer changed after A moved (cross-peer marine visibility)",
-      ).not.toBe(bHashBefore);
+        bBandAfter,
+        "B's own-POV view changed where A walked in (cross-peer marine visibility)",
+      ).not.toBe(bBandBefore);
     } finally {
       await pair.close();
     }

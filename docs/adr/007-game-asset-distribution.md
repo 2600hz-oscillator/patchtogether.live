@@ -191,6 +191,15 @@ anyone can `git clone` the shareware data or fetch the LFS objects directly. The
 risk-acceptance is therefore broader than the sentence that recorded it, and
 this ADR says so rather than repeating it.
 
+**Update 2026-12-19 (v1.5.0): the live site is no longer gated either.** The
+owner directed that production be opened to the public, so `patchtogether.live`
+now serves these files to any visitor; dev, autotest and PR previews keep their
+password. The decision in §5 was put to the owner with the public *repository*
+as the stated scope. Serving the data from the public site is a further step
+that was not part of that question. It was raised with the owner alongside the
+release (PR #2452) and is theirs to rule on; nothing was removed or added on
+the strength of an agent's reading.
+
 ### 3. The coverage exemptions must state their REAL reason
 
 The generic sweeps exempt BLOOD for reasons that have nothing to do with data
