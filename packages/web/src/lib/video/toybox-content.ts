@@ -550,8 +550,42 @@ export interface ToyboxObjMaterial {
   hingeAxisZ?: number;
 }
 
-/** Number of procedural matcap styles the OBJ shader provides. */
-export const MATCAP_STYLES = 3;
+/** The OBJ surface looks, in STYLE-INDEX order: entry i is what
+ *  `material.matcap === i` draws, and the face's MATCAP select lists exactly
+ *  these. Saved racks and presets store the INDEX, so this list is APPEND-ONLY —
+ *  never reorder, rename into a different look, or remove an entry, or every
+ *  saved OBJ layer at that index silently changes its look. The shader branch
+ *  for each index lives in toybox-matcap.ts (toybox-matcap.test.ts pins the
+ *  first three byte-for-byte and checks every index has a branch). */
+export const MATCAP_LABELS: readonly string[] = [
+  'CHROME',
+  'CLAY',
+  'NEON',
+  'GOLD',
+  'PEARL',
+  'JADE',
+  'TOON',
+  'RAINBOW',
+  'GLASS',
+  'WOOD',
+  'MARBLE',
+  'BLUEPRINT',
+  'SKETCH',
+];
+
+/** Number of procedural matcap styles the OBJ shader provides. Derived from
+ *  {@link MATCAP_LABELS} — never hand-type it. */
+export const MATCAP_STYLES = MATCAP_LABELS.length;
+
+/** The style index the OBJ pass actually draws for a stored `material.matcap`:
+ *  rounded and clamped into 0..MATCAP_STYLES-1, and NaN draws style 0 — the
+ *  same rule the GL passes always applied inline (WebGL's uniform1i turned the
+ *  old inline NaN into 0). PURE — shared by the main-thread and worker GL
+ *  passes so they agree. */
+export function clampMatcapStyle(v: number): number {
+  const i = Math.round(v);
+  return Number.isNaN(i) ? 0 : Math.max(0, Math.min(MATCAP_STYLES - 1, i));
+}
 
 /** Default projector field-of-view (radians) — matches the render camera's
  *  50°. Used when material.projFov is unset. */

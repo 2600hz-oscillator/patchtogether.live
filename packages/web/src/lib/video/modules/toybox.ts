@@ -11,8 +11,9 @@
 //   - 'obj' (PHASE 3): a 3D mesh — a bundled CC0 OBJ (in-house parser,
 //     obj-parse.ts) OR a built-in procedural primitive (primitives.ts:
 //     cube/sphere/torus/hypercube). Matcap-shaded (the matcap is SYNTHESIZED
-//     procedurally in-shader, zero asset surface) with depth testing into the
-//     layer FBO; transform + matcap style + tint live in layer.material.
+//     procedurally in-shader, zero asset surface — the looks live in
+//     toybox-matcap.ts, shared with the worker renderer) with depth testing
+//     into the layer FBO; transform + matcap style + tint live in layer.material.
 //   - 'video' / 'off': render nothing (reserved / explicitly empty).
 //
 // OBJ render discipline (mirrors RUTTETRA): the layer FBO gets a depth
@@ -60,6 +61,7 @@ import {
   DEFAULT_CONTENT_ID,
   LAYER_COUNT,
   MATCAP_STYLES,
+  clampMatcapStyle,
   ensureToyboxCatalog,
   getContent,
   getModelMeta,
@@ -72,6 +74,7 @@ import {
   type ToyboxObjMaterial,
 } from '$lib/video/toybox-content';
 import { buildProjectorViewProj, projectorFromMaterial } from '$lib/video/toybox-projective';
+import { MATCAP_GLSL } from '$lib/video/toybox-matcap';
 import {
   ensureCustomShaderMeta,
   resolveLayerContent,
@@ -145,7 +148,9 @@ import {
 //
 // Vertex: transform position by uMVP; pass the view-space (here: model-space,
 // the camera is fixed) normal to the fragment. Fragment: synthesize a
-// hemispheric matcap from the normal's xy and a style index, tint it.
+// hemispheric matcap from the normal's xy and a style index, tint it. The
+// matcap() function itself is MATCAP_GLSL (toybox-matcap.ts), shared with the
+// worker renderer so the two can never draw a style differently.
 
 const OBJ_VERT_SRC = `#version 300 es
 precision highp float;
@@ -173,6 +178,7 @@ uniform float uMeshScale;   // = GpuMesh.frameScale (2 / longest extent)
 out vec3 vNormal;          // world-space normal (used for matcap + projective front-face)
 out vec2 vUv;
 out vec3 vWorldPos;        // world-space position (projective mapping)
+out vec3 vObjPos;          // model-space position, centred + fitted to ~[-1,1]
 void main() {
   vec3 p = aPos;
   vec3 n = aNormal;
@@ -197,6 +203,10 @@ void main() {
   vUv = aUv;
   vec4 world = uModel * vec4(p, 1.0);
   vWorldPos = world.xyz;
+  // The SAME centre + fit the auto-frame uses (uMeshCenter/uMeshScale), so a
+  // solid surface look (wood, marble, blueprint grid) is stuck to the model:
+  // it turns with the spin and bends with the wing-flap.
+  vObjPos = (p - uMeshCenter) * uMeshScale;
   gl_Position = uMVP * vec4(p, 1.0);
 }`;
 
@@ -205,6 +215,7 @@ precision highp float;
 in vec3 vNormal;
 in vec2 vUv;
 in vec3 vWorldPos;
+in vec3 vObjPos;           // model-space position, ~[-1,1] (solid surface looks)
 out vec4 outColor;
 uniform int uMatcap;       // style index 0..${MATCAP_STYLES - 1}
 uniform vec3 uTint;
@@ -215,42 +226,12 @@ uniform int uProjMode;      // 0 = UV-map the surface; 1 = PROJECTIVE
 uniform mat4 uProjVP;       // projector view-projection (projective mode)
 uniform vec3 uProjEye;      // projector eye world pos (projective front-face)
 
-// Procedural hemispheric matcap. muv in [0,1]^2 from the (camera-space)
-// normal; r = distance from the matcap centre (1 at the silhouette edge).
-vec3 matcap(vec2 muv, int style) {
-  vec2 c = muv * 2.0 - 1.0;       // [-1,1]
-  float r = clamp(length(c), 0.0, 1.0);
-  float rim = pow(r, 3.0);        // bright edge
-  float core = 1.0 - r;           // bright centre
-  // A fake top-left key light.
-  float key = clamp(dot(normalize(vec3(c, 0.6)), normalize(vec3(-0.5, 0.6, 0.6))), 0.0, 1.0);
-  key = pow(key, 2.0);
-  if (style == 0) {
-    // CHROME: cool steel with a hot specular pip + rim.
-    vec3 base = mix(vec3(0.10, 0.12, 0.16), vec3(0.55, 0.62, 0.72), core);
-    base += vec3(0.9) * pow(key, 6.0);          // specular
-    base += vec3(0.25, 0.35, 0.5) * rim;        // cool rim
-    return base;
-  } else if (style == 1) {
-    // CLAY: warm matte, soft shading, faint rim.
-    vec3 base = mix(vec3(0.18, 0.10, 0.08), vec3(0.78, 0.52, 0.40), 0.3 + 0.7 * key);
-    base += vec3(0.15, 0.10, 0.08) * rim;
-    return base;
-  } else {
-    // NEON: dark body, electric edge glow + magenta/cyan ramp.
-    vec3 inner = vec3(0.02, 0.0, 0.05);
-    vec3 edge = mix(vec3(0.0, 1.0, 0.9), vec3(1.0, 0.1, 0.8), muv.x);
-    vec3 base = mix(inner, edge, pow(r, 2.0));
-    base += edge * pow(key, 3.0) * 0.6;
-    return base;
-  }
-}
-
+${MATCAP_GLSL}
 void main() {
   vec3 n = normalize(vNormal);
   // Map normal.xy → matcap uv (the canonical sphere-normal matcap lookup).
   vec2 muv = n.xy * 0.5 + 0.5;
-  vec3 mat = matcap(muv, uMatcap);
+  vec3 mat = matcap(muv, uMatcap, vObjPos);
 
   vec3 outc = mat;
   if (uUseSurface == 1) {
@@ -1638,7 +1619,7 @@ export const toyboxDef: VideoModuleDef = {
       if (uMVP) g.uniformMatrix4fv(uMVP, false, mvp);
       if (uModel) g.uniformMatrix4fv(uModel, false, model);
       if (uNormalMat) g.uniformMatrix3fv(uNormalMat, false, nrm);
-      if (uMatcap) g.uniform1i(uMatcap, Math.max(0, Math.min(MATCAP_STYLES - 1, Math.round(mat.matcap))));
+      if (uMatcap) g.uniform1i(uMatcap, clampMatcapStyle(mat.matcap));
       if (uTint) g.uniform3f(uTint, mat.tintR, mat.tintG, mat.tintB);
 
       // Wing-flap: read the material's flap fields LIVE every frame (same cadence
@@ -3325,6 +3306,12 @@ export const __COMBINE_FRAG_SRC_FOR_TEST = COMBINE_FRAG_SRC;
  *  can assert each program declares its inputs + branches on every op. */
 export const __EXQUISITE_FRAG_SRC_FOR_TEST = EXQUISITE_FRAG_SRC;
 export const __HISTORY_FRAG_SRC_FOR_TEST = HISTORY_FRAG_SRC;
+
+/** TEST-ONLY: the OBJ vertex + fragment GLSL, exposed so a unit test can assert
+ *  both carry the shared surface-look chunk and the model-space varying the
+ *  solid looks read. Not used by the engine. */
+export const __OBJ_VERT_SRC_FOR_TEST = OBJ_VERT_SRC;
+export const __OBJ_FRAG_SRC_FOR_TEST = OBJ_FRAG_SRC;
 
 // Input-source (image / video) pass: a fullscreen-quad passthrough that samples
 // a source texture into the layer FBO. When no source is bound it paints the

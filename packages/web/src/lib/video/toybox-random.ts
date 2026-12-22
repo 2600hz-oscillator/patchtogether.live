@@ -336,6 +336,20 @@ function rollGenLayer(rng: ToyboxRng, pool: readonly ToyboxContent[]): ToyboxLay
   };
 }
 
+/** Chance a roll keeps the model's own preferred look rather than drawing one
+ *  from the whole surface-look list. Half and half: the bundled models each name
+ *  a look that suits them, and without the other half a roll could never reach
+ *  any look past the first three (every bundled model names one of those). */
+const KEEP_MODEL_MATCAP = 0.5;
+
+/** The surface look (material.matcap) for a rolled OBJ layer: the model's
+ *  preferred look about half the time, otherwise any of the MATCAP_STYLES looks
+ *  with equal odds. A model with no preference always draws from the list. */
+function rollMatcap(rng: ToyboxRng, model: ToyboxModel): number {
+  if (typeof model.matcap === 'number' && rng() < KEEP_MODEL_MATCAP) return model.matcap;
+  return rollInt(rng, 0, MATCAP_STYLES - 1);
+}
+
 function rollObjLayer(rng: ToyboxRng, models: readonly ToyboxModel[]): ToyboxLayer {
   const model = pick(rng, models);
   const material = makeDefaultObjMaterial(model.id);
@@ -344,7 +358,7 @@ function rollObjLayer(rng: ToyboxRng, models: readonly ToyboxModel[]): ToyboxLay
   material.rotZ = rollRange(rng, -0.3, 0.3);
   material.scale = rollRange(rng, 0.7, 1.6);
   material.spin = rollRange(rng, 0.2, 1.2);
-  material.matcap = typeof model.matcap === 'number' ? model.matcap : rollInt(rng, 0, MATCAP_STYLES - 1);
+  material.matcap = rollMatcap(rng, model);
   material.tintR = rollRange(rng, 0.55, 1);
   material.tintG = rollRange(rng, 0.55, 1);
   material.tintB = rollRange(rng, 0.55, 1);

@@ -32,6 +32,11 @@ export interface RenderStats {
   /** Only when `bands` was requested: the mean of (r+g+b)/3 over every 4th
    *  pixel of each horizontal band of the picture, listed TOP → BOTTOM. */
   bandMeans?: number[];
+  /** Only when `grid` was requested: the picture cut into `grid` columns ×
+   *  round(grid·H/W) rows, each cell's mean [r, g, b] over every 4th pixel,
+   *  rows listed TOP → BOTTOM, left → right within a row. A COLOUR signature,
+   *  for a check that two renders differ in hue as well as in brightness. */
+  gridRgb?: Array<[number, number, number]>;
 }
 
 /** Install the determinism hooks BEFORE the app boots (call before page.goto):
@@ -51,12 +56,13 @@ export async function installRenderSmokeHooks(page: Page, frozenTimeSec = 2.0): 
  *  and return luma stats + the exact engine frame-count delta + GL errors.
  *  `bands` (optional) additionally folds the SAME readback into per-band means
  *  (`RenderStats.bandMeans`, top → bottom) for a module whose law is banded
- *  down the picture; omitted, nothing about the result changes. */
+ *  down the picture; `grid` (optional) folds it into per-cell mean colours
+ *  (`RenderStats.gridRgb`); omitted, nothing about the result changes. */
 export async function stepAndReadStats(
   page: Page,
-  opts: { nodeId: string; portId?: string; steps: number; bands?: number },
+  opts: { nodeId: string; portId?: string; steps: number; bands?: number; grid?: number },
 ): Promise<RenderStats> {
-  return page.evaluate(({ nodeId, portId, steps, bands }) => {
+  return page.evaluate(({ nodeId, portId, steps, bands, grid }) => {
     const w = globalThis as unknown as {
       __engine: () => {
         getDomain: (d: string) => {
@@ -123,6 +129,30 @@ export async function stepAndReadStats(
         }
       }
       stats.bandMeans = Array.from(sums, (s, k) => (counts[k] ? s / counts[k]! : 0));
+    }
+    if (grid !== undefined && grid > 0) {
+      // Same top-origin rule as `bands`: buffer row r is (H-1-r) from the top.
+      const cols = grid;
+      const rows = Math.max(1, Math.round((grid * H) / W));
+      const acc = new Float64Array(cols * rows * 3);
+      const cnt = new Uint32Array(cols * rows);
+      for (let r = 0; r < H; r += 4) {
+        const rowFromTop = 1 - (r + 0.5) / H;
+        const cy = Math.min(rows - 1, Math.max(0, Math.floor(rowFromTop * rows)));
+        const row = r * W * 4;
+        for (let x = 0; x < W; x += 4) {
+          const cx = Math.min(cols - 1, Math.floor(((x + 0.5) / W) * cols));
+          const k = cy * cols + cx;
+          const i = row + x * 4;
+          acc[k * 3] += px[i]!;
+          acc[k * 3 + 1] += px[i + 1]!;
+          acc[k * 3 + 2] += px[i + 2]!;
+          cnt[k]++;
+        }
+      }
+      stats.gridRgb = Array.from(cnt, (n, k) =>
+        (n ? [acc[k * 3]! / n, acc[k * 3 + 1]! / n, acc[k * 3 + 2]! / n] : [0, 0, 0]) as [number, number, number],
+      );
     }
     return stats;
   }, opts);

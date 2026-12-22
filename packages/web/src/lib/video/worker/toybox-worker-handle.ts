@@ -46,7 +46,7 @@ import type { ModuleNode } from '$lib/graph/types';
 import {
   DEFAULT_CONTENT_ID,
   LAYER_COUNT,
-  MATCAP_STYLES,
+  clampMatcapStyle,
   ensureToyboxCatalog,
   getContent,
   getModelMeta,
@@ -57,6 +57,7 @@ import {
   type ToyboxLayer,
 } from '$lib/video/toybox-content';
 import { buildProjectorViewProj, projectorFromMaterial } from '$lib/video/toybox-projective';
+import { MATCAP_GLSL } from '$lib/video/toybox-matcap';
 import {
   ensureCustomShaderMeta,
   resolveLayerContent,
@@ -110,6 +111,8 @@ import {
 } from '$lib/video/mat4';
 
 // ---- OBJ matcap vertex + fragment shaders (verbatim from toybox.ts) ----
+// The matcap() surface looks are NOT a copy: both renderers interpolate the
+// one MATCAP_GLSL chunk (toybox-matcap.ts), so a style draws the same here.
 const OBJ_VERT_SRC = `#version 300 es
 precision highp float;
 layout(location = 0) in vec3 aPos;
@@ -118,14 +121,18 @@ layout(location = 2) in vec2 aUv;
 uniform mat4 uMVP;
 uniform mat4 uModel;
 uniform mat3 uNormalMat;
+uniform vec3 uMeshCenter;
+uniform float uMeshScale;
 out vec3 vNormal;
 out vec2 vUv;
 out vec3 vWorldPos;
+out vec3 vObjPos;
 void main() {
   vNormal = normalize(uNormalMat * aNormal);
   vUv = aUv;
   vec4 world = uModel * vec4(aPos, 1.0);
   vWorldPos = world.xyz;
+  vObjPos = (aPos - uMeshCenter) * uMeshScale;
   gl_Position = uMVP * vec4(aPos, 1.0);
 }`;
 
@@ -134,6 +141,7 @@ precision highp float;
 in vec3 vNormal;
 in vec2 vUv;
 in vec3 vWorldPos;
+in vec3 vObjPos;
 out vec4 outColor;
 uniform int uMatcap;
 uniform vec3 uTint;
@@ -143,34 +151,11 @@ uniform float uSurfaceMix;
 uniform int uProjMode;
 uniform mat4 uProjVP;
 uniform vec3 uProjEye;
-vec3 matcap(vec2 muv, int style) {
-  vec2 c = muv * 2.0 - 1.0;
-  float r = clamp(length(c), 0.0, 1.0);
-  float rim = pow(r, 3.0);
-  float core = 1.0 - r;
-  float key = clamp(dot(normalize(vec3(c, 0.6)), normalize(vec3(-0.5, 0.6, 0.6))), 0.0, 1.0);
-  key = pow(key, 2.0);
-  if (style == 0) {
-    vec3 base = mix(vec3(0.10, 0.12, 0.16), vec3(0.55, 0.62, 0.72), core);
-    base += vec3(0.9) * pow(key, 6.0);
-    base += vec3(0.25, 0.35, 0.5) * rim;
-    return base;
-  } else if (style == 1) {
-    vec3 base = mix(vec3(0.18, 0.10, 0.08), vec3(0.78, 0.52, 0.40), 0.3 + 0.7 * key);
-    base += vec3(0.15, 0.10, 0.08) * rim;
-    return base;
-  } else {
-    vec3 inner = vec3(0.02, 0.0, 0.05);
-    vec3 edge = mix(vec3(0.0, 1.0, 0.9), vec3(1.0, 0.1, 0.8), muv.x);
-    vec3 base = mix(inner, edge, pow(r, 2.0));
-    base += edge * pow(key, 3.0) * 0.6;
-    return base;
-  }
-}
+${MATCAP_GLSL}
 void main() {
   vec3 n = normalize(vNormal);
   vec2 muv = n.xy * 0.5 + 0.5;
-  vec3 mat = matcap(muv, uMatcap);
+  vec3 mat = matcap(muv, uMatcap, vObjPos);
   vec3 outc = mat;
   if (uUseSurface == 1) {
     float mixAmt = clamp(uSurfaceMix, 0.0, 1.0);
@@ -760,6 +745,8 @@ export function createToyboxWorkerHandle(
   const uModel = gl.getUniformLocation(objProgram, 'uModel');
   const uNormalMat = gl.getUniformLocation(objProgram, 'uNormalMat');
   const uMatcap = gl.getUniformLocation(objProgram, 'uMatcap');
+  const uMeshCenter = gl.getUniformLocation(objProgram, 'uMeshCenter');
+  const uMeshScale = gl.getUniformLocation(objProgram, 'uMeshScale');
   const uTint = gl.getUniformLocation(objProgram, 'uTint');
   const uSurface = gl.getUniformLocation(objProgram, 'uSurface');
   const uUseSurface = gl.getUniformLocation(objProgram, 'uUseSurface');
@@ -1055,7 +1042,9 @@ export function createToyboxWorkerHandle(
     if (uMVP) g.uniformMatrix4fv(uMVP, false, mvp);
     if (uModel) g.uniformMatrix4fv(uModel, false, model);
     if (uNormalMat) g.uniformMatrix3fv(uNormalMat, false, nrm);
-    if (uMatcap) g.uniform1i(uMatcap, Math.max(0, Math.min(MATCAP_STYLES - 1, Math.round(mat.matcap))));
+    if (uMatcap) g.uniform1i(uMatcap, clampMatcapStyle(mat.matcap));
+    if (uMeshCenter) g.uniform3f(uMeshCenter, m.frameCenter[0], m.frameCenter[1], m.frameCenter[2]);
+    if (uMeshScale) g.uniform1f(uMeshScale, m.frameScale);
     if (uTint) g.uniform3f(uTint, mat.tintR, mat.tintG, mat.tintB);
     const useSurf = safeSource >= 0 && safeSource < LAYER_COUNT && safeSource !== i;
     g.activeTexture(g.TEXTURE0);
@@ -1526,3 +1515,9 @@ export function createToyboxWorkerHandle(
 
   return handle;
 }
+
+/** TEST-ONLY: the worker's OBJ vertex + fragment GLSL, exposed so a unit test
+ *  can assert the worker interpolates the SAME surface-look chunk as the
+ *  main-thread factory and wires the model-space varying. Not used at runtime. */
+export const __WORKER_OBJ_VERT_SRC_FOR_TEST = OBJ_VERT_SRC;
+export const __WORKER_OBJ_FRAG_SRC_FOR_TEST = OBJ_FRAG_SRC;

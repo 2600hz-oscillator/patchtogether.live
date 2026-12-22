@@ -116,6 +116,17 @@ provenance is recorded here as good practice. The built-in primitives
 matcap is synthesized procedurally in-shader (no matcap image asset), so the
 entire OBJ layer has zero copied-asset license surface.
 
+The surface looks on the MATCAP select (CHROME, CLAY, NEON and the looks
+appended after them: GOLD, PEARL, JADE, TOON, RAINBOW, GLASS, WOOD, MARBLE,
+BLUEPRINT, SKETCH) are all procedural GLSL in
+`packages/web/src/lib/video/toybox-matcap.ts`, written for this project; no
+image texture ships for any of them. The only borrowed pieces are numeric
+constants in the integer hash behind the noise in JADE / RAINBOW / WOOD /
+MARBLE: the "lowbias32" mixer from Chris Wellons' Hash Prospector, released to
+the public domain (Unlicense), https://github.com/skeeto/hash-prospector , and
+the three spatial-hash primes published in Teschner et al., "Optimized Spatial
+Hashing for Collision Detection of Deformable Objects" (2003).
+
 | Asset | SPDX | Source | URL |
 | --- | --- | --- | --- |
 | `models/spot.obj` (Spot the cow, control mesh) | CC0-1.0 (public domain) | Keenan Crane — 3D Model Repository (`spot.zip`); README: "As the sole author of this data, I hereby release it into the public domain." | https://www.cs.cmu.edu/~kmcrane/Projects/ModelRepository/ |

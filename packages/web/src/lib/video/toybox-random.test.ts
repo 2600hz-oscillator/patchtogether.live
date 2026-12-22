@@ -23,7 +23,7 @@ import {
   type ToyboxRandomContext,
   type ToyboxRollBlob,
 } from './toybox-random';
-import { LAYER_COUNT, type ToyboxContent, type ToyboxLayer, type ToyboxModel } from './toybox-content';
+import { LAYER_COUNT, MATCAP_STYLES, type ToyboxContent, type ToyboxLayer, type ToyboxModel } from './toybox-content';
 import {
   OP_PARAMS,
   outputNode,
@@ -620,5 +620,45 @@ describe('rollToyboxPatch wrapper', () => {
     const res = rollToyboxPatch({ assets: ASSETS });
     const replay = rollToyboxPatch({ seed: res.seed, assets: ASSETS });
     expect(JSON.stringify(replay.blob)).toEqual(JSON.stringify(res.blob));
+  });
+});
+
+describe('rolled OBJ surface looks (material.matcap)', () => {
+  // A wide seed sweep: the OBJ family is one archetype among several, so the
+  // 24-seed SEEDS spread alone rolls too few OBJ layers to say anything about
+  // the look distribution. Pure + cheap, so a few hundred rolls is fine.
+  const SWEEP = Array.from({ length: 400 }, (_, i) => 7 + i * 104_729);
+  const rolled = SWEEP.flatMap((seed) =>
+    generateToyboxPatch(seed, EMPTY_TOYBOX_CONTEXT, ASSETS)
+      .blob.layers.filter((l) => l.kind === 'obj')
+      .map((l) => ({ model: l.material!.modelId, matcap: l.material!.matcap })),
+  );
+
+  it('the sweep actually rolled OBJ layers from both fixture models (anti-vacuity)', () => {
+    expect(rolled.filter((r) => r.model === MODEL_A.id).length).toBeGreaterThan(10);
+    expect(rolled.filter((r) => r.model === MODEL_B.id).length).toBeGreaterThan(10);
+  });
+
+  it('every rolled look is a whole index inside the list', () => {
+    for (const r of rolled) {
+      expect(Number.isInteger(r.matcap), `${r.model}: ${r.matcap}`).toBe(true);
+      expect(r.matcap).toBeGreaterThanOrEqual(0);
+      expect(r.matcap).toBeLessThan(MATCAP_STYLES);
+    }
+  });
+
+  it('rolls reach the looks past the original three, even for a model that names a look', () => {
+    expect(rolled.some((r) => r.matcap >= 3)).toBe(true);
+    expect(rolled.some((r) => r.model === MODEL_B.id && r.matcap >= 3)).toBe(true);
+  });
+
+  it("a model's own preferred look stays the most likely single look for it", () => {
+    const forB = rolled.filter((r) => r.model === MODEL_B.id);
+    const counts = new Map<number, number>();
+    for (const r of forB) counts.set(r.matcap, (counts.get(r.matcap) ?? 0) + 1);
+    const preferred = counts.get(MODEL_B.matcap!) ?? 0;
+    for (const [look, n] of counts) {
+      if (look !== MODEL_B.matcap) expect(n, `look ${look} vs preferred`).toBeLessThan(preferred);
+    }
   });
 });
