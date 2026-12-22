@@ -85,9 +85,14 @@ async function freezeAndWaitLit(page: Page, time: number, frac = 0.05): Promise<
 }
 
 /** Seed layer 0 = a single GEN/FX content id; OUTPUT = layer 0. */
-async function setSingleLayer(page: Page, kind: string, contentId: string): Promise<void> {
+async function setSingleLayer(
+  page: Page,
+  kind: string,
+  contentId: string,
+  params: Record<string, number> = {},
+): Promise<void> {
   await page.evaluate(
-    ({ kind, contentId }) => {
+    ({ kind, contentId, params }) => {
       const w = globalThis as unknown as STGlobal;
       w.__toyboxFreeze?.();
       w.__ydoc.transact(() => {
@@ -95,7 +100,7 @@ async function setSingleLayer(page: Page, kind: string, contentId: string): Prom
         if (!n) return;
         if (!n.data) n.data = {};
         n.data.layers = [
-          { kind, contentId, params: {} },
+          { kind, contentId, params },
           { kind: 'off', contentId: null, params: {} },
           { kind: 'off', contentId: null, params: {} },
           { kind: 'off', contentId: null, params: {} },
@@ -116,7 +121,7 @@ async function setSingleLayer(page: Page, kind: string, contentId: string): Prom
         };
       });
     },
-    { kind, contentId },
+    { kind, contentId, params },
   );
 }
 
@@ -326,9 +331,14 @@ async function diffShare(page: Page, a: string, b: string): Promise<number> {
 }
 
 /** Set layer 0 = `base` GEN and layer 1 = `frag` FRAG (or off); OUTPUT = the top one. */
-async function setFragOver(page: Page, base: string, frag: string | null): Promise<void> {
+async function setFragOver(
+  page: Page,
+  base: string,
+  frag: string | null,
+  fragParams: Record<string, number> = {},
+): Promise<void> {
   await page.evaluate(
-    ({ base, frag }) => {
+    ({ base, frag, fragParams }) => {
       const w = globalThis as unknown as STGlobal;
       w.__toyboxFreeze?.();
       w.__ydoc.transact(() => {
@@ -337,7 +347,7 @@ async function setFragOver(page: Page, base: string, frag: string | null): Promi
         if (!n.data) n.data = {};
         n.data.layers = [
           { kind: 'gen', contentId: base, params: {} },
-          frag ? { kind: 'frag', contentId: frag, params: {} } : { kind: 'off', contentId: null, params: {} },
+          frag ? { kind: 'frag', contentId: frag, params: fragParams } : { kind: 'off', contentId: null, params: {} },
           { kind: 'off', contentId: null, params: {} },
           { kind: 'off', contentId: null, params: {} },
         ];
@@ -357,7 +367,7 @@ async function setFragOver(page: Page, base: string, frag: string | null): Promi
         };
       });
     },
-    { base, frag },
+    { base, frag, fragParams },
   );
 }
 
@@ -386,6 +396,14 @@ test.describe('TOYBOX 2026-12 shader wave', () => {
       expect(r.moved, `GEN "${id}" moves between t=${T0} and t=${T1}`).toBeGreaterThan(MOVED_FLOOR);
     }
 
+    // NEGATIVE CONTROL for the motion instrument: hex-plasma reads time ONLY as
+    // `iTime * speed`, so at SPEED 0 its two frozen frames are the same picture.
+    // If this ever scores above the floor, the "moves" checks above are
+    // measuring noise, not motion.
+    await setSingleLayer(page, 'gen', 'hex-plasma', { speed: 0, zoom: 1 });
+    const still = await drawTwoTimes(page, 'hex-plasma-still');
+    expect(still.moved, 'a time-frozen GEN (hex-plasma SPEED 0) must NOT read as moving').toBeLessThan(MOVED_FLOOR);
+
     expect(errors.filter((e) => !e.includes('AudioContext')), 'no GLSL/console errors').toEqual([]);
   });
 
@@ -409,6 +427,14 @@ test.describe('TOYBOX 2026-12 shader wave', () => {
         .toBeGreaterThan(TRANSFORM_FLOOR);
       expect(r.moved, `FRAG "${id}" picture moves between t=${T0} and t=${T1}`).toBeGreaterThan(MOVED_FLOOR);
     }
+
+    // NEGATIVE CONTROL for the transform instrument: oil-paint at AMOUNT 0 mixes
+    // all the way back to the layer below, so it must NOT read as a change.
+    await setFragOver(page, 'worley-cells', 'frag-oil-paint', { size: 4, spread: 1.5, amount: 0 });
+    await freezeAndWaitLit(page, T0, 0.05);
+    await snap(page, 'oil-off');
+    expect(await diffShare(page, 'base', 'oil-off'), 'a pass-through FRAG (oil-paint AMOUNT 0) must NOT read as a transform')
+      .toBeLessThan(TRANSFORM_FLOOR);
 
     expect(errors.filter((e) => !e.includes('AudioContext')), 'no GLSL/console errors').toEqual([]);
   });
