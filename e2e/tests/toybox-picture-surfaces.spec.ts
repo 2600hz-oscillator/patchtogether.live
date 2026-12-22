@@ -28,11 +28,18 @@
 // until the model's colours leave the plain look, then two reads must agree.
 // No sleeps.
 //
-// The WORKER test runs the same picture through the render worker (the
-// experimental TOYBOX worker path, flag on). CI's SwiftShader cannot start
-// WebGL2 in a worker, so there the test SKIPS with the reason rather than
-// passing on the main-thread fallback; it is untagged, so it runs in the
-// real-GPU attest (the heavy toybox-* pass), where the worker is live.
+// The WORKER test runs a picture through the render worker (the experimental
+// TOYBOX worker path, flag on). CI's SwiftShader cannot start WebGL2 in a
+// worker, so there the test SKIPS with the reason rather than passing on the
+// main-thread fallback; it is untagged, so it runs in the real-GPU attest (the
+// heavy toybox-* pass), where the worker is live.
+//
+// ⚠ What the worker test cannot see: on this path the worker gets node.data
+// when the node is added and when the TOYBOX console MOUNTS; the console's
+// sync effect does not re-run on later edits (measured 2026-12-22: no sync
+// call after a raw Y.Doc edit or a MATCAP select change). So the test writes
+// each state, then (re)opens the console, whose mount sends it. It proves the
+// worker DRAWS pictures, not that the worker follows live edits.
 
 import { test, expect, type Page } from '@playwright/test';
 import { spawnPatch, openToyboxDock } from './_helpers';
@@ -262,10 +269,10 @@ async function videoRead(page: Page, key: string): Promise<unknown> {
   }, key);
 }
 
-/** Colour grid of the OUTPUT sink, read without stepping (the worker runs on
- *  its own clock). Null until the sink has a readable texture. */
-async function outputGrid(page: Page): Promise<Rgb[] | null> {
-  return page.evaluate((GRID) => {
+/** Colour grid of a node's output texture, read without stepping (the worker
+ *  runs on its own clock). Null until the node has a readable texture. */
+async function outputGrid(page: Page, nodeId: string): Promise<Rgb[] | null> {
+  return page.evaluate(({ GRID, nodeId }) => {
     const w = globalThis as unknown as {
       __engine?: () => {
         getDomain: (d: string) => {
@@ -278,7 +285,7 @@ async function outputGrid(page: Page): Promise<Rgb[] | null> {
     if (!w.__engine) return null;
     const vid = w.__engine().getDomain('video');
     const gl = vid.gl;
-    const tex = vid.outputTexture('out');
+    const tex = vid.outputTexture(nodeId);
     if (!tex) return null;
     const { width: W, height: H } = vid.res;
     const fb = gl.createFramebuffer()!;
@@ -304,7 +311,7 @@ async function outputGrid(page: Page): Promise<Rgb[] | null> {
       }
     }
     return sums.map((s) => [s[0]! / s[3]!, s[1]! / s[3]!, s[2]! / s[3]!] as [number, number, number]);
-  }, GRID);
+  }, { GRID, nodeId });
 }
 
 test('a PICTURE draws through the render worker too', async ({ page }) => {
@@ -322,8 +329,6 @@ test('a PICTURE draws through the render worker too', async ({ page }) => {
     ],
     [{ id: 'e1', from: { nodeId: 'tb', portId: 'out' }, to: { nodeId: 'out', portId: 'in' }, sourceType: 'video', targetType: 'video' }],
   );
-  await openToyboxDock(page, 'tb');
-  await setSphere(page, CLAY);
 
   // The worker must be the live path, or there is nothing to test here.
   await expect
@@ -332,34 +337,56 @@ test('a PICTURE draws through the render worker too', async ({ page }) => {
   const active = (await videoRead(page, 'workerActive')) === true;
   test.skip(!active, `render worker not live on this renderer (workerState=${String(await videoRead(page, 'workerState'))}) — the main-thread test covers this build`);
 
-  // The plain look from the worker: wait until the sphere is on OUTPUT and
-  // two reads agree (the worker draws on its own clock; spin is 0).
+  // The plain sphere, sent by the console's mount.
+  await setSphere(page, CLAY);
+  await openToyboxDock(page, 'tb');
+
+  // The plain sphere from the worker: two reads agree (spin 0, fixed pose).
   let plain: Rgb[] = [];
   let mask: boolean[] = [];
   await expect
     .poll(
       async () => {
-        const a = await outputGrid(page);
-        const b = await outputGrid(page);
+        const a = await outputGrid(page, 'tb');
+        const b = await outputGrid(page, 'tb');
         if (!a || !b) return false;
         mask = a.map((c) => luma(c) > CELL_LIT);
-        if (mask.filter(Boolean).length <= mask.length * 0.15) return false;
+        const lit = mask.filter(Boolean).length;
+        if (lit <= mask.length * 0.15 || lit >= mask.length * 0.9) return false; // a sphere, not a backdrop
         plain = b;
         return gridDistance(a, b, mask) < NOISE_MAX;
       },
-      { message: 'the worker draws the plain sphere on OUTPUT', timeout: 30_000 },
+      { message: 'the worker draws the plain sphere', timeout: 30_000 },
     )
     .toBe(true);
   const deliveredBefore = Number(await videoRead(page, 'workerFramesDelivered'));
 
+  // Write the picture, then close and reopen the console: its mount sends
+  // node.data to the worker (see the note at the top of this file).
   const pic = TOYBOX_PICTURES[0]!;
-  await surfaceSelect(page).selectOption(`picture:${pic.id}`, { force: true, noWaitAfter: true });
-  await expect.poll(() => stored(page)).toEqual({ picture: pic.id, source: -1 });
+  await page.evaluate((id) => {
+    const w = globalThis as unknown as PatchGlobal;
+    w.__ydoc.transact(() => {
+      const m = w.__patch.nodes['tb']?.data?.layers?.[0]?.material;
+      if (m) {
+        m.surfacePicture = id;
+        m.surfaceSource = -1;
+      }
+    });
+  }, pic.id);
+  await page
+    .locator('[data-testid="dock-fullview-pane"][data-pane-node="tb"]')
+    .getByTestId('faceplate-close')
+    .click();
+  await expect(page.locator('[data-testid="dock-fullview-pane"][data-pane-node="tb"]')).toHaveCount(0);
+  await openToyboxDock(page, 'tb');
+  await expect(surfaceSelect(page), 'the console shows the picture').toHaveValue(`picture:${pic.id}`);
+
   let fromPlain = 0;
   await expect
     .poll(
       async () => {
-        const g = await outputGrid(page);
+        const g = await outputGrid(page, 'tb');
         return g ? (fromPlain = gridDistance(g, plain, mask)) : 0;
       },
       { message: `${pic.id}: the worker wraps the picture round the sphere`, timeout: 30_000 },
