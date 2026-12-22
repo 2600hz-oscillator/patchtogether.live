@@ -75,7 +75,7 @@ jobs:
       # vrt-update.yml collect job this replaces on the accept path. The PAT is
       # what makes the push fire `pull_request` (see the header).
       - name: Checkout ${{ inputs.ref }} (LFS for VRT baseline PNGs)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           lfs: true

@@ -938,7 +938,7 @@ describe('vrt-update.yml actually runs the verifier', () => {
     // A checkout is required for the script to exist on the runner — the job
     // used to have none.
     const revalidate = WORKFLOW.slice(WORKFLOW.indexOf('\n  revalidate:'));
-    expect(revalidate).toContain('actions/checkout@v4');
+    expect(revalidate).toMatch(/uses:\s*actions\/checkout@v\d+/);
     // ⚠ `actions: WRITE`, not read (#1815). Read is enough to see the parked
     // run and not enough to un-park it, which would leave the gate able only to
     // report the deadlock it is standing in.

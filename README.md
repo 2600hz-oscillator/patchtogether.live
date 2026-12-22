@@ -213,7 +213,7 @@ The PR gate (`flox activate -- task ci`) runs typecheck + unit + ART + E2E insid
 
 ### VRT gallery on GitHub Pages (one-time admin step)
 
-The VRT gallery publishes to GitHub Pages after every push to `main` via `.github/workflows/pages.yml`. This requires Pages to be enabled at the repo level — until that toggle is flipped, every `pages.yml` run fails at `actions/configure-pages@v5` with `Pages site failed. Please verify that the repository has Pages enabled`.
+The VRT gallery publishes to GitHub Pages after every push to `main` via `.github/workflows/pages.yml`. This requires Pages to be enabled at the repo level — until that toggle is flipped, every `pages.yml` run fails at `actions/configure-pages` with `Pages site failed. Please verify that the repository has Pages enabled`.
 
 To enable (repo admin, one-time):
 
