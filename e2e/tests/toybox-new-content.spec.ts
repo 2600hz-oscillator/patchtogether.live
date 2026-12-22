@@ -371,12 +371,50 @@ async function setFragOver(
   );
 }
 
+/**
+ * LEAN variant of `freezeAndWaitLit` for the wave tests: each poll renders ONE
+ * engine frame (`__toyboxFreeze(t)` steps the engine once and presents it)
+ * instead of six extra steps + the freeze. On CI's SwiftShader the 7-render poll
+ * made these three tests cost ~4.6 min of the required webgl-smoke job (measured
+ * on this PR's first run); a pending shader still compiles on the first render
+ * that reaches it, so the extra steps bought nothing here.
+ */
+async function freezeLit(page: Page, time: number, frac = 0.05): Promise<void> {
+  await page.waitForFunction(
+    ({ time, frac }) => {
+      (globalThis as unknown as STGlobal).__toyboxFreeze?.(time);
+      const c = document.querySelector('[data-testid="toybox-canvas"], [data-testid="toybox-face-canvas"]') as HTMLCanvasElement | null;
+      const d = c?.getContext('2d')?.getImageData(0, 0, c.width, c.height).data;
+      if (!d) return false;
+      let lit = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i]! > 16 || d[i + 1]! > 16 || d[i + 2]! > 16) lit++;
+      return lit > (c!.width * c!.height) * frac;
+    },
+    { time, frac },
+    { timeout: 30_000 },
+  );
+}
+
+/**
+ * Pause the video engine's own rAF loop BEFORE the app boots (the render-smoke
+ * pattern, e2e/tests/_render-smoke.ts): the engine then renders ONLY the frames
+ * this test drives through `__toyboxFreeze(t)`. Without it the loop keeps
+ * re-rendering every layer at 1024×768 behind the test, which on SwiftShader is
+ * where most of the wall-clock went (the heavy scenes cost 40-190 ms a frame
+ * there) — and it is not part of what these tests prove.
+ */
+async function pauseEngineLoop(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (globalThis as unknown as { __videoEnginePause?: boolean }).__videoEnginePause = true;
+  });
+}
+
 /** Freeze at T0 and T1 (each waits for a lit frame); keep both; return lit + moved share. */
 async function drawTwoTimes(page: Page, key: string): Promise<{ lit: number; total: number; moved: number }> {
-  await freezeAndWaitLit(page, T0, 0.05);
+  await freezeLit(page, T0, 0.05);
   const s = await sampleCanvas(page);
   await snap(page, `${key}@0`);
-  await freezeAndWaitLit(page, T1, 0.05);
+  await freezeLit(page, T1, 0.05);
   await snap(page, `${key}@1`);
   return { lit: s.lit, total: s.total, moved: await diffShare(page, `${key}@0`, `${key}@1`) };
 }
@@ -387,6 +425,7 @@ test.describe('TOYBOX 2026-12 shader wave', () => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await pauseEngineLoop(page);
     await spawnToybox(page);
 
     for (const id of WAVE_GENS) {
@@ -412,11 +451,12 @@ test.describe('TOYBOX 2026-12 shader wave', () => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await pauseEngineLoop(page);
     await spawnToybox(page);
 
     // The base alone, at T0: what each FRAG must visibly change.
     await setFragOver(page, 'worley-cells', null);
-    await freezeAndWaitLit(page, T0, 0.1);
+    await freezeLit(page, T0, 0.1);
     await snap(page, 'base');
 
     for (const id of WAVE_FRAGS) {
@@ -431,7 +471,7 @@ test.describe('TOYBOX 2026-12 shader wave', () => {
     // NEGATIVE CONTROL for the transform instrument: oil-paint at AMOUNT 0 mixes
     // all the way back to the layer below, so it must NOT read as a change.
     await setFragOver(page, 'worley-cells', 'frag-oil-paint', { size: 4, spread: 1.5, amount: 0 });
-    await freezeAndWaitLit(page, T0, 0.05);
+    await freezeLit(page, T0, 0.05);
     await snap(page, 'oil-off');
     expect(await diffShare(page, 'base', 'oil-off'), 'a pass-through FRAG (oil-paint AMOUNT 0) must NOT read as a transform')
       .toBeLessThan(TRANSFORM_FLOOR);
@@ -444,6 +484,7 @@ test.describe('TOYBOX 2026-12 shader wave', () => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await pauseEngineLoop(page);
     await spawnToybox(page);
 
     for (const id of WAVE_PRESETS) {
