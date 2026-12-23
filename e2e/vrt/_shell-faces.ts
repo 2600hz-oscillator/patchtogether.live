@@ -4022,15 +4022,15 @@ export const FACES = [
   {
     type: 'maschineControl',
     // ONE band: the single CONNECT action cell. `params: []`, so nothing else
-    // can rank; the eight encoder proxies and two screen pickers are a body.
+    // can rank; the mode line and the two screen copies are a body.
     pages: 1,
-    // Deterministic by construction, for electraControl's reason: a fresh node
-    // has no slots and no screen sources, and the body enumerates all eight
-    // encoder places and both pickers from the geometry, never from the data —
-    // eight dashed svg dials and two pickers reading `Legends`. No canvas, no
-    // clock, no engine node. The FILLED board (proxied knobs, colour stripes,
-    // a screen pointed at a video module) is NOT covered by this baseline; the
-    // model and session are covered by the `maschine-*` unit tests.
+    // Deterministic by construction: nothing is assigned on the node (the
+    // modes read the rack), and with no device connected the mode line is
+    // absent and both screen copies are dark and empty. No canvas, no clock,
+    // no engine node. A CONNECTED board (the line, legends, pictures, the
+    // mode message) is NOT covered by this baseline; the modes, session and
+    // copies are covered by the `maschine-*` unit tests and
+    // e2e/tests/maschine-control.spec.ts.
     // No `videoFaceWhy`, `simPin` or `singletonAdoptWhy`: meta domain, not a
     // workflow-pinned type, so the ordinary audio boot path applies.
   },
