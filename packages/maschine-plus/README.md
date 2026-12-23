@@ -1,21 +1,30 @@
 # pt-maschine: the patchtogether.live daemon for the Maschine+
 
 `pt-maschine` is a small program that runs on a Maschine+ that is
-booted from a USB stick. It does three things:
+booted from a USB stick. It does four things:
 
-- It reads the 8 knobs above the screens. Each turn goes to the browser as a
-  relative MIDI CC, so a knob moves whatever you assigned to it in the
-  Maschine Control module.
-- It draws each screen: the names, values and colours of the assigned knobs,
-  or the video of the module you assigned to that screen.
+- It reads the panel: the 8 knobs, every button, the 16 pads and the 4-D
+  encoder, and sends each to the browser as MIDI.
+- It lights the panel: the browser says what every button and pad light
+  shows, and the daemon passes it on.
+- It draws each screen: knob names, values and colours, a title in the lane's
+  colour, a big message over the screen, or the video the browser sends.
 - It answers each video frame with a FRAME ACK, so the browser never sends
   more than the device can show.
 
-The browser side lives in `packages/web/src/lib/control/maschine/`. The wire
-protocol is `maschine-protocol.ts` there, and this daemon follows it.
+The daemon knows nothing about the rack. What each control does is decided
+in the browser, by the modes in
+[docs/maschine-modes.md](../../docs/maschine-modes.md). The wire protocol is
+`packages/web/src/lib/control/maschine/maschine-protocol.ts`, described in
+[docs/maschine-protocol.md](../../docs/maschine-protocol.md), and this daemon
+follows it.
 
-**Nothing here has run on a real Maschine+ yet.** Everything below
-"What is tested" ran on a Mac against a fake device.
+**What has run on the owner's Maschine+ (2026-12-22, protocol version 1):**
+the stick boot, the USB link, the handshake, knob names on the screens, and
+video on a screen, fast over the socket in Chrome and slow over MIDI in Edge.
+**Not yet run on the device:** version 2 — the buttons, pads, the 4-D encoder,
+the lights, screen colours, messages and the two new screen modes. Those ran
+on a Mac against a fake device only (see "What is tested").
 
 ---
 
@@ -121,6 +130,9 @@ ni-system-tools-cli otg set ethernet midi
 
 With ethernet, NI says, the switch "takes 5 s or more". The device now appears on
 the Mac as a USB network device and as a MIDI device named "MASCHINE Plus".
+
+**Type this again after every restart of the Maschine+.** The setting does not
+survive a restart, and without it the daemon finds no MIDI port.
 The device is at `192.168.99.1` on that link. From here on, work from the
 Mac over SSH:
 
@@ -168,6 +180,13 @@ systemctl stop ni-maschine-plus-demo ni-mh1071-console
 /data/pt-maschine/pt-maschine-linux-amd64
 ```
 
+To keep it running after you log out, start it detached and keep its output
+in a file:
+
+```sh
+cd /data/pt-maschine && setsid ./pt-maschine-linux-amd64 > run.log 2>&1 < /dev/null &
+```
+
 With no options, the daemon uses the panel, both screens and the USB MIDI
 gadget it finds, and serves video at `ws://192.168.99.1:7177/ptm` on the USB
 link only. When it is up, it prints one line:
@@ -183,7 +202,7 @@ Useful options:
 | option | what it does |
 |---|---|
 | `--counts-per-detent 10` | Knob sensitivity. The panel's knob counter runs 0 to 999 and wraps. This many steps make one detent, and one detent moves a parameter 1%. **10 is a guess: tune it here.** |
-| `--midi /dev/snd/midiCxD0` | Use this MIDI device if `auto` picks the wrong one (`cat /proc/asound/cards` lists them). |
+| `--midi /dev/snd/midiCxD0` | Use this MIDI device if `auto` picks the wrong one (`cat /proc/asound/cards` lists them). `auto` picks the sound card that belongs to the USB gadget, by where it sits in `/sys`, not by its name: on system 2.4.0 the gadget card is named "MAS…", like the panel's own audio card. |
 | `--allow-origin https://…` | Let another page origin open the video socket. patchtogether.live, dev, autotest, the PR previews and localhost are allowed already. |
 | `--listen 192.168.99.1:7177` | Where the video socket listens. The device has no firewall, so keep it on the USB link. |
 
@@ -192,11 +211,15 @@ Useful options:
 *Reversible.*
 
 On the Mac, open patchtogether.live (or a PR preview) in Chrome 147 or newer.
-Add a Maschine Control module, assign knobs and screens, and press Connect.
-Chrome asks twice. Allow MIDI with SysEx, so the knobs and names work. Allow
-access to devices on your local network, so video can reach
-`192.168.99.1`. If the socket cannot open, the app sends video over MIDI
-instead, slower.
+Add a Maschine Control module and press Connect. Chrome asks twice. Allow MIDI
+with SysEx, so the panel works. Allow access to devices on your local network,
+so video can reach `192.168.99.1`. If the socket cannot open, the app sends
+video over MIDI instead, slower. On the owner's Mac, Edge never asked about the
+local network (macOS blocked it), so in Edge video always goes over MIDI.
+
+There is nothing to assign. The panel follows the rack: see
+[docs/maschine-modes.md](../../docs/maschine-modes.md) for what each button,
+pad and knob does.
 
 ### Going back
 
@@ -221,27 +244,29 @@ to `/dev/mmcblk1*` is part of it.
 
 ## Not yet proven on hardware
 
-These are the open questions for the first session with the device:
+Settled on the owner's device (2026-12-22): the MIDI port's name on the Mac
+(the app finds "MASCHINE Plus"), which card the gadget is (see `--midi`),
+ethernet and MIDI together on macOS, and Chrome's local-network prompt (it
+works; Edge never shows it).
 
-- **Knob layout.** The bytes come from NI's own description in the header of
-  `/usr/bin/ni-maschine-plus-demo`. That description says report 0x01, bytes
-  11 to 26 after the id, eight 16-bit counters, 0 to 999, wrapping. No code of
-  that script is used, and nothing here has read a real report yet.
+Still open:
+
+- **The panel reports for version 2.** Buttons, pads and the 4-D encoder are
+  read from the byte layout NI describes in the header of
+  `/usr/bin/ni-maschine-plus-demo` (no code of that script is used): report
+  0x01 carries the buttons as bits 0..79 and the 4-D encoder's position in the
+  low four bits of byte 10; report 0x02 carries pad events, three bytes each.
+  No real report of those has been read yet.
+- **The lights.** Reports 0x80 and 0x81, one byte per LED, also from NI's
+  description. Not yet seen on the panel, and nor has how the flashing states
+  look.
 - **Knob feel.** `--counts-per-detent 10` is a guess, and so is the direction
   of turn.
-- **The MIDI device.** `auto` picks the ALSA card that `/proc/asound/cards`
-  names `f_midi` or "MIDI Gadget". The exact name on this kernel is not
-  checked; use `--midi` if needed.
-- **The port name on the Mac.** NI says the device "shows up as MASCHINE
-  Plus". The app looks for that name, but its exact spelling in Chrome's MIDI
-  port list is not checked.
-- **Which physical port is OTG**, and whether ethernet and MIDI work together
-  with macOS. NI documents `otg set ethernet midi` as one command.
+- **Pad feel.** A hit's velocity is its 12-bit strength scaled straight to
+  1..127, with no curve yet.
 - **Speed.** The app sends up to 15 frames a second per screen, or 5 over the
   MIDI fallback. The JPEG decode time on the device's Atom CPU is not
   measured.
-- **Chrome's local-network prompt** for `ws://192.168.99.1` from an https
-  page. Chrome documents it, but nobody here has tried it.
 - **Screen edges.** NI says the case covers the bottom two rows of each
   screen. The daemon keeps them black and draws nothing below row 270.
 
@@ -252,9 +277,9 @@ package's own Flox environment and in no CI lane.
 
 | command | what it runs |
 |---|---|
-| `flox activate -- task maschine:test` | Go unit tests, with the race detector. They cover the protocol (checked byte for byte against the app's own encoders), the WebSocket server and its origin allowlist, the panel report parser, the drawing, and the daemon end to end on the fake device. |
+| `flox activate -- task maschine:test` | Go unit tests, with the race detector. They cover the protocol (checked byte for byte against the app's own encoders), the WebSocket server and its origin allowlist, the panel report parsers (knobs, buttons, pads, the 4-D encoder) and the LED reports, the drawing of all four screen modes, and the daemon end to end on the fake device. |
 | `flox activate -- task maschine:build` | The device binary (static, checked as x86-64 Linux) and a fake-device binary for this computer. |
-| `flox activate -- task maschine:roundtrip` | The app's real session (`MaschineController`), frame pump and both video links against the daemon binary's fake device. The run covers the handshake, names and colours on the screen, a knob turn becoming a parameter write, a refused page origin, video over the WebSocket with acks, and the MIDI fallback with acks. |
+| `flox activate -- task maschine:roundtrip` | The app's real session (`MaschineController`, with the modes), frame pump and both video links against the daemon binary's fake device. The run covers the handshake, names and colours on the screen, the lights reaching the panel, a knob turn becoming a parameter write, a screen button changing the lane, a pad launching a clip, a keyboard pad playing a note, the mode's name over the screen, a refused page origin, video mode over the WebSocket with acks, and the MIDI fallback with acks. |
 
 CI sees the daemon in one place:
 `scripts/maschine-plus-protocol-vectors.test.ts`, part of
@@ -271,8 +296,12 @@ To try the fake device by hand:
 flox activate -- task maschine:build
 packages/maschine-plus/bin/pt-maschine --backend fake
 # then, from another terminal:
-open http://127.0.0.1:7177/debug/screen/0.png        # the left screen
-curl -X POST 'http://127.0.0.1:7177/debug/turn?slot=0&detents=2'
+open http://127.0.0.1:7177/debug/screen/0.png                 # the left screen
+curl -X POST 'http://127.0.0.1:7177/debug/turn?slot=0&detents=2'   # knob 1, two clicks
+curl -X POST 'http://127.0.0.1:7177/debug/nav?detents=1'           # the 4-D encoder
+curl -X POST 'http://127.0.0.1:7177/debug/press?button=56&down=1'  # CHANNEL down (down=0: up)
+curl -X POST 'http://127.0.0.1:7177/debug/hit?pad=12&velocity=100' # a pad (velocity=0: let go)
+curl http://127.0.0.1:7177/debug/state                             # what it was told, and the lights
 ```
 
 On the fake device, raw MIDI goes over a TCP socket at `127.0.0.1:7178` in
@@ -284,7 +313,7 @@ place of the USB port. The `/debug` pages exist only on the fake device.
 |---|---|
 | `cmd/pt-maschine` | the program and its options |
 | `internal/protocol` | the wire protocol: SysEx messages, PTMF frames, chunks, acks |
-| `internal/daemon` | wires the protocol to a device: knobs out, names and video in |
+| `internal/daemon` | wires the protocol to a device: knobs, buttons and pads out; names, lights and video in |
 | `internal/surface` | what the app has told the device |
 | `internal/render` | draws the two 480×272 screens; decodes JPEG |
 | `internal/link` | the video WebSocket and its origin allowlist |
