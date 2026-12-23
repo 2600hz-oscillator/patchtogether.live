@@ -81,7 +81,9 @@ const MAJOR: readonly number[] = [0, 2, 4, 5, 7, 9, 11];
 /** NI palette numbers the modes use. */
 export const MaschineColour = {
   Red: 1,
+  DeepOrange: 2,
   Orange: 3,
+  Amber: 4,
   Yellow: 5,
   Green: 7,
   Purple: 13,
@@ -421,8 +423,8 @@ export class MaschineModes {
       return [{ kind: 'stepSetting', lane: this.lane, slot: edit.clip.slot, steps: edit.steps, midi: this.stepNote, setting, delta }];
     }
     if (this.recordScreen(world) && slot >= MASCHINE_KNOBS_PER_SCREEN) {
-      // x2: as the owner wrote it, right halves the clip and left doubles it.
-      const setting: MaschineRecordSetting = (['div', 'length', 'key', delta > 0 ? 'halve' : 'double'] as const)[slot - 4]!;
+      // x2 (owner, 2026-12-23): right doubles the clip, left halves it.
+      const setting: MaschineRecordSetting = (['div', 'length', 'key', delta > 0 ? 'double' : 'halve'] as const)[slot - 4]!;
       return [{ kind: 'recSetting', setting, delta }];
     }
     const t = this.knobTargets(world)[slot];
@@ -803,7 +805,7 @@ export class MaschineModes {
     fixed[4] = { label: 'Division', text: rec.divLabel, frac: rec.div / Math.max(1, rec.divCount - 1), colorHex: red };
     fixed[5] = { label: 'Length', text: `${rec.length} steps`, frac: rec.length / MAX_CLIP_STEPS, colorHex: red };
     fixed[6] = { label: 'Key', text: rec.keyLabel, frac: mod12(rec.root) / 11, colorHex: red };
-    fixed[7] = { label: 'x2', text: 'x2 <  > /2', frac: 0.5, colorHex: red };
+    fixed[7] = { label: 'x2', text: '/2 <  > x2', frac: 0.5, colorHex: red };
   }
 
   /** The right screen while step pads are held: the note's chance and how
@@ -988,8 +990,15 @@ function sceneLed(slot: number, world: MaschineWorld): number {
  *  always plays keeps the lane colour. */
 export function stepNoteColour(n: MaschineStepNote, laneColour: number): number {
   if ((n.every ?? 1) > 1) return MaschineColour.Red;
-  if ((n.chance ?? 1) < 1) return n.ownChance ? MaschineColour.Purple : MaschineColour.Orange;
+  if ((n.chance ?? 1) < 1) return n.ownChance ? MaschineColour.Purple : clipChanceColour(laneColour);
   return laneColour;
+}
+
+/** The clip-chance orange, in a shade the lane is not (owner, 2026-12-23: "a
+ *  different shade of orange"): light orange, or deep orange on a lane that is
+ *  itself light orange or amber. */
+export function clipChanceColour(laneColour: number): number {
+  return laneColour === MaschineColour.Orange || laneColour === MaschineColour.Amber ? MaschineColour.DeepOrange : MaschineColour.Orange;
 }
 
 function titleCase(s: string): string {

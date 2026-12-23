@@ -141,6 +141,10 @@ lane's colour, **purple** has its own chance below 100%, **orange** follows the
 clip's chance below 100%, and **red** plays only some loops. Where both apply,
 red wins (my choice).
 
+The orange is never the lane's own colour (owner, 2026-12-23: "can we use a
+different shade of orange"). It is light orange, and deep orange on a lane
+whose colour is light orange or amber.
+
 ## Video mode
 
 **Pads.** The pads are the clip player's video looks: a pad with a saved look
@@ -206,10 +210,11 @@ new clip.
 | 5, Division | the clip's own speed (1/8 to 4x), like the clip player's clip division |
 | 6, Length | the clip's length, one step per click |
 | 7, Key | the key's root, one semitone per click |
-| 8, x2 | turn left to double the clip (its notes are copied into the new half, like the clip player's x2); turn right to halve it |
+| 8, x2 | turn right to double the clip (its notes are copied into the new half, like the clip player's x2); turn left to halve it |
 
-The x2 knob follows the owner's words: "if we turn it right it halves the
-length". The left screen keeps the lane's module and its four knobs.
+The owner settled the x2 direction on 2026-12-23: "should be turn right to
+double turn left to ha;ve" (halve). The left screen keeps the lane's module and its
+four knobs.
 
 REC flashes dim while a take is armed or you are picking a lane, is bright
 while recording and flashes bright during an overdub. SHIFT is bright while
@@ -239,7 +244,6 @@ hand and screens are no longer pointed at a module (owner ruling, 2026-12-23).
 
 ## Not settled yet
 
-- Whether x2 should halve to the right, as written, or double.
 - More ways to set a new clip's length (the owner: "we'll worry about making
   that more customizable next"). The key knob moves the root only, not the
   scale.

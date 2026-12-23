@@ -21,6 +21,7 @@ import {
   everyText,
   keyboardNote,
   maschineNoteName,
+  stepNoteColour,
   type MaschineLaneWorld,
   type MaschineModuleView,
   type MaschineRecordWorld,
@@ -618,7 +619,7 @@ describe('RECORD: during a take', () => {
       ['Division', '1'],
       ['Length', '16 steps'],
       ['Key', 'C maj'],
-      ['x2', 'x2 <  > /2'],
+      ['x2', '/2 <  > x2'],
     ]);
     expect(v.knobs.slice(4)).toEqual([null, null, null, null]);
     expect(v.line).toBe('Play · Keyboard · Lane 1 · Rec');
@@ -627,14 +628,14 @@ describe('RECORD: during a take', () => {
     expect(m.view(world({ record: take({ phase: 'overdubbing', step: 0 }) }), 0).screens[1].title).toBe('OVERDUB 1/16');
   });
 
-  it('knobs 5-8 change the take; x2 halves to the right and doubles to the left', () => {
+  it('knobs 5-8 change the take; x2 doubles to the right and halves to the left (owner, 2026-12-23)', () => {
     const m = new MaschineModes();
     m.handle(press(MaschineButton.KEYBOARD), w, 0);
     expect(m.handle(turn(4, -1), w, 0)).toEqual([{ kind: 'recSetting', setting: 'div', delta: -1 }]);
     expect(m.handle(turn(5, 2), w, 0)).toEqual([{ kind: 'recSetting', setting: 'length', delta: 2 }]);
     expect(m.handle(turn(6, 1), w, 0)).toEqual([{ kind: 'recSetting', setting: 'key', delta: 1 }]);
-    expect(m.handle(turn(7, 1), w, 0)).toEqual([{ kind: 'recSetting', setting: 'halve', delta: 1 }]);
-    expect(m.handle(turn(7, -1), w, 0)).toEqual([{ kind: 'recSetting', setting: 'double', delta: -1 }]);
+    expect(m.handle(turn(7, 1), w, 0)).toEqual([{ kind: 'recSetting', setting: 'double', delta: 1 }]);
+    expect(m.handle(turn(7, -1), w, 0)).toEqual([{ kind: 'recSetting', setting: 'halve', delta: -1 }]);
   });
 
   it('a SHIFT tap switches overdub; SHIFT held with another button is not a tap', () => {
@@ -723,6 +724,15 @@ describe('STEP: hold a step to set its chance and how often it plays', () => {
     ]);
   });
 
+  it('the clip-chance orange is never the lane colour: deep orange on a light orange or amber lane', () => {
+    const clipChance = { step: 0, midi: 60, chance: 0.5, ownChance: false };
+    for (let c = 1; c <= 16; c++) expect(stepNoteColour(clipChance, c), `lane colour ${c}`).not.toBe(c);
+    expect(stepNoteColour(clipChance, MaschineColour.Orange)).toBe(MaschineColour.DeepOrange);
+    expect(stepNoteColour(clipChance, MaschineColour.Amber)).toBe(MaschineColour.DeepOrange);
+    expect(stepNoteColour(clipChance, MaschineColour.DeepOrange)).toBe(MaschineColour.Orange);
+    expect(stepNoteColour(clipChance, MaschineColour.Green)).toBe(MaschineColour.Orange);
+  });
+
   it('colours a step: purple for its own chance, orange for the clip chance, red when it skips loops', () => {
     const m = new MaschineModes();
     m.handle(press(MaschineButton.STEP), w, 0);
@@ -731,6 +741,8 @@ describe('STEP: hold a step to set its chance and how often it plays', () => {
     expect(padLed(leds, 2)).toBe(maschineLedByte(MaschineColour.Orange, MaschineLedState.Bright));
     expect(padLed(leds, 3)).toBe(maschineLedByte(MaschineColour.Red, MaschineLedState.Bright));
     expect(padLed(leds, 4)).toBe(maschineLedByte(nearestMaschineColour('#ff7a10'), MaschineLedState.Bright));
+    // the lane here is #ff7a10, deep orange: the clip chance is light orange
+    expect(nearestMaschineColour('#ff7a10')).toBe(MaschineColour.DeepOrange);
     expect(everyText(1)).toBe('every loop');
     expect(everyText(2)).toBe('every 2nd');
     expect(everyText(3)).toBe('every 3rd');
