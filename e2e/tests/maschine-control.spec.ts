@@ -20,6 +20,7 @@ import { type Page, type Locator } from '@playwright/test';
 import { spawnPatch, type SpawnNode } from './_helpers';
 import { installRenderSmokeHooks, stepAndReadStats } from './_render-smoke';
 import { readScopePeakOverWindow } from './_module-coverage-helpers';
+import { BOOT_MS } from '../_helpers/boot-budget';
 import { SHELL_COLUMN_W, videoAreaBand } from '../../packages/web/src/lib/graph/channel-columns';
 import {
   MASCHINE_LED_PAD,
@@ -895,3 +896,162 @@ test('simulated device: with no video socket, frames come over SysEx on the MIDI
   expect(seen.frames[1]).toBe(0);
   expect(seen.errors).toEqual([]);
 });
+
+// ── VELOCITY (owner, 2026-12-23): "light presses are detected but we don't have
+// velocity sensitive volume … this should auto wire". The owner chose to build
+// it in each voice: a voice's velocity input sets each note's loudness when the
+// note starts, and a lane patches its velocity output into it on its own.
+// AGENTS rule 8: the real source (the Maschine keyboard, through the clip
+// player's audition), the lane's OWN cable (a palette drop into lane 1, no
+// hand-drawn note wiring), and the voice, heard at its output.
+
+/** Lane 1's spot in the workflow channel columns (channel-columns.ts). */
+const LANE1_DROP = { x: 60, y: 4280 };
+
+async function waitForPinnedTrio(page: Page) {
+  await page.waitForFunction(
+    () => {
+      const w = globalThis as unknown as {
+        __patch?: { nodes: Record<string, { data?: { pinned?: boolean } } | undefined> };
+      };
+      return !!w.__patch && ['pinned-mixmstrs', 'pinned-clipplayer', 'pinned-audioOut'].every(
+        (id) => w.__patch!.nodes[id]?.data?.pinned === true,
+      );
+    },
+    undefined,
+    { timeout: BOOT_MS },
+  );
+}
+
+/** Drop a module from the palette, the way a player adds one to a lane. */
+async function dropFromPalette(page: Page, type: string, pos: { x: number; y: number }) {
+  await page.waitForFunction(() => {
+    const w = globalThis as unknown as { __setSpawnFlowPos?: unknown; __spawnFromPalette?: unknown };
+    return typeof w.__setSpawnFlowPos === 'function' && typeof w.__spawnFromPalette === 'function';
+  });
+  await page.evaluate(
+    ({ type, pos }) => {
+      const w = globalThis as unknown as {
+        __setSpawnFlowPos: (p: { x: number; y: number }) => void;
+        __spawnFromPalette: (t: string) => void;
+      };
+      w.__setSpawnFlowPos(pos);
+      w.__spawnFromPalette(type);
+    },
+    { type, pos },
+  );
+}
+
+async function laneMembers(page: Page, lane: number): Promise<string[]> {
+  return await page.evaluate((key) => {
+    const w = globalThis as unknown as {
+      __patch: { nodes: Record<string, { data?: { columns?: Record<string, string[]> } } | undefined> };
+    };
+    return w.__patch.nodes['pinned-mixmstrs']?.data?.columns?.[String(key)] ?? [];
+  }, lane);
+}
+
+/** The cables the lanes own, as `from.port->to.port`. */
+async function laneCables(page: Page): Promise<string[]> {
+  return await page.evaluate(() => {
+    const w = globalThis as unknown as {
+      __patch: { edges: Record<string, { source: { nodeId: string; portId: string }; target: { nodeId: string; portId: string } } | undefined> };
+    };
+    return Object.entries(w.__patch.edges)
+      .filter(([id, e]) => e && id.startsWith('wcol-'))
+      .map(([, e]) => `${e!.source.nodeId}.${e!.source.portId}->${e!.target.nodeId}.${e!.target.portId}`);
+  });
+}
+
+/** Add nodes and edges WITHOUT clearing the rack (spawnPatch clears it, and
+ *  this rack's lanes and their cables are what is under test). */
+async function addToRack(page: Page, nodes: SpawnNode[], edges: Array<{ id: string; from: { nodeId: string; portId: string }; to: { nodeId: string; portId: string } }>) {
+  await page.evaluate(
+    ({ nodes, edges }) => {
+      const w = globalThis as unknown as {
+        __patch: { nodes: Record<string, unknown>; edges: Record<string, unknown> };
+        __ydoc: { transact: (fn: () => void) => void };
+      };
+      w.__ydoc.transact(() => {
+        for (const n of nodes) {
+          w.__patch.nodes[n.id] = { id: n.id, type: n.type, domain: n.domain ?? 'audio', position: n.position, params: n.params ?? {} };
+        }
+        for (const e of edges) {
+          w.__patch.edges[e.id] = { id: e.id, source: e.from, target: e.to, sourceType: 'audio', targetType: 'audio' };
+        }
+      });
+    },
+    { nodes, edges },
+  );
+}
+
+/** Open the Maschine's board in the dock (it may sit off screen on this rack)
+ *  and press CONNECT. */
+async function connectFromDock(page: Page) {
+  await page.waitForFunction(
+    () => typeof (globalThis as unknown as { __openDockFullView?: unknown }).__openDockFullView === 'function',
+  );
+  await page.evaluate(() => (globalThis as unknown as { __openDockFullView: (id: string) => void }).__openDockFullView('mc-1'));
+  const board = page
+    .getByTestId('dock-full-view')
+    .locator('[data-testid="module-shell"][data-shell-tier="dock"][data-shell-node="mc-1"]');
+  await expect(board).toBeVisible();
+  await board.locator('[data-cell-key="maschine-connect-button-{n}"] button').click();
+}
+
+for (const voice of [
+  { type: 'tidyVco', vel: 'vel', out: 'out_l' },
+  { type: 'treeohvox', vel: 'vel_in', out: 'audio_out' },
+] as const) {
+  test(`simulated device: a hard pad hit plays ${voice.type} louder than a soft one, through the lane's own velocity cable`, async ({ page }) => {
+    await installSimulatedMaschine(page, 'open');
+    await page.goto('/rack');
+    await waitForPinnedTrio(page);
+
+    // A player drops the voice into lane 1; the lane patches its velocity in.
+    await dropFromPalette(page, voice.type, LANE1_DROP);
+    await expect.poll(async () => (await laneMembers(page, 1)).length).toBe(1);
+    const id = (await laneMembers(page, 1))[0]!;
+    await expect
+      .poll(async () => await laneCables(page), { message: "lane 1's velocity cable" })
+      .toContain(`pinned-clipplayer.vel1->${id}.${voice.vel}`);
+
+    // Test scaffolding only: the Maschine, and a SCOPE on the voice's output.
+    await addToRack(
+      page,
+      [
+        { ...MC, position: { x: 700, y: 60 } },
+        { id: 'scp-v', type: 'scope', position: { x: 1400, y: 60 }, domain: 'audio', params: { timeMs: 200 } },
+      ],
+      [{ id: 'e-scope', from: { nodeId: id, portId: voice.out }, to: { nodeId: 'scp-v', portId: 'ch1' } }],
+    );
+    await connectFromDock(page);
+    await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Pad · Lane 1');
+    await panel(page, { press: MaschineButton.KEYBOARD });
+    await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 1');
+
+    // Negative control for the meter: nothing is playing yet.
+    const quiet = await readScopePeakOverWindow(page, 'scp-v', 400);
+    expect(quiet.peak, 'silent before a pad is hit').toBeLessThan(0.005);
+
+    // A HARD hit (velocity 127), held, then let go and left to go quiet.
+    await panel(page, { hit: [12, 127] });
+    const hard = await readScopePeakOverWindow(page, 'scp-v', 3000, { untilPeak: 0.05, minMs: 400 });
+    await panel(page, { release: 12 });
+    await waitForScopeQuiet(page, 'scp-v', 0.002);
+
+    // The same pad hit SOFTLY (velocity 30): the same note, observed as long.
+    await panel(page, { hit: [12, 30] });
+    const soft = await readScopePeakOverWindow(page, 'scp-v', 3000, { untilNonzeroSamples: 50, minMs: 400 });
+    await panel(page, { release: 12 });
+
+    const what = `hard peak ${hard.peak.toFixed(4)} (${hard.polls} polls, ${hard.elapsedMs.toFixed(0)} ms), ` +
+      `soft peak ${soft.peak.toFixed(4)} (${soft.polls} polls, ${soft.elapsedMs.toFixed(0)} ms)`;
+    expect(hard.peak, `the hard hit is heard: ${what}`).toBeGreaterThan(0.05);
+    expect(soft.nonzeroSamples, `the soft hit is heard too: ${what}`).toBeGreaterThan(50);
+    // 30 against 127 is about a quarter of the level; allow for the voice's
+    // own soft clipping, and fail if velocity does nothing.
+    expect(soft.peak / hard.peak, `the soft hit is quieter: ${what}`).toBeLessThan(0.5);
+    expect((await readSim(page)).errors).toEqual([]);
+  });
+}

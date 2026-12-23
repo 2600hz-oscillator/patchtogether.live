@@ -49,6 +49,7 @@ import {
   type VoiceParams,
 } from './lib/treeohvox-dsp';
 import { WtParamSmoother } from './lib/wavetable-osc';
+import { noteVelocityGain } from './lib/note-velocity';
 
 // Shim worklet globals for vitest. The worklet entry-point file itself is
 // classic-script-evaled by the AudioWorkletGlobalScope; in node/vitest we
@@ -81,6 +82,8 @@ class TreeohvoxProcessor extends AudioWorkletProcessor {
   private waveformSm: WtParamSmoother;
   // Gate edge detector — fires trigger() on the 0 → ≥0.5 transition.
   private lastGate = 0;
+  /** This note's velocity gain, fixed when its gate rose (lib/note-velocity). */
+  private velG = 1;
 
   constructor(options?: { processorOptions?: unknown }) {
     super(options);
@@ -154,6 +157,9 @@ class TreeohvoxProcessor extends AudioWorkletProcessor {
     const pitchIn = inputs[0]?.[0] ?? null;
     const gateIn  = inputs[1]?.[0] ?? null;
     const accIn   = inputs[2]?.[0] ?? null;
+    // Note velocity (input 3): NOT on the factory's silence pin, so an
+    // unpatched input has no channel (null here) and plays at full level.
+    const velIn   = inputs[3]?.[0] ?? null;
     const out = outputs[0]?.[0];
     if (!out) return true;
     const n = out.length;
@@ -195,6 +201,8 @@ class TreeohvoxProcessor extends AudioWorkletProcessor {
         const accentHigh = accIn ? ((accIn[s] ?? 0) >= 0.5) : false;
         const pitch = pitchIn ? (pitchIn[s] ?? 0) : 0;
         this.voice.trigger({ pitchCv: pitch, accented: accentHigh });
+        // The note keeps the velocity it was struck with, tail included.
+        this.velG = noteVelocityGain(velIn ? (velIn[s] ?? 0) : undefined);
       } else if (gate < 0.5 && this.lastGate >= 0.5) {
         this.voice.release();
       }
@@ -203,7 +211,7 @@ class TreeohvoxProcessor extends AudioWorkletProcessor {
       // 3) Step the voice. Always run — even when "idle" the filter
       //    state needs to drain so a re-trigger doesn't pop. The voice's
       //    own ampEnv contributes effective silence once decay completes.
-      out[s] = this.voice.step();
+      out[s] = this.voice.step() * this.velG;
     }
 
     return true;

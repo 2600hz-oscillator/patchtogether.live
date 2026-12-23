@@ -64,6 +64,10 @@ export const treeohvoxDef: AudioModuleDef = {
     //               edge of its own.
     { id: 'gate_in',   type: 'gate', edge: 'gate' },
     { id: 'accent_in', type: 'gate', edge: 'gate' },
+    // Note velocity (owner, 2026-12-23): each note's loudness, fixed when the
+    // note starts. A clip lane patches its vel output here on its own. Read by
+    // the worklet as audio-rate input 3, not an AudioParam.
+    { id: 'vel_in', type: 'cv' },
     // CV inputs targeting AudioParams. Linear cvScale = sum-into-param;
     // matches the rest of the rack's convention for knob CV.
     { id: 'tune_cv',     type: 'cv', paramTarget: 'tune',      cvScale: { mode: 'linear' } },
@@ -239,6 +243,7 @@ export const treeohvoxDef: AudioModuleDef = {
       pitch_in: "1V/oct pitch input — patch a sequencer or keyboard pitch CV here to set the note; the Tune knob adds a ±12-semitone offset on top.",
       gate_in: "The note gate, and it is a GATE, not a trigger: the rising edge starts the note (amplitude + filter envelopes) and the FALLING edge ends it, so how long you hold the gate is how long the note lasts. Patch a sequencer/clock gate here. If you hold the gate longer than the 303's fixed VCA decay (~1.2 s) the note fades out under you anyway — that is the hardware's behaviour. Retriggering while a note is still sounding glides into the new note instead of cutting it, so overlapping steps stay click-free.",
       accent_in: "The accent gate, latched at the moment the note gate fires: when it's high on a note, that note gets the 303 accent — louder, with extra filter-envelope drive for the signature accented squelch. Drive it from a sequencer's accent lane.",
+      vel_in: "Note velocity: how loud each note is, set at the moment the note gate fires, so a ringing note keeps its level when the next one comes in. 0 to 1 V is velocity 0 to 127, and velocity 100 is the level with nothing patched. A clip lane patches its velocity output here on its own; with nothing patched every note plays at full level.",
       tune_cv: "CV that adds to the Tune knob, shifting pitch in semitones (on top of the 1V/oct input).",
       cutoff_cv: "CV that adds to the Cutoff knob — the classic patch point for an LFO or envelope filter-sweep.",
       res_cv: "CV that adds to the Resonance knob, pushing the filter toward self-oscillating scream.",
@@ -274,9 +279,9 @@ export const treeohvoxDef: AudioModuleDef = {
     // signals. Web Audio routes the CV connections through the
     // AudioParam regardless of the input count; pitch/gate/accent need
     // genuine input slots since the worklet's process() reads
-    // inputs[0..2].
+    // inputs[0..2]. Input 3 is note velocity.
     const workletNode = createWorkletNode(node, ctx, PROCESSOR_NAME, {
-      numberOfInputs: 3,
+      numberOfInputs: 4,
       numberOfOutputs: 1,
       channelCount: 1,
       channelCountMode: 'explicit',
@@ -294,6 +299,8 @@ export const treeohvoxDef: AudioModuleDef = {
     silence.connect(workletNode, 0, 0);
     silence.connect(workletNode, 0, 1);
     silence.connect(workletNode, 0, 2);
+    // NOT input 3 (vel_in): an unpatched velocity must read as ABSENT, not as
+    // velocity 0, so it plays at full level (dsp lib/note-velocity.ts).
 
     // ── THE MANUAL GATE. A dedicated ConstantSource summed into the SAME
     // worklet input a cable feeds (input 1 = `gate_in`): Web Audio sums
@@ -325,6 +332,7 @@ export const treeohvoxDef: AudioModuleDef = {
         ['pitch_in',  { node: workletNode, input: 0 }],
         ['gate_in',   { node: workletNode, input: 1 }],
         ['accent_in', { node: workletNode, input: 2 }],
+        ['vel_in',    { node: workletNode, input: 3 }],
         // CV-into-AudioParam ports use `input: 0` as a placeholder; the
         // engine uses the `param` field to do the real wiring via
         // `source.connect(param)`, never `source.connect(node, 0, n)`.

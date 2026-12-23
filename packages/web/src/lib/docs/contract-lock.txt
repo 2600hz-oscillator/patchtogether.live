@@ -3555,6 +3555,7 @@ tidyVco in sub_cv cv
 tidyVco in sus_cv cv
 tidyVco in sym_cv cv
 tidyVco in track_cv cv
+tidyVco in vel cv
 tidyVco in width_cv cv
 tidyVco out out_l audio
 tidyVco out out_r audio
@@ -3687,6 +3688,7 @@ treeohvox in gate_in gate edge=gate
 treeohvox in pitch_in pitch
 treeohvox in res_cv cv param=resonance cvScale=linear
 treeohvox in tune_cv cv param=tune cvScale=linear
+treeohvox in vel_in cv
 treeohvox in waveform_cv cv param=waveform cvScale=linear
 treeohvox out audio_out audio
 treeohvox param accent 0..1 linear default=0.5

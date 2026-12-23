@@ -276,7 +276,13 @@ const PASSTHROUGH_BY_DESIGN: Record<string, string[]> = {
     'shape1_cv', 'shape2_cv', 'detune_cv', 'oct2_cv', 'mix_cv', 'sub_cv', 'env_cv', 'track_cv',
     'fatk_cv', 'fdec_cv', 'fsus_cv', 'frel_cv', 'atk_cv', 'dec_cv', 'sus_cv', 'rel_cv',
     'width_cv', 'level_cv',
+    // Note velocity: read raw by the worklet and fixed per note when its gate
+    // rises (packages/dsp/src/lib/note-velocity.ts), no knob to modulate.
+    'vel',
   ],
+  // treeohvox vel_in: the same note-velocity input, read raw at worklet input
+  // 3 at the gate's rising edge; no paramTarget, no knob to modulate.
+  treeohvox: ['vel_in'],
   // vstInstrument pitch/vel: performance inputs consumed DIRECTLY by the
   // vst-bridge worklet's CV→MIDI converter (pitch = V/oct fallback quantized
   // to MIDI notes, vel = 0..1 → MIDI velocity 1..127 sampled at gate rise) —

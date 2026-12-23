@@ -60,7 +60,7 @@ describe('TIDY VCO def — frozen contract', () => {
 
   it('ports: poly bus + mono pitch/gate (edge:gate) + per-knob worklet CVs in, stereo pair out', () => {
     expect(tidyVcoDef.inputs.map((p) => p.id)).toEqual([
-      'poly', 'pitch', 'gate',
+      'poly', 'pitch', 'gate', 'vel',
       'cutoff_cv', 'res_cv', 'pwm_cv', 'drive_cv', 'fold_cv', 'sym_cv',
       'shape1_cv', 'shape2_cv', 'detune_cv', 'oct2_cv', 'mix_cv', 'sub_cv', 'env_cv', 'track_cv',
       'fatk_cv', 'fdec_cv', 'fsus_cv', 'frel_cv', 'atk_cv', 'dec_cv', 'sus_cv', 'rel_cv',
@@ -73,6 +73,11 @@ describe('TIDY VCO def — frozen contract', () => {
     expect(gate.type).toBe('gate');
     expect(gate.edge).toBe('gate'); // level-sensitive — an ADSR sustain, declared
     expect(tidyVcoDef.inputs.find((p) => p.id === 'pitch')!.type).toBe('cv');
+    // Note velocity: a plain worklet CV (no paramTarget), so a clip lane's
+    // vel output auto-patches into it (patch-convenience isVelCvInput).
+    const vel = tidyVcoDef.inputs.find((p) => p.id === 'vel')!;
+    expect(vel.type).toBe('cv');
+    expect(vel.paramTarget).toBeUndefined();
     for (const id of [
       'cutoff_cv', 'res_cv', 'pwm_cv', 'drive_cv', 'fold_cv', 'sym_cv',
       'shape1_cv', 'shape2_cv', 'detune_cv', 'oct2_cv', 'mix_cv', 'sub_cv', 'env_cv', 'track_cv',
