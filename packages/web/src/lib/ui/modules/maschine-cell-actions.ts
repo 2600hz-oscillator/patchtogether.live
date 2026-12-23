@@ -88,7 +88,10 @@ export type MaschineLinkStatus =
   /** A port with the device's name is there, but nothing answered HELLO —
    *  most likely a Maschine+ running NI's own software, not our daemon. */
   | 'no-answer'
-  | 'version-mismatch';
+  | 'version-mismatch'
+  /** Another tab of this site connected, so this one let go: one tab drives
+   *  the Maschine at a time (owner, 2026-12-23). */
+  | 'other-tab';
 
 // ──────────────────────────── the hardware edge ────────────────────────────
 
@@ -464,6 +467,50 @@ export function maschineVideoTick(): void {
   pump.tick();
 }
 
+// ──────────────────────────── one tab at a time ────────────────────────────
+//
+// Owner, 2026-12-23, after two open tabs both played every pad: only one tab
+// drives the Maschine. A tab that connects tells the others, which let go and
+// say so on their Connect button. Every tab of the site hears the device's
+// MIDI (the operating system shares the port), so letting go means dropping
+// the session and the input listener, not just going quiet.
+
+/** The BroadcastChannel the tabs of this site talk on. */
+export const MASCHINE_TAB_CHANNEL = 'pt-maschine-control';
+
+/** What a tab tells the others when it connects. */
+export interface MaschineTabMessage {
+  kind: 'connect';
+  tab: string;
+}
+
+/** The slice of BroadcastChannel the guard uses. */
+export interface MaschineTabChannel {
+  postMessage(message: MaschineTabMessage): void;
+  onmessage: ((ev: { data: unknown }) => void) | null;
+}
+
+const TAB_ID = Math.random().toString(36).slice(2);
+let tabChannel: MaschineTabChannel | null = null;
+let tabChannelOverride: MaschineTabChannel | null | undefined;
+
+function tabs(): MaschineTabChannel | null {
+  if (tabChannelOverride !== undefined) return tabChannelOverride;
+  if (!tabChannel && typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
+    tabChannel = new BroadcastChannel(MASCHINE_TAB_CHANNEL) as unknown as MaschineTabChannel;
+    tabChannel.onmessage = onTabMessage;
+  }
+  return tabChannel;
+}
+
+function onTabMessage(ev: { data: unknown }): void {
+  const m = ev.data as Partial<MaschineTabMessage> | null;
+  if (!m || m.kind !== 'connect' || m.tab === TAB_ID) return;
+  if (status === 'idle' || status === 'other-tab') return;
+  maschineDisconnect();
+  setStatus('other-tab');
+}
+
 export function maschineDisconnect(): void {
   generation++;
   if (timer !== null) clearInterval(timer);
@@ -521,6 +568,7 @@ export function maschineConnect(
   }
   if (recordPress) recordAudition({ nodeId, seam: 'engine-message', delivered: true });
   maschineDisconnect();
+  tabs()?.postMessage({ kind: 'connect', tab: TAB_ID });
   const gen = generation;
   setStatus('connecting');
 
@@ -603,8 +651,16 @@ export function __test_setMaschineAccess(fake: MidiFullAccessLike | null): void 
   testAccess = fake;
 }
 
+/** Stand in for the channel the tabs talk on (unit tests, which have no
+ *  window). Undefined restores the real one. */
+export function __test_setMaschineTabChannel(ch: MaschineTabChannel | null | undefined): void {
+  tabChannelOverride = ch;
+  if (ch) ch.onmessage = onTabMessage;
+}
+
 export function __resetMaschineLink(): void {
   maschineDisconnect();
+  tabChannelOverride = undefined;
   listeners.clear();
   viewListeners.clear();
   testAccess = null;

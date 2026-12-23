@@ -32,6 +32,7 @@ import { auditionLog, __resetAuditionLedger } from './audition-ledger';
 import {
   __resetMaschineLink,
   __test_setMaschineAccess,
+  __test_setMaschineTabChannel,
   isMaschinePortName,
   maschineConnect,
   maschineDisconnect,
@@ -48,6 +49,8 @@ import {
   maschineScreenView,
   selectMaschinePorts,
   type MaschineLinkSeam,
+  type MaschineTabChannel,
+  type MaschineTabMessage,
   type MaschineVideoSeam,
 } from './maschine-cell-actions';
 import { MASCHINE_CONNECT_LABEL, MASCHINE_CONNECT_TITLE } from './maschineControl/maschine-board-model';
@@ -539,5 +542,42 @@ describe('maschineConnect — what the face shows (owner rulings 2026-12-22)', (
     maschineDisconnect();
     expect(maschineScreenView(0)).toMatchObject({ kind: 'dark', jpeg: null });
     expect(maschineScreenView(1).kind).toBe('dark');
+  });
+});
+
+describe('maschineConnect — one tab at a time (owner, 2026-12-23)', () => {
+  it('a connect tells the other tabs; a connect from another tab lets this one go', async () => {
+    const posted: MaschineTabMessage[] = [];
+    const ch: MaschineTabChannel = { postMessage: (m) => posted.push(m), onmessage: null };
+    __test_setMaschineTabChannel(ch);
+    const sim = createSimulatedMaschine();
+    await connect(sim);
+    expect(maschineLinkStatus()).toBe('ready');
+    expect(posted).toEqual([{ kind: 'connect', tab: expect.any(String) }]);
+
+    // The tab's own message, and anything that is not a connect, change nothing.
+    ch.onmessage!({ data: posted[0] });
+    ch.onmessage!({ data: { kind: 'hello', tab: 'another' } });
+    expect(maschineLinkStatus()).toBe('ready');
+
+    ch.onmessage!({ data: { kind: 'connect', tab: 'another' } });
+    expect(maschineLinkStatus()).toBe('other-tab');
+    expect(maschineConnectButtonWords()).toMatchObject({ label: 'In another tab', tone: 'warn' });
+    // Let go for real: the panel no longer reaches the rack.
+    const before = sourceParam();
+    sim.turn(KNOB, 4);
+    expect(sourceParam()).toBe(before);
+
+    // Pressing Connect here takes it back, and tells the others.
+    await connect(sim);
+    expect(maschineLinkStatus()).toBe('ready');
+    expect(posted).toHaveLength(2);
+  });
+
+  it('a tab that is not connected ignores the others', () => {
+    const ch: MaschineTabChannel = { postMessage: () => {}, onmessage: null };
+    __test_setMaschineTabChannel(ch);
+    ch.onmessage!({ data: { kind: 'connect', tab: 'another' } });
+    expect(maschineLinkStatus()).toBe('idle');
   });
 });

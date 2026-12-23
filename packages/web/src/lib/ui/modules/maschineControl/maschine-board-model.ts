@@ -62,6 +62,12 @@ export function maschineConnectWords(
         title: 'The Maschine+ is running a different version of the patchtogether app.',
         tone: 'warn',
       };
+    case 'other-tab':
+      return {
+        label: 'In another tab',
+        title: 'Another tab is using the Maschine+. Press to use it here instead.',
+        tone: 'warn',
+      };
   }
 }
 
