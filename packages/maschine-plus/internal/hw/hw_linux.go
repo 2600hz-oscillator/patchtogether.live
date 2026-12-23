@@ -270,11 +270,8 @@ type MIDI struct {
 // OpenMIDI opens path, or finds the gadget's device when path is "auto".
 func OpenMIDI(path string) (*MIDI, error) {
 	if path == "" || path == "auto" {
-		cards, err := os.ReadFile("/proc/asound/cards")
-		if err != nil {
-			return nil, err
-		}
-		if path, err = FindGadgetMIDI(string(cards)); err != nil {
+		var err error
+		if path, err = findGadgetMIDI(); err != nil {
 			return nil, err
 		}
 	}
@@ -283,6 +280,30 @@ func OpenMIDI(path string) (*MIDI, error) {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
 	return &MIDI{f: f}, nil
+}
+
+// findGadgetMIDI looks for the gadget's card by where it sits in sysfs, then
+// by the kernel's own card name.
+func findGadgetMIDI() (string, error) {
+	links, _ := filepath.Glob("/sys/class/sound/card[0-9]*/device")
+	devices := map[int]string{}
+	for _, l := range links {
+		var n int
+		if _, err := fmt.Sscanf(filepath.Base(filepath.Dir(l)), "card%d", &n); err != nil {
+			continue
+		}
+		if dev, err := filepath.EvalSymlinks(l); err == nil {
+			devices[n] = dev
+		}
+	}
+	if path, err := FindGadgetMIDIByDevice(devices); err == nil {
+		return path, nil
+	}
+	cards, err := os.ReadFile("/proc/asound/cards")
+	if err != nil {
+		return "", err
+	}
+	return FindGadgetMIDI(string(cards))
 }
 
 // Name is the device path.

@@ -138,8 +138,39 @@ func FindFramebuffers(sysRoot string) ([2]Framebuffer, bool, error) {
 
 var cardLine = regexp.MustCompile(`^\s*(\d+)\s+\[`)
 
+// errNoGadgetMIDI is what auto-detection says when no card is the gadget.
+var errNoGadgetMIDI = errors.New("no USB MIDI gadget among the sound cards: run 'ni-system-tools-cli otg set ethernet midi' and connect the USB cable, or pass --midi")
+
+// gadgetDevice matches the last element of a sound card's resolved sysfs
+// device path when the card belongs to a USB gadget: the UDC's gadget device is
+// named "gadget" (or "gadget.N" on newer kernels).
+var gadgetDevice = regexp.MustCompile(`^gadget(\.[0-9]+)?$`)
+
+// FindGadgetMIDIByDevice returns the raw MIDI device of the USB MIDI gadget,
+// /dev/snd/midiCnD0, given each sound card's resolved sysfs device path
+// (/sys/class/sound/cardN/device with its links followed). It goes by where the
+// card sits, not by its name: on the Maschine+ (system 2.4.0, 2026-12-22) the
+// gadget card is "MAS: USB MASCHINE+ - USB MAS+" at
+// /sys/devices/pci0000:00/0000:00:15.1/dwc3.1.auto/gadget, while the panel's own
+// audio interface sits on the host bus at .../usb1/1-2/1-2:1.0. The lowest
+// gadget card wins.
+func FindGadgetMIDIByDevice(devices map[int]string) (string, error) {
+	best := -1
+	for card, dev := range devices {
+		if gadgetDevice.MatchString(filepath.Base(dev)) && (best < 0 || card < best) {
+			best = card
+		}
+	}
+	if best < 0 {
+		return "", errNoGadgetMIDI
+	}
+	return fmt.Sprintf("/dev/snd/midiC%dD0", best), nil
+}
+
 // FindGadgetMIDI reads /proc/asound/cards text and returns the raw MIDI
-// device of the USB MIDI gadget (the f_midi function), /dev/snd/midiCnD0.
+// device of a USB MIDI gadget that keeps the kernel's own name (f_midi),
+// /dev/snd/midiCnD0. It is the fallback when sysfs cannot be read: NI renames
+// the card, so on the Maschine+ FindGadgetMIDIByDevice is what finds it.
 // The panel's own audio interface (card "Plus") is never chosen.
 func FindGadgetMIDI(cards string) (string, error) {
 	sc := bufio.NewScanner(strings.NewReader(cards))
@@ -154,5 +185,5 @@ func FindGadgetMIDI(cards string) (string, error) {
 			return fmt.Sprintf("/dev/snd/midiC%dD0", card), nil
 		}
 	}
-	return "", errors.New("no USB MIDI gadget in /proc/asound/cards: run 'ni-system-tools-cli otg set ethernet midi' and connect the USB cable, or pass --midi")
+	return "", errNoGadgetMIDI
 }

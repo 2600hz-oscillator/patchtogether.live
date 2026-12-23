@@ -133,6 +133,54 @@ func TestFindFramebuffersByNameInBothLayouts(t *testing.T) {
 	}
 }
 
+// The Maschine+'s real cards, read on the device (system 2.4.0, developer
+// image, 2026-12-22, after 'ni-system-tools-cli otg set ethernet midi'). NI
+// renames the gadget card, so its name says nothing about f_midi.
+const realMaschineCards = ` 0 [Plus           ]: USB-Audio - Maschine Plus
+                      Native Instruments Maschine Plus at usb-0000:00:15.0-2, high speed
+ 1 [MAS            ]: USB MASCHINE+ - USB MAS+
+                      USB MASCHINE+
+`
+
+var realMaschineDevices = map[int]string{
+	0: "/sys/devices/pci0000:00/0000:00:15.0/usb1/1-2/1-2:1.0",
+	1: "/sys/devices/pci0000:00/0000:00:15.1/dwc3.1.auto/gadget",
+}
+
+func TestFindGadgetMIDIByDeviceOnTheRealMaschine(t *testing.T) {
+	got, err := FindGadgetMIDIByDevice(realMaschineDevices)
+	if err != nil || got != "/dev/snd/midiC1D0" {
+		t.Fatalf("%q %v", got, err)
+	}
+	// The name-based fallback cannot see NI's renamed card: this is the
+	// failure the device showed, and why the sysfs path comes first.
+	if got, err := FindGadgetMIDI(realMaschineCards); err == nil {
+		t.Fatalf("names alone found %q on the real cards", got)
+	}
+}
+
+func TestFindGadgetMIDIByDeviceNeverPicksThePanelAudio(t *testing.T) {
+	if got, err := FindGadgetMIDIByDevice(map[int]string{0: realMaschineDevices[0]}); err == nil {
+		t.Fatalf("picked the panel's audio %q", got)
+	}
+	if _, err := FindGadgetMIDIByDevice(nil); err == nil {
+		t.Fatal("picked a card from no cards")
+	}
+	// Newer kernels name the gadget device gadget.N; the lowest gadget card wins.
+	got, err := FindGadgetMIDIByDevice(map[int]string{
+		0: realMaschineDevices[0],
+		3: "/sys/devices/platform/x.usb/gadget.1",
+		2: "/sys/devices/platform/x.usb/gadget.0",
+	})
+	if err != nil || got != "/dev/snd/midiC2D0" {
+		t.Fatalf("%q %v", got, err)
+	}
+	// A path that only passes through a "gadget" directory is not the gadget.
+	if got, err := FindGadgetMIDIByDevice(map[int]string{4: "/sys/devices/gadgetry/usb2/2-1"}); err == nil {
+		t.Fatalf("picked %q", got)
+	}
+}
+
 func TestFindGadgetMIDINeverPicksThePanelAudio(t *testing.T) {
 	cards := ` 0 [Plus           ]: USB-Audio - Maschine Plus
                       Native Instruments Maschine Plus at usb-0000:00:15.0-4, high speed
