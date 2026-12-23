@@ -16,11 +16,14 @@ import {
   MASCHINE_OVERLAY_MS,
   MaschineColour,
   MaschineModes,
+  MASCHINE_RECORD_HEX,
   chordNotes,
+  everyText,
   keyboardNote,
   maschineNoteName,
   type MaschineLaneWorld,
   type MaschineModuleView,
+  type MaschineRecordWorld,
   type MaschineWorld,
 } from './maschine-modes';
 
@@ -437,5 +440,233 @@ describe('the transport', () => {
     expect(m.handle(press(MaschineButton.PLAY), world({ running: true }), 0)).toEqual([]);
     expect(m.handle(press(MaschineButton.STOP), world({ running: true }), 0)).toEqual([{ kind: 'transport', running: false }]);
     expect(m.view(world({ running: true }), 0).leds[MaschineLed.PLAY]).toBe(maschineLedByte(31, MaschineLedState.Bright));
+  });
+});
+
+// ── RECORD (owner, 2026-12-23) ──
+
+const release = (id: number): MaschineRxEvent => ({ kind: 'button', id, down: false });
+const turn = (slot: number, delta: number): MaschineRxEvent => ({ kind: 'encoder', slot, delta });
+
+function take(over: Partial<MaschineRecordWorld> = {}): MaschineRecordWorld {
+  return {
+    lane: 0,
+    slot: 0,
+    phase: 'armed',
+    overdub: false,
+    step: null,
+    length: 16,
+    div: 3,
+    divLabel: '1',
+    divCount: 6,
+    root: 48,
+    keyLabel: 'C maj',
+    sounding: [],
+    ...over,
+  };
+}
+
+/** SHIFT down, `id`, SHIFT up — as the panel sends them. */
+function shifted(m: MaschineModes, id: number, w: MaschineWorld, now = 0) {
+  const out = [...m.handle(press(MaschineButton.SHIFT), w, now), ...m.handle(press(id), w, now)];
+  out.push(...m.handle(release(MaschineButton.SHIFT), w, now));
+  return out;
+}
+
+describe('RECORD: SHIFT+REC starts a take', () => {
+  it('from KEYBOARD it records the lane on the screens, in its first empty slot', () => {
+    const w = world();
+    (w.lanes as MaschineLaneWorld[])[2] = lane({ clips: ['loaded', 'loaded', ...new Array<ClipPadState>(14).fill('empty')] });
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.KEYBOARD), w, 0);
+    m.handle(press(MaschineButton.BUTTON_3), w, 0);
+    expect(shifted(m, MaschineButton.REC, w)).toEqual([{ kind: 'recStart', lane: 2, slot: 2 }]);
+    expect(m.padView).toBe('keyboard');
+  });
+
+  it('from CHORDS the pads stay chords', () => {
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.CHORDS), world(), 0);
+    expect(shifted(m, MaschineButton.REC, world())).toEqual([{ kind: 'recStart', lane: 0, slot: 0 }]);
+    expect(m.padView).toBe('chord');
+  });
+
+  it('REC alone does nothing', () => {
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.KEYBOARD), world(), 0);
+    expect(m.handle(press(MaschineButton.REC), world(), 0)).toEqual([]);
+  });
+
+  for (const [name, setup] of [
+    ['PAD', (m: MaschineModes, w: MaschineWorld) => m.handle(press(MaschineButton.PAD_MODE), w, 0)],
+    ['STEP', (m: MaschineModes, w: MaschineWorld) => m.handle(press(MaschineButton.STEP), w, 0)],
+    ['video', (m: MaschineModes, w: MaschineWorld) => m.handle(press(MaschineButton.CHANNEL), w, 0)],
+  ] as const) {
+    it(`from ${name} the left screen says "Select a lane" and a lane button picks it`, () => {
+      const w = world();
+      const m = new MaschineModes();
+      setup(m, w);
+      expect(shifted(m, MaschineButton.REC, w)).toEqual([]);
+      expect(m.picking).toBe(true);
+      const v = m.view(w, 60_000); // not a timed overlay: still there a minute later
+      expect(v.screens[0].overlay).toEqual({ text: 'Select a lane', colorHex: MASCHINE_RECORD_HEX });
+      expect(v.line).toBe('Record · Select a lane');
+      // every lane button flashes; the REC light flashes
+      expect(v.leds[MaschineLed.BUTTON_1 + 4] & 3).toBe(MaschineLedState.DimFlash);
+      expect(v.leds[MaschineLed.REC] & 3).toBe(MaschineLedState.DimFlash);
+      expect(m.handle(press(MaschineButton.BUTTON_5), w, 0)).toEqual([{ kind: 'recStart', lane: 4, slot: 0 }]);
+      expect(m.picking).toBe(false);
+      expect([m.mode, m.padView, m.lane]).toEqual(['play', 'keyboard', 4]);
+    });
+  }
+
+  it('SHIFT+REC again while choosing gives up', () => {
+    const m = new MaschineModes();
+    shifted(m, MaschineButton.REC, world());
+    expect(m.picking).toBe(true);
+    expect(shifted(m, MaschineButton.REC, world())).toEqual([]);
+    expect(m.picking).toBe(false);
+  });
+
+  it('a lane with no empty slot says so and starts nothing', () => {
+    const w = world();
+    (w.lanes as MaschineLaneWorld[])[0] = lane({ clips: new Array<ClipPadState>(16).fill('loaded') });
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.KEYBOARD), w, 0);
+    expect(shifted(m, MaschineButton.REC, w)).toEqual([]);
+    expect(m.view(w, 0).screens[0].overlay?.text).toBe('Lane is full');
+  });
+});
+
+describe('RECORD: during a take', () => {
+  const w = world({ record: take({ phase: 'recording', step: 4 }) });
+
+  it('the right screen shows where the take is and Division, Length, Key, x2 on knobs 5-8', () => {
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.KEYBOARD), w, 0);
+    const v = m.view(w, 0);
+    expect(v.screens[1].title).toBe('REC 5/16');
+    expect(v.screens[1].accentHex).toBe(MASCHINE_RECORD_HEX);
+    expect(v.fixed?.slice(4).map((f) => [f?.label, f?.text])).toEqual([
+      ['Division', '1'],
+      ['Length', '16 steps'],
+      ['Key', 'C maj'],
+      ['x2', 'x2 <  > /2'],
+    ]);
+    expect(v.knobs.slice(4)).toEqual([null, null, null, null]);
+    expect(v.line).toBe('Play · Keyboard · Lane 1 · Rec');
+    expect(v.leds[MaschineLed.REC]).toBe(maschineLedByte(MaschineColour.White, MaschineLedState.Bright));
+    expect(m.view(world({ record: take() }), 0).screens[1].title).toBe('ARMED - PLAY A NOTE');
+    expect(m.view(world({ record: take({ phase: 'overdubbing', step: 0 }) }), 0).screens[1].title).toBe('OVERDUB 1/16');
+  });
+
+  it('knobs 5-8 change the take; x2 halves to the right and doubles to the left', () => {
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.KEYBOARD), w, 0);
+    expect(m.handle(turn(4, -1), w, 0)).toEqual([{ kind: 'recSetting', setting: 'div', delta: -1 }]);
+    expect(m.handle(turn(5, 2), w, 0)).toEqual([{ kind: 'recSetting', setting: 'length', delta: 2 }]);
+    expect(m.handle(turn(6, 1), w, 0)).toEqual([{ kind: 'recSetting', setting: 'key', delta: 1 }]);
+    expect(m.handle(turn(7, 1), w, 0)).toEqual([{ kind: 'recSetting', setting: 'halve', delta: 1 }]);
+    expect(m.handle(turn(7, -1), w, 0)).toEqual([{ kind: 'recSetting', setting: 'double', delta: -1 }]);
+  });
+
+  it('a SHIFT tap switches overdub; SHIFT held with another button is not a tap', () => {
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.KEYBOARD), w, 0);
+    expect(m.handle(press(MaschineButton.SHIFT), w, 0)).toEqual([]);
+    expect(m.view(w, 0).leds[MaschineLed.SHIFT] & 3).toBe(MaschineLedState.Bright);
+    expect(m.handle(release(MaschineButton.SHIFT), w, 0)).toEqual([{ kind: 'recOverdub' }]);
+    expect(m.view(w, 0).screens[1].overlay?.text).toBe('Overdub on');
+    m.handle(press(MaschineButton.SHIFT), w, 0);
+    m.handle(hit(12), w, 0);
+    expect(m.handle(release(MaschineButton.SHIFT), w, 0)).toEqual([]);
+    // and with no take, a tap does nothing
+    m.handle(press(MaschineButton.SHIFT), world(), 0);
+    expect(m.handle(release(MaschineButton.SHIFT), world(), 0)).toEqual([]);
+  });
+
+  it('SHIFT+REC ends the take', () => {
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.KEYBOARD), w, 0);
+    expect(shifted(m, MaschineButton.REC, w)).toEqual([{ kind: 'recStop' }]);
+  });
+
+  it('the keys the clip plays right now light white', () => {
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.KEYBOARD), w, 0);
+    const lit = m.view(world({ record: take({ phase: 'recording', step: 4, sounding: [64] }) }), 0).leds;
+    expect(padLed(lit, 8)).toBe(maschineLedByte(MaschineColour.White, MaschineLedState.Bright)); // E4
+    expect(padLed(lit, 12)).toBe(maschineLedByte(MaschineColour.Red, MaschineLedState.Bright)); // C4, the root
+  });
+});
+
+describe('STEP: hold a step to set its chance and how often it plays', () => {
+  const w = world();
+  (w.lanes as MaschineLaneWorld[])[0] = lane({
+    step: {
+      slot: 2,
+      length: 16,
+      notes: [
+        { step: 1, midi: 60, chance: 0.5, ownChance: true, every: 1 },
+        { step: 2, midi: 60, chance: 0.75, ownChance: false, every: 1 },
+        { step: 3, midi: 60, chance: 1, every: 3 },
+        { step: 4, midi: 60 },
+      ],
+      playhead: null,
+    },
+  });
+
+  it('holding a step shows STEP n and its note, with Chance and Every on knobs 5 and 6', () => {
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.STEP), w, 0);
+    expect(m.handle(hit(1), w, 0)).toEqual([]); // it has the note: nothing yet
+    const v = m.view(w, 0);
+    expect(v.screens[1].title).toBe('STEP 2 C4');
+    expect(v.fixed?.[4]).toMatchObject({ label: 'Chance', text: '50%' });
+    expect(v.fixed?.[5]).toMatchObject({ label: 'Every', text: 'every loop' });
+    expect(padLed(v.leds, 1)).toBe(maschineLedByte(MaschineColour.White, MaschineLedState.BrightFlash));
+    expect(m.handle(turn(4, -2), w, 0)).toEqual([
+      { kind: 'stepSetting', lane: 0, slot: 2, steps: [1], midi: 60, setting: 'chance', delta: -2 },
+    ]);
+    expect(m.handle(turn(5, 1), w, 0)).toEqual([
+      { kind: 'stepSetting', lane: 0, slot: 2, steps: [1], midi: 60, setting: 'every', delta: 1 },
+    ]);
+    // edited, so letting go keeps the note
+    expect(m.handle(lift(1), w, 0)).toEqual([]);
+    expect(m.view(w, 0).fixed?.[4]).toBeNull();
+  });
+
+  it('a held step without an edit comes off when let go; an empty step takes the note at once', () => {
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.STEP), w, 0);
+    m.handle(hit(4), w, 0);
+    expect(m.handle(lift(4), w, 0)).toEqual([{ kind: 'toggleStep', lane: 0, slot: 2, step: 4, midi: 60 }]);
+    expect(m.handle(hit(9), w, 1000)).toEqual([{ kind: 'toggleStep', lane: 0, slot: 2, step: 9, midi: 60 }]);
+    expect(m.handle(lift(9), w, 1000)).toEqual([]);
+  });
+
+  it('two held steps are edited together', () => {
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.STEP), w, 0);
+    m.handle(hit(2), w, 0);
+    m.handle(hit(1), w, 0);
+    expect(m.view(w, 0).screens[1].title).toBe('2 STEPS C4');
+    expect(m.handle(turn(4, 1), w, 0)).toEqual([
+      { kind: 'stepSetting', lane: 0, slot: 2, steps: [1, 2], midi: 60, setting: 'chance', delta: 1 },
+    ]);
+  });
+
+  it('colours a step: purple for its own chance, orange for the clip chance, red when it skips loops', () => {
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.STEP), w, 0);
+    const leds = m.view(w, 0).leds;
+    expect(padLed(leds, 1)).toBe(maschineLedByte(MaschineColour.Purple, MaschineLedState.Bright));
+    expect(padLed(leds, 2)).toBe(maschineLedByte(MaschineColour.Orange, MaschineLedState.Bright));
+    expect(padLed(leds, 3)).toBe(maschineLedByte(MaschineColour.Red, MaschineLedState.Bright));
+    expect(padLed(leds, 4)).toBe(maschineLedByte(nearestMaschineColour('#ff7a10'), MaschineLedState.Bright));
+    expect(everyText(1)).toBe('every loop');
+    expect(everyText(2)).toBe('every 2nd');
+    expect(everyText(3)).toBe('every 3rd');
+    expect(everyText(8)).toBe('every 8th');
   });
 });

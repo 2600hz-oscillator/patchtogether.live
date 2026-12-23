@@ -9,8 +9,9 @@
 //   clips        the first 16 slots of each lane of the first clip player.
 //   scenes/looks the first 16 scenes and video looks of that clip player.
 //   video        the main output, then the video area's modules by position
-//                (DOOM left out: see MASCHINE_VIDEO_EXCLUDED_TYPES).
+//                (DOOM too: the owner said yes to it, 2026-12-23).
 //   running      the first TIMELORDE's `running`.
+//   record       the take this Maschine is recording (maschine-record.ts).
 
 import { patch } from '$lib/graph/store';
 import { setNodeParam } from '$lib/graph/mutate';
@@ -28,6 +29,8 @@ import {
   laneMono,
   lanePlaying,
   laneQueued,
+  noteEffProb,
+  playEveryEff,
   readClip,
   scaleSteps,
   type ClipPadState,
@@ -51,6 +54,8 @@ import {
   toggleClipplayerNote,
 } from '$lib/ui/modules/clipplayer/clipplayer-face-actions';
 import { launchClipplayerVideoLook } from '$lib/ui/modules/clipplayer/clipplayer-video-actions';
+import { nudgeClipplayerNoteChance, nudgeClipplayerNoteEvery } from '$lib/ui/modules/clipplayer/clipplayer-face-actions';
+import { MaschineRecorder } from '$lib/ui/modules/maschine-record';
 import { MASCHINE_PADS } from '$lib/control/maschine/maschine-protocol';
 import {
   MASCHINE_LANES,
@@ -170,7 +175,13 @@ function laneWorld(clipNodeId: string | null, data: ClipPlayerData | undefined, 
     step = {
       slot: source.slot,
       length: source.clip.lengthSteps,
-      notes: source.clip.steps.map((n) => ({ step: n.step, midi: n.midi })),
+      notes: source.clip.steps.map((n) => ({
+        step: n.step,
+        midi: n.midi,
+        chance: noteEffProb(source.clip, n),
+        ownChance: typeof n.prob === 'number' && Number.isFinite(n.prob),
+        every: playEveryEff(n),
+      })),
       playhead: running && playing === source.slot && head >= 0 ? head : null,
     };
   }
@@ -194,13 +205,6 @@ function commonSlot(values: Array<number | 'stop' | null>): number | null {
   return set.size === 1 ? [...set][0] : null;
 }
 
-/**
- * Video modules the Maschine never streams. DOOM: putting it on a screen would
- * hold a render lease on it and change how it draws, and DOOM is changed only
- * with the owner's say-so, so it is left out by name.
- */
-export const MASCHINE_VIDEO_EXCLUDED_TYPES: readonly string[] = ['doom'];
-
 /** The main output first, then every video module in the video area with a
  *  picture, top row first, left to right. */
 function videoModules(): MaschineModuleView[] {
@@ -209,7 +213,7 @@ function videoModules(): MaschineModuleView[] {
   const area: Array<{ id: string; x: number; y: number }> = [];
   for (const [id, n] of Object.entries(patch.nodes)) {
     const node = n as ModuleNode | undefined;
-    if (!node || outputs.includes(id) || MASCHINE_VIDEO_EXCLUDED_TYPES.includes(node.type)) continue;
+    if (!node || outputs.includes(id)) continue;
     if (isCanvasHiddenNode(node as never)) continue;
     const p = node.position;
     if (!p || !(p.x >= b.x0 && p.x < b.x1 && p.y >= b.y0 && p.y < b.y1)) continue;
@@ -219,6 +223,27 @@ function videoModules(): MaschineModuleView[] {
   return [...outputs.slice(0, 1), ...area.map((a) => a.id)]
     .map(moduleView)
     .filter((m): m is MaschineModuleView => m !== null && m.picture);
+}
+
+/** The take this tab's Maschine is recording (one tab drives it at a time). */
+const recorder = new MaschineRecorder({
+  clipNodeId: firstClipplayer,
+  transportRunning,
+  startTransport: () => {
+    const t = transportNode();
+    if (t) setNodeParam(t.id, 'running', 1);
+  },
+  nowMs: () => performance.now(),
+});
+
+/** Count the take's steps and end it when it is done: once per refresh tick. */
+export function maschineRecordService(): void {
+  recorder.service();
+}
+
+/** End any take: the session is going away. */
+export function maschineRecordStop(): void {
+  recorder.stop();
 }
 
 /** The rack as the modes see it, read fresh. */
@@ -238,6 +263,7 @@ export function maschineWorld(): MaschineWorld {
     lookQueued: data ? readVideoQueued(data) : null,
     videoModules: videoModules(),
     running,
+    record: recorder.world(),
   };
 }
 
@@ -266,9 +292,33 @@ export function maschineAct(action: MaschineRackAction): void {
       return;
     case 'note':
       pushAudition(clipNodeId, { lane: action.lane, midi: action.midi, velocity: action.velocity, on: action.on });
+      recorder.note(action.lane, action.midi, action.velocity, action.on);
       return;
     case 'toggleStep':
       toggleClipplayerNote(clipNodeId, clipIndex(action.slot, action.lane), action.step, action.midi);
       return;
+    case 'recStart': {
+      // The new clip takes the key of the clip the lane is on, so the
+      // keyboard's colours stay put.
+      const data = (patch.nodes[clipNodeId] as ModuleNode | undefined)?.data as ClipPlayerData | undefined;
+      const key = laneClip(data, action.lane)?.clip ?? null;
+      recorder.start(action.lane, action.slot, key ? { root: key.root, scale: key.scale } : null);
+      return;
+    }
+    case 'recStop':
+      recorder.stop();
+      return;
+    case 'recOverdub':
+      recorder.toggleOverdub();
+      return;
+    case 'recSetting':
+      recorder.setting(action.setting, action.delta);
+      return;
+    case 'stepSetting': {
+      const index = clipIndex(action.slot, action.lane);
+      if (action.setting === 'chance') nudgeClipplayerNoteChance(clipNodeId, index, action.steps, action.midi, action.delta);
+      else nudgeClipplayerNoteEvery(clipNodeId, index, action.steps, action.midi, action.delta);
+      return;
+    }
   }
 }

@@ -13,12 +13,21 @@
 //                       the play-mode lane.
 //   CHANNEL again goes back to PLAY. PLAY and STOP run the transport anywhere.
 //
+// RECORD (owner, 2026-12-23): SHIFT+REC records a new clip. From KEYBOARD or
+// CHORDS it records the lane on the screens; from anywhere else the left screen
+// says "Select a lane" and one of the eight buttons picks it. The right screen
+// then shows Division, Length, Key and x2 on knobs 5-8. A SHIFT tap during a
+// take switches overdub on and off; SHIFT+REC again ends the take.
+//
+// STEP EDIT: hold a step pad and knobs 5 and 6 set that note's chance and how
+// often it plays (every loop, every 2nd …), as SHIFT+tap does on a Launchpad.
+//
 // PURE. The caller builds a MaschineWorld from the rack, passes each panel
 // input to `handle` and carries out the actions it returns, and paints the
 // device from `view`. Nothing here reads the store, sends MIDI or keeps time:
 // `now` is passed in.
 
-import type { ClipPadState } from '$lib/audio/modules/clip-types';
+import { MAX_CLIP_STEPS, type ClipPadState } from '$lib/audio/modules/clip-types';
 import {
   MASCHINE_LED_COUNT,
   MASCHINE_LED_PAD,
@@ -86,11 +95,22 @@ export interface MaschineModuleView {
   picture: boolean;
 }
 
+export interface MaschineStepNote {
+  step: number;
+  midi: number;
+  /** The chance the note plays, 0..1 (absent = 1). */
+  chance?: number;
+  /** True when the chance is the note's own, not the clip's default. */
+  ownChance?: boolean;
+  /** It plays every Nth loop (absent = 1, every loop). */
+  every?: number;
+}
+
 export interface MaschineStepClip {
   /** The clip's slot in the lane. */
   slot: number;
   length: number;
-  notes: ReadonlyArray<{ step: number; midi: number }>;
+  notes: ReadonlyArray<MaschineStepNote>;
   /** The step playing now, or null. */
   playhead: number | null;
 }
@@ -127,7 +147,32 @@ export interface MaschineWorld {
    *  position. */
   videoModules: readonly MaschineModuleView[];
   running: boolean;
+  /** The take this Maschine is recording, or null/absent. */
+  record?: MaschineRecordWorld | null;
 }
+
+/** The take being recorded, as the screens show it. */
+export interface MaschineRecordWorld {
+  lane: number;
+  slot: number;
+  phase: 'armed' | 'recording' | 'overdubbing';
+  overdub: boolean;
+  /** The step playing now, or null. */
+  step: number | null;
+  length: number;
+  /** Index into the clip player's rates, with its label and how many there are. */
+  div: number;
+  divLabel: string;
+  divCount: number;
+  root: number;
+  /** "C maj". */
+  keyLabel: string;
+  /** The notes the clip sounds at the step playing now. */
+  sounding: readonly number[];
+}
+
+export type MaschineRecordSetting = 'div' | 'length' | 'key' | 'double' | 'halve';
+export type MaschineStepSetting = 'chance' | 'every';
 
 // ──────────────────────────── what comes out ────────────────────────────
 
@@ -139,7 +184,12 @@ export type MaschineAction =
   | { kind: 'note'; lane: number; midi: number; velocity: number; on: boolean }
   | { kind: 'transport'; running: boolean }
   | { kind: 'turn'; moduleId: string; paramId: string; delta: number }
-  | { kind: 'toggleStep'; lane: number; slot: number; step: number; midi: number };
+  | { kind: 'toggleStep'; lane: number; slot: number; step: number; midi: number }
+  | { kind: 'recStart'; lane: number; slot: number }
+  | { kind: 'recStop' }
+  | { kind: 'recOverdub' }
+  | { kind: 'recSetting'; setting: MaschineRecordSetting; delta: number }
+  | { kind: 'stepSetting'; lane: number; slot: number; steps: number[]; midi: number; setting: MaschineStepSetting; delta: number };
 
 export interface MaschineKnobTarget {
   moduleId: string;
@@ -155,10 +205,22 @@ export interface MaschineScreenSpec {
   overlay: { text: string; colorHex: string } | null;
 }
 
+/** A knob the modes label themselves (record settings, the step editor),
+ *  instead of a module's param. */
+export interface MaschineFixedSlot {
+  label: string;
+  text: string;
+  /** Where the value sits, 0..1. */
+  frac: number;
+  colorHex: string;
+}
+
 export interface MaschineDeviceView {
   screens: [MaschineScreenSpec, MaschineScreenSpec];
   /** What each of the eight knobs turns, or null. */
   knobs: Array<MaschineKnobTarget | null>;
+  /** Knobs the modes label themselves; wins over `knobs` where set. */
+  fixed?: Array<MaschineFixedSlot | null>;
   leds: Uint8Array;
   /** One line for the module face, e.g. "Play · Keyboard · Lane 2". */
   line: string;
@@ -252,6 +314,25 @@ interface HeldPad {
   midis: number[];
 }
 
+interface HeldStep {
+  step: number;
+  /** The step already had the note: let go without an edit, it comes off. */
+  hadNote: boolean;
+  /** A knob was turned while it was held. */
+  edited: boolean;
+}
+
+/** The colour of a take: the screens' accent and the overlays. */
+export const MASCHINE_RECORD_HEX = '#ff2020';
+/** A chance knob detent: 5%. */
+export const MASCHINE_CHANCE_STEP = 0.05;
+/** "every loop", "every 2nd" … for a play-every of 1..8. */
+export function everyText(n: number): string {
+  if (n <= 1) return 'every loop';
+  const suffix = n === 2 ? 'nd' : n === 3 ? 'rd' : 'th';
+  return `every ${n}${suffix}`;
+}
+
 // ──────────────────────────── the engine ────────────────────────────
 
 export class MaschineModes {
@@ -269,22 +350,29 @@ export class MaschineModes {
   /** Index into world.videoModules. */
   video = 0;
   videoPage = 0;
+  /** SHIFT+REC from a view without a keyboard: waiting for a lane button. */
+  picking = false;
   private overlay: Overlay | null = null;
   private lastTap: { pad: number; at: number; mode: MaschineMode } | null = null;
   private readonly held = new Map<number, HeldPad>();
+  private readonly heldSteps = new Map<number, HeldStep>();
+  private shiftDown = false;
+  /** Something else was pressed or turned while SHIFT was down: not a tap. */
+  private shiftUsed = false;
 
   /** One panel input; returns what to do. Inputs the modes do not use (a
    *  button release, an unknown button) return nothing. */
   handle(ev: MaschineRxEvent, world: MaschineWorld, now: number): MaschineAction[] {
+    if (this.shiftDown && !(ev.kind === 'button' && ev.id === MaschineButton.SHIFT)) this.shiftUsed = true;
     switch (ev.kind) {
       case 'encoder':
         return this.knob(ev.slot, ev.delta, world);
       case 'nav':
         return this.nav(ev.delta, world, now);
       case 'button':
-        return ev.down ? this.button(ev.id, world, now) : [];
+        return ev.down ? this.button(ev.id, world, now) : this.buttonUp(ev.id, world, now);
       case 'pad':
-        return ev.down ? this.padDown(ev.pad, ev.velocity, world, now) : this.padUp(ev.pad);
+        return ev.down ? this.padDown(ev.pad, ev.velocity, world, now) : this.padUp(ev.pad, world);
       default:
         return [];
     }
@@ -302,12 +390,25 @@ export class MaschineModes {
 
   /** The pads held right now, for tests and the face. */
   heldPads(): number[] {
-    return [...this.held.keys()];
+    return [...this.held.keys(), ...this.heldSteps.keys()];
   }
 
   // ── inputs ──
 
   private knob(slot: number, delta: number, world: MaschineWorld): MaschineAction[] {
+    if (!delta) return [];
+    const edit = this.stepEdit(world);
+    if (edit && slot >= MASCHINE_KNOBS_PER_SCREEN) {
+      const setting: MaschineStepSetting | null = slot === 4 ? 'chance' : slot === 5 ? 'every' : null;
+      if (!setting) return [];
+      for (const h of this.heldSteps.values()) h.edited = true;
+      return [{ kind: 'stepSetting', lane: this.lane, slot: edit.clip.slot, steps: edit.steps, midi: this.stepNote, setting, delta }];
+    }
+    if (this.recordScreen(world) && slot >= MASCHINE_KNOBS_PER_SCREEN) {
+      // x2: as the owner wrote it, right halves the clip and left doubles it.
+      const setting: MaschineRecordSetting = (['div', 'length', 'key', delta > 0 ? 'halve' : 'double'] as const)[slot - 4]!;
+      return [{ kind: 'recSetting', setting, delta }];
+    }
     const t = this.knobTargets(world)[slot];
     return t && delta ? [{ kind: 'turn', moduleId: t.moduleId, paramId: t.paramId, delta }] : [];
   }
@@ -334,10 +435,73 @@ export class MaschineModes {
     return [];
   }
 
+  private buttonUp(id: number, world: MaschineWorld, now: number): MaschineAction[] {
+    if (id !== MaschineButton.SHIFT) return [];
+    const tap = this.shiftDown && !this.shiftUsed;
+    this.shiftDown = false;
+    this.shiftUsed = false;
+    if (!tap || !world.record) return [];
+    this.show([null, world.record.overdub ? 'Overdub off' : 'Overdub on'], MASCHINE_RECORD_HEX, now);
+    return [{ kind: 'recOverdub' }];
+  }
+
+  /** SHIFT+REC: end a take, give up choosing a lane, or start a take. */
+  private recButton(world: MaschineWorld, now: number): MaschineAction[] {
+    if (world.record) {
+      this.picking = false;
+      this.show([null, 'Recording off'], MASCHINE_RECORD_HEX, now);
+      return [{ kind: 'recStop' }];
+    }
+    if (this.picking) {
+      this.picking = false;
+      return [];
+    }
+    if (this.mode === 'play' && (this.padView === 'keyboard' || this.padView === 'chord')) {
+      return this.startTake(this.lane, world, now);
+    }
+    this.picking = true;
+    return [];
+  }
+
+  /** Start a take on `lane`, in its first empty clip slot, with the pads a
+   *  keyboard (CHORDS stays CHORDS). */
+  private startTake(lane: number, world: MaschineWorld, now: number): MaschineAction[] {
+    this.picking = false;
+    const clips = world.lanes[lane]?.clips ?? [];
+    let slot = -1;
+    for (let i = 0; i < MASCHINE_PADS; i++) {
+      if ((clips[i] ?? 'empty') === 'empty') {
+        slot = i;
+        break;
+      }
+    }
+    if (slot < 0) {
+      this.show(['Lane is full', null], MASCHINE_RECORD_HEX, now);
+      return [];
+    }
+    if (lane !== this.lane) {
+      this.lane = lane;
+      this.stack = 0;
+      this.page = 0;
+      this.stepPage = 0;
+    }
+    this.mode = 'play';
+    if (this.padView !== 'keyboard' && this.padView !== 'chord') this.padView = 'keyboard';
+    this.show(['Play a note', null], MASCHINE_RECORD_HEX, now);
+    return [{ kind: 'recStart', lane, slot }];
+  }
+
   private button(id: number, world: MaschineWorld, now: number): MaschineAction[] {
+    if (id === MaschineButton.SHIFT) {
+      this.shiftDown = true;
+      this.shiftUsed = false;
+      return [];
+    }
+    if (id === MaschineButton.REC) return this.shiftDown ? this.recButton(world, now) : [];
     if (id === MaschineButton.PLAY) return world.running ? [] : [{ kind: 'transport', running: true }];
     if (id === MaschineButton.STOP) return world.running ? [{ kind: 'transport', running: false }] : [];
     if (id === MaschineButton.CHANNEL) {
+      this.picking = false;
       this.mode = this.mode === 'play' ? 'video' : this.mode === 'video' ? 'scene' : 'play';
       this.lastTap = null;
       if (this.mode === 'video') this.setVideo(this.video, world);
@@ -352,6 +516,8 @@ export class MaschineModes {
       [MaschineButton.STEP]: 'step',
     };
     if (viewOf[id]) {
+      this.picking = false;
+      this.heldSteps.clear();
       this.mode = 'play';
       this.padView = viewOf[id];
       this.stepPage = 0;
@@ -361,7 +527,9 @@ export class MaschineModes {
     }
     const laneButton = MASCHINE_SCREEN_BUTTONS.indexOf(id);
     if (laneButton >= 0) {
+      if (this.picking) return this.startTake(laneButton, world, now);
       if (this.mode === 'video' || laneButton === this.lane) return [];
+      this.heldSteps.clear();
       this.lane = laneButton;
       this.stack = 0;
       this.page = 0;
@@ -455,15 +623,27 @@ export class MaschineModes {
         return out;
       }
       case 'step': {
+        // Hold to edit (the Launchpad's SHIFT+tap): an empty step takes the
+        // note now, so it can be edited while held; a step that has it gives
+        // it up when let go, unless a knob was turned in between.
         const clip = lane.step;
         const step = this.stepPage * MASCHINE_STEPS_PER_PAGE + pad;
-        if (!clip || step >= clip.length) return [];
-        return [{ kind: 'toggleStep', lane: this.lane, slot: clip.slot, step, midi: this.stepNote }];
+        if (!clip || step >= clip.length || this.heldSteps.has(pad)) return [];
+        const hadNote = clip.notes.some((n) => n.step === step && n.midi === this.stepNote);
+        this.heldSteps.set(pad, { step, hadNote, edited: false });
+        return hadNote ? [] : [{ kind: 'toggleStep', lane: this.lane, slot: clip.slot, step, midi: this.stepNote }];
       }
     }
   }
 
-  private padUp(pad: number): MaschineAction[] {
+  private padUp(pad: number, world?: MaschineWorld): MaschineAction[] {
+    const s = this.heldSteps.get(pad);
+    if (s) {
+      this.heldSteps.delete(pad);
+      const clip = world ? this.laneWorld(world).step : null;
+      if (!s.hadNote || s.edited || !clip) return [];
+      return [{ kind: 'toggleStep', lane: this.lane, slot: clip.slot, step: s.step, midi: this.stepNote }];
+    }
     const h = this.held.get(pad);
     if (!h) return [];
     this.held.delete(pad);
@@ -474,6 +654,19 @@ export class MaschineModes {
 
   private laneWorld(world: MaschineWorld): MaschineLaneWorld {
     return world.lanes[this.lane] ?? EMPTY_LANE;
+  }
+
+  /** The right screen shows the take's settings. */
+  private recordScreen(world: MaschineWorld): boolean {
+    return !!world.record && this.mode !== 'video';
+  }
+
+  /** Step pads held in STEP view, with the clip they edit, or null. */
+  private stepEdit(world: MaschineWorld): { clip: MaschineStepClip; steps: number[] } | null {
+    if (this.mode !== 'play' || this.padView !== 'step' || this.heldSteps.size === 0) return null;
+    const clip = this.laneWorld(world).step;
+    if (!clip) return null;
+    return { clip, steps: [...this.heldSteps.values()].map((h) => h.step).sort((a, b) => a - b) };
   }
 
   private setVideo(i: number, world: MaschineWorld): void {
@@ -520,6 +713,13 @@ export class MaschineModes {
 
   /** What each knob turns now. */
   knobTargets(world: MaschineWorld): Array<MaschineKnobTarget | null> {
+    const out = this.moduleKnobs(world);
+    // Knobs 5-8 belong to the take's settings or the step editor.
+    if (this.stepEdit(world) || this.recordScreen(world)) out.fill(null, MASCHINE_KNOBS_PER_SCREEN);
+    return out;
+  }
+
+  private moduleKnobs(world: MaschineWorld): Array<MaschineKnobTarget | null> {
     const out: Array<MaschineKnobTarget | null> = new Array(MASCHINE_KNOBS).fill(null);
     if (this.mode === 'video') {
       const m = world.videoModules[this.video];
@@ -553,7 +753,52 @@ export class MaschineModes {
         if (text) screens[i].overlay = { text, colorHex: o.colorHex };
       });
     }
-    return { screens, knobs: this.knobTargets(world), leds: this.leds(world, lane), line: this.line(world) };
+    const fixed: Array<MaschineFixedSlot | null> = new Array(MASCHINE_KNOBS).fill(null);
+    const edit = this.stepEdit(world);
+    if (edit) {
+      this.stepEditScreen(edit, lane, screens[1], fixed);
+    } else if (this.recordScreen(world)) {
+      this.recordScreenSpec(world.record!, screens[1], fixed);
+    }
+    if (this.picking) screens[0].overlay = { text: 'Select a lane', colorHex: MASCHINE_RECORD_HEX };
+    return { screens, knobs: this.knobTargets(world), fixed, leds: this.leds(world, lane), line: this.line(world) };
+  }
+
+  /** The right screen during a take: where it is, and knobs 5-8. */
+  private recordScreenSpec(rec: MaschineRecordWorld, screen: MaschineScreenSpec, fixed: Array<MaschineFixedSlot | null>): void {
+    const where = rec.step === null ? '' : ` ${rec.step + 1}/${rec.length}`;
+    screen.mode = MaschineScreenMode.Legends;
+    screen.sourceId = null;
+    screen.accentHex = MASCHINE_RECORD_HEX;
+    screen.title =
+      rec.phase === 'armed' ? `ARMED${where || ' - PLAY A NOTE'}` : `${rec.phase === 'overdubbing' ? 'OVERDUB' : 'REC'}${where}`;
+    const red = MASCHINE_RECORD_HEX;
+    fixed[4] = { label: 'Division', text: rec.divLabel, frac: rec.div / Math.max(1, rec.divCount - 1), colorHex: red };
+    fixed[5] = { label: 'Length', text: `${rec.length} steps`, frac: rec.length / MAX_CLIP_STEPS, colorHex: red };
+    fixed[6] = { label: 'Key', text: rec.keyLabel, frac: mod12(rec.root) / 11, colorHex: red };
+    fixed[7] = { label: 'x2', text: 'x2 <  > /2', frac: 0.5, colorHex: red };
+  }
+
+  /** The right screen while step pads are held: the note's chance and how
+   *  often it plays, on knobs 5 and 6. */
+  private stepEditScreen(
+    edit: { clip: MaschineStepClip; steps: number[] },
+    lane: MaschineLaneWorld,
+    screen: MaschineScreenSpec,
+    fixed: Array<MaschineFixedSlot | null>,
+  ): void {
+    const first = edit.steps[0]!;
+    const note = edit.clip.notes.find((n) => n.step === first && n.midi === this.stepNote);
+    const chance = note?.chance ?? 1;
+    const every = note?.every ?? 1;
+    screen.mode = MaschineScreenMode.Legends;
+    screen.sourceId = null;
+    screen.title =
+      edit.steps.length === 1
+        ? `STEP ${first + 1} ${maschineNoteName(this.stepNote)}`
+        : `${edit.steps.length} STEPS ${maschineNoteName(this.stepNote)}`;
+    fixed[4] = { label: 'Chance', text: `${Math.round(chance * 100)}%`, frac: chance, colorHex: lane.colorHex };
+    fixed[5] = { label: 'Every', text: everyText(every), frac: (every - 1) / 7, colorHex: lane.colorHex };
   }
 
   private laneScreens(world: MaschineWorld, lane: MaschineLaneWorld): [MaschineScreenSpec, MaschineScreenSpec] {
@@ -590,9 +835,13 @@ export class MaschineModes {
   }
 
   private line(world: MaschineWorld): string {
-    if (this.mode === 'video') return `Video · ${titleCase(world.videoModules[this.video]?.title ?? 'no video')}`;
-    if (this.mode === 'scene') return `Scenes · Lane ${this.lane + 1}`;
-    return `Play · ${VIEW_NAMES[this.padView]} · Lane ${this.lane + 1}`;
+    if (this.picking) return 'Record · Select a lane';
+    const rec = world.record
+      ? ` · ${world.record.phase === 'armed' ? 'Armed' : world.record.phase === 'overdubbing' ? 'Overdub' : 'Rec'}`
+      : '';
+    if (this.mode === 'video') return `Video · ${titleCase(world.videoModules[this.video]?.title ?? 'no video')}${rec}`;
+    if (this.mode === 'scene') return `Scenes · Lane ${this.lane + 1}${rec}`;
+    return `Play · ${VIEW_NAMES[this.padView]} · Lane ${this.lane + 1}${rec}`;
   }
 
   private leds(world: MaschineWorld, lane: MaschineLaneWorld): Uint8Array {
@@ -600,9 +849,12 @@ export class MaschineModes {
     const white = (led: number, state: MaschineLedStateValue | null) => {
       leds[led] = state === null ? 0 : maschineLedByte(MaschineColour.White, state);
     };
-    const { Dim, Bright } = MaschineLedState;
+    const { Dim, Bright, DimFlash, BrightFlash } = MaschineLedState;
 
     white(MaschineLed.CHANNEL, Bright);
+    white(MaschineLed.SHIFT, this.shiftDown ? Bright : Dim);
+    const rec = world.record?.phase;
+    white(MaschineLed.REC, rec === 'recording' ? Bright : rec === 'overdubbing' ? BrightFlash : rec === 'armed' || this.picking ? DimFlash : Dim);
     white(MaschineLed.PLAY, world.running ? Bright : Dim);
     white(MaschineLed.STOP, Dim);
     const views: Array<[number, MaschinePlayView]> = [
@@ -612,7 +864,10 @@ export class MaschineModes {
       [MaschineLed.STEP, 'step'],
     ];
     for (const [led, v] of views) white(led, this.mode === 'play' && this.padView === v ? Bright : Dim);
-    if (this.mode !== 'video') {
+    if (this.picking) {
+      // Choosing the lane to record: every lane button flashes.
+      for (let i = 0; i < MASCHINE_LANES; i++) white(MaschineLed.BUTTON_1 + i, i === this.lane ? BrightFlash : DimFlash);
+    } else if (this.mode !== 'video') {
       for (let i = 0; i < MASCHINE_LANES; i++) {
         const has = (world.lanes[i]?.modules.length ?? 0) > 0;
         white(MaschineLed.BUTTON_1 + i, i === this.lane ? Bright : has ? Dim : null);
@@ -662,6 +917,12 @@ export class MaschineModes {
       case 'keyboard':
       case 'chord': {
         if (this.held.has(pad)) return maschineLedByte(MaschineColour.White, Bright);
+        // During a take, the notes the clip plays right now light white.
+        const rec = world.record;
+        if (rec && rec.lane === this.lane && rec.sounding.length) {
+          const notes = this.padView === 'chord' && !lane.mono ? chordNotes(lane, this.keyBase, pad) : [keyboardNote(this.keyBase, pad)];
+          if (notes.some((n) => rec.sounding.includes(n))) return maschineLedByte(MaschineColour.White, Bright);
+        }
         if (this.padView === 'chord' && !lane.mono) {
           const degree = chordDegree(pad);
           if (degree === 0 || degree === 7) return maschineLedByte(MaschineColour.Red, Bright);
@@ -675,14 +936,25 @@ export class MaschineModes {
         const clip = lane.step;
         const step = this.stepPage * MASCHINE_STEPS_PER_PAGE + pad;
         if (!clip || step >= clip.length) return 0;
+        if (this.heldSteps.has(pad)) return maschineLedByte(MaschineColour.White, BrightFlash);
         if (clip.playhead === step) return maschineLedByte(MaschineColour.White, Bright);
         const notes = clip.notes.filter((n) => n.step === step);
-        if (notes.some((n) => n.midi === this.stepNote)) return maschineLedByte(laneColour, Bright);
-        if (notes.length) return maschineLedByte(laneColour, Dim);
-        return maschineLedByte(MaschineColour.Grey, Dim);
+        const mine = notes.find((n) => n.midi === this.stepNote);
+        const shown = mine ?? notes[0];
+        if (!shown) return maschineLedByte(MaschineColour.Grey, Dim);
+        return maschineLedByte(stepNoteColour(shown, laneColour), mine ? Bright : Dim);
       }
     }
   }
+}
+
+/** A step note's colour, the Launchpad's language: red plays only some loops,
+ *  purple has its own chance, orange follows the clip's chance; a note that
+ *  always plays keeps the lane colour. */
+export function stepNoteColour(n: MaschineStepNote, laneColour: number): number {
+  if ((n.every ?? 1) > 1) return MaschineColour.Red;
+  if ((n.chance ?? 1) < 1) return n.ownChance ? MaschineColour.Purple : MaschineColour.Orange;
+  return laneColour;
 }
 
 function titleCase(s: string): string {

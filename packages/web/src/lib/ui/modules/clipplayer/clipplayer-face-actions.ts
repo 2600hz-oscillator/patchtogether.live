@@ -46,6 +46,11 @@ import {
   slotOf,
   setNoteSpan,
   noteCovering,
+  noteEffProb,
+  playEveryEff,
+  setNoteProb,
+  setNotePlayEvery,
+  PLAY_EVERY_MAX,
   toggleCustomScaleNote,
   toggleLaneAutomationArm,
   toggleNoteAt,
@@ -540,6 +545,41 @@ export function emptyClipplayerClip(nodeId: string, index: number): void {
   // Every note removed → reconcile the scheduler so a voice sounding on a
   // PLAYING clip is cut NOW rather than at the next loop.
   if (prev) reconcileClipRemoval(nodeId, prev, { ...prev, steps: [] }, index, clipplayerData(nodeId));
+}
+
+/** A chance nudge per detent: 5%. */
+export const NOTE_CHANCE_STEP = 0.05;
+
+/** Nudge the CHANCE of the `midi` note on each of `steps` by `delta` detents
+ *  (5% each), from what it plays at now — its own chance, else the clip's.
+ *  One undoable write; a step without that note is left alone. */
+export function nudgeClipplayerNoteChance(nodeId: string, index: number, steps: readonly number[], midi: number, delta: number): void {
+  const clip = clipplayerClipAt(nodeId, index);
+  if (!clip || !delta) return;
+  let next = clip;
+  for (const step of steps) {
+    const cov = noteCovering(next, step, midi);
+    if (!cov) continue;
+    const cur = noteEffProb(next, cov);
+    const p = Math.round(Math.max(0, Math.min(1, cur + delta * NOTE_CHANCE_STEP)) / NOTE_CHANCE_STEP) * NOTE_CHANCE_STEP;
+    next = setNoteProb(next, step, midi, p);
+  }
+  if (next !== clip) writeClipplayerClip(nodeId, index, next);
+}
+
+/** Step how often the `midi` note on each of `steps` plays — every loop, every
+ *  2nd … every 8th — by one per turn, in the direction of `delta`. */
+export function nudgeClipplayerNoteEvery(nodeId: string, index: number, steps: readonly number[], midi: number, delta: number): void {
+  const clip = clipplayerClipAt(nodeId, index);
+  if (!clip || !delta) return;
+  let next = clip;
+  for (const step of steps) {
+    const cov = noteCovering(next, step, midi);
+    if (!cov) continue;
+    const n = Math.max(1, Math.min(PLAY_EVERY_MAX, playEveryEff(cov) + Math.sign(delta)));
+    next = setNotePlayEvery(next, step, midi, n);
+  }
+  if (next !== clip) writeClipplayerClip(nodeId, index, next);
 }
 
 /** Toggle one note on/off, honouring the lane's MONO (replace-on-add) rule, and

@@ -48,8 +48,8 @@ Channels are counted from 1 here; on the wire channel 1 is `0`.
 |---|---|---|
 | knob turn | `B0 <cc> <v>` | knob `cc − 14` (CC 14..21 = knobs 1..8, left to right; 0..3 sit under the left screen, 4..7 under the right). `v` is a 7-bit two's-complement step count: 1..63 clockwise, 65..127 counter-clockwise (127 = −1). 0 and 64 are ignored. |
 | 4-D encoder turn | `B0 16 <v>` | CC 22 on channel 1, the same form as a knob. One count is one click. |
-| button | `91 <id> 7F` pressed, `81 <id> 00` released | channel 2, the note number is NI's button number (table below). The 4-D encoder's push and its four tilts are buttons too. A note on with velocity 0 also means released. |
-| pad | `92 <pad> <velocity>` hit, `82 <pad> 00` released | channel 3. Pad 0 is the top left, pad 15 the bottom right, row = pad ÷ 4. Velocity 1..127, from how hard the pad was hit. |
+| button | `91 <id> 7F` pressed, `81 <id> 00` released | channel 2, the note number is NI's button number (table below). The 4-D encoder's push and its four tilts are buttons too. A note on with velocity 0 also means released. Releases matter: the app reads a SHIFT tap (down then up with nothing between) as a gesture of its own. |
+| pad | `92 <pad> <velocity>` hit, `82 <pad> 00` released | channel 3. Pad 0 is the top left, pad 15 the bottom right, row = pad ÷ 4. Velocity 1..127, from how hard the pad was hit. The panel reports a soft press as a SWITCH and a hard one as a HIT, never both (measured on the owner's device); the daemon takes either and sends velocity `127 × sqrt(value ÷ 400)` of the press value. |
 | HELLO reply | `F0 7D 50 54 4D 02 <version> F7` | answer to HELLO with `MASCHINE_PROTOCOL_VERSION` (2). Send it again after a restart: the app then repaints everything. |
 | FRAME ACK | `F0 7D 50 54 4D 31 <screen> <seq> <result> F7` | one per video frame, by either transport. `result` 0 = on the panel, 1 = thrown away (undecodable, incomplete or superseded). Always sent on the control plane. |
 

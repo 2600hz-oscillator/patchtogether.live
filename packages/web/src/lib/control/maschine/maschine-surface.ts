@@ -36,7 +36,7 @@ import {
   frameSlotLegend,
   frameSlotValue,
 } from './maschine-protocol';
-import type { MaschineDeviceView, MaschineKnobTarget } from './maschine-modes';
+import type { MaschineDeviceView, MaschineFixedSlot, MaschineKnobTarget } from './maschine-modes';
 
 /** One bound encoder, resolved against the live rack. */
 export interface ResolvedMaschineSlot {
@@ -93,13 +93,25 @@ export function maschineSlotState(r: ResolvedMaschineSlot): MaschineSlotState {
   };
 }
 
+/** A knob the modes label themselves (record settings, the step editor). */
+export function maschineFixedSlotState(f: MaschineFixedSlot): MaschineSlotState {
+  return {
+    label: f.label.slice(0, MASCHINE_LABEL_MAX),
+    colorHex: f.colorHex,
+    position: fracToPosition(Math.max(0, Math.min(1, Number.isFinite(f.frac) ? f.frac : 0))),
+    text: f.text.slice(0, MASCHINE_VALUE_TEXT_MAX),
+  };
+}
+
 /** The whole device as the modes want it, with each knob's live value. */
 export function maschineSurfaceState(
   view: MaschineDeviceView,
   resolve: (target: MaschineKnobTarget) => ResolvedMaschineSlot | null,
 ): MaschineSurfaceState {
   return {
-    slots: view.knobs.map((t) => {
+    slots: view.knobs.map((t, i) => {
+      const f = view.fixed?.[i];
+      if (f) return maschineFixedSlotState(f);
       const r = t ? resolve(t) : null;
       return r ? maschineSlotState(r) : null;
     }),

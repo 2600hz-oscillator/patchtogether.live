@@ -72,7 +72,7 @@ import {
   type MaschineThumbKind,
 } from '$lib/ui/modules/maschineControl/maschine-board-model';
 import { recordAudition } from '$lib/ui/modules/audition-ledger';
-import { maschineAct, maschineWorld } from '$lib/ui/modules/maschine-world';
+import { maschineAct, maschineRecordService, maschineRecordStop, maschineWorld } from '$lib/ui/modules/maschine-world';
 import { drawPreviewDownscaled } from '$lib/ui/modules/preview-downscale';
 
 /** How often the session re-reads the rack and sends deltas. Matches the
@@ -529,6 +529,8 @@ export function maschineDisconnect(): void {
   release = null;
   controller?.stop();
   controller = null;
+  // A take ends with the session (its held notes were let go just above).
+  maschineRecordStop();
   lastSent.length = 0;
   setStatus('idle');
   notifyView();
@@ -632,7 +634,10 @@ export function maschineConnect(
       release = link.listen((data) => session.onMessage(data));
       session.start();
       if (ticking) {
-        timer = setInterval(() => session.refresh(), MASCHINE_REFRESH_MS);
+        timer = setInterval(() => {
+          maschineRecordService();
+          session.refresh();
+        }, MASCHINE_REFRESH_MS);
         helloTimer = setTimeout(maschineHelloExpired, MASCHINE_HELLO_TIMEOUT_MS);
         stopFrames = video.everyFrame(maschineVideoTick);
       }

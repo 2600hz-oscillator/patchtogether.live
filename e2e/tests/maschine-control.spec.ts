@@ -140,6 +140,9 @@ interface Sim {
   errors: string[];
   turn(slot: number, detents: number): void;
   press(button: number): void;
+  /** Hold a button down (`up` lets it go): SHIFT+REC is a held SHIFT. */
+  down(button: number): void;
+  up(button: number): void;
   hit(pad: number, velocity: number): void;
   release(pad: number): void;
   nav(detents: number): void;
@@ -166,6 +169,8 @@ async function installSimulatedMaschine(page: Page, socket: 'open' | 'refuse') {
       errors: [],
       turn: () => {},
       press: () => {},
+      down: () => {},
+      up: () => {},
       hit: () => {},
       release: () => {},
       nav: () => {},
@@ -195,6 +200,8 @@ async function installSimulatedMaschine(page: Page, socket: 'open' | 'refuse') {
       toApp([0x91, id, 127]);
       toApp([0x81, id, 0]);
     };
+    sim.down = (id) => toApp([0x91, id, 127]);
+    sim.up = (id) => toApp([0x81, id, 0]);
     sim.hit = (pad, v) => toApp([0x92, pad, v]);
     sim.release = (pad) => toApp([0x82, pad, 0]);
     const ascii = (d: Uint8Array, from: number, to: number) =>
@@ -614,7 +621,14 @@ async function waitForLed(page: Page, led: number, want: number) {
 
 const ledState = (b: number) => b & 3;
 
-type SimAct = { turn: [number, number, number] } | { press: number } | { hit: [number, number] } | { release: number } | { nav: number };
+type SimAct =
+  | { turn: [number, number, number] }
+  | { press: number }
+  | { down: number }
+  | { up: number }
+  | { hit: [number, number] }
+  | { release: number }
+  | { nav: number };
 
 /** Work the simulated panel, as the daemon reports it. `turn` is
  *  [knob, detents, times]. */
@@ -623,6 +637,8 @@ async function panel(page: Page, act: SimAct) {
     const s = (globalThis as unknown as { __maschineSim: Sim }).__maschineSim;
     if ('turn' in a) for (let i = 0; i < a.turn[2]; i++) s.turn(a.turn[0], a.turn[1]);
     else if ('press' in a) s.press(a.press);
+    else if ('down' in a) s.down(a.down);
+    else if ('up' in a) s.up(a.up);
     else if ('hit' in a) s.hit(a.hit[0], a.hit[1]);
     else if ('release' in a) s.release(a.release);
     else s.nav(a.nav);
@@ -1055,3 +1071,96 @@ for (const voice of [
     expect((await readSim(page)).errors).toEqual([]);
   });
 }
+
+// ── RECORD (owner, 2026-12-23): "shift+rec starts to record a new clip … if
+// transport is stopped, it will start playing at beat 1 as soon as we hit a
+// note … by default we play through the clip once and then stop recording."
+
+async function readNoteRec(page: Page) {
+  return await page.evaluate(() => {
+    const w = globalThis as unknown as { __patch: { nodes: Record<string, PatchNode> } };
+    const d = w.__patch.nodes['cp-1']?.data as { noteRec?: unknown } | undefined;
+    return (d?.noteRec ?? null) as { lane: number; slot: number; armed: boolean; recording: boolean; overdub: boolean } | null;
+  });
+}
+
+async function readClipSteps(page: Page, index: number) {
+  return await page.evaluate((k) => {
+    const w = globalThis as unknown as { __patch: { nodes: Record<string, PatchNode> } };
+    const d = w.__patch.nodes['cp-1']?.data as { clips?: Record<string, { lengthSteps: number; steps: Array<{ step: number; midi: number; velocity?: number }> }> } | undefined;
+    const c = d?.clips?.[String(k)];
+    return c ? { lengthSteps: c.lengthSteps, steps: c.steps.map((e) => ({ step: e.step, midi: e.midi, velocity: e.velocity })) } : null;
+  }, index);
+}
+
+async function shiftRec(page: Page) {
+  await panel(page, { down: MaschineButton.SHIFT });
+  await panel(page, { press: MaschineButton.REC });
+  await panel(page, { up: MaschineButton.SHIFT });
+}
+
+test('simulated device: SHIFT+REC records a new clip from the keyboard: the first note starts the clock, one pass, then it plays back', async ({ page }) => {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack?seed=none');
+  await page.waitForLoadState('networkidle');
+  await spawnVoice(page);
+  await pressConnect(page);
+  await panel(page, { press: MaschineButton.KEYBOARD });
+  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 1');
+
+  // SHIFT+REC: a new 16-step clip in lane 1's first slot, armed.
+  await shiftRec(page);
+  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 1 · Armed');
+  expect(await readNoteRec(page)).toEqual({ lane: 0, slot: 0, armed: true, recording: false, overdub: false });
+  expect((await readClipSteps(page, 0))?.lengthSteps).toBe(16);
+  await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.titles[1] === 'ARMED - PLAY A NOTE');
+  const armed = await readSim(page);
+  expect([4, 5, 6, 7].map((k) => armed.legends[k])).toEqual(['Division', 'Length', 'Key', 'x2']);
+  expect(ledState(armed.leds[MaschineLed.REC])).toBe(MaschineLedState.DimFlash);
+  expect(await readParam(page, 'tl-1', 'running')).toBe(0);
+
+  // The first note: the clock starts and the note is step 1.
+  await panel(page, { hit: [12, 100] });
+  await waitForParam(page, 'tl-1', 'running', 'eq', 1);
+  await panel(page, { release: 12 });
+  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 1 · Rec');
+  expect((await readClipSteps(page, 0))?.steps).toEqual([{ step: 0, midi: 60, velocity: 100 }]);
+
+  // One pass, then the take ends by itself (bounded by the test's timeout).
+  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 1', { timeout: 15_000 });
+  expect(await readNoteRec(page)).toBeNull();
+  expect((await readClipSteps(page, 0))?.steps).toEqual([{ step: 0, midi: 60, velocity: 100 }]);
+  expect(await readParam(page, 'tl-1', 'running')).toBe(1);
+
+  // Nothing is held now: what sounds is the recorded clip, playing back.
+  const heard = await readScopePeakOverWindow(page, 'scp-1', 4000, { untilRms: 0.05, minMs: 300 });
+  expect(heard.polls).toBeGreaterThan(0);
+  expect(heard.rms, `the recorded note plays back (${heard.polls} polls, ${heard.elapsedMs.toFixed(0)} ms)`).toBeGreaterThan(0.03);
+  expect((await readSim(page)).errors).toEqual([]);
+});
+
+test('simulated device: SHIFT+REC from the pad view asks for a lane, and a lane button starts the take there', async ({ page }) => {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack?seed=none');
+  await page.waitForLoadState('networkidle');
+  await spawnVoice(page);
+  await pressConnect(page);
+  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Pad · Lane 1');
+
+  await shiftRec(page);
+  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Record · Select a lane');
+  await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.overlays[0] === 'Select a lane');
+  expect(await readNoteRec(page)).toBeNull();
+
+  await panel(page, { press: MaschineButton.BUTTON_3 });
+  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 3 · Armed');
+  expect(await readNoteRec(page)).toEqual({ lane: 2, slot: 0, armed: true, recording: false, overdub: false });
+
+  // A SHIFT tap switches overdub on; SHIFT+REC ends the take.
+  await panel(page, { press: MaschineButton.SHIFT });
+  await expect.poll(async () => (await readNoteRec(page))?.overdub).toBe(true);
+  await shiftRec(page);
+  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 3');
+  expect(await readNoteRec(page)).toBeNull();
+  expect((await readSim(page)).errors).toEqual([]);
+});

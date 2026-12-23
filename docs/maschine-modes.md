@@ -86,15 +86,34 @@ On a mono instrument the chord pads act like the keyboard.
 
 ### STEP: edit a clip
 
-My choice; the owner asked for a first version to change later.
+The owner approved this pad design on 2026-12-23 ("step pad design is fine").
 
 The 16 pads are 16 steps of the lane's clip (the playing one, or else the
-lane's first note clip). Hit a pad to put the current note on that step, or
-take it off again. Turn the 4-D encoder to change the current note; its name
-shows on the screen. Steps holding the current note are bright, steps with
-other notes are dim, and empty steps are grey. While the clip plays, the step
-under the playhead is white. The left and right arrow buttons page through a
-clip longer than 16 steps.
+lane's first note clip). Hit an empty step to put the current note on it. Tap
+a step that has the note to take it off again. Turn the 4-D encoder to change
+the current note; its name shows on the screen. Steps holding the current note
+are bright, steps with other notes are dim, and empty steps are grey. While
+the clip plays, the step under the playhead is white. The left and right arrow
+buttons page through a clip longer than 16 steps.
+
+**Hold a step to edit it.** The owner asked for a way to set a step's chance
+and how often it plays from STEP, informed by the Launchpad. On the Launchpad
+you hold SHIFT and tap a note. Here you hold the step pad, and it flashes
+white. While you hold it, the right screen shows `STEP 5 C4` and two knobs:
+
+- **knob 5, Chance**: how likely the note is to play, 5% per click. It starts
+  from what the note plays at now: its own chance, or the clip's.
+- **knob 6, Every**: play it every loop, every 2nd loop, up to every 8th.
+
+Hold more than one step to change them all at once. A step you turned a knob
+on keeps its note when you let go; a step you only tapped gives it up. Hitting
+an empty step puts the note there straight away, so you can hold it and edit
+it in one go.
+
+The step colours follow the Launchpad: a note that plays every time is in the
+lane's colour, **purple** has its own chance below 100%, **orange** follows the
+clip's chance below 100%, and **red** plays only some loops. Where both apply,
+red wins (my choice).
 
 ## Video mode
 
@@ -109,8 +128,8 @@ top row first, left to right. Push the encoder to go back to the main output.
 The right screen shows that module's controls, all eight knobs in two rows.
 Tilt the encoder up or down to page through more of them, eight at a time.
 
-DOOM is never put on a screen. My choice: showing it would change how it
-draws, and DOOM is changed only with the owner's say-so.
+DOOM is on the list like any other video module: the owner said yes to it
+on 2026-12-23 ("yes to doom").
 
 **Buttons.** The eight buttons above the screens do nothing in video mode.
 
@@ -123,6 +142,52 @@ Hit a dark pad to stop everything at the end of its clips.
 The screens, knobs and the eight lane buttons stay as they were in play mode,
 so you can launch scenes and still play with the lane.
 
+## Record
+
+The owner's design, 2026-12-23. Hold **SHIFT** and press **REC** to record a
+new clip.
+
+- **Which lane.** From KEYBOARD or CHORDS, the take goes on the lane you are
+  on. From anywhere else (PAD MODE, STEP, video or scene mode) the left screen
+  says **Select a lane** and the eight buttons above the screens flash; press
+  one to pick the lane. STEP was not in the owner's list; I treat it like PAD
+  MODE because its pads don't play notes. SHIFT+REC again, or CHANNEL, gives
+  up. The pads then become a keyboard (CHORDS stays CHORDS).
+- **The new clip** goes in the lane's first empty clip slot. It is 16 steps
+  long, in the key of the clip the lane is on. A lane with no empty slot says
+  **Lane is full**.
+- **Starting.** The take is armed and waits for a note. If the transport is
+  stopped, the first note starts it from beat 1 and lands on step 1. If the
+  transport is running, the new clip starts playing at once and the take
+  starts on the step where you play your first note.
+- **While you record**, the keys that the clip plays at that moment light
+  white. This is my reading of the owner's "the currently playing note is
+  highlighted".
+- **One pass.** By default the take plays through the clip once, then stops
+  recording, and the clip keeps playing.
+- **Overdub.** Tap SHIFT during a take, with the transport running or not, to
+  switch overdub on and off. An overdub keeps going round the loop. Switched
+  off, it stops at the end of the loop.
+- **SHIFT+REC** during a take ends it at once (my choice).
+- Recording only adds notes. It never takes any away.
+
+**The right screen** shows where the take is (`ARMED - PLAY A NOTE`,
+`REC 5/16`, `OVERDUB 5/16`) and four knobs:
+
+| knob | does |
+|---|---|
+| 5, Division | the clip's own speed (1/8 to 4x), like the clip player's clip division |
+| 6, Length | the clip's length, one step per click |
+| 7, Key | the key's root, one semitone per click |
+| 8, x2 | turn left to double the clip (its notes are copied into the new half, like the clip player's x2); turn right to halve it |
+
+The x2 knob follows the owner's words: "if we turn it right it halves the
+length". The left screen keeps the lane's module and its four knobs.
+
+REC flashes dim while a take is armed or you are picking a lane, is bright
+while recording and flashes bright during an overdub. SHIFT is bright while
+you hold it.
+
 ## Lights at a glance
 
 | light | means |
@@ -132,7 +197,9 @@ so you can launch scenes and still play with the lane.
 | a pad, flashing dim | it is waiting to start |
 | a pad, flashing bright | it is playing |
 | a pad, red | recording (PAD MODE), or the key root (KEYBOARD) |
-| a pad, white | you are holding it, or the playhead (STEP) |
+| a pad, white | you are holding it, the playhead (STEP), or a note the take's clip plays now (record) |
+| a pad, flashing white | a step you are holding to edit (STEP) |
+| REC | flashing dim: armed or picking a lane; bright: recording; flashing bright: overdub |
 | purple pads | video looks |
 | green pads | scenes |
 
@@ -144,6 +211,9 @@ hand and screens are no longer pointed at a module (owner ruling, 2026-12-23).
 
 ## Not settled yet
 
-- How STEP should work for good.
+- Whether x2 should halve to the right, as written, or double.
+- More ways to set a new clip's length (the owner: "we'll worry about making
+  that more customizable next"). The key knob moves the root only, not the
+  scale.
 - How the flashing lights look on the panel: not seen on the device yet.
 - Knob and pad feel on the device (see the daemon's README).

@@ -10,7 +10,7 @@ import { columnPitch, videoAreaBand } from '$lib/graph/channel-columns';
 import { clipIndex, defaultNoteClip, type ClipPlayerData } from '$lib/audio/modules/clip-types';
 import { drainAudition } from '$lib/audio/modules/clip-audition';
 import { PUSH_CARD_CONTROLS } from '$lib/control/push2/push-card-config';
-import { MASCHINE_VIDEO_EXCLUDED_TYPES, maschineAct, maschineWorld } from './maschine-world';
+import { maschineAct, maschineWorld } from './maschine-world';
 
 const CLIP = 'mw-clipplayer';
 const TL = 'mw-timelorde';
@@ -86,17 +86,11 @@ describe('maschineWorld', () => {
     expect(w.running).toBe(false);
   });
 
-  it('lists the video area by position and never DOOM', () => {
-    expect(MASCHINE_VIDEO_EXCLUDED_TYPES).toContain('doom');
+  it('lists the video area by position, DOOM included (owner, 2026-12-23: "yes to doom")', () => {
     const b = videoAreaBand(columnPitch());
     makeNode('mw-shapes-2', 'shapes', 'video', { position: { x: b.x0 + 10, y: b.y0 + 300 } });
     makeNode('mw-shapes', 'shapes', 'video', { position: { x: b.x0 + 10, y: b.y0 + 10 } });
     makeNode('mw-doom', 'doom', 'video', { position: { x: b.x0 + 300, y: b.y0 + 10 } });
-    const ids = maschineWorld().videoModules.map((m) => m.id);
-    expect(ids).toEqual(['mw-shapes', 'mw-shapes-2']);
-    // positive control: the same spot with an ordinary video module is listed
-    delete patch.nodes['mw-doom'];
-    makeNode('mw-doom', 'shapes', 'video', { position: { x: b.x0 + 300, y: b.y0 + 10 } });
     expect(maschineWorld().videoModules.map((m) => m.id)).toEqual(['mw-shapes', 'mw-doom', 'mw-shapes-2']);
   });
 });

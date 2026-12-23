@@ -249,6 +249,24 @@ Settled on the owner's device (2026-12-22): the MIDI port's name on the Mac
 ethernet and MIDI together on macOS, and Chrome's local-network prompt (it
 works; Edge never shows it).
 
+Settled on the owner's device (2026-12-23):
+
+- **Pads.** Measured with `PT_MASCHINE_LOG_PADS=1`, the owner pressing one pad
+  softly, at medium strength and hard. A soft or medium press sends a SWITCH
+  on and off and nothing else; a hard press sends a HIT on and off and nothing
+  else; pressure reports stream in between, about every 25 ms. The daemon
+  takes either kind as the press and its release (`PadTracker`), so soft
+  presses play. A press arrives with a value from about 23 (soft) to 245
+  (hard); ordinary hits came in at about 260 to 480. Velocity is
+  `127 × sqrt(value ÷ 400)`, from 1 to 127 (`PadVelocity`): 23 plays at 30,
+  245 at 99, 400 and above at 127. The owner confirmed light presses are
+  picked up.
+- **The USB MIDI port can drop and come back.** The gadget's device file went
+  away for a moment and the daemon used to exit on the read error, which left
+  the app stuck on "Maschine not ready". It now closes the port, tries to
+  open it again every 500 ms and carries on. The fix is on the device; a drop
+  has not been seen since.
+
 Still open:
 
 - **The panel reports for version 2.** Buttons, pads and the 4-D encoder are
@@ -262,8 +280,8 @@ Still open:
   look.
 - **Knob feel.** `--counts-per-detent 10` is a guess, and so is the direction
   of turn.
-- **Pad feel.** A hit's velocity is its 12-bit strength scaled straight to
-  1..127, with no curve yet.
+- **Pad feel.** The velocity curve above is fitted to three presses; it may
+  want tuning once played for a while.
 - **Speed.** The app sends up to 15 frames a second per screen, or 5 over the
   MIDI fallback. The JPEG decode time on the device's Atom CPU is not
   measured.
