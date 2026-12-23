@@ -86,6 +86,33 @@ describe('maschineWorld', () => {
     expect(w.running).toBe(false);
   });
 
+  it('a scene is what the app launches: a lit scene launches, a dark one does not, a look alone counts', () => {
+    const w = maschineWorld();
+    // slot 2 holds only a video look: the app launches it, so it is a scene
+    expect(w.scenes[2]).toBe(true);
+    for (let slot = 0; slot < 16; slot++) {
+      const before = clipData().sceneLaunch?.n ?? 0;
+      maschineAct({ kind: 'launchScene', slot, immediate: false });
+      const launched = (clipData().sceneLaunch?.n ?? 0) > before;
+      expect(launched, `scene ${slot + 1}`).toBe(w.scenes[slot]);
+    }
+  });
+
+  it('a look-only scene plays and waits through its look; a look left from a stopped scene does not', () => {
+    const d = clipData();
+    d.playing = new Array(8).fill(null);
+    d.videoPlaying = 2;
+    expect(maschineWorld().scenePlaying).toBe(2);
+    d.videoPlaying = 0; // slot 0 has a clip: its lanes say whether it plays
+    expect(maschineWorld().scenePlaying).toBeNull();
+    d.queued = new Array(8).fill('stop');
+    d.videoQueued = 2;
+    expect(maschineWorld().sceneQueued).toBe(2);
+    d.playing = [3, null, null, null, null, null, null, null];
+    d.videoPlaying = 2;
+    expect(maschineWorld().scenePlaying).toBe(3);
+  });
+
   it('lists the video area by position, DOOM included (owner, 2026-12-23: "yes to doom")', () => {
     const b = videoAreaBand(columnPitch());
     makeNode('mw-shapes-2', 'shapes', 'video', { position: { x: b.x0 + 10, y: b.y0 + 300 } });

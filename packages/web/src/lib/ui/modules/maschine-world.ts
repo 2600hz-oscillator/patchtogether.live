@@ -39,6 +39,7 @@ import {
 } from '$lib/audio/modules/clip-types';
 import { SCENE_STRIDE } from '$lib/audio/modules/clip-types';
 import { hasVideoLook, readVideoPlaying, readVideoQueued } from '$lib/audio/modules/clip-video';
+import { sceneHasContent, sceneLaunchPlan } from '$lib/audio/modules/clip-scene-repeats';
 import { getLanePlayhead } from '$lib/audio/modules/clip-playhead';
 import { pushAudition } from '$lib/audio/modules/clip-audition';
 import { laneMembers } from '$lib/control/push2/push-lane';
@@ -252,15 +253,22 @@ export function maschineWorld(): MaschineWorld {
   const data = clipNodeId ? ((patch.nodes[clipNodeId] as ModuleNode | undefined)?.data as ClipPlayerData | undefined) : undefined;
   const running = transportRunning();
   const lanes = Array.from({ length: MASCHINE_LANES }, (_, lane) => laneWorld(clipNodeId, data, lane, running));
-  const scenes = Array.from({ length: MASCHINE_PADS }, (_, slot) => lanes.some((l) => l.clips[slot] !== 'empty'));
+  // A scene is what the app's scene launch accepts: a clip in any lane, or a
+  // video look (owner: the Maschine's scene flags are the app's).
+  const scenes = Array.from({ length: MASCHINE_PADS }, (_, slot) => sceneLaunchPlan(data, slot).anyContent);
+  const lookPlaying = data ? readVideoPlaying(data) : null;
+  const lookQueued = data ? readVideoQueued(data) : null;
+  // A row with only a look has no lane to play it: its look stands for it.
+  const lookOnly = (slot: number | null) => (slot !== null && !sceneHasContent(data, slot) ? slot : null);
+  const nothingPlays = lanes.every((l) => l.playing === null);
   return {
     lanes,
     scenes,
-    scenePlaying: commonSlot(lanes.map((l) => l.playing)),
-    sceneQueued: commonSlot(lanes.map((l) => l.queued)),
+    scenePlaying: commonSlot(lanes.map((l) => l.playing)) ?? (nothingPlays ? lookOnly(lookPlaying) : null),
+    sceneQueued: commonSlot(lanes.map((l) => l.queued)) ?? lookOnly(lookQueued),
     looks: Array.from({ length: MASCHINE_PADS }, (_, slot) => (data ? hasVideoLook(data, slot) : false)),
-    lookPlaying: data ? readVideoPlaying(data) : null,
-    lookQueued: data ? readVideoQueued(data) : null,
+    lookPlaying,
+    lookQueued,
     videoModules: videoModules(),
     running,
     record: recorder.world(),

@@ -21,8 +21,13 @@ import {
   MASCHINE_PROTOCOL_VERSION,
   MASCHINE_VIDEO,
   MaschineButton,
+  MaschineLed,
+  MaschineLedState,
   MaschineScreenMode,
+  maschineLedByte,
 } from '$lib/control/maschine/maschine-protocol';
+import { MaschineColour } from '$lib/control/maschine/maschine-modes';
+import { clipIndex, defaultNoteClip, type ClipPlayerData } from '$lib/audio/modules/clip-types';
 import { maschineCaptureIntervalMs, type MaschinePumpEngine } from '$lib/control/maschine/maschine-screen-pump';
 import {
   createSimulatedMaschine,
@@ -303,6 +308,34 @@ describe('maschineConnect — the live rack', () => {
     expect(sim.screens.get(0)?.title).toBe('LANE 2');
     sim.press(MaschineButton.BUTTON_1);
     expect(sim.slots.has(KNOB)).toBe(true);
+  });
+
+  it('A-H launch scenes 1-8 from play mode, and light as the app sees the scenes (owner, 2026-12-23)', async () => {
+    const CP = 'maschine-action-clips';
+    // scene 1 has a clip on lane 1; scene 2 has only a video look; scene 3 is empty
+    makeNode(CP, 'clipplayer', 'audio', { x: 0, y: 0 }, {
+      clips: { [String(clipIndex(0, 0))]: defaultNoteClip() },
+      videoLooks: { '1': { nodes: {} } },
+    });
+    try {
+      const sim = createSimulatedMaschine();
+      await connect(sim);
+      const dim = maschineLedByte(MaschineColour.Green, MaschineLedState.Dim);
+      expect([sim.leds[MaschineLed.A], sim.leds[MaschineLed.B], sim.leds[MaschineLed.C]]).toEqual([dim, dim, 0]);
+      sim.press(MaschineButton.A);
+      const d = patch.nodes[CP]!.data as ClipPlayerData;
+      expect(d.queued?.[0]).toBe(0);
+      expect(d.sceneLaunch).toMatchObject({ slot: 0, n: 1 });
+      maschineRefresh();
+      expect(sim.leds[MaschineLed.A]).toBe(maschineLedByte(MaschineColour.Green, MaschineLedState.DimFlash));
+      sim.press(MaschineButton.B);
+      expect(d.sceneLaunch).toMatchObject({ slot: 1, n: 2 });
+      sim.press(MaschineButton.C);
+      expect(d.sceneLaunch).toMatchObject({ slot: 1, n: 2 });
+      expect(d.queued).toEqual(new Array(8).fill('stop'));
+    } finally {
+      delete patch.nodes[CP];
+    }
   });
 
   it('video mode puts the first video module on the left screen and exposes it', async () => {

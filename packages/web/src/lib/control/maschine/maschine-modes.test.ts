@@ -432,6 +432,73 @@ describe('scene mode', () => {
   });
 });
 
+describe('SCENES on A-H: scenes 1-8 in every mode (owner, 2026-12-23)', () => {
+  const scenes = new Array(16).fill(false);
+  scenes[0] = true;
+  scenes[2] = true;
+  const w = world({ scenes, scenePlaying: 0, sceneQueued: 2 });
+  const A_TO_H = [
+    MaschineButton.A, MaschineButton.B, MaschineButton.C, MaschineButton.D,
+    MaschineButton.E, MaschineButton.F, MaschineButton.G, MaschineButton.H,
+  ];
+  const LEDS = [MaschineLed.A, MaschineLed.B, MaschineLed.C, MaschineLed.D, MaschineLed.E, MaschineLed.F, MaschineLed.G, MaschineLed.H];
+
+  it('A-H launch scenes 1-8 in play, video, scene, record and step views alike', () => {
+    const m = new MaschineModes();
+    const at = (t: number) => m.handle(press(MaschineButton.C), w, t);
+    expect(at(0)).toEqual([{ kind: 'launchScene', slot: 2, immediate: false }]);
+    m.handle(press(MaschineButton.STEP), w, 1000);
+    expect(at(2000)).toEqual([{ kind: 'launchScene', slot: 2, immediate: false }]);
+    m.handle(press(MaschineButton.CHANNEL), w, 3000);
+    expect(m.mode).toBe('video');
+    expect(at(4000)).toEqual([{ kind: 'launchScene', slot: 2, immediate: false }]);
+    m.handle(press(MaschineButton.CHANNEL), w, 5000);
+    expect(m.mode).toBe('scene');
+    expect(at(6000)).toEqual([{ kind: 'launchScene', slot: 2, immediate: false }]);
+    expect(m.handle(press(MaschineButton.A), w, 7000)).toEqual([{ kind: 'launchScene', slot: 0, immediate: false }]);
+    // nothing else moved: still scene mode, lane 1
+    expect([m.mode, m.lane]).toEqual(['scene', 0]);
+  });
+
+  it('A is scene 1 and H is scene 8', () => {
+    const all = world({ scenes: new Array(16).fill(true) });
+    A_TO_H.forEach((b, i) => {
+      expect(new MaschineModes().handle(press(b), all, 0)).toEqual([{ kind: 'launchScene', slot: i, immediate: false }]);
+    });
+  });
+
+  it('a double tap launches now; an empty scene stops every lane at its end, as the scene pads do', () => {
+    const m = new MaschineModes();
+    expect(m.handle(press(MaschineButton.A), w, 0)).toEqual([{ kind: 'launchScene', slot: 0, immediate: false }]);
+    expect(m.handle(press(MaschineButton.A), w, MASCHINE_DOUBLE_TAP_MS)).toEqual([{ kind: 'launchScene', slot: 0, immediate: true }]);
+    expect(m.handle(press(MaschineButton.A), w, 5000)).toEqual([{ kind: 'launchScene', slot: 0, immediate: false }]);
+    expect(m.handle(press(MaschineButton.C), w, 5000 + 10)).toEqual([{ kind: 'launchScene', slot: 2, immediate: false }]);
+    expect(m.handle(press(MaschineButton.H), w, 9000)).toEqual([{ kind: 'stopAll' }]);
+  });
+
+  it('a pad tap and an A-H tap are not one double tap', () => {
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.CHANNEL), w, 0);
+    m.handle(press(MaschineButton.CHANNEL), w, 0);
+    expect(m.handle(hit(0), w, 1000)).toEqual([{ kind: 'launchScene', slot: 0, immediate: false }]);
+    expect(m.handle(press(MaschineButton.A), w, 1010)).toEqual([{ kind: 'launchScene', slot: 0, immediate: false }]);
+  });
+
+  it('A-H light green like the scene pads, in every mode: playing flashes bright, queued flashes dim, empty is off', () => {
+    const m = new MaschineModes();
+    for (const step of [() => {}, () => m.handle(press(MaschineButton.CHANNEL), w, 0), () => m.handle(press(MaschineButton.CHANNEL), w, 0)]) {
+      step();
+      const leds = m.view(w, 0).leds;
+      expect(leds[LEDS[0]!]).toBe(maschineLedByte(MaschineColour.Green, MaschineLedState.BrightFlash));
+      expect(leds[LEDS[2]!]).toBe(maschineLedByte(MaschineColour.Green, MaschineLedState.DimFlash));
+      for (const i of [1, 3, 4, 5, 6, 7]) expect(leds[LEDS[i]!]).toBe(0);
+    }
+    expect(m.mode).toBe('scene');
+    const still = world({ scenes });
+    expect(m.view(still, 0).leds[LEDS[0]!]).toBe(maschineLedByte(MaschineColour.Green, MaschineLedState.Dim));
+  });
+});
+
 describe('the transport', () => {
   it('PLAY starts and STOP stops, in any mode', () => {
     const m = new MaschineModes();

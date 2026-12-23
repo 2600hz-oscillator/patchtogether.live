@@ -24,6 +24,32 @@ thing: a line with the mode, the pad view and the lane (for example
 **PLAY** starts the transport and **STOP** stops it, in every mode. PLAY is lit
 bright while the transport runs.
 
+## Scenes on A–H, in every mode
+
+The owner asked for this on 2026-12-23: "make the a-h buttons in the lower left
+global, always on scene-launch buttons for the first 8 scenes including video
+lane".
+
+The eight buttons **A–H** in the lower left launch scenes 1–8, whatever mode or
+view you are in, during a recording too. They work like the scene pads: press
+once to launch at the next loop end, twice quickly for right away, and press a
+dark one to stop everything at the end of its clips. A scene's video look comes
+on with it.
+
+They light green the same way the scene pads do: dim where there is a scene,
+flashing dim while it waits to start, flashing bright while it plays, dark where
+there is nothing.
+
+What counts as a scene is the app's own rule, the one the app's scene launch
+uses (owner: "maschine scene flags should be the same as overall system"): a row
+is a scene when any lane has a clip on it, or when it holds a video look. So a
+row with only a video look lights up and launches, and a lit button always does
+something.
+
+My choices, not ruled on: a double tap launches right away and a dark button
+stops everything, because that is what the scene pads do. The scene's playing
+light follows the lanes; for a row with only a video look, it follows the look.
+
 ## Play mode
 
 The eight buttons above the screens pick clip lanes 1 to 8. Lane 1 is picked
@@ -135,7 +161,8 @@ on 2026-12-23 ("yes to doom").
 
 ## Scene mode
 
-The 16 pads are scenes: a pad is green where that scene has clips. Hit one to
+The 16 pads are scenes: a pad is green where there is a scene (a clip in any
+lane, or a video look, as on A–H). Hit one to
 launch the scene, the same way the app does (twice quickly for right away).
 Hit a dark pad to stop everything at the end of its clips.
 
@@ -202,6 +229,7 @@ you hold it.
 | REC | flashing dim: armed or picking a lane; bright: recording; flashing bright: overdub |
 | purple pads | video looks |
 | green pads | scenes |
+| A–H, green | scenes 1–8, in every mode; lit the same way as the scene pads |
 
 ## What the Maschine Control module shows
 

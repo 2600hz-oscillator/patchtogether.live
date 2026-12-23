@@ -13,6 +13,11 @@
 //                       the play-mode lane.
 //   CHANNEL again goes back to PLAY. PLAY and STOP run the transport anywhere.
 //
+// SCENES ON A-H (owner, 2026-12-23): the eight group buttons, lower left,
+// launch scenes 1-8 in every mode, the scene's video look with it, as the
+// scene pads do. A row is a scene by the app's own rule (`sceneLaunchPlan`):
+// a clip in any lane, or a video look.
+//
 // RECORD (owner, 2026-12-23): SHIFT+REC records a new clip. From KEYBOARD or
 // CHORDS it records the lane on the screens; from anywhere else the left screen
 // says "Select a lane" and one of the eight buttons picks it. The right screen
@@ -61,6 +66,15 @@ export const MASCHINE_KNOBS_PER_SCREEN = 4;
 export const MASCHINE_KNOBS = 8;
 /** Steps on the pads in STEP view. */
 export const MASCHINE_STEPS_PER_PAGE = MASCHINE_PADS;
+/** The group buttons A-H, lower left: scenes 1-8 in every mode. */
+export const MASCHINE_SCENE_BUTTONS: readonly number[] = [
+  MaschineButton.A, MaschineButton.B, MaschineButton.C, MaschineButton.D,
+  MaschineButton.E, MaschineButton.F, MaschineButton.G, MaschineButton.H,
+];
+const SCENE_BUTTON_LEDS: readonly number[] = [
+  MaschineLed.A, MaschineLed.B, MaschineLed.C, MaschineLed.D,
+  MaschineLed.E, MaschineLed.F, MaschineLed.G, MaschineLed.H,
+];
 
 const MAJOR: readonly number[] = [0, 2, 4, 5, 7, 9, 11];
 
@@ -135,7 +149,8 @@ export interface MaschineLaneWorld {
 export interface MaschineWorld {
   /** Always MASCHINE_LANES long; a rack with no clip player has empty lanes. */
   lanes: readonly MaschineLaneWorld[];
-  /** 16 flags: the scene on that pad has clips. */
+  /** 16 flags: that scene can be launched, by the app's own rule
+   *  (`sceneLaunchPlan`): a clip in any lane, or a video look. */
   scenes: readonly boolean[];
   scenePlaying: number | null;
   sceneQueued: number | null;
@@ -354,6 +369,7 @@ export class MaschineModes {
   picking = false;
   private overlay: Overlay | null = null;
   private lastTap: { pad: number; at: number; mode: MaschineMode } | null = null;
+  private lastSceneTap: { scene: number; at: number } | null = null;
   private readonly held = new Map<number, HeldPad>();
   private readonly heldSteps = new Map<number, HeldStep>();
   private shiftDown = false;
@@ -498,6 +514,13 @@ export class MaschineModes {
       return [];
     }
     if (id === MaschineButton.REC) return this.shiftDown ? this.recButton(world, now) : [];
+    const sceneButton = MASCHINE_SCENE_BUTTONS.indexOf(id);
+    if (sceneButton >= 0) {
+      const t = this.lastSceneTap;
+      const double = t !== null && t.scene === sceneButton && now - t.at <= MASCHINE_DOUBLE_TAP_MS;
+      this.lastSceneTap = double ? null : { scene: sceneButton, at: now };
+      return this.launchScene(sceneButton, double, world);
+    }
     if (id === MaschineButton.PLAY) return world.running ? [] : [{ kind: 'transport', running: true }];
     if (id === MaschineButton.STOP) return world.running ? [{ kind: 'transport', running: false }] : [];
     if (id === MaschineButton.CHANNEL) {
@@ -598,10 +621,7 @@ export class MaschineModes {
       this.lastTap !== null && this.lastTap.pad === pad && this.lastTap.mode === this.mode && now - this.lastTap.at <= MASCHINE_DOUBLE_TAP_MS;
     this.lastTap = double ? null : { pad, at: now, mode: this.mode };
 
-    if (this.mode === 'scene') {
-      if (!world.scenes[pad]) return [{ kind: 'stopAll' }];
-      return [{ kind: 'launchScene', slot: pad, immediate: double }];
-    }
+    if (this.mode === 'scene') return this.launchScene(pad, double, world);
     if (this.mode === 'video') {
       return world.looks[pad] ? [{ kind: 'launchLook', slot: pad, immediate: double }] : [];
     }
@@ -634,6 +654,13 @@ export class MaschineModes {
         return hadNote ? [] : [{ kind: 'toggleStep', lane: this.lane, slot: clip.slot, step, midi: this.stepNote }];
       }
     }
+  }
+
+  /** A scene pad or A-H: launch the scene; an empty one stops every lane at
+   *  the end of its clip. */
+  private launchScene(slot: number, immediate: boolean, world: MaschineWorld): MaschineAction[] {
+    if (!world.scenes[slot]) return [{ kind: 'stopAll' }];
+    return [{ kind: 'launchScene', slot, immediate }];
   }
 
   private padUp(pad: number, world?: MaschineWorld): MaschineAction[] {
@@ -890,19 +917,14 @@ export class MaschineModes {
       white(MaschineLed.RIGHT, this.stepPage < this.maxStepPage(lane) ? Dim : null);
     }
 
+    for (let i = 0; i < SCENE_BUTTON_LEDS.length; i++) leds[SCENE_BUTTON_LEDS[i]!] = sceneLed(i, world);
     for (let pad = 0; pad < MASCHINE_PADS; pad++) leds[MASCHINE_LED_PAD + pad] = this.padLed(pad, world, lane);
     return leds;
   }
 
   private padLed(pad: number, world: MaschineWorld, lane: MaschineLaneWorld): number {
-    const { Dim, DimFlash, Bright, BrightFlash } = MaschineLedState;
-    const played = (colour: number, defined: boolean, playing: boolean, queued: boolean) => {
-      if (!defined) return 0;
-      return maschineLedByte(colour, playing ? BrightFlash : queued ? DimFlash : Dim);
-    };
-    if (this.mode === 'scene') {
-      return played(MaschineColour.Green, !!world.scenes[pad], world.scenePlaying === pad, world.sceneQueued === pad);
-    }
+    const { Dim, Bright, BrightFlash } = MaschineLedState;
+    if (this.mode === 'scene') return sceneLed(pad, world);
     if (this.mode === 'video') {
       return played(MaschineColour.Purple, !!world.looks[pad], world.lookPlaying === pad, world.lookQueued === pad);
     }
@@ -946,6 +968,19 @@ export class MaschineModes {
       }
     }
   }
+}
+
+/** A launch light: off when there is nothing, dim when there is, flashing
+ *  bright while it plays and dim while it waits to start. */
+function played(colour: number, defined: boolean, playing: boolean, queued: boolean): number {
+  if (!defined) return 0;
+  const { Dim, DimFlash, BrightFlash } = MaschineLedState;
+  return maschineLedByte(colour, playing ? BrightFlash : queued ? DimFlash : Dim);
+}
+
+/** Scene `slot`'s light, the same on a scene pad and on A-H. */
+function sceneLed(slot: number, world: MaschineWorld): number {
+  return played(MaschineColour.Green, !!world.scenes[slot], world.scenePlaying === slot, world.sceneQueued === slot);
 }
 
 /** A step note's colour, the Launchpad's language: red plays only some loops,
