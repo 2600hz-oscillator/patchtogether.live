@@ -27,8 +27,28 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  MASCHINE_BUTTON_CHANNEL,
   MASCHINE_ENCODER_CC_BASE,
+  MASCHINE_FLAG_BITS,
+  MASCHINE_LED_COUNT,
+  MASCHINE_LED_PAD,
+  MASCHINE_LED_REPORT_SPLIT,
+  MASCHINE_NAV_CC,
+  MASCHINE_PAD_CHANNEL,
+  MASCHINE_PALETTE_WHITE,
   MASCHINE_PORT_NAMES,
+  MaschineButton,
+  MaschineLed,
+  MaschineLedState,
+  frameButton,
+  frameOverlay,
+  frameScreenAccent,
+  MASCHINE_OVERLAY_MAX,
+  frameEncoderTurn,
+  frameLeds,
+  frameNavTurn,
+  framePad,
+  maschineLedByte,
   MASCHINE_SEQ_MOD,
   MASCHINE_SYSEX_CHUNK_BYTES,
   MASCHINE_VIDEO,
@@ -96,6 +116,16 @@ function build() {
     ['screen 0 legends', frameScreenMode(0, MaschineScreenMode.Legends)],
     ['screen 1 video with title', frameScreenMode(1, MaschineScreenMode.Video, 'RECORDERBOX')],
     ['screen 1 title truncated', frameScreenMode(1, MaschineScreenMode.Video, 'X'.repeat(40))],
+    ['screen 0 eight legends', frameScreenMode(0, MaschineScreenMode.Legends8, 'TIDYVCO')],
+    ['screen 1 picture only', frameScreenMode(1, MaschineScreenMode.Picture, 'OUTPUT')],
+    ['accent screen 0 lane orange', frameScreenAccent(0, '#ff7a10')],
+    ['overlay screen 1 range', frameOverlay(1, '#fff020', 'C4 - D#5')],
+    ['overlay cleared', frameOverlay(0, '#ffffff', '')],
+    ['overlay truncated to the limit', frameOverlay(0, '#20ff40', 'A message that is far too long to fit')],
+    ['leds: one pad, bright flashing orange', frameLeds(MASCHINE_LED_PAD + 5, [maschineLedByte(2, MaschineLedState.BrightFlash)])],
+    ['leds: CHANNEL and PLUGIN, dim white then off', frameLeds(0, [maschineLedByte(MASCHINE_PALETTE_WHITE, MaschineLedState.Dim), 0])],
+    ['leds: a run past the last LED is cut', frameLeds(MASCHINE_LED_COUNT - 2, [1, 2, 3, 4])],
+    ['leds: colour 0 is off whatever the state', frameLeds(12, [maschineLedByte(0, MaschineLedState.Bright)])],
   ].map(([name, frame]) => {
     const f = frame as Uint8Array;
     return { name: name as string, bytes: bytes(f), decoded: plain(decodeMaschineSysex(f)) };
@@ -113,12 +143,38 @@ function build() {
   const deviceToApp = [
     { name: 'hello reply', bytes: bytes(helloReply), decoded: decodeMaschineMessage(helloReply, 8) },
     ...encoderCases.map(([slot, delta]) => {
-      const msg = [0xb0 | MASCHINE_MIDI_CHANNEL, MASCHINE_ENCODER_CC_BASE + slot, delta > 0 ? delta : 128 + delta];
+      const msg = bytes(frameEncoderTurn(slot, delta));
       return {
         name: `encoder ${slot} ${delta > 0 ? '+' : ''}${delta}`,
         bytes: msg,
         decoded: decodeMaschineMessage(msg, 8),
       };
+    }),
+    ...([1, -1, 3, -63] as const).map((delta) => {
+      const msg = bytes(frameNavTurn(delta));
+      return { name: `4-D encoder ${delta > 0 ? '+' : ''}${delta}`, bytes: msg, decoded: decodeMaschineMessage(msg, 8) };
+    }),
+    ...(
+      [
+        ['CHANNEL pressed', MaschineButton.CHANNEL, true],
+        ['CHANNEL released', MaschineButton.CHANNEL, false],
+        ['button 8 pressed (bit 7)', MaschineButton.BUTTON_8, true],
+        ['4-D encoder pushed', MaschineButton.PUSH_ENCODER, true],
+        ['PLAY pressed', MaschineButton.PLAY, true],
+      ] as const
+    ).map(([name, id, down]) => {
+      const msg = bytes(frameButton(id, down));
+      return { name, bytes: msg, decoded: decodeMaschineMessage(msg, 8) };
+    }),
+    ...(
+      [
+        ['pad 0 (top left) hit hard', 0, true, 127],
+        ['pad 15 hit softly', 15, true, 1],
+        ['pad 15 released', 15, false, 0],
+      ] as const
+    ).map(([name, pad, down, velocity]) => {
+      const msg = bytes(framePad(pad, down, velocity));
+      return { name, bytes: msg, decoded: decodeMaschineMessage(msg, 8) };
     }),
     ...(
       [
@@ -193,12 +249,23 @@ function build() {
       version: MASCHINE_PROTOCOL_VERSION,
       midiChannel: MASCHINE_MIDI_CHANNEL,
       encoderCcBase: MASCHINE_ENCODER_CC_BASE,
+      navCc: MASCHINE_NAV_CC,
+      buttonChannel: MASCHINE_BUTTON_CHANNEL,
+      padChannel: MASCHINE_PAD_CHANNEL,
+      button: MaschineButton,
+      flagBits: MASCHINE_FLAG_BITS,
+      led: MaschineLed,
+      ledPad: MASCHINE_LED_PAD,
+      ledCount: MASCHINE_LED_COUNT,
+      ledReportSplit: MASCHINE_LED_REPORT_SPLIT,
+      ledState: MaschineLedState,
       sysexHeader: bytes(MASCHINE_SYSEX_HEADER),
       cmd: MaschineCmd,
       screenMode: MaschineScreenMode,
       labelMax: MASCHINE_LABEL_MAX,
       valueTextMax: MASCHINE_VALUE_TEXT_MAX,
       titleMax: MASCHINE_TITLE_MAX,
+      overlayMax: MASCHINE_OVERLAY_MAX,
       positionMax: MASCHINE_POSITION_MAX,
       frameMagic: bytes(MASCHINE_FRAME_MAGIC),
       frameHeaderBytes: MASCHINE_FRAME_HEADER_BYTES,

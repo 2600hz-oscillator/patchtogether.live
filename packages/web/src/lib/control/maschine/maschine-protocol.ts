@@ -9,13 +9,21 @@
 //
 // TWO PLANES
 //
-//   CONTROL — USB MIDI, channel 1, on the Maschine+'s own MIDI gadget port.
-//     device → app   relative CC, one per encoder (two's complement, 7-bit:
-//                    1..63 = clockwise, 65..127 = counter-clockwise), the
-//                    HELLO reply, and one FRAME ACK per video frame.
-//     app → device   SysEx, below. The device holds NO param knowledge: the app
-//                    sends each encoder's label, colour, position (14-bit) and
-//                    already-formatted value text, and the device draws them.
+//   CONTROL — USB MIDI on the Maschine+'s own MIDI gadget port.
+//     device → app   channel 1: relative CC, one per encoder, and one for the
+//                    4-D encoder's turn (two's complement, 7-bit: 1..63 =
+//                    clockwise, 65..127 = counter-clockwise).
+//                    channel 2: every panel button as a note, its number NI's
+//                    button number (MaschineButton); note on 127 = pressed,
+//                    note off = released.
+//                    channel 3: the 16 pads as notes 0..15 (pad id: 0 is the
+//                    TOP LEFT pad, row = id >> 2), velocity 1..127 from the
+//                    hit; note off on release.
+//                    SysEx: the HELLO reply, and one FRAME ACK per video frame.
+//     app → device   SysEx, below. The device holds NO param or mode knowledge:
+//                    the app decides every light (MaschineCmd.Leds, one byte
+//                    per LED in NI's `colour << 2 | state` form) and draws every
+//                    screen picture; the device only shows them.
 //
 //   VIDEO — one self-describing 'PTMF' packet per frame per screen, carried by
 //     a WebSocket to the daemon over USB Ethernet (MASCHINE_VIDEO_WS_URL), or,
@@ -30,7 +38,9 @@
 // frames ($lib/audio/ptz-midi.ts), which differ at the third signature byte
 // so neither parser can mistake the other's frame. Every payload byte is 7-bit.
 
-export const MASCHINE_PROTOCOL_VERSION = 1;
+/** 2: buttons, pads, the 4-D encoder and the LEDs (2026-12-23). A version-1
+ *  daemon sends only the eight encoders, so the app refuses it. */
+export const MASCHINE_PROTOCOL_VERSION = 2;
 
 /** Substrings (case-insensitive) of the MIDI port names the device shows up
  *  under. The Maschine+'s own USB gadget is named "MASCHINE Plus" by NI, and a
@@ -50,6 +60,128 @@ export const MASCHINE_MIDI_CHANNEL = 0; // channel 1, zero-based
 /** First encoder's CC number; encoder n is `MASCHINE_ENCODER_CC_BASE + n`. */
 export const MASCHINE_ENCODER_CC_BASE = 14;
 
+/** The 4-D encoder's turn: a relative CC on MASCHINE_MIDI_CHANNEL, the same
+ *  form as the eight encoders. One count is one click. */
+export const MASCHINE_NAV_CC = 22;
+
+/** Panel buttons arrive as notes on this channel (zero-based: channel 2). */
+export const MASCHINE_BUTTON_CHANNEL = 1;
+
+/** Pads arrive as notes on this channel (zero-based: channel 3). */
+export const MASCHINE_PAD_CHANNEL = 2;
+
+export const MASCHINE_PADS = 16;
+
+/**
+ * NI's button numbers: bit n of the panel's controls report, as NI documents
+ * them at the top of the developer image's /usr/bin/ni-maschine-plus-demo.
+ * The daemon sends each one as a note of that number on
+ * MASCHINE_BUTTON_CHANNEL. The ENCODER_* entries are the 4-D encoder: pushed
+ * down, and tilted in four directions. Detection flags (pedal, mic, DC in) are
+ * not buttons and are never sent.
+ */
+export const MaschineButton = {
+  PUSH_ENCODER: 0,
+  ENCODER_UP: 2,
+  ENCODER_RIGHT: 3,
+  ENCODER_DOWN: 4,
+  ENCODER_LEFT: 5,
+  SHIFT: 6,
+  BUTTON_8: 7,
+  A: 8, B: 9, C: 10, D: 11, E: 12, F: 13, G: 14, H: 15,
+  NOTES: 16,
+  VOLUME: 17, SWING: 18, TEMPO: 19, NOTE_REPEAT: 20, LOCK: 21,
+  FOOTSWITCH_TIP: 22, FOOTSWITCH_RING: 23,
+  PAD_MODE: 24, KEYBOARD: 25, CHORDS: 26, STEP: 27, FIXED_VEL: 28,
+  SCENE: 29, PATTERN: 30, EVENTS: 31, VARIATION: 33, DUPLICATE: 34, SELECT: 35, SOLO: 36, MUTE: 37,
+  PITCH: 38, MOD: 39, PERFORM: 40,
+  RESTART: 41, ERASE: 42, TAP: 43, FOLLOW: 44, PLAY: 45, REC: 46, STOP: 47,
+  MACRO: 48, SETTINGS: 49, RIGHT: 50, SAMPLING: 51, MIXER: 52, PLUGIN: 53,
+  CHANNEL: 56, IDEAS: 57, BROWSER: 58, LEFT: 59, FILE: 60, AUTO: 61,
+  BUTTON_1: 64, BUTTON_2: 65, BUTTON_3: 66, BUTTON_4: 67, BUTTON_5: 68, BUTTON_6: 69, BUTTON_7: 70,
+  TOUCH_ENCODER: 71,
+  TOUCH_KNOB_8: 72, TOUCH_KNOB_7: 73, TOUCH_KNOB_6: 74, TOUCH_KNOB_5: 75,
+  TOUCH_KNOB_4: 76, TOUCH_KNOB_3: 77, TOUCH_KNOB_2: 78, TOUCH_KNOB_1: 79,
+} as const;
+export type MaschineButtonId = (typeof MaschineButton)[keyof typeof MaschineButton];
+
+/** The eight buttons above the screens, left to right. */
+export const MASCHINE_SCREEN_BUTTONS: readonly number[] = [
+  MaschineButton.BUTTON_1, MaschineButton.BUTTON_2, MaschineButton.BUTTON_3, MaschineButton.BUTTON_4,
+  MaschineButton.BUTTON_5, MaschineButton.BUTTON_6, MaschineButton.BUTTON_7, MaschineButton.BUTTON_8,
+];
+
+/** NI's detection flags, reported like buttons in the controls report; never sent. */
+export const MASCHINE_FLAG_BITS: readonly number[] = [1, 32, 63];
+
+/**
+ * LED numbers: the index of each LED's byte across NI's two LED reports
+ * (0x80 carries LEDs 0..61, 0x81 carries 62..102). The pads are
+ * MASCHINE_LED_PAD + pad id. Buttons light white (palette 31) unless listed in
+ * MASCHINE_COLOUR_LEDS.
+ */
+export const MaschineLed = {
+  CHANNEL: 0, PLUGIN: 1, IDEAS: 2, MIXER: 3, BROWSER: 4, SAMPLING: 5, LEFT: 6, RIGHT: 7,
+  FILE: 8, SETTINGS: 9, AUTO: 10, MACRO: 11,
+  BUTTON_1: 12, BUTTON_2: 13, BUTTON_3: 14, BUTTON_4: 15,
+  BUTTON_5: 16, BUTTON_6: 17, BUTTON_7: 18, BUTTON_8: 19,
+  VOLUME: 20, SWING: 21, NOTE_REPEAT: 22, TEMPO: 23, LOCK: 24,
+  PITCH: 25, MOD: 26, PERFORM: 27, NOTES: 28,
+  A: 29, B: 30, C: 31, D: 32, E: 33, F: 34, G: 35, H: 36,
+  RESTART: 37, ERASE: 38, TAP: 39, FOLLOW: 40, PLAY: 41, REC: 42, STOP: 43, SHIFT: 44,
+  FIXED_VEL: 45, PAD_MODE: 46, KEYBOARD: 47, CHORDS: 48, STEP: 49,
+  SCENE: 50, PATTERN: 51, EVENTS: 52, VARIATION: 53, DUPLICATE: 54, SELECT: 55, SOLO: 56, MUTE: 57,
+  ENCODER_UP: 58, ENCODER_LEFT: 59, ENCODER_RIGHT: 60, ENCODER_DOWN: 61,
+} as const;
+export const MASCHINE_LED_TOUCHSTRIP = 62; // 25 LEDs, left to right
+export const MASCHINE_LED_PAD = 87; // + pad id
+export const MASCHINE_LED_COUNT = 103;
+/** The first LED of the second LED report (0x81). */
+export const MASCHINE_LED_REPORT_SPLIT = 62;
+
+/** LEDs that take any palette colour; every other button LED is white only. */
+export const MASCHINE_COLOUR_LEDS: readonly number[] = [
+  MaschineLed.SAMPLING, MaschineLed.A, MaschineLed.B, MaschineLed.C, MaschineLed.D,
+  MaschineLed.E, MaschineLed.F, MaschineLed.G, MaschineLed.H,
+  MaschineLed.ENCODER_UP, MaschineLed.ENCODER_LEFT, MaschineLed.ENCODER_RIGHT, MaschineLed.ENCODER_DOWN,
+];
+
+/** An LED's state, the low two bits of its byte. */
+export const MaschineLedState = { Dim: 0, DimFlash: 1, Bright: 2, BrightFlash: 3 } as const;
+export type MaschineLedStateValue = (typeof MaschineLedState)[keyof typeof MaschineLedState];
+
+/** NI's LED palette: index → an approximation in RGB, as NI documents it for
+ *  drawing the pads on a screen. 0 is off. */
+export const MASCHINE_PALETTE: Readonly<Record<number, number>> = {
+  1: 0xff2020, 2: 0xff7a10, 3: 0xffa040, 4: 0xffc020, 5: 0xfff020, 6: 0xa0ff20, 7: 0x20ff40,
+  8: 0x40ffa0, 9: 0x20ffff, 10: 0x20c0ff, 11: 0x2060ff, 12: 0x8060ff, 13: 0xa040ff, 14: 0xc020ff,
+  15: 0xff20ff, 16: 0xff2090, 30: 0x808080, 31: 0xffffff,
+};
+export const MASCHINE_PALETTE_WHITE = 31;
+
+/** One LED byte: `colour << 2 | state`; colour 0 is off whatever the state. */
+export function maschineLedByte(colour: number, state: MaschineLedStateValue): number {
+  const c = Math.max(0, Math.min(31, Math.round(colour)));
+  return c === 0 ? 0 : ((c << 2) | (state & 3)) & 0x7f;
+}
+
+/** The palette colour nearest to `#rrggbb`, by squared RGB distance. Grey and
+ *  white are only chosen for colours without much hue. */
+export function nearestMaschineColour(hex: string): number {
+  const [r, g, b] = hexToRgb(hex);
+  let best = MASCHINE_PALETTE_WHITE;
+  let bestD = Infinity;
+  for (const [k, v] of Object.entries(MASCHINE_PALETTE)) {
+    const pr = (v >> 16) & 0xff, pg = (v >> 8) & 0xff, pb = v & 0xff;
+    const d = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = Number(k);
+    }
+  }
+  return best;
+}
+
 export const MASCHINE_SYSEX_HEADER = [0xf0, 0x7d, 0x50, 0x54, 0x4d] as const; // F0 7D 'P' 'T' 'M'
 const CMD_AT = MASCHINE_SYSEX_HEADER.length;
 const PAYLOAD_AT = CMD_AT + 1;
@@ -67,12 +199,23 @@ export const MaschineCmd = {
   SlotClear: 0x12,
   /** app → device: <screen> <mode> <title ascii…>. */
   ScreenMode: 0x20,
+  /** app → device: <screen> <r hi lo> <g hi lo> <b hi lo>. The colour of the
+   *  screen's title; white until set, and again after HELLO. */
+  ScreenAccent: 0x21,
+  /** app → device: <screen> <r hi lo> <g hi lo> <b hi lo> <text ascii…>. A big
+   *  message drawn over whatever the screen shows, in that colour, until an
+   *  overlay with no text clears it. The app decides how long it stays. */
+  Overlay: 0x22,
   /** app → device, video fallback: <screen> <seq> <chunk msb lsb>
    *  <count msb lsb> <8-to-7 packed slice of one PTMF packet…>. */
   FrameChunk: 0x30,
   /** device → app: <screen> <seq> <result>. One per video frame, on the
    *  control plane whichever way the frame came. */
   FrameAck: 0x31,
+  /** app → device: <first led> <byte…>. Sets a run of LEDs starting at
+   *  `first`, one byte each (`maschineLedByte`). A run past
+   *  MASCHINE_LED_COUNT is cut there. */
+  Leds: 0x40,
 } as const;
 
 /** What happened to a frame, in a FRAME ACK. */
@@ -88,6 +231,11 @@ export const MaschineScreenMode = {
   Legends: 0,
   /** Show the video stream, legends as an overlay strip. */
   Video: 1,
+  /** Show the video stream alone, no legends. */
+  Picture: 2,
+  /** Draw all eight encoders' legends on this screen, in two rows: encoders
+   *  1 to 4 on top, 5 to 8 below. */
+  Legends8: 3,
 } as const;
 export type MaschineScreenModeValue =
   (typeof MaschineScreenMode)[keyof typeof MaschineScreenMode];
@@ -97,6 +245,7 @@ export type MaschineScreenModeValue =
 export const MASCHINE_LABEL_MAX = 16;
 export const MASCHINE_VALUE_TEXT_MAX = 12;
 export const MASCHINE_TITLE_MAX = 24;
+export const MASCHINE_OVERLAY_MAX = 20;
 
 export const MASCHINE_POSITION_MAX = 0x3fff;
 
@@ -170,6 +319,30 @@ export function frameSlotValue(slot: number, position: number, text: string): Ui
   ]);
 }
 
+/** A run of LED bytes starting at LED `first`. */
+export function frameLeds(first: number, bytes: ArrayLike<number>): Uint8Array {
+  const payload: number[] = [first & 0x7f];
+  for (let i = 0; i < bytes.length && first + i < MASCHINE_LED_COUNT; i++) payload.push(bytes[i] & 0x7f);
+  return frameMaschineSysex(MaschineCmd.Leds, payload);
+}
+
+export function frameScreenAccent(screen: number, colorHex: string): Uint8Array {
+  const [r, g, b] = hexToRgb(colorHex);
+  return frameMaschineSysex(MaschineCmd.ScreenAccent, [screen, ...split8(r), ...split8(g), ...split8(b)]);
+}
+
+/** An overlay; empty `text` clears it. */
+export function frameOverlay(screen: number, colorHex: string, text: string): Uint8Array {
+  const [r, g, b] = hexToRgb(colorHex);
+  return frameMaschineSysex(MaschineCmd.Overlay, [
+    screen,
+    ...split8(r),
+    ...split8(g),
+    ...split8(b),
+    ...asciiBytes(text, MASCHINE_OVERLAY_MAX),
+  ]);
+}
+
 export function frameSlotClear(slot: number): Uint8Array {
   return frameMaschineSysex(MaschineCmd.SlotClear, [slot]);
 }
@@ -190,6 +363,9 @@ export function frameScreenMode(
 
 export type MaschineRxEvent =
   | { kind: 'encoder'; slot: number; delta: number }
+  | { kind: 'nav'; delta: number }
+  | { kind: 'button'; id: number; down: boolean }
+  | { kind: 'pad'; pad: number; down: boolean; velocity: number }
   | { kind: 'hello'; version: number }
   | { kind: 'frameAck'; screen: number; seq: number; result: number };
 
@@ -206,6 +382,20 @@ export function decodeMaschineMessage(
   data: ArrayLike<number>,
   encoderCount: number,
 ): MaschineRxEvent | null {
+  if (data.length === 3 && data[0] === (0xb0 | MASCHINE_MIDI_CHANNEL) && data[1] === MASCHINE_NAV_CC) {
+    const delta = decodeRelative(data[2]);
+    return delta === 0 ? null : { kind: 'nav', delta };
+  }
+  if (data.length === 3 && (data[0] & 0xe0) === 0x80) {
+    // note on (0x9n) or note off (0x8n); note on with velocity 0 is a release
+    const channel = data[0] & 0x0f;
+    const down = (data[0] & 0xf0) === 0x90 && data[2] > 0;
+    if (channel === MASCHINE_BUTTON_CHANNEL) return { kind: 'button', id: data[1] & 0x7f, down };
+    if (channel === MASCHINE_PAD_CHANNEL && data[1] < MASCHINE_PADS) {
+      return { kind: 'pad', pad: data[1], down, velocity: down ? data[2] & 0x7f : 0 };
+    }
+    return null;
+  }
   if (data.length === 3 && data[0] === (0xb0 | MASCHINE_MIDI_CHANNEL)) {
     const slot = data[1] - MASCHINE_ENCODER_CC_BASE;
     if (slot < 0 || slot >= encoderCount) return null;
@@ -235,6 +425,38 @@ export function frameFrameAck(screen: number, seq: number, result: number): Uint
   return frameMaschineSysex(MaschineCmd.FrameAck, [screen, seq, result]);
 }
 
+// device → app channel messages. The app never sends these either; like the
+// FRAME ACK they are here so the simulated device, the byte vectors and the
+// daemon all follow one definition.
+
+/** Signed detents as a 7-bit two's-complement relative CC value, clamped to
+ *  ±63. */
+export function encodeRelative(delta: number): number {
+  const d = Math.max(-63, Math.min(63, Math.round(delta)));
+  return d >= 0 ? d : 128 + d;
+}
+
+/** One encoder turn (slot 0..7). */
+export function frameEncoderTurn(slot: number, delta: number): Uint8Array {
+  return Uint8Array.from([0xb0 | MASCHINE_MIDI_CHANNEL, MASCHINE_ENCODER_CC_BASE + slot, encodeRelative(delta)]);
+}
+
+/** One turn of the 4-D encoder. */
+export function frameNavTurn(delta: number): Uint8Array {
+  return Uint8Array.from([0xb0 | MASCHINE_MIDI_CHANNEL, MASCHINE_NAV_CC, encodeRelative(delta)]);
+}
+
+/** A button pressed (note on 127) or released (note off). */
+export function frameButton(id: number, down: boolean): Uint8Array {
+  return Uint8Array.from([(down ? 0x90 : 0x80) | MASCHINE_BUTTON_CHANNEL, id & 0x7f, down ? 127 : 0]);
+}
+
+/** A pad hit (note on, velocity 1..127) or released (note off). */
+export function framePad(pad: number, down: boolean, velocity = 127): Uint8Array {
+  const v = down ? Math.max(1, Math.min(127, Math.round(velocity))) : 0;
+  return Uint8Array.from([(down ? 0x90 : 0x80) | MASCHINE_PAD_CHANNEL, pad & 0x7f, v]);
+}
+
 // ──────────────────────────── decoders the daemon mirrors ────────────────────────────
 //
 // The daemon is written against this file. These decoders exist so the
@@ -248,6 +470,9 @@ export type MaschineTxMessage =
   | { cmd: 'slotValue'; slot: number; position: number; text: string }
   | { cmd: 'slotClear'; slot: number }
   | { cmd: 'screenMode'; screen: number; mode: number; title: string }
+  | { cmd: 'leds'; first: number; bytes: number[] }
+  | { cmd: 'screenAccent'; screen: number; rgb: [number, number, number] }
+  | { cmd: 'overlay'; screen: number; rgb: [number, number, number]; text: string }
   | {
       cmd: 'frameChunk';
       screen: number;
@@ -298,6 +523,27 @@ export function decodeMaschineSysex(data: ArrayLike<number>): MaschineTxMessage 
         mode: data[p + 1],
         title: bytesToAscii(data, p + 2, end),
       };
+    case MaschineCmd.ScreenAccent:
+      if (end < p + 7) return null;
+      return {
+        cmd: 'screenAccent',
+        screen: data[p],
+        rgb: [(data[p + 1] << 7) | data[p + 2], (data[p + 3] << 7) | data[p + 4], (data[p + 5] << 7) | data[p + 6]],
+      };
+    case MaschineCmd.Overlay:
+      if (end < p + 7) return null;
+      return {
+        cmd: 'overlay',
+        screen: data[p],
+        rgb: [(data[p + 1] << 7) | data[p + 2], (data[p + 3] << 7) | data[p + 4], (data[p + 5] << 7) | data[p + 6]],
+        text: bytesToAscii(data, p + 7, end),
+      };
+    case MaschineCmd.Leds: {
+      if (end < p + 1) return null;
+      const bytes: number[] = [];
+      for (let i = p + 1; i < end; i++) bytes.push(data[i] & 0x7f);
+      return { cmd: 'leds', first: data[p], bytes };
+    }
     case MaschineCmd.FrameChunk:
       if (end < p + 6) return null;
       return {

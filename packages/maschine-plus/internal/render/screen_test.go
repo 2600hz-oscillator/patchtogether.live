@@ -31,7 +31,7 @@ func TestEveryScreenLeavesTheCoveredRowsBlack(t *testing.T) {
 	}
 	c := NewCanvas()
 	for _, connected := range []bool{false, true} {
-		for _, mode := range []int{protocol.ModeLegends, protocol.ModeVideo} {
+		for _, mode := range []int{protocol.ModeLegends, protocol.ModeVideo, protocol.ModePicture, protocol.ModeLegends8} {
 			for screen := 0; screen < protocol.Screens; screen++ {
 				st.Connected = connected
 				st.Screens[screen].Mode = mode
@@ -87,5 +87,77 @@ func TestJPEGDecodeRefusesOversizeAndGarbage(t *testing.T) {
 		if p := c.At32(xy[0], xy[1]); p>>16&0xff < 0x78 || p>>16&0xff > 0x88 || p&0xff != p>>16&0xff {
 			t.Fatalf("(%d,%d) is %06x, want mid grey", xy[0], xy[1], p)
 		}
+	}
+}
+
+// count is how many pixels of a screen have exactly this colour.
+func count(c *Canvas, col uint32) int {
+	n := 0
+	for y := 0; y < VisibleHeight; y++ {
+		for x := 0; x < Width; x++ {
+			if c.At32(x, y) == col {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+func TestEightLegendsAccentOverlayAndPicture(t *testing.T) {
+	red, green, blue := RGB(255, 0, 0), RGB(0, 255, 0), RGB(0, 0, 255)
+	var st surface.Snapshot
+	st.Connected = true
+	// encoder 7 (bottom right of the eight) is red; nothing else is
+	st.Slots[7] = surface.Slot{Assigned: true, Label: "Mix", RGB: [3]uint8{255, 0, 0}, HasValue: true, Position: protocol.PositionMax, Text: "1"}
+	c := NewCanvas()
+
+	st.Screens[1].Mode = protocol.ModeLegends8
+	Draw(c, View{Screen: 1, State: st})
+	if count(c, red) == 0 {
+		t.Fatal("eight legends: encoder 8's dial is not on the right screen")
+	}
+	// it sits in the bottom-right quarter
+	for y := 0; y < VisibleHeight/2; y++ {
+		for x := 0; x < Width; x++ {
+			if c.At32(x, y) == red {
+				t.Fatalf("eight legends: encoder 8 drawn in the top row at (%d,%d)", x, y)
+			}
+		}
+	}
+	// positive control: in plain legends mode the left screen does not show it
+	st.Screens[0].Mode = protocol.ModeLegends
+	Draw(c, View{Screen: 0, State: st})
+	if count(c, red) != 0 {
+		t.Fatal("encoder 8 leaked onto the left screen in legends mode")
+	}
+
+	st.Screens[0].Accent, st.Screens[0].HasAccent = [3]uint8{0, 255, 0}, true
+	st.Screens[0].Title = "TIDYVCO"
+	Draw(c, View{Screen: 0, State: st})
+	if count(c, green) == 0 {
+		t.Fatal("the accent did not colour the title")
+	}
+
+	st.Screens[0].Overlay, st.Screens[0].OverlayRGB = "KEYBOARD", [3]uint8{0, 0, 255}
+	Draw(c, View{Screen: 0, State: st})
+	if n := count(c, blue); n < 200 {
+		t.Fatalf("the overlay drew %d blue pixels", n)
+	}
+	if c.At32(Width/2, 2) == blue {
+		t.Fatal("the overlay reached the title bar")
+	}
+
+	white := NewCanvas()
+	white.Fill(0, 0, Width, Height, RGB(255, 255, 255))
+	st.Slots[4] = surface.Slot{Assigned: true, Label: "Res", RGB: [3]uint8{255, 0, 0}}
+	st.Screens[1] = surface.Screen{Mode: protocol.ModePicture}
+	Draw(c, View{Screen: 1, State: st, Video: white})
+	if count(c, red) != 0 {
+		t.Fatal("picture mode drew a legend strip")
+	}
+	st.Screens[1].Mode = protocol.ModeVideo
+	Draw(c, View{Screen: 1, State: st, Video: white})
+	if count(c, red) == 0 {
+		t.Fatal("positive control: video mode should draw encoder 5's strip in red")
 	}
 }

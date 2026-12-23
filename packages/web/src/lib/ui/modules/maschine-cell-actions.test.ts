@@ -1,7 +1,9 @@
 // The CONNECT gesture against the REAL patch store and module registry, with a
 // simulated device behind a fake MIDI access. Nothing above the MIDI ports is
-// faked: the handshake, encoder routing, graph delivery and feedback are the
-// shipping code.
+// faked: the handshake, the modes, graph delivery and feedback are the
+// shipping code. SRC sits in lane 1, so it is on the left screen and knobs in
+// play mode; VID and VID2 sit in the video area, so video mode shows them in
+// that order.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import '$lib/audio/modules';
@@ -10,16 +12,15 @@ import { patch } from '$lib/graph/store';
 import type { ModuleNode } from '$lib/graph/types';
 import { getModuleDef } from '$lib/audio/module-registry';
 import { flushGraphCcCommits } from '$lib/midi/graph-param-dispatch';
-import {
-  MASCHINE_CONTROL_TYPE,
-  assignEncoder,
-  assignScreen,
-} from '$lib/graph/maschine-control';
+import { MASCHINE_CONTROL_TYPE } from '$lib/graph/maschine-control';
+import { columnPitch, videoAreaBand } from '$lib/graph/channel-columns';
+import { resolvePushCardControls, type PushCardDefLike } from '$lib/control/push2/push-card-schema';
 import {
   MASCHINE_FRAME_HEADER_BYTES,
   MASCHINE_PORT_NAMES,
   MASCHINE_PROTOCOL_VERSION,
   MASCHINE_VIDEO,
+  MaschineButton,
   MaschineScreenMode,
 } from '$lib/control/maschine/maschine-protocol';
 import { maschineCaptureIntervalMs, type MaschinePumpEngine } from '$lib/control/maschine/maschine-screen-pump';
@@ -43,6 +44,7 @@ import {
   maschineVideoTick,
   maschineVideoTransport,
   maschineConnectButtonWords,
+  maschineModeLine,
   maschineScreenView,
   selectMaschinePorts,
   type MaschineLinkSeam,
@@ -107,15 +109,28 @@ function pictureOf(frame: { payload: Uint8Array } | null): string | null {
   return dec.decode(frame.payload.subarray(2, -2));
 }
 
-function makeNode(id: string, type: string, domain: string): void {
-  patch.nodes[id] = {
-    id,
-    type,
-    domain,
-    position: { x: 0, y: 0 },
-    params: {},
-    data: {},
-  } as unknown as ModuleNode;
+function makeNode(
+  id: string,
+  type: string,
+  domain: string,
+  position = { x: 0, y: 0 },
+  data: Record<string, unknown> = {},
+): void {
+  patch.nodes[id] = { id, type, domain, position, params: {}, data } as unknown as ModuleNode;
+}
+
+/** The knob SRC_PARAM is under in play mode: its place in the module's face order. */
+const KNOB = resolvePushCardControls(getModuleDef(SRC_TYPE) as unknown as PushCardDefLike, undefined, 64)
+  .slots.findIndex((c) => c.kind === 'param' && c.paramId === SRC_PARAM);
+
+/** Put SRC in lane 1 (or take it out). */
+function inLane(on: boolean): void {
+  (patch.nodes[SRC]!.data as Record<string, unknown>).channel = on ? 1 : undefined;
+}
+
+/** Video mode: one press of CHANNEL from play mode. */
+function videoMode(sim: SimulatedMaschine): void {
+  sim.press(MaschineButton.CHANNEL);
 }
 
 const flush = () => new Promise<void>((r) => { setTimeout(r, 0); });
@@ -138,10 +153,11 @@ const sourceParam = () => {
 beforeEach(() => {
   __resetAuditionLedger();
   __resetMaschineLink();
+  const b = videoAreaBand(columnPitch());
   makeNode(MID, MASCHINE_CONTROL_TYPE, 'meta');
-  makeNode(SRC, SRC_TYPE, 'audio');
-  makeNode(VID, VIDEO_TYPE, 'video');
-  makeNode(VID2, VIDEO_TYPE_2, 'video');
+  makeNode(SRC, SRC_TYPE, 'audio', { x: 0, y: 0 }, { channel: 1 });
+  makeNode(VID, VIDEO_TYPE, 'video', { x: b.x0 + 10, y: b.y0 + 10 });
+  makeNode(VID2, VIDEO_TYPE_2, 'video', { x: b.x0 + 400, y: b.y0 + 10 });
 });
 
 afterEach(() => {
@@ -197,17 +213,17 @@ describe('maschineConnect — outcomes', () => {
 
   it('never drives a stock Maschine+, which shares the port name but does not answer', async () => {
     const sim = createSimulatedMaschine({ answersHello: false });
-    assignEncoder(MID, 0, SRC, SRC_PARAM);
-    assignScreen(MID, 0, VID);
     const video = await connect(sim);
     expect(maschineLinkStatus()).toBe('connecting');
     maschineHelloExpired();
     expect(maschineLinkStatus()).toBe('no-answer');
+    videoMode(sim);
     await video.frame();
     expect(sim.slots.size).toBe(0);
     expect(sim.frameCount(0)).toBe(0);
+    expect(sim.leds.every((b) => b === 0)).toBe(true);
     const before = sourceParam();
-    sim.turn(0, 4);
+    sim.turn(KNOB, 4);
     expect(sourceParam()).toBe(before);
   });
 
@@ -219,121 +235,126 @@ describe('maschineConnect — outcomes', () => {
 
 describe('maschineConnect — the live rack', () => {
   it('uses a real registered param and real video modules for these tests', () => {
-    // Guards the fixture: if this param is renamed, the tests below would pass
-    // vacuously against an unresolvable binding.
+    // Guards the fixture: if this param is renamed or falls off the first
+    // page, the tests below would pass vacuously.
     expect(getModuleDef(SRC_TYPE)?.params.some((p) => p.id === SRC_PARAM)).toBe(true);
+    expect(KNOB).toBeGreaterThanOrEqual(0);
+    expect(KNOB).toBeLessThan(4);
     expect(maschineScreenTitle(VID)).not.toBeNull();
     expect(maschineScreenTitle(VID2)).not.toBeNull();
     expect(maschineScreenTitle(SRC)).toBeNull();
   });
 
-  it('shows an assigned param on its encoder', async () => {
+  it("shows lane 1's bottom module on the left screen and knobs", async () => {
     const sim = createSimulatedMaschine();
-    assignEncoder(MID, 3, SRC, SRC_PARAM);
     await connect(sim);
     const def = getModuleDef(SRC_TYPE)!.params.find((p) => p.id === SRC_PARAM)!;
-    expect(sim.slots.get(3)?.label).toBe(def.label.slice(0, 16));
-    expect(sim.slots.size).toBe(1);
+    expect(sim.slots.get(KNOB)?.label).toBe(def.label.slice(0, 16));
+    expect(sim.screens.get(0)?.title).toBe(getModuleDef(SRC_TYPE)!.label!.toUpperCase());
+    expect([...sim.slots.keys()].every((k) => k < 4)).toBe(true);
+    expect(maschineModeLine()).toBe('Play · Pad · Lane 1');
   });
 
-  it('turning the encoder writes the source module param in the store, and the device shows it', async () => {
+  it('turning the knob writes the module param in the store, and the device shows it', async () => {
     const sim = createSimulatedMaschine();
-    assignEncoder(MID, 0, SRC, SRC_PARAM);
     await connect(sim);
     const def = getModuleDef(SRC_TYPE)!.params.find((p) => p.id === SRC_PARAM)!;
-    const before = sim.slots.get(0)!.position!;
-    const textBefore = sim.slots.get(0)!.text;
-    sim.turn(0, 4);
-    sim.turn(0, 4);
+    const before = sim.slots.get(KNOB)!.position!;
+    const textBefore = sim.slots.get(KNOB)!.text;
+    sim.turn(KNOB, 4);
+    sim.turn(KNOB, 4);
     const after = sourceParam();
     expect(after).toBeDefined();
     expect(after!).toBeGreaterThan(def.defaultValue);
     expect(after!).toBeLessThanOrEqual(def.max);
-    expect(sim.slots.get(0)!.position!).toBeGreaterThan(before);
+    expect(sim.slots.get(KNOB)!.position!).toBeGreaterThan(before);
     // The value text is rounded for the panel, so a few detents can leave it
     // unchanged; a longer turn must move it.
-    for (let i = 0; i < 10; i++) sim.turn(0, 8);
-    expect(sim.slots.get(0)!.text).not.toBe(textBefore);
+    for (let i = 0; i < 10; i++) sim.turn(KNOB, 8);
+    expect(sim.slots.get(KNOB)!.text).not.toBe(textBefore);
   });
 
-  it('an unassigned encoder moves nothing (the control for the test above)', async () => {
+  it('a knob with nothing under it moves nothing (the control for the test above)', async () => {
     const sim = createSimulatedMaschine();
-    assignEncoder(MID, 0, SRC, SRC_PARAM);
     await connect(sim);
     const before = sourceParam();
-    sim.turn(1, 4);
+    sim.turn(7, 4);
     expect(sourceParam()).toBe(before);
   });
 
-  it('follows an assignment made after connecting', async () => {
+  it('follows a module moved into the lane after connecting', async () => {
+    inLane(false);
     const sim = createSimulatedMaschine();
     await connect(sim);
     expect(sim.slots.size).toBe(0);
-    assignEncoder(MID, 7, SRC, SRC_PARAM);
+    inLane(true);
     expect(maschineRefresh()).toBeGreaterThan(0);
-    expect(sim.slots.has(7)).toBe(true);
+    expect(sim.slots.has(KNOB)).toBe(true);
   });
 
-  it('puts a screen in video mode for a video module and exposes its source', async () => {
+  it('the screen buttons pick the lane', async () => {
     const sim = createSimulatedMaschine();
-    assignScreen(MID, 1, VID);
     await connect(sim);
-    expect(sim.screens.get(0)?.mode).toBe(MaschineScreenMode.Legends);
-    expect(sim.screens.get(1)?.mode).toBe(MaschineScreenMode.Video);
-    expect(maschineScreenSources()).toEqual([null, VID]);
+    sim.press(MaschineButton.BUTTON_2);
+    expect(sim.slots.size).toBe(0);
+    expect(sim.screens.get(0)?.title).toBe('LANE 2');
+    sim.press(MaschineButton.BUTTON_1);
+    expect(sim.slots.has(KNOB)).toBe(true);
   });
 
-  it('keeps a screen on legends when pointed at a non-video module', async () => {
+  it('video mode puts the first video module on the left screen and exposes it', async () => {
     const sim = createSimulatedMaschine();
-    assignScreen(MID, 0, SRC);
     await connect(sim);
-    expect(sim.screens.get(0)?.mode).toBe(MaschineScreenMode.Legends);
     expect(maschineScreenSources()).toEqual([null, null]);
+    videoMode(sim);
+    expect(sim.screens.get(0)?.mode).toBe(MaschineScreenMode.Picture);
+    expect(sim.screens.get(1)?.mode).toBe(MaschineScreenMode.Legends8);
+    expect(maschineScreenSources()).toEqual([VID, null]);
+    sim.nav(1);
+    expect(maschineScreenSources()).toEqual([VID2, null]);
   });
 
   it('stops driving the device after disconnect', async () => {
     const sim = createSimulatedMaschine();
-    assignEncoder(MID, 0, SRC, SRC_PARAM);
     await connect(sim);
     maschineDisconnect();
     expect(maschineLinkStatus()).toBe('idle');
     const before = sourceParam();
-    sim.turn(0, 4);
+    sim.turn(KNOB, 4);
     expect(sourceParam()).toBe(before);
     expect(maschineScreenSources()).toEqual([]);
   });
 });
 
 describe('maschineConnect — screens', () => {
-  it('sends the assigned source to its screen over the socket, and nothing to the other', async () => {
+  it('sends the video module to its screen over the socket, and nothing to the other', async () => {
     const sim = createSimulatedMaschine();
-    assignScreen(MID, 1, VID);
     const video = await connect(sim);
+    videoMode(sim);
     expect(maschineVideoTransport()).toBe('websocket');
     for (let i = 0; i < 3; i++) await video.frame();
-    expect(sim.frameCount(1)).toBe(3);
-    expect(sim.frameCount(0)).toBe(0);
-    const last = sim.lastFrame(1)!;
+    expect(sim.frameCount(0)).toBe(3);
+    expect(sim.frameCount(1)).toBe(0);
+    const last = sim.lastFrame(0)!;
     expect(last.transport).toBe('websocket');
     expect(last.header).toMatchObject({
-      screen: 1,
+      screen: 0,
       width: MASCHINE_VIDEO.width,
       height: MASCHINE_VIDEO.height,
       seq: 2,
     });
     expect(last.payload.length).toBe(last.header.length);
     expect(pictureOf(last)).toBe(VID);
-    expect(maschineVideoStats(1)).toMatchObject({ source: VID, sent: 3, shown: 3 });
+    expect(maschineVideoStats(0)).toMatchObject({ source: VID, sent: 3, shown: 3 });
   });
 
-  it('shows the NEW source after the screen is pointed elsewhere (positive control)', async () => {
+  it('shows the NEW module after the 4-D encoder turns (positive control)', async () => {
     const sim = createSimulatedMaschine();
-    assignScreen(MID, 0, VID);
     const video = await connect(sim);
+    videoMode(sim);
     await video.frame();
     expect(pictureOf(sim.lastFrame(0))).toBe(VID);
-    assignScreen(MID, 0, VID2);
-    maschineRefresh();
+    sim.nav(1);
     await video.frame();
     expect(pictureOf(sim.lastFrame(0))).toBe(VID2);
     expect(video.leases.get(VID)).toBe(0);
@@ -342,18 +363,18 @@ describe('maschineConnect — screens', () => {
 
   it('sends no frames before the device is ready, nor after the screen goes back to legends', async () => {
     const sim = createSimulatedMaschine({ answersHello: false });
-    assignScreen(MID, 0, VID);
     const video = await connect(sim);
+    videoMode(sim);
     await video.frame();
     expect(sim.frameCount(0)).toBe(0);
     maschineDisconnect();
 
     const sim2 = createSimulatedMaschine();
     const video2 = await connect(sim2);
+    videoMode(sim2);
     await video2.frame();
     expect(sim2.frameCount(0)).toBe(1);
-    assignScreen(MID, 0, SRC); // not a video module: legends
-    maschineRefresh();
+    sim2.press(MaschineButton.CHANNEL); // scene mode: the lane's legends
     await video2.frame();
     await video2.frame();
     expect(sim2.frameCount(0)).toBe(1);
@@ -361,8 +382,8 @@ describe('maschineConnect — screens', () => {
 
   it('keeps one frame in flight when the device is slow to acknowledge', async () => {
     const sim = createSimulatedMaschine({ ack: 'manual' });
-    assignScreen(MID, 0, VID);
     const video = await connect(sim);
+    videoMode(sim);
     await video.frame();
     await video.frame();
     await video.frame();
@@ -374,8 +395,8 @@ describe('maschineConnect — screens', () => {
 
   it('falls back to SysEx on the control port when the socket will not open', async () => {
     const sim = createSimulatedMaschine({ socketOpens: false });
-    assignScreen(MID, 0, VID);
     const video = await connect(sim);
+    videoMode(sim);
     expect(maschineVideoTransport()).toBe('sysex');
     await video.frame(maschineCaptureIntervalMs('sysex') + 1);
     expect(sim.frameCount(0)).toBe(1);
@@ -388,8 +409,8 @@ describe('maschineConnect — screens', () => {
 
   it('moves to SysEx when the socket drops mid-session', async () => {
     const sim = createSimulatedMaschine();
-    assignScreen(MID, 0, VID);
     const video = await connect(sim);
+    videoMode(sim);
     await video.frame();
     expect(sim.lastFrame(0)?.transport).toBe('websocket');
     sim.dropSockets();
@@ -400,8 +421,8 @@ describe('maschineConnect — screens', () => {
 
   it('closes the socket and releases every lease on disconnect', async () => {
     const sim = createSimulatedMaschine();
-    assignScreen(MID, 0, VID);
     const video = await connect(sim);
+    videoMode(sim);
     await video.frame();
     expect(video.leases.get(VID)).toBe(1);
     maschineDisconnect();
@@ -450,7 +471,6 @@ describe('maschineConnect — what the face shows (owner rulings 2026-12-22)', (
   });
 
   it('each screen copy is dark until connected', async () => {
-    assignScreen(MID, 0, VID);
     expect(maschineScreenView(0).kind).toBe('dark');
     expect(maschineScreenView(1).kind).toBe('dark');
     const sim = createSimulatedMaschine({ answersHello: false });
@@ -460,8 +480,8 @@ describe('maschineConnect — what the face shows (owner rulings 2026-12-22)', (
 
   it('a video screen copy holds the exact bytes last sent, and follows a change of source', async () => {
     const sim = createSimulatedMaschine();
-    assignScreen(MID, 0, VID);
     const video = await connect(sim);
+    videoMode(sim);
     expect(maschineScreenView(0)).toMatchObject({ kind: 'frame', jpeg: null, frameNo: 0 });
     await video.frame();
     const one = maschineScreenView(0);
@@ -470,40 +490,50 @@ describe('maschineConnect — what the face shows (owner rulings 2026-12-22)', (
     expect([...(one.jpeg ?? [])]).toEqual([...(sim.lastFrame(0)?.payload ?? [])]);
     expect(dec.decode(one.jpeg!.subarray(2, -2))).toBe(VID);
 
-    assignScreen(MID, 0, VID2);
-    maschineRefresh();
+    sim.nav(1);
     await video.frame();
     const two = maschineScreenView(0);
     expect(two.frameNo).toBe(2);
     expect(dec.decode(two.jpeg!.subarray(2, -2))).toBe(VID2);
     expect([...two.jpeg!]).toEqual([...(sim.lastFrame(0)?.payload ?? [])]);
-    // The other screen is on legends.
-    expect(maschineScreenView(1).kind).toBe('legends');
+    // The other screen shows the module's controls, all eight in two rows.
+    expect(maschineScreenView(1)).toMatchObject({ kind: 'legends', rows: 2 });
+    expect(maschineScreenView(1).legends).toHaveLength(8);
   });
 
   it('a legends screen copy shows the names, values and colours the device was told', async () => {
     const sim = createSimulatedMaschine();
-    assignEncoder(MID, 4, SRC, SRC_PARAM);
     await connect(sim);
-    const view = maschineScreenView(1);
+    const view = maschineScreenView(0);
     expect(view.kind).toBe('legends');
+    expect(view.rows).toBe(1);
+    expect(view.title).toBe(sim.screens.get(0)?.title);
     expect(view.legends).toHaveLength(4);
-    const told = sim.slots.get(4);
-    expect(view.legends[0]).toEqual({ label: told?.label, text: told?.text, colorHex: expect.any(String) });
-    expect(view.legends.slice(1)).toEqual([null, null, null]);
+    const told = sim.slots.get(KNOB);
+    expect(view.legends[KNOB]).toEqual({ label: told?.label, text: told?.text, colorHex: expect.any(String) });
+    expect(maschineScreenView(1).legends).toEqual([null, null, null, null]);
     // A turn moves the value the copy shows, as it moves the device's.
-    const before = view.legends[0]?.text;
+    const before = view.legends[KNOB]?.text;
     // (The value text is rounded for the panel, so the turn is a long one.)
-    for (let i = 0; i < 10; i++) sim.turn(4, 8);
+    for (let i = 0; i < 10; i++) sim.turn(KNOB, 8);
     maschineRefresh();
-    expect(maschineScreenView(1).legends[0]?.text).toBe(sim.slots.get(4)?.text);
-    expect(maschineScreenView(1).legends[0]?.text).not.toBe(before);
+    expect(maschineScreenView(0).legends[KNOB]?.text).toBe(sim.slots.get(KNOB)?.text);
+    expect(maschineScreenView(0).legends[KNOB]?.text).not.toBe(before);
+  });
+
+  it('the copy shows the mode name over the screen while the device does', async () => {
+    const sim = createSimulatedMaschine();
+    await connect(sim);
+    sim.press(MaschineButton.KEYBOARD);
+    expect(sim.overlays.get(0)).toBe('Keyboard');
+    expect(maschineScreenView(0).overlay).toBe('Keyboard');
+    expect(maschineModeLine()).toBe('Play · Keyboard · Lane 1');
   });
 
   it('goes dark again on disconnect', async () => {
     const sim = createSimulatedMaschine();
-    assignScreen(MID, 0, VID);
     const video = await connect(sim);
+    videoMode(sim);
     await video.frame();
     expect(maschineScreenView(0).jpeg).not.toBeNull();
     maschineDisconnect();

@@ -21,6 +21,9 @@ import (
 //	GET  /debug/screen/0.png               a screen as a PNG (0 left, 1 right)
 //	GET  /debug/pixel?screen=0&x=10&y=20   one pixel as "#rrggbb"
 //	POST /debug/turn?slot=3&detents=-2     turn an encoder
+//	POST /debug/nav?detents=1              turn the 4-D encoder
+//	POST /debug/press?button=56&down=1     press (down=1) or release (down=0) a button
+//	POST /debug/hit?pad=0&velocity=100     hit a pad (velocity 0 releases it)
 type Debug struct {
 	Daemon  *daemon.Daemon
 	Panel   *Panel
@@ -52,6 +55,7 @@ func (d *Debug) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"state":    d.Daemon.State(),
 			"stats":    d.Daemon.Stats(),
 			"presents": [2]int{d.Display.Presents(0), d.Display.Presents(1)},
+			"leds":     ledList(d.Panel),
 			"sockets":  sockets,
 		})
 	case strings.HasPrefix(r.URL.Path, "/debug/screen/") && strings.HasSuffix(r.URL.Path, ".png"):
@@ -83,7 +87,40 @@ func (d *Debug) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	case r.URL.Path == "/debug/nav" && r.Method == http.MethodPost:
+		det, err := strconv.Atoi(q.Get("detents"))
+		if err != nil {
+			http.Error(w, "detents must be a number", http.StatusBadRequest)
+			return
+		}
+		d.Panel.Nav(det)
+		w.WriteHeader(http.StatusNoContent)
+	case r.URL.Path == "/debug/press" && r.Method == http.MethodPost:
+		b, err := strconv.Atoi(q.Get("button"))
+		if err != nil || !d.Panel.Press(b, q.Get("down") != "0") {
+			http.Error(w, "button must be one of NI's button numbers", http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	case r.URL.Path == "/debug/hit" && r.Method == http.MethodPost:
+		pad, errP := strconv.Atoi(q.Get("pad"))
+		vel, errV := strconv.Atoi(q.Get("velocity"))
+		if errP != nil || errV != nil || !d.Panel.Hit(pad, vel > 0, vel) {
+			http.Error(w, "pad must be 0..15 and velocity a number", http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// ledList is the LED bytes as plain numbers, for JSON.
+func ledList(p *Panel) []int {
+	leds, _ := p.LEDs()
+	out := make([]int, len(leds))
+	for i, b := range leds {
+		out[i] = int(b)
+	}
+	return out
 }

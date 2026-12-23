@@ -102,9 +102,6 @@
   onsendtosurface={midi.sendToSurface}
   onremovefromsurface={midi.removeFromSurface}
   electras={midi.electras}
-  maschines={midi.maschines}
-  onassignmaschine={midi.assignMaschine}
-  onclearmaschine={midi.clearMaschine}
   onassignelectra={midi.assignElectra}
   onclearelectra={midi.clearElectra}
 />

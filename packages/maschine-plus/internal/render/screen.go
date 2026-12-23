@@ -39,13 +39,24 @@ func Draw(c *Canvas, v View) {
 	if title == "" {
 		title = defaultTitles[v.Screen%protocol.Screens]
 	}
+	accent := colText
+	if scr.HasAccent {
+		accent = visible(scr.Accent)
+	}
 	switch {
 	case !v.State.Connected:
 		drawWaiting(c, v)
 	case scr.Mode == protocol.ModeVideo:
-		drawVideo(c, v, title)
+		drawVideo(c, v, title, accent, true)
+	case scr.Mode == protocol.ModePicture:
+		drawVideo(c, v, title, accent, false)
+	case scr.Mode == protocol.ModeLegends8:
+		drawLegends8(c, v, title, accent)
 	default:
-		drawLegends(c, v, title)
+		drawLegends(c, v, title, accent)
+	}
+	if v.State.Connected && scr.Overlay != "" {
+		drawOverlay(c, scr.Overlay, visible(scr.OverlayRGB))
 	}
 	// The covered rows stay black, so nothing is drawn where it cannot be read.
 	c.Fill(0, VisibleHeight, Width, Height, 0)
@@ -84,10 +95,36 @@ func fraction(s surface.Slot) float64 {
 	return float64(s.Position) / float64(protocol.PositionMax)
 }
 
-func drawLegends(c *Canvas, v View, title string) {
+// visible is a colour that can be read on the dark background.
+func visible(rgb [3]uint8) uint32 {
+	if rgb[0] < 0x30 && rgb[1] < 0x30 && rgb[2] < 0x30 {
+		return colDim
+	}
+	return RGB(rgb[0], rgb[1], rgb[2])
+}
+
+// drawOverlay puts a big message in a dark box across the middle.
+func drawOverlay(c *Canvas, text string, col uint32) {
+	scale := 3
+	if TextWidth(text, scale) > Width-24 {
+		scale = 2
+	}
+	w := TextWidth(text, scale) + 32
+	if w > Width {
+		w = Width
+	}
+	x0 := (Width - w) / 2
+	h := 8*scale + 28
+	y0 := (VisibleHeight - h) / 2
+	c.Fill(x0, y0, x0+w, y0+h, colHeader)
+	c.Fill(x0, y0, x0+w, y0+3, col)
+	c.TextCentered(x0, x0+w, y0+16, text, col, scale)
+}
+
+func drawLegends(c *Canvas, v View, title string, accent uint32) {
 	c.Fill(0, 0, Width, Height, colBackground)
 	c.Fill(0, 0, Width, headerH, colHeader)
-	c.Text(8, 2, title, colText, 2)
+	c.Text(8, 2, title, accent, 2)
 	for i, s := range slotsOf(v) {
 		x0, x1 := i*colW, (i+1)*colW
 		if i > 0 {
@@ -113,7 +150,39 @@ func drawLegends(c *Canvas, v View, title string) {
 	}
 }
 
-func drawVideo(c *Canvas, v View, title string) {
+// drawLegends8 draws all eight encoders on one screen: 1 to 4 on top, 5 to 8
+// below, each a small dial with its label and value.
+func drawLegends8(c *Canvas, v View, title string, accent uint32) {
+	c.Fill(0, 0, Width, Height, colBackground)
+	c.Fill(0, 0, Width, headerH, colHeader)
+	c.Text(8, 2, title, accent, 2)
+	rowH := (VisibleHeight - headerH) / 2
+	for i, s := range v.State.Slots {
+		row, col := i/protocol.EncodersPerScreen, i%protocol.EncodersPerScreen
+		x0, x1 := col*colW, (col+1)*colW
+		y0 := headerH + row*rowH
+		if col > 0 {
+			c.Fill(x0, y0, x0+1, y0+rowH, colRule)
+		}
+		if row > 0 && col == 0 {
+			c.Fill(0, y0, Width, y0+1, colRule)
+		}
+		cx, cy := x0+colW/2, y0+rowH/2+2
+		if !s.Assigned {
+			c.TextCentered(x0, x1, y0+6, "-", colDim, 1)
+			c.Arc(cx, cy, 20, 27, 0, colTrack, colTrack)
+			continue
+		}
+		col8 := slotColour(s)
+		c.TextCentered(x0, x1, y0+6, s.Label, colText, 1)
+		c.Arc(cx, cy, 20, 27, fraction(s), colTrack, col8)
+		if s.HasValue {
+			c.TextCentered(x0, x1, y0+rowH-18, s.Text, colText, 1)
+		}
+	}
+}
+
+func drawVideo(c *Canvas, v View, title string, accent uint32, strip bool) {
 	if v.Video != nil {
 		c.CopyFrom(v.Video)
 	} else {
@@ -121,7 +190,10 @@ func drawVideo(c *Canvas, v View, title string) {
 		c.TextCentered(0, Width, 110, "waiting for video", colDim, 2)
 	}
 	c.Darken(0, 0, TextWidth(title, 1)+12, 20, 90)
-	c.Text(6, 4, title, colText, 1)
+	c.Text(6, 4, title, accent, 1)
+	if !strip {
+		return
+	}
 
 	c.Darken(0, stripY, Width, VisibleHeight, 70)
 	for i, s := range slotsOf(v) {

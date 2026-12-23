@@ -141,7 +141,9 @@ describe('maschine protocol — inbound', () => {
     const cc = (n: number, v: number) => [0xb0, MASCHINE_ENCODER_CC_BASE + n, v];
     expect(decodeMaschineMessage(cc(0, 1), 8)).toEqual({ kind: 'encoder', slot: 0, delta: 1 });
     expect(decodeMaschineMessage(cc(7, 126), 8)).toEqual({ kind: 'encoder', slot: 7, delta: -2 });
-    expect(decodeMaschineMessage(cc(8, 1), 8)).toBeNull();
+    // CC 14 + 8 is the 4-D encoder's turn, not a ninth encoder
+    expect(decodeMaschineMessage(cc(8, 1), 8)).toEqual({ kind: 'nav', delta: 1 });
+    expect(decodeMaschineMessage(cc(9, 1), 8)).toBeNull();
     expect(decodeMaschineMessage(cc(-1, 1), 8)).toBeNull();
   });
 

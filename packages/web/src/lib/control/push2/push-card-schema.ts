@@ -131,14 +131,14 @@ export function resetPushCardWarnings(): void {
 
 // ── The three tiers ────────────────────────────────────────────────────────
 
-function pad(picked: readonly ParamDef[]): PushCardSlot[] {
+function pad(picked: readonly ParamDef[], limit: number): PushCardSlot[] {
   const slots: PushCardSlot[] = picked.map((p) => ({
     kind: 'param' as const,
     paramId: p.id,
     label: p.label,
     param: p,
   }));
-  while (slots.length < PUSH_CARD_SLOTS) slots.push({ kind: 'empty' });
+  while (slots.length < limit) slots.push({ kind: 'empty' });
   return slots;
 }
 
@@ -149,12 +149,13 @@ function overrideControls(
   momentary: ReadonlySet<string>,
   noControl: ReadonlySet<string>,
   skipped: string[],
+  limit: number,
 ): ParamDef[] {
   const params = def.params ?? [];
   const byId = new Map(params.map((p) => [p.id, p]));
   const picked: ParamDef[] = [];
   const taken = new Set<string>();
-  for (const id of ids.slice(0, PUSH_CARD_SLOTS)) {
+  for (const id of ids.slice(0, limit)) {
     const p = byId.get(id);
     if (!p || momentary.has(id) || noControl.has(id) || !isTurnable(p) || taken.has(id)) {
       skipped.push(id);
@@ -173,6 +174,7 @@ function faceControls(
   momentary: ReadonlySet<string>,
   noControl: ReadonlySet<string>,
   skipped: string[],
+  limit: number,
 ): ParamDef[] | null {
   // 'dock' = the tier that resolves EVERY ranked key (the lane tiers cap at
   // 2/3/6), so the walk sees the whole ranking and can skip past non-params.
@@ -181,7 +183,7 @@ function faceControls(
   const byId = new Map((def.params ?? []).map((p) => [p.id, p]));
   const picked: ParamDef[] = [];
   for (const c of face.controls) {
-    if (picked.length >= PUSH_CARD_SLOTS) break;
+    if (picked.length >= limit) break;
     const p = c.kind === 'param' && c.paramId ? byId.get(c.paramId) : undefined;
     if (!p || momentary.has(p.id) || noControl.has(p.id) || !isTurnable(p)) {
       skipped.push(c.key);
@@ -218,6 +220,7 @@ function genericControls(
   momentary: ReadonlySet<string>,
   noControl: ReadonlySet<string>,
   skipped: string[],
+  limit: number,
 ): ParamDef[] {
   const usable: ParamDef[] = [];
   for (const p of def.params ?? []) {
@@ -229,7 +232,7 @@ function genericControls(
   }
   const continuous = usable.filter((p) => !looksLikeToggle(p));
   const switches = usable.filter((p) => looksLikeToggle(p));
-  return [...continuous, ...switches].slice(0, PUSH_CARD_SLOTS);
+  return [...continuous, ...switches].slice(0, limit);
 }
 
 /**
@@ -247,6 +250,10 @@ function genericControls(
 export function resolvePushCardControls(
   def: PushCardDefLike,
   overrides: Readonly<Record<string, readonly string[]>> = PUSH_CARD_CONTROLS,
+  /** How many controls to resolve. The Push shows eight; the Maschine pages
+   *  through the whole ranking, so it asks for more. Short lists are padded
+   *  with empties to this length. */
+  limit: number = PUSH_CARD_SLOTS,
 ): PushCardSpec {
   const momentary = momentaryParamIds(def);
   const noControl = noControlOf(def);
@@ -255,23 +262,23 @@ export function resolvePushCardControls(
   const ids = overrides[def.type];
   if (ids && ids.length) {
     const skipped: string[] = [];
-    const picked = overrideControls(def, ids, momentary, noControl, skipped);
+    const picked = overrideControls(def, ids, momentary, noControl, skipped, limit);
     if (picked.length) {
-      return { moduleType: def.type, domain, source: 'override', slots: pad(picked), skipped };
+      return { moduleType: def.type, domain, source: 'override', slots: pad(picked, limit), skipped };
     }
   }
 
   {
     const skipped: string[] = [];
-    const picked = faceControls(def, momentary, noControl, skipped);
+    const picked = faceControls(def, momentary, noControl, skipped, limit);
     if (picked && picked.length) {
-      return { moduleType: def.type, domain, source: 'face', slots: pad(picked), skipped };
+      return { moduleType: def.type, domain, source: 'face', slots: pad(picked, limit), skipped };
     }
   }
 
   const skipped: string[] = [];
-  const picked = genericControls(def, momentary, noControl, skipped);
-  return { moduleType: def.type, domain, source: 'generic', slots: pad(picked), skipped };
+  const picked = genericControls(def, momentary, noControl, skipped, limit);
+  return { moduleType: def.type, domain, source: 'generic', slots: pad(picked, limit), skipped };
 }
 
 /** The param slots of a spec, in encoder order, with the empties removed.

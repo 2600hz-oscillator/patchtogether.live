@@ -17,8 +17,12 @@
 // inside the click, because Chrome asks for "local network" access behind a
 // user gesture. Until that socket is open — or if it never opens — frames go
 // as SysEx on the control port instead. The frame pump
-// ($lib/control/maschine/maschine-screen-pump.ts) sends each screen's assigned
-// video module, rate-limited and one frame in flight, once the device is ready.
+// ($lib/control/maschine/maschine-screen-pump.ts) sends the video module the
+// modes put on each screen, rate-limited and one frame in flight, once the
+// device is ready.
+//
+// MODES. What the panel does is $lib/control/maschine/maschine-modes.ts; the
+// rack it reads and the actions it takes are ./maschine-world.ts.
 
 import { createSubscriber } from 'svelte/reactivity';
 import { patch } from '$lib/graph/store';
@@ -35,16 +39,12 @@ import { getVideoModuleDef } from '$lib/video/module-registry';
 import type { VideoEngine } from '$lib/video/engine';
 import { getActiveEngine } from '$lib/audio/engine-ref';
 import { isVideoCableType } from '$lib/graph/types';
-import {
-  MASCHINE_CONTROL_TYPE,
-  listMaschineControls,
-  readMaschineData,
-  type MaschineControlData,
-} from '$lib/graph/maschine-control';
+import { MASCHINE_CONTROL_TYPE, listMaschineControls } from '$lib/graph/maschine-control';
 import {
   MASCHINE_HELLO_TIMEOUT_MS,
   MASCHINE_PORT_NAMES,
   MASCHINE_VIDEO,
+  MaschineScreenMode,
 } from '$lib/control/maschine/maschine-protocol';
 import {
   MaschineController,
@@ -65,13 +65,14 @@ import {
   type MaschineVideoTransport,
   type WebSocketCtor,
 } from '$lib/control/maschine/maschine-video-link';
-import { MASCHINE_SCREENS, encodersOfScreen } from '$lib/graph/maschine-control';
+import { MASCHINE_ENCODERS, MASCHINE_SCREENS, encodersOfScreen } from '$lib/graph/maschine-control';
 import {
   maschineConnectWords as connectWordsFor,
   type MaschineConnectWords,
   type MaschineThumbKind,
 } from '$lib/ui/modules/maschineControl/maschine-board-model';
 import { recordAudition } from '$lib/ui/modules/audition-ledger';
+import { maschineAct, maschineWorld } from '$lib/ui/modules/maschine-world';
 import { drawPreviewDownscaled } from '$lib/ui/modules/preview-downscale';
 
 /** How often the session re-reads the rack and sends deltas. Matches the
@@ -155,11 +156,6 @@ const LIVE_LINK: MaschineLinkSeam = {
  *  choice the Electra makes), so a merge duplicate cannot split the device. */
 export function maschineSurfaceId(): string | null {
   return listMaschineControls(patch.nodes as Record<string, ModuleNode | undefined>)[0]?.id ?? null;
-}
-
-function liveData(): MaschineControlData | null {
-  const id = maschineSurfaceId();
-  return id ? readMaschineData(patch.nodes[id]) : null;
 }
 
 function liveResolveSlot(moduleId: string, paramId: string): ResolvedMaschineSlot | null {
@@ -362,30 +358,54 @@ export interface MaschineScreenView {
   jpeg: Uint8Array | null;
   /** Moves each time `jpeg` does. */
   frameNo: number;
-  /** The source's title, when `kind` is 'frame'. */
+  /** The screen's title: the module it shows. */
   title: string | null;
-  /** The four legends under this screen, in encoder order (null = empty). */
+  /** The title's colour, `#rrggbb`. */
+  accentHex: string | null;
+  /** The message over the screen right now, or null. */
+  overlay: string | null;
+  /** The legends this screen shows, in encoder order (null = empty): four, or
+   *  all eight in two rows when `rows` is 2. */
   legends: Array<MaschineScreenLegend | null>;
+  rows: 1 | 2;
 }
 
 /** What one screen of the device shows, as the session last told it. Dark
  *  unless connected. */
 export function maschineScreenView(screen: number): MaschineScreenView {
   subscribeFace();
-  const dark: MaschineScreenView = { kind: 'dark', jpeg: null, frameNo: 0, title: null, legends: [] };
+  const dark: MaschineScreenView = {
+    kind: 'dark',
+    jpeg: null,
+    frameNo: 0,
+    title: null,
+    accentHex: null,
+    overlay: null,
+    legends: [],
+    rows: 1,
+  };
   if (status !== 'ready' || !controller) return dark;
   const state = controller.screenStates[screen];
   if (!state) return dark;
+  const common = { title: state.title, accentHex: state.accentHex, overlay: state.overlay?.text ?? null };
   if (state.sourceId) {
     const sent = lastSent[screen] ?? null;
-    return { kind: 'frame', jpeg: sent?.jpeg ?? null, frameNo: sent?.n ?? 0, title: state.title, legends: [] };
+    return { kind: 'frame', jpeg: sent?.jpeg ?? null, frameNo: sent?.n ?? 0, ...common, legends: [], rows: 1 };
   }
+  const eight = state.mode === MaschineScreenMode.Legends8;
   const slots = controller.slotStates;
-  const legends = encodersOfScreen(screen).map((slot) => {
+  const legends = (eight ? Array.from({ length: MASCHINE_ENCODERS }, (_, i) => i) : encodersOfScreen(screen)).map((slot) => {
     const s = slots[slot];
     return s ? { label: s.label, text: s.text, colorHex: s.colorHex } : null;
   });
-  return { kind: 'legends', jpeg: null, frameNo: 0, title: null, legends };
+  return { kind: 'legends', jpeg: null, frameNo: 0, ...common, legends, rows: eight ? 2 : 1 };
+}
+
+/** The face's one line: the mode, the pad view and the lane. Empty unless
+ *  connected. */
+export function maschineModeLine(): string {
+  subscribeFace();
+  return status === 'ready' && controller ? controller.line : '';
 }
 
 function frameSent(screen: number, jpeg: Uint8Array): void {
@@ -536,10 +556,10 @@ export function maschineConnect(
         return;
       }
       const session = new MaschineController({
-        data: liveData,
+        world: maschineWorld,
         resolveSlot: liveResolveSlot,
-        resolveScreenTitle: maschineScreenTitle,
         deliver: liveDeliver,
+        act: maschineAct,
         send: (frame) => {
           link.send(frame);
           controlSent();

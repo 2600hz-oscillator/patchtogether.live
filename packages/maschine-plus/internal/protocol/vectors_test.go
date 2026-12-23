@@ -18,6 +18,13 @@ type vectors struct {
 		RawSysexHeader   []int          `json:"sysexHeader"`
 		Cmd              map[string]int `json:"cmd"`
 		ScreenMode       map[string]int `json:"screenMode"`
+		NavCC            int            `json:"navCc"`
+		ButtonChannel    int            `json:"buttonChannel"`
+		PadChannel       int            `json:"padChannel"`
+		LEDCount         int            `json:"ledCount"`
+		LEDReportSplit   int            `json:"ledReportSplit"`
+		LEDPad           int            `json:"ledPad"`
+		OverlayMax       int            `json:"overlayMax"`
 		LabelMax         int            `json:"labelMax"`
 		ValueTextMax     int            `json:"valueTextMax"`
 		TitleMax         int            `json:"titleMax"`
@@ -48,6 +55,8 @@ type vectors struct {
 			Screen   int    `json:"screen"`
 			Mode     int    `json:"mode"`
 			Title    string `json:"title"`
+			First    int    `json:"first"`
+			LedBytes []int  `json:"bytes"`
 		} `json:"decoded"`
 	} `json:"appToDevice"`
 	Packing []struct {
@@ -79,9 +88,13 @@ type vectors struct {
 			Slot    int    `json:"slot"`
 			Delta   int    `json:"delta"`
 			Version int    `json:"version"`
-			Screen  int    `json:"screen"`
-			Seq     int    `json:"seq"`
-			Result  int    `json:"result"`
+			Screen   int    `json:"screen"`
+			Seq      int    `json:"seq"`
+			Result   int    `json:"result"`
+			ID       int    `json:"id"`
+			Down     bool   `json:"down"`
+			Pad      int    `json:"pad"`
+			Velocity int    `json:"velocity"`
 		} `json:"decoded"`
 	} `json:"deviceToApp"`
 	Frames []struct {
@@ -135,6 +148,13 @@ func TestConstantsMatchTheApp(t *testing.T) {
 	check("version", Version, c.Version)
 	check("midi channel", MIDIChannel, c.MIDIChannel)
 	check("encoder CC base", EncoderCCBase, c.EncoderCCBase)
+	check("nav CC", NavCC, c.NavCC)
+	check("button channel", ButtonChannel, c.ButtonChannel)
+	check("pad channel", PadChannel, c.PadChannel)
+	check("led count", LEDCount, c.LEDCount)
+	check("led report split", LEDReportSplit, c.LEDReportSplit)
+	check("led pad", LEDPad, c.LEDPad)
+	check("cmd Leds", CmdLeds, c.Cmd["Leds"])
 	check("label max", LabelMax, c.LabelMax)
 	check("value text max", ValueTextMax, c.ValueTextMax)
 	check("title max", TitleMax, c.TitleMax)
@@ -164,8 +184,16 @@ func TestConstantsMatchTheApp(t *testing.T) {
 	check("mode Legends", ModeLegends, c.ScreenMode["Legends"])
 	check("mode Video", ModeVideo, c.ScreenMode["Video"])
 	check("format Jpeg", FormatJpeg, c.FrameFormat["Jpeg"])
-	if len(c.Cmd) != 8 {
-		t.Errorf("the app has %d commands, the daemon knows 8: %v", len(c.Cmd), c.Cmd)
+	check("cmd ScreenAccent", CmdAccent, c.Cmd["ScreenAccent"])
+	check("cmd Overlay", CmdOverlay, c.Cmd["Overlay"])
+	check("overlay max", OverlayMax, c.OverlayMax)
+	check("mode Picture", ModePicture, c.ScreenMode["Picture"])
+	check("mode Legends8", ModeLegends8, c.ScreenMode["Legends8"])
+	if len(c.ScreenMode) != 4 {
+		t.Errorf("the app has %d screen modes, the daemon knows 4: %v", len(c.ScreenMode), c.ScreenMode)
+	}
+	if len(c.Cmd) != 11 {
+		t.Errorf("the app has %d commands, the daemon knows 11: %v", len(c.Cmd), c.Cmd)
 	}
 	if len(c.FrameFormat) != 1 {
 		t.Errorf("the app has %d frame formats, the daemon knows 1: %v", len(c.FrameFormat), c.FrameFormat)
@@ -208,12 +236,21 @@ func TestDaemonDecodesEveryAppMessageAsTheAppDoes(t *testing.T) {
 			if m.Screen != d.Screen || m.Mode != d.Mode || m.Title != d.Title {
 				t.Errorf("%s: daemon %+v, app %+v", v.Name, m, d)
 			}
+		case KindScreenAccent, KindOverlay:
+			if m.Screen != d.Screen || m.Text != d.Text || len(d.RGB) != 3 ||
+				int(m.RGB[0]) != d.RGB[0] || int(m.RGB[1]) != d.RGB[1] || int(m.RGB[2]) != d.RGB[2] {
+				t.Errorf("%s: daemon %+v, app %+v", v.Name, m, d)
+			}
+		case KindLeds:
+			if m.First != d.First || !bytes.Equal(m.Data, b(d.LedBytes)) {
+				t.Errorf("%s: daemon first %d % x, app first %d % x", v.Name, m.First, m.Data, d.First, b(d.LedBytes))
+			}
 		}
 	}
 }
 
 func TestDaemonEncodesWhatTheAppDecodes(t *testing.T) {
-	sawHello, sawEncoder, sawAck := false, false, false
+	sawHello, sawEncoder, sawAck, sawNav, sawButton, sawPad := false, false, false, false, false, false
 	for _, v := range loadVectors(t).DeviceToApp {
 		want := b(v.Bytes)
 		switch v.Decoded.Kind {
@@ -231,6 +268,21 @@ func TestDaemonEncodesWhatTheAppDecodes(t *testing.T) {
 			if len(got) != 1 || !bytes.Equal(got[0], want) {
 				t.Errorf("%s: daemon % x, app expects % x", v.Name, got, want)
 			}
+		case "nav":
+			sawNav = true
+			if got := NavTurn(v.Decoded.Delta); !bytes.Equal(got, want) {
+				t.Errorf("%s: daemon % x, app expects % x", v.Name, got, want)
+			}
+		case "button":
+			sawButton = true
+			if got := ButtonNote(v.Decoded.ID, v.Decoded.Down); !bytes.Equal(got, want) {
+				t.Errorf("%s: daemon % x, app expects % x", v.Name, got, want)
+			}
+		case "pad":
+			sawPad = true
+			if got := PadNote(v.Decoded.Pad, v.Decoded.Down, v.Decoded.Velocity); !bytes.Equal(got, want) {
+				t.Errorf("%s: daemon % x, app expects % x", v.Name, got, want)
+			}
 		case "frameAck":
 			sawAck = true
 			if got := FrameAck(v.Decoded.Screen, v.Decoded.Seq, v.Decoded.Result); !bytes.Equal(got, want) {
@@ -240,8 +292,9 @@ func TestDaemonEncodesWhatTheAppDecodes(t *testing.T) {
 			t.Errorf("%s: unknown kind %q", v.Name, v.Decoded.Kind)
 		}
 	}
-	if !sawHello || !sawEncoder || !sawAck {
-		t.Fatalf("vectors lack a hello reply (%v), an encoder message (%v) or a frame ack (%v)", sawHello, sawEncoder, sawAck)
+	if !sawHello || !sawEncoder || !sawAck || !sawNav || !sawButton || !sawPad {
+		t.Fatalf("vectors lack a kind: hello %v, encoder %v, ack %v, nav %v, button %v, pad %v",
+			sawHello, sawEncoder, sawAck, sawNav, sawButton, sawPad)
 	}
 }
 

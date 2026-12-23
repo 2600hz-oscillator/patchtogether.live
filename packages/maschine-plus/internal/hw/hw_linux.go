@@ -3,6 +3,7 @@
 package hw
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"unsafe"
 
 	"patchtogether.live/maschine-plus/internal/device"
+	"patchtogether.live/maschine-plus/internal/protocol"
 	"patchtogether.live/maschine-plus/internal/render"
 )
 
@@ -50,13 +52,18 @@ func ioctl(fd uintptr, req uintptr, arg unsafe.Pointer) (int, error) {
 	return int(r), nil
 }
 
-// Panel reads the encoders from the panel's HID interface.
+// Panel reads the panel's controls and pads from its HID interface and sets
+// its LEDs.
 type Panel struct {
-	f     *os.File
-	hid   HIDInterface
-	track KnobTracker
-	log   *log.Logger
-	wmu   sync.Mutex
+	f       *os.File
+	hid     HIDInterface
+	track   KnobTracker
+	nav     NavTracker
+	buttons ButtonTracker
+	log     *log.Logger
+	wmu     sync.Mutex
+	// The LED reports last sent, report id first; nil until the first send.
+	sentLEDs [2][]byte
 	// Transfer buffers live on the heap for the life of the Panel: the
 	// kernel gets their address inside a struct, as a uintptr, so they must
 	// never be on a goroutine stack that could move.
@@ -136,7 +143,7 @@ func (p *Panel) read(timeoutMs uint32) ([]byte, error) {
 }
 
 // Run implements device.Panel.
-func (p *Panel) Run(ctx context.Context, turn func(device.Turn)) error {
+func (p *Panel) Run(ctx context.Context, input func(device.Input)) error {
 	for ctx.Err() == nil {
 		report, err := p.read(250)
 		if err != nil {
@@ -144,6 +151,27 @@ func (p *Panel) Run(ctx context.Context, turn func(device.Turn)) error {
 				continue
 			}
 			return fmt.Errorf("panel: read: %w", err)
+		}
+		if events, ok := ParsePadEvents(report); ok {
+			for _, e := range events {
+				switch e.Kind {
+				case PadHitOn:
+					input(device.Input{Kind: device.InputPad, Index: e.Pad, Down: true, Velocity: PadVelocity(e.Value)})
+				case PadHitOff:
+					input(device.Input{Kind: device.InputPad, Index: e.Pad})
+				}
+			}
+			continue
+		}
+		if b, ok := ParseButtons(report); ok {
+			for _, c := range p.buttons.Update(b) {
+				input(device.Input{Kind: device.InputButton, Index: c.Button, Down: c.Down})
+			}
+		}
+		if pos, ok := ParseNav(report); ok {
+			if d := p.nav.Update(pos); d != 0 {
+				input(device.Input{Kind: device.InputNav, Detents: d})
+			}
 		}
 		knobs, ok := ParseKnobs(report)
 		if !ok {
@@ -155,15 +183,39 @@ func (p *Panel) Run(ctx context.Context, turn func(device.Turn)) error {
 		}
 		for slot, d := range moved {
 			if d != 0 {
-				turn(device.Turn{Slot: slot, Detents: d})
+				input(device.Input{Kind: device.InputKnob, Index: slot, Detents: d})
 			}
 		}
 	}
 	return nil
 }
 
-// Close implements device.Panel.
+// SetLEDs implements device.Panel. It sends only the LED reports that
+// changed since the last call.
+func (p *Panel) SetLEDs(leds [protocol.LEDCount]byte) error {
+	if p.hid.Out == 0 {
+		return errors.New("the panel has no output endpoint")
+	}
+	r1, r2 := LEDReports(leds)
+	for i, r := range [2][]byte{r1, r2} {
+		if p.sentLEDs[i] != nil && bytes.Equal(p.sentLEDs[i], r) {
+			continue
+		}
+		if err := p.write(r, 1000); err != nil {
+			return fmt.Errorf("panel: LEDs: %w", err)
+		}
+		p.sentLEDs[i] = r
+	}
+	return nil
+}
+
+// Close implements device.Panel. It turns every LED off first.
 func (p *Panel) Close() error {
+	if p.hid.Out != 0 {
+		var off [protocol.LEDCount]byte
+		p.sentLEDs = [2][]byte{}
+		_ = p.SetLEDs(off)
+	}
 	iface := uint32(p.hid.Number)
 	_, _ = ioctl(p.f.Fd(), usbdevfsReleaseInterface, unsafe.Pointer(&iface))
 	return p.f.Close()

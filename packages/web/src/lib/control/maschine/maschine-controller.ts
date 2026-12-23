@@ -1,7 +1,8 @@
-// MASCHINE CONTROL — the session with one device. Owns the handshake, routes
-// encoder turns to param writes, and keeps the device's legends in step with
-// the rack. Every outside effect is an injected seam, so the whole session is
-// node-testable with no MIDI, no store and no engine.
+// MASCHINE CONTROL — the session with one device. Owns the handshake, runs the
+// modes (maschine-modes.ts) on every button, pad and knob, and keeps the
+// device's screens, legends and lights in step with the rack. Every outside
+// effect is an injected seam, so the whole session is node-testable with no
+// MIDI, no store and no engine.
 //
 // LIFECYCLE
 //
@@ -9,21 +10,18 @@
 //              a matching protocol version — an unknown device on a port that
 //              merely has our name is never driven.
 //   refresh()  call on any rack change and on a steady tick. Sends only deltas.
-//   stop()     forgets the device. A later start() repaints it from scratch.
+//   stop()     lets go of any held notes and forgets the device. A later
+//              start() repaints it from scratch.
 //
-// WHY AN ENCODER TURN KEEPS ITS OWN VALUE FOR A MOMENT. The durable store write
+// WHY A KNOB TURN KEEPS ITS OWN VALUE FOR A MOMENT. The durable store write
 // behind `deliver` is coalesced (the MIDI-rate Y.Doc storm guard), so the store
 // LAGS a fast twist. Stepping the next detent from the stale store value would
 // make the knob crawl. The session therefore remembers the value it last
 // delivered and steps from that until the hold window passes with no further
 // turn, by which time the store has caught up.
 
-import { MASCHINE_ENCODERS, bindingAtEncoder, type MaschineControlData } from '$lib/graph/maschine-control';
-import {
-  MASCHINE_PROTOCOL_VERSION,
-  decodeMaschineMessage,
-  frameHello,
-} from './maschine-protocol';
+import { MASCHINE_PROTOCOL_VERSION, decodeMaschineMessage, frameHello } from './maschine-protocol';
+import { MASCHINE_KNOBS, MaschineModes, type MaschineAction, type MaschineWorld } from './maschine-modes';
 import {
   MaschineFeedback,
   maschineSurfaceState,
@@ -38,19 +36,19 @@ import {
  *  to the same param shows up promptly. */
 export const MASCHINE_LIVE_HOLD_MS = 400;
 
-export type MaschineSessionStatus =
-  | 'idle'
-  | 'handshaking'
-  | 'ready'
-  | 'version-mismatch';
+export type MaschineSessionStatus = 'idle' | 'handshaking' | 'ready' | 'version-mismatch';
+
+/** Everything the modes do apart from turning a knob. */
+export type MaschineRackAction = Exclude<MaschineAction, { kind: 'turn' }>;
 
 export interface MaschineControllerSeams {
-  /** The maschineControl node's data, or null when there is no such node. */
-  data(): MaschineControlData | null;
+  /** The rack as the modes see it, read fresh. */
+  world(): MaschineWorld;
   resolveSlot(moduleId: string, paramId: string): ResolvedMaschineSlot | null;
-  resolveScreenTitle(moduleId: string): string | null;
   /** Write a value, in the param's own units, through the graph. */
   deliver(moduleId: string, paramId: string, value: number): void;
+  /** Launch, stop, play a note, run the transport, edit a step. */
+  act(action: MaschineRackAction): void;
   /** Send one MIDI message to the device. */
   send(frame: Uint8Array): void;
   /** Milliseconds, monotonic. */
@@ -66,6 +64,8 @@ export class MaschineController {
   private readonly held = new Map<string, { value: number; at: number }>();
   private screens: MaschineScreenState[] = [];
   private slots: Array<MaschineSlotState | null> = [];
+  private modeLine = '';
+  readonly modes = new MaschineModes();
 
   constructor(private readonly seams: MaschineControllerSeams) {}
 
@@ -73,16 +73,21 @@ export class MaschineController {
     return this.status;
   }
 
-  /** What each screen is currently set to show — the frame pump reads this to
-   *  know which video modules to stream. Empty until the device is ready. */
+  /** What each screen is set to show — the frame pump reads this to know
+   *  which video modules to stream. Empty until the device is ready. */
   get screenStates(): readonly MaschineScreenState[] {
     return this.screens;
   }
 
-  /** What each encoder's legend shows (null = empty), as last sent to the
-   *  device. Empty until the device is ready. */
+  /** What each knob's legend shows (null = empty), as last sent to the device.
+   *  Empty until the device is ready. */
   get slotStates(): ReadonlyArray<MaschineSlotState | null> {
     return this.slots;
+  }
+
+  /** The face's one line: the mode, the pad view and the lane. */
+  get line(): string {
+    return this.modeLine;
   }
 
   start(): void {
@@ -90,29 +95,34 @@ export class MaschineController {
     this.held.clear();
     this.screens = [];
     this.slots = [];
+    this.modeLine = '';
     this.setStatus('handshaking');
     this.seams.send(frameHello());
   }
 
   stop(): void {
+    for (const a of this.modes.releaseAll()) this.seams.act(a as MaschineRackAction);
     this.feedback.reset();
     this.held.clear();
     this.screens = [];
     this.slots = [];
+    this.modeLine = '';
     this.setStatus('idle');
   }
 
   /** Feed one inbound MIDI message from the device's port. */
   onMessage(data: ArrayLike<number>): void {
-    const ev = decodeMaschineMessage(data, MASCHINE_ENCODERS);
+    const ev = decodeMaschineMessage(data, MASCHINE_KNOBS);
     if (!ev) return;
     if (ev.kind === 'hello') {
       if (ev.version !== MASCHINE_PROTOCOL_VERSION) {
         this.setStatus('version-mismatch');
         return;
       }
-      // A hello after we were already ready means the firmware restarted and
-      // has forgotten everything: repaint from scratch.
+      // A hello after we were already ready means the device restarted and
+      // has forgotten everything: repaint from scratch. Notes it was holding
+      // are let go.
+      for (const a of this.modes.releaseAll()) this.seams.act(a as MaschineRackAction);
       this.feedback.reset();
       this.setStatus('ready');
       this.refresh();
@@ -123,35 +133,33 @@ export class MaschineController {
       this.seams.onFrameAck?.(ev.screen, ev.seq, ev.result);
       return;
     }
-    this.turn(ev.slot, ev.delta);
+    const world = this.seams.world();
+    for (const a of this.modes.handle(ev, world, this.seams.now())) {
+      if (a.kind === 'turn') this.turn(a.moduleId, a.paramId, a.delta);
+      else this.seams.act(a);
+    }
+    this.refresh();
   }
 
   /** Bring the device up to date with the rack. Returns frames sent. */
   refresh(): number {
     if (this.status !== 'ready') return 0;
-    const data = this.seams.data();
-    const state = maschineSurfaceState({
-      data: data ?? {},
-      resolveSlot: (m, p) => this.resolve(m, p),
-      resolveScreenTitle: (m) => this.seams.resolveScreenTitle(m),
-    });
+    const view = this.modes.view(this.seams.world(), this.seams.now());
+    const state = maschineSurfaceState(view, (t) => this.resolve(t.moduleId, t.paramId));
     this.screens = state.screens;
     this.slots = state.slots;
+    this.modeLine = view.line;
     return this.feedback.sync(state, (f) => this.seams.send(f));
   }
 
-  private turn(slot: number, delta: number): void {
-    const data = this.seams.data();
-    const b = data ? bindingAtEncoder(data, slot) : undefined;
-    if (!b) return;
-    const next = turnEncoder(this.resolve(b.moduleId, b.paramId), delta);
+  private turn(moduleId: string, paramId: string, delta: number): void {
+    const next = turnEncoder(this.resolve(moduleId, paramId), delta);
     if (next === null) return;
-    this.held.set(heldKey(b.moduleId, b.paramId), { value: next, at: this.seams.now() });
-    this.seams.deliver(b.moduleId, b.paramId, next);
-    this.refresh();
+    this.held.set(heldKey(moduleId, paramId), { value: next, at: this.seams.now() });
+    this.seams.deliver(moduleId, paramId, next);
   }
 
-  /** Resolve a slot, letting a just-delivered value outrank the lagging store. */
+  /** Resolve a control, letting a just-delivered value outrank the lagging store. */
   private resolve(moduleId: string, paramId: string): ResolvedMaschineSlot | null {
     const r = this.seams.resolveSlot(moduleId, paramId);
     if (!r) return null;

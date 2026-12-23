@@ -1,0 +1,274 @@
+// MASCHINE+ — the rack as the modes see it (maschine-modes.ts), and the rack
+// actions they ask for. The live half of the modes: this file reads the store
+// and writes through the same action seams the clip player's own face uses, so
+// a launch from the Maschine is the launch the card makes.
+//
+//   lanes        the eight workflow lanes, their modules bottom tile first
+//                (laneMembers, the order the Push uses), each module's controls
+//                in face order (the Push card ranking, not cut at eight).
+//   clips        the first 16 slots of each lane of the first clip player.
+//   scenes/looks the first 16 scenes and video looks of that clip player.
+//   video        the main output, then the video area's modules by position
+//                (DOOM left out: see MASCHINE_VIDEO_EXCLUDED_TYPES).
+//   running      the first TIMELORDE's `running`.
+
+import { patch } from '$lib/graph/store';
+import { setNodeParam } from '$lib/graph/mutate';
+import type { ModuleNode } from '$lib/graph/types';
+import { isVideoCableType } from '$lib/graph/types';
+import { liveNodeKeysOfType } from '$lib/graph/live-graph-index';
+import { PINNED_MIXER_ID } from '$lib/graph/column-reconcile';
+import { getModuleDef } from '$lib/audio/module-registry';
+import { getVideoModuleDef } from '$lib/video/module-registry';
+import { getMetaModuleDef } from '$lib/meta/module-registry';
+import {
+  clipIndex,
+  clipPadState,
+  laneColorEff,
+  laneMono,
+  lanePlaying,
+  laneQueued,
+  readClip,
+  scaleSteps,
+  type ClipPadState,
+  type ClipPlayerData,
+  type NoteClipRecord,
+} from '$lib/audio/modules/clip-types';
+import { SCENE_STRIDE } from '$lib/audio/modules/clip-types';
+import { hasVideoLook, readVideoPlaying, readVideoQueued } from '$lib/audio/modules/clip-video';
+import { getLanePlayhead } from '$lib/audio/modules/clip-playhead';
+import { pushAudition } from '$lib/audio/modules/clip-audition';
+import { laneMembers } from '$lib/control/push2/push-lane';
+import { resolvePushCardControls, type PushCardDefLike } from '$lib/control/push2/push-card-schema';
+import { columnPitch, videoAreaBand } from '$lib/graph/channel-columns';
+import { isCanvasHiddenNode } from '$lib/graph/hidden-card';
+import { MASCHINE_CONTROL_TYPE } from '$lib/graph/maschine-control';
+import { firstClipplayer } from '$lib/ui/modules/push2-cell-actions';
+import {
+  launchClipplayerScene,
+  queueClipplayerLane,
+  stopAllClipplayerLanes,
+  toggleClipplayerNote,
+} from '$lib/ui/modules/clipplayer/clipplayer-face-actions';
+import { launchClipplayerVideoLook } from '$lib/ui/modules/clipplayer/clipplayer-video-actions';
+import { MASCHINE_PADS } from '$lib/control/maschine/maschine-protocol';
+import {
+  MASCHINE_LANES,
+  type MaschineLaneWorld,
+  type MaschineModuleView,
+  type MaschineStepClip,
+  type MaschineWorld,
+} from '$lib/control/maschine/maschine-modes';
+import type { MaschineRackAction } from '$lib/control/maschine/maschine-controller';
+
+/** Enough to page through any module's whole ranking. */
+const CONTROLS_LIMIT = 64;
+
+function anyDef(type: string): PushCardDefLike | undefined {
+  return (getModuleDef(type as never) ?? getVideoModuleDef(type as never) ?? getMetaModuleDef(type as never)) as
+    | PushCardDefLike
+    | undefined;
+}
+
+/** A module type's controls never change, so they are worked out once. */
+const controlsByType = new Map<string, Array<{ paramId: string }>>();
+
+/**
+ * A module's controls in the order the knobs page through them: the Push
+ * card's (the same choice of what matters most), then — where the Push card is
+ * a hand-written list of eight — the rest of the face ranking, so paging down
+ * reaches every control rather than stopping at the Push's eight.
+ */
+function controlsOf(type: string): Array<{ paramId: string }> {
+  let c = controlsByType.get(type);
+  if (c) return c;
+  const def = anyDef(type);
+  const ids = (spec: ReturnType<typeof resolvePushCardControls>) =>
+    spec.slots.flatMap((s) => (s.kind === 'param' ? [s.paramId] : []));
+  const out: string[] = [];
+  if (def) {
+    const first = resolvePushCardControls(def, undefined, CONTROLS_LIMIT);
+    out.push(...ids(first));
+    if (first.source === 'override') {
+      for (const id of ids(resolvePushCardControls(def, {}, CONTROLS_LIMIT))) if (!out.includes(id)) out.push(id);
+    }
+  }
+  c = out.map((paramId) => ({ paramId }));
+  controlsByType.set(type, c);
+  return c;
+}
+
+/** True for a video module with a picture to stream. */
+function hasPicture(type: string): boolean {
+  const def = getVideoModuleDef(type as never);
+  return !!def && def.outputs.some((o) => isVideoCableType(o.type));
+}
+
+function moduleView(id: string): MaschineModuleView | null {
+  const node = patch.nodes[id] as ModuleNode | undefined;
+  if (!node || node.type === MASCHINE_CONTROL_TYPE) return null;
+  const def = anyDef(node.type);
+  if (!def) return null;
+  return {
+    id,
+    title: (def.label ?? node.type).toUpperCase(),
+    controls: controlsOf(node.type),
+    picture: hasPicture(node.type),
+  };
+}
+
+function mixerColumns(): { columns?: Record<string, string[] | undefined> } | undefined {
+  return (patch.nodes[PINNED_MIXER_ID] as ModuleNode | undefined)?.data as
+    | { columns?: Record<string, string[] | undefined> }
+    | undefined;
+}
+
+function noteClip(data: ClipPlayerData | undefined, lane: number, slot: number): NoteClipRecord | null {
+  if (!data?.clips?.[String(clipIndex(slot, lane))]) return null;
+  const c = readClip(data, clipIndex(slot, lane));
+  return c && c.kind === 'note' ? c : null;
+}
+
+/** The clip a lane's key and STEP come from: the playing one, else the first
+ *  note clip in the lane. */
+function laneClip(data: ClipPlayerData | undefined, lane: number): { slot: number; clip: NoteClipRecord } | null {
+  const playing = lanePlaying(data, lane);
+  if (playing !== null) {
+    const clip = noteClip(data, lane, playing);
+    if (clip) return { slot: playing, clip };
+  }
+  for (let slot = 0; slot < SCENE_STRIDE; slot++) {
+    const clip = noteClip(data, lane, slot);
+    if (clip) return { slot, clip };
+  }
+  return null;
+}
+
+function transportNode(): { id: string; node: ModuleNode } | null {
+  const id = liveNodeKeysOfType('timelorde')[0];
+  const node = id === undefined ? undefined : (patch.nodes[id] as ModuleNode | undefined);
+  return node ? { id: id!, node } : null;
+}
+
+function transportRunning(): boolean {
+  const r = (transportNode()?.node.params as Record<string, number> | undefined)?.running;
+  return typeof r === 'number' ? r >= 0.5 : false;
+}
+
+function laneWorld(clipNodeId: string | null, data: ClipPlayerData | undefined, lane: number, running: boolean): MaschineLaneWorld {
+  const nodes = patch.nodes as Record<string, ModuleNode | undefined>;
+  const modules = laneMembers(nodes, mixerColumns(), lane + 1)
+    .map(moduleView)
+    .filter((m): m is MaschineModuleView => m !== null);
+  const clips: ClipPadState[] = [];
+  for (let slot = 0; slot < MASCHINE_PADS; slot++) clips.push(data ? clipPadState(data, clipIndex(slot, lane)) : 'empty');
+  const playing = data ? lanePlaying(data, lane) : null;
+  const source = data ? laneClip(data, lane) : null;
+  let step: MaschineStepClip | null = null;
+  if (source && clipNodeId) {
+    const head = getLanePlayhead(clipNodeId, lane);
+    step = {
+      slot: source.slot,
+      length: source.clip.lengthSteps,
+      notes: source.clip.steps.map((n) => ({ step: n.step, midi: n.midi })),
+      playhead: running && playing === source.slot && head >= 0 ? head : null,
+    };
+  }
+  const scale = source?.clip.scale;
+  return {
+    colorHex: laneColorEff(data, lane),
+    modules,
+    clips,
+    playing,
+    queued: data ? laneQueued(data, lane) : null,
+    mono: laneMono(data, lane),
+    keyRoot: source ? ((source.clip.root % 12) + 12) % 12 : 0,
+    keyScale: scale ? scaleSteps(scale) : [],
+    step,
+  };
+}
+
+/** The slot every playing (or queued) lane is on, or null when they differ. */
+function commonSlot(values: Array<number | 'stop' | null>): number | null {
+  const set = new Set(values.filter((v): v is number => typeof v === 'number'));
+  return set.size === 1 ? [...set][0] : null;
+}
+
+/**
+ * Video modules the Maschine never streams. DOOM: putting it on a screen would
+ * hold a render lease on it and change how it draws, and DOOM is changed only
+ * with the owner's say-so, so it is left out by name.
+ */
+export const MASCHINE_VIDEO_EXCLUDED_TYPES: readonly string[] = ['doom'];
+
+/** The main output first, then every video module in the video area with a
+ *  picture, top row first, left to right. */
+function videoModules(): MaschineModuleView[] {
+  const outputs = liveNodeKeysOfType('videoOut').slice().sort();
+  const b = videoAreaBand(columnPitch());
+  const area: Array<{ id: string; x: number; y: number }> = [];
+  for (const [id, n] of Object.entries(patch.nodes)) {
+    const node = n as ModuleNode | undefined;
+    if (!node || outputs.includes(id) || MASCHINE_VIDEO_EXCLUDED_TYPES.includes(node.type)) continue;
+    if (isCanvasHiddenNode(node as never)) continue;
+    const p = node.position;
+    if (!p || !(p.x >= b.x0 && p.x < b.x1 && p.y >= b.y0 && p.y < b.y1)) continue;
+    area.push({ id, x: p.x, y: p.y });
+  }
+  area.sort((a, c) => a.y - c.y || a.x - c.x || (a.id < c.id ? -1 : 1));
+  return [...outputs.slice(0, 1), ...area.map((a) => a.id)]
+    .map(moduleView)
+    .filter((m): m is MaschineModuleView => m !== null && m.picture);
+}
+
+/** The rack as the modes see it, read fresh. */
+export function maschineWorld(): MaschineWorld {
+  const clipNodeId = firstClipplayer();
+  const data = clipNodeId ? ((patch.nodes[clipNodeId] as ModuleNode | undefined)?.data as ClipPlayerData | undefined) : undefined;
+  const running = transportRunning();
+  const lanes = Array.from({ length: MASCHINE_LANES }, (_, lane) => laneWorld(clipNodeId, data, lane, running));
+  const scenes = Array.from({ length: MASCHINE_PADS }, (_, slot) => lanes.some((l) => l.clips[slot] !== 'empty'));
+  return {
+    lanes,
+    scenes,
+    scenePlaying: commonSlot(lanes.map((l) => l.playing)),
+    sceneQueued: commonSlot(lanes.map((l) => l.queued)),
+    looks: Array.from({ length: MASCHINE_PADS }, (_, slot) => (data ? hasVideoLook(data, slot) : false)),
+    lookPlaying: data ? readVideoPlaying(data) : null,
+    lookQueued: data ? readVideoQueued(data) : null,
+    videoModules: videoModules(),
+    running,
+  };
+}
+
+/** Carry out one of the modes' rack actions. A rack with no clip player has
+ *  nothing to launch or play, so those do nothing. */
+export function maschineAct(action: MaschineRackAction): void {
+  if (action.kind === 'transport') {
+    const t = transportNode();
+    if (t) setNodeParam(t.id, 'running', action.running ? 1 : 0);
+    return;
+  }
+  const clipNodeId = firstClipplayer();
+  if (!clipNodeId) return;
+  switch (action.kind) {
+    case 'queueLane':
+      queueClipplayerLane(clipNodeId, action.lane, action.slot, action.immediate);
+      return;
+    case 'launchScene':
+      launchClipplayerScene(clipNodeId, action.slot, action.immediate);
+      return;
+    case 'stopAll':
+      stopAllClipplayerLanes(clipNodeId);
+      return;
+    case 'launchLook':
+      launchClipplayerVideoLook(clipNodeId, action.slot, action.immediate);
+      return;
+    case 'note':
+      pushAudition(clipNodeId, { lane: action.lane, midi: action.midi, velocity: action.velocity, on: action.on });
+      return;
+    case 'toggleStep':
+      toggleClipplayerNote(clipNodeId, clipIndex(action.slot, action.lane), action.step, action.midi);
+      return;
+  }
+}

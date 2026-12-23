@@ -1510,9 +1510,6 @@
     onsendtosurface={gateMidi.sendToSurface}
     onremovefromsurface={gateMidi.removeFromSurface}
     electras={gateMidi.electras}
-    maschines={gateMidi.maschines}
-    onassignmaschine={gateMidi.assignMaschine}
-    onclearmaschine={gateMidi.clearMaschine}
     onassignelectra={gateMidi.assignElectra}
     onclearelectra={gateMidi.clearElectra}
   />

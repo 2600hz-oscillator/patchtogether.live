@@ -8,6 +8,7 @@ import (
 	"log"
 
 	"patchtogether.live/maschine-plus/internal/device"
+	"patchtogether.live/maschine-plus/internal/protocol"
 	"patchtogether.live/maschine-plus/internal/render"
 )
 
@@ -20,7 +21,10 @@ type Panel struct{}
 func OpenPanel(int, *log.Logger) (*Panel, error) { return nil, errNotHere }
 
 // Run implements device.Panel.
-func (*Panel) Run(context.Context, func(device.Turn)) error { return errNotHere }
+func (*Panel) Run(context.Context, func(device.Input)) error { return errNotHere }
+
+// SetLEDs implements device.Panel.
+func (*Panel) SetLEDs([protocol.LEDCount]byte) error { return errNotHere }
 
 // Close implements device.Panel.
 func (*Panel) Close() error { return nil }

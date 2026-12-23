@@ -14,7 +14,16 @@
 //   - Input report 0x01 is the report id followed by 41 bytes. Of those, bytes
 //     11 to 26 are the eight knobs, two bytes each, little endian. Each knob
 //     counts 0 to 999 and wraps around.
-//   - Input report 0x02 carries pad events; this daemon ignores it.
+//   - Input report 0x01: bytes 0 to 9 are 80 button bits (bit n of byte n/8
+//     is button n, NI's button number), byte 10's low four bits are the 4-D
+//     encoder's position (it wraps at 16), bytes 11 to 26 are the eight knobs.
+//     Bits 1, 32 and 63 are detection flags (pedal, mic, DC in), not buttons.
+//   - Input report 0x02 carries pad events, three bytes each: the pad id (0 is
+//     the top left pad), then the event kind in the top four bits and a 12-bit
+//     value. The kinds are switch on, hit on, switch off, hit off, pressure. A
+//     zero pad, zero kind and zero value ends the list.
+//   - Output reports 0x80 and 0x81 set the LEDs, one byte each
+//     (`colour << 2 | state`): 0x80 carries LEDs 0 to 61, 0x81 LEDs 62 to 102.
 //   - Output report 0xF4 carries commands; the bytes 01 40 02 put the panel in
 //     standalone mode, which Maschine does at start.
 package hw
@@ -22,6 +31,8 @@ package hw
 import (
 	"encoding/binary"
 	"errors"
+
+	"patchtogether.live/maschine-plus/internal/protocol"
 )
 
 // Panel USB ids.
@@ -32,10 +43,161 @@ const (
 
 const (
 	reportControls = 0x01
-	knobsAt        = 1 + 11 // after the report id
+	reportPads     = 0x02
+	buttonsAt      = 1      // after the report id
+	navAt          = 1 + 10 // the 4-D encoder's position, low four bits
+	knobsAt        = 1 + 11
 	knobCount      = 8
 	knobRange      = 1000 // each knob counts 0..999 and wraps
+	navRange       = 16   // the 4-D encoder's position wraps at 16
+
+	// ButtonCount is the number of button bits in the controls report.
+	ButtonCount = 80
+
+	// Report ids of the two LED reports.
+	ReportLEDs1 = 0x80
+	ReportLEDs2 = 0x81
 )
+
+// flagBits are the controls report's detection flags: pedal, mic, DC in.
+var flagBits = map[int]bool{1: true, 32: true, 63: true}
+
+// IsButton reports whether bit n of the controls report is a button (not a
+// detection flag, and in range).
+func IsButton(n int) bool { return n >= 0 && n < ButtonCount && !flagBits[n] }
+
+// Pad event kinds, the top four bits of a pad event's second byte.
+const (
+	PadSwitchOn = iota
+	PadHitOn
+	PadSwitchOff
+	PadHitOff
+	PadPressure
+)
+
+// PadMax is the largest 12-bit pad value.
+const PadMax = 4095
+
+// PadEvent is one event of a pads report.
+type PadEvent struct {
+	Pad, Kind, Value int
+}
+
+// ParsePadEvents reads the events of a pads report (report id 0x02), or
+// reports false for any other report.
+func ParsePadEvents(report []byte) ([]PadEvent, bool) {
+	if len(report) < 1 || report[0] != reportPads {
+		return nil, false
+	}
+	var out []PadEvent
+	data := report[1:]
+	for i := 0; i+2 < len(data); i += 3 {
+		pad, hi, lo := int(data[i]), int(data[i+1]), int(data[i+2])
+		if pad == 0 && hi == 0 && lo == 0 {
+			break
+		}
+		if pad < protocol.Pads {
+			out = append(out, PadEvent{Pad: pad, Kind: hi >> 4, Value: (hi&0x0f)<<8 | lo})
+		}
+	}
+	return out, true
+}
+
+// PadVelocity maps a hit's 12-bit value to MIDI velocity 1..127.
+func PadVelocity(value int) int {
+	v := (value*127 + PadMax/2) / PadMax
+	if v < 1 {
+		v = 1
+	}
+	if v > 127 {
+		v = 127
+	}
+	return v
+}
+
+// ParseButtons reads the 80 button bits of a controls report.
+func ParseButtons(report []byte) ([ButtonCount]bool, bool) {
+	var out [ButtonCount]bool
+	if len(report) < buttonsAt+ButtonCount/8 || report[0] != reportControls {
+		return out, false
+	}
+	for n := 0; n < ButtonCount; n++ {
+		out[n] = report[buttonsAt+n/8]&(1<<(n%8)) != 0
+	}
+	return out, true
+}
+
+// ParseNav reads the 4-D encoder's position (0..15) from a controls report.
+func ParseNav(report []byte) (int, bool) {
+	if len(report) <= navAt || report[0] != reportControls {
+		return 0, false
+	}
+	return int(report[navAt] & 0x0f), true
+}
+
+// ButtonTracker turns successive button states into presses and releases.
+// The first report only sets the baseline, so a button held at start is not
+// a press.
+type ButtonTracker struct {
+	have bool
+	last [ButtonCount]bool
+}
+
+// ButtonChange is one button pressed or released.
+type ButtonChange struct {
+	Button int
+	Down   bool
+}
+
+// Update returns the buttons (never the flags) that changed since the last
+// report.
+func (t *ButtonTracker) Update(b [ButtonCount]bool) []ButtonChange {
+	if !t.have {
+		t.last, t.have = b, true
+		return nil
+	}
+	var out []ButtonChange
+	for n := 0; n < ButtonCount; n++ {
+		if b[n] != t.last[n] && IsButton(n) {
+			out = append(out, ButtonChange{Button: n, Down: b[n]})
+		}
+	}
+	t.last = b
+	return out
+}
+
+// NavTracker turns the 4-D encoder's wrapping position into clicks. A jump of
+// more than seven is a turn the other way across the wrap, as NI's demo reads
+// it.
+type NavTracker struct {
+	have bool
+	last int
+}
+
+// Update returns the clicks moved since the last report; the first report
+// only sets the baseline.
+func (t *NavTracker) Update(pos int) int {
+	if !t.have {
+		t.last, t.have = pos, true
+		return 0
+	}
+	d := pos - t.last
+	if d > 7 {
+		d -= navRange
+	} else if d < -7 {
+		d += navRange
+	}
+	t.last = pos
+	return d
+}
+
+// LEDReports splits the LED bytes into the two LED output reports, report id
+// first.
+func LEDReports(leds [protocol.LEDCount]byte) (first, second []byte) {
+	first = append([]byte{ReportLEDs1}, leds[:protocol.LEDReportSplit]...)
+	second = append([]byte{ReportLEDs2}, leds[protocol.LEDReportSplit:]...)
+	return first, second
+}
 
 // StandaloneCommand is output report 0xF4 with the "standalone mode" command.
 var StandaloneCommand = []byte{0xf4, 0x01, 0x40, 0x02}

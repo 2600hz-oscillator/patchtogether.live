@@ -1,18 +1,32 @@
-// MASCHINE CONTROL in the shipping shell: the "Send to … → Encoder n" menu
-// writes the pointer, the dock board renders it as a live proxy, and a screen
-// can be pointed at a video module.
+// MASCHINE CONTROL in the shipping shell: the face is CONNECT, a line naming
+// the mode, and a small copy of each screen. Nothing is assigned by hand: the
+// knobs, pads and screens follow the modes (owner rulings 2026-12-23).
 //
-// The last three tests drive a SIMULATED device end to end: a fake Web MIDI
-// port named like the Maschine+'s gadget and a fake video socket, both living
-// INSIDE the page (installSimulatedMaschine), so every count and every frame
-// is accumulated where it happens and the test only waits for in-page state.
-// The fake reads the wire format byte by byte from docs/maschine-protocol.md —
-// a second, independent reader of what the app sends, as the real daemon is.
+// The simulated-device tests drive a fake Web MIDI port named like the
+// Maschine+'s gadget and a fake video socket, both living INSIDE the page
+// (installSimulatedMaschine), so every count and every frame is accumulated
+// where it happens and the test only waits for in-page state. The fake reads
+// the wire format byte by byte from docs/maschine-protocol.md — a second,
+// independent reader of what the app sends, as the real daemon is — and its
+// panel sends what the daemon sends for a knob, a button, a pad and the 4-D
+// encoder.
+//
+// The real-source proof (CLAUDE.md rule 8): a pad hit in the DEFAULT mode
+// launches a clip that is heard at a real voice once PLAY is pressed, and a
+// keyboard pad held down is heard and goes quiet when let go.
 
 import { test, expect } from './_fixtures';
 import { type Page, type Locator } from '@playwright/test';
-import { spawnPatch } from './_helpers';
+import { spawnPatch, type SpawnNode } from './_helpers';
 import { installRenderSmokeHooks, stepAndReadStats } from './_render-smoke';
+import { readScopePeakOverWindow } from './_module-coverage-helpers';
+import { SHELL_COLUMN_W, videoAreaBand } from '../../packages/web/src/lib/graph/channel-columns';
+import {
+  MASCHINE_LED_PAD,
+  MaschineButton,
+  MaschineLed,
+  MaschineLedState,
+} from '../../packages/web/src/lib/control/maschine/maschine-protocol';
 
 interface PatchNode {
   id: string;
@@ -31,52 +45,6 @@ async function readParam(page: Page, id: string, paramId: string) {
   );
 }
 
-/** Wait, inside the page, until the node's `data[field]` equals `want` (key
- *  order ignored). */
-async function waitForData(
-  page: Page,
-  id: string,
-  field: 'slots' | 'screens',
-  want: Record<string, unknown>,
-) {
-  await page.waitForFunction(
-    ([nodeId, f, w]) => {
-      const canon = (v: unknown) =>
-        JSON.stringify(v, (_k, x: unknown) =>
-          x && typeof x === 'object' && !Array.isArray(x)
-            ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))
-            : x,
-        );
-      const win = window as unknown as { __patch: { nodes: Record<string, PatchNode> } };
-      const data = win.__patch.nodes[nodeId]?.data as Record<string, unknown> | undefined;
-      return canon(data?.[f] ?? {}) === canon(w);
-    },
-    [id, field, want] as const,
-  );
-}
-
-/** Wait, inside the page, until the encoders holding a pointer are exactly `keys`. */
-async function waitForSlotKeys(page: Page, id: string, keys: string[]) {
-  await page.waitForFunction(
-    ([nodeId, want]) => {
-      const win = window as unknown as { __patch: { nodes: Record<string, PatchNode> } };
-      const slots = (win.__patch.nodes[nodeId]?.data as { slots?: Record<string, unknown> } | undefined)?.slots ?? {};
-      return JSON.stringify(Object.keys(slots).sort()) === JSON.stringify([...want].sort());
-    },
-    [id, keys] as const,
-  );
-}
-
-async function setup(page: Page) {
-  await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
-  await spawnPatch(page, [
-    { id: 'mc-1', type: 'maschineControl', position: { x: 700, y: 60 }, domain: 'meta' },
-    { id: 'adsr-1', type: 'adsr', position: { x: 60, y: 60 }, domain: 'audio' },
-    { id: 'rec-1', type: 'recorderbox', position: { x: 60, y: 500 }, domain: 'video' },
-  ]);
-}
-
 function laneShell(page: Page, nodeId: string): Locator {
   return page.locator(`.svelte-flow__node[data-id="${nodeId}"] [data-testid="module-shell"]`);
 }
@@ -92,80 +60,54 @@ async function openBoard(page: Page, nodeId = 'mc-1'): Promise<Locator> {
   return dockShell;
 }
 
-async function closeBoard(page: Page) {
+/** A spot inside the video area, `col` columns from its left edge. */
+function inVideoArea(col: number, row = 0) {
+  const b = videoAreaBand(SHELL_COLUMN_W);
+  return { x: b.x0 + 20 + col * SHELL_COLUMN_W, y: b.y0 + 20 + row * 200 };
+}
+
+const MC: SpawnNode = { id: 'mc-1', type: 'maschineControl', position: { x: 700, y: 60 }, domain: 'meta' };
+
+/** Write `node.data` fields (lane membership, clips) the spawn helper does not
+ *  take, through the same Y.Doc path a card uses. */
+async function setData(page: Page, nodeId: string, fields: Record<string, unknown>) {
+  await page.evaluate(
+    ([id, f]) => {
+      const w = globalThis as unknown as {
+        __patch: { nodes: Record<string, { data?: Record<string, unknown> }> };
+        __ydoc: { transact: (fn: () => void) => void };
+      };
+      w.__ydoc.transact(() => {
+        const n = w.__patch.nodes[id];
+        if (!n.data) n.data = {};
+        Object.assign(n.data, f);
+      });
+    },
+    [nodeId, fields] as const,
+  );
+}
+
+test('the face is CONNECT and two dark screen copies, and nothing on a control sends to the Maschine', async ({ page }) => {
+  await page.goto('/rack?seed=none');
+  await page.waitForLoadState('networkidle');
+  await spawnPatch(page, [MC, { id: 'adsr-1', type: 'adsr', position: { x: 60, y: 60 }, domain: 'audio' }]);
+  const board = await openBoard(page);
+  await expect(board.locator('[data-cell-key="maschine-connect-button-{n}"] button')).toHaveText(/Connect Maschine/);
+  await expect(board.locator('[data-testid^="maschine-control-screen-thumb-"]')).toHaveCount(2);
+  await expect(board.locator('[data-testid^="maschine-control-screen-thumb-"][data-kind="dark"]')).toHaveCount(2);
+  // Not connected: no mode line, and none of the old hand-assignment parts.
+  await expect(board.getByTestId('maschine-control-mode-line')).toHaveCount(0);
+  await expect(board.locator('[data-testid^="maschine-control-slot-"]')).toHaveCount(0);
+  await expect(board.locator('[data-testid^="maschine-control-screen-pick-"]')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('dock-full-view')).toHaveCount(0);
-}
 
-async function sendToEncoder(page: Page, control: string, slot: number) {
-  await laneShell(page, 'adsr-1').locator(`[data-testid="control-${control}"]`).click({ button: 'right' });
+  // A control's right-click menu opens (the control for the check after it)
+  // and has no "Send to Maschine" entry (owner ruling 8, 2026-12-23).
+  await laneShell(page, 'adsr-1').locator('[data-testid="control-attack"]').click({ button: 'right' });
   const menu = page.locator('[data-testid="control-context-menu"]');
   await expect(menu).toBeVisible();
-  await menu.locator('[data-testid="ctx-maschine-mc-1"]').click();
-  await menu.locator(`[data-testid="ctx-maschine-mc-1-encoder-${slot}"]`).click();
-}
-
-test('an empty board shows eight encoder places, two screen pickers and CONNECT', async ({ page }) => {
-  await setup(page);
-  const board = await openBoard(page);
-  await expect(board.locator('[data-cell-key="maschine-connect-button-{n}"] button')).toHaveText(
-    /Connect Maschine/,
-  );
-  await expect(board.locator('[data-testid^="maschine-control-slot-"]')).toHaveCount(8);
-  await expect(board.locator('[data-testid^="maschine-control-slot-"][data-filled="true"]')).toHaveCount(0);
-  await expect(board.locator('[data-testid^="maschine-control-screen-pick-"]')).toHaveCount(2);
-});
-
-test('Send to → Encoder assigns the pointer, the proxy drives the source, and re-sending moves it', async ({ page }) => {
-  await setup(page);
-
-  await sendToEncoder(page, 'attack', 5);
-  await waitForData(page, 'mc-1', 'slots', { '5': { moduleId: 'adsr-1', paramId: 'attack' } });
-
-  await sendToEncoder(page, 'decay', 0);
-  await waitForSlotKeys(page, 'mc-1', ['0', '5']);
-
-  // The board renders both as live proxies.
-  const board = await openBoard(page);
-  const slot5 = board.locator('[data-testid="maschine-control-slot-5"]');
-  await expect(slot5).toHaveAttribute('data-filled', 'true');
-  await expect(board.locator('[data-testid^="maschine-control-slot-"][data-filled="true"]')).toHaveCount(2);
-
-  // The proxy writes the SOURCE module's param: park it off-default, then the
-  // proxy's double-click reset must move the source back.
-  await page.evaluate(() => {
-    const w = window as unknown as { __patch: { nodes: Record<string, PatchNode> } };
-    w.__patch.nodes['adsr-1'].params.attack = 0.9;
-  });
-  await waitForParam(page, 'adsr-1', 'attack', 'eq', 0.9);
-  await slot5.locator('[role="slider"]').dblclick();
-  await waitForParam(page, 'adsr-1', 'attack', 'ne', 0.9);
-  await closeBoard(page);
-
-  // Re-sending the same control to another encoder MOVES it.
-  await sendToEncoder(page, 'attack', 7);
-  await waitForSlotKeys(page, 'mc-1', ['0', '7']);
-
-  // "Remove from" clears it.
-  await laneShell(page, 'adsr-1').locator('[data-testid="control-attack"]').click({ button: 'right' });
-  await page.locator('[data-testid="ctx-maschine-mc-1-clear"]').click();
-  await waitForSlotKeys(page, 'mc-1', ['0']);
-});
-
-test('a screen can be pointed at a video module and back to legends', async ({ page }) => {
-  await setup(page);
-  const board = await openBoard(page);
-  const pick = board.locator('[data-testid="maschine-control-screen-pick-1"]');
-
-  // Only video modules are offered: the ADSR is not, RECORDERBOX is.
-  await expect(pick.locator('option[value="rec-1"]')).toHaveCount(1);
-  await expect(pick.locator('option[value="adsr-1"]')).toHaveCount(0);
-
-  await pick.selectOption('rec-1');
-  await waitForData(page, 'mc-1', 'screens', { '1': { moduleId: 'rec-1' } });
-
-  await pick.selectOption('');
-  await waitForData(page, 'mc-1', 'screens', {});
+  await expect(menu.locator('[data-testid^="ctx-maschine"]')).toHaveCount(0);
 });
 
 // ──────────────────────────── against a simulated device ────────────────────────────
@@ -184,6 +126,9 @@ interface Sim {
   legends: Record<number, string>;
   values: Record<number, string>;
   modes: Record<number, number>;
+  titles: Record<number, string>;
+  overlays: Record<number, string>;
+  leds: number[];
   frames: number[];
   times: number[][];
   /** Mean grey level of each frame's middle, decoded in the page as frames
@@ -193,6 +138,10 @@ interface Sim {
   sockets: number;
   errors: string[];
   turn(slot: number, detents: number): void;
+  press(button: number): void;
+  hit(pad: number, velocity: number): void;
+  release(pad: number): void;
+  nav(detents: number): void;
 }
 
 /** Install the fake device BEFORE the app boots. `socket: 'refuse'` is a rig
@@ -205,6 +154,9 @@ async function installSimulatedMaschine(page: Page, socket: 'open' | 'refuse') {
       legends: {},
       values: {},
       modes: {},
+      titles: {},
+      overlays: {},
+      leds: Array.from({ length: 103 }, () => 0),
       frames: [0, 0],
       times: [[], []],
       levels: [[], []],
@@ -212,6 +164,10 @@ async function installSimulatedMaschine(page: Page, socket: 'open' | 'refuse') {
       sockets: 0,
       errors: [],
       turn: () => {},
+      press: () => {},
+      hit: () => {},
+      release: () => {},
+      nav: () => {},
     };
     (globalThis as unknown as { __maschineSim: Sim }).__maschineSim = sim;
 
@@ -229,7 +185,17 @@ async function installSimulatedMaschine(page: Page, socket: 'open' | 'refuse') {
     };
     const toApp = (bytes: number[]) =>
       queueMicrotask(() => handler?.({ data: Uint8Array.from(bytes), timeStamp: performance.now() }));
-    sim.turn = (slot, d) => toApp([0xb0, 14 + slot, d > 0 ? d : 128 + d]);
+    const rel = (d: number) => (d > 0 ? d : 128 + d);
+    // Knobs: CC 14..21 on channel 1; the 4-D encoder: CC 22. Buttons: notes on
+    // channel 2 (NI's button numbers); pads: notes on channel 3, 0 at top left.
+    sim.turn = (slot, d) => toApp([0xb0, 14 + slot, rel(d)]);
+    sim.nav = (d) => toApp([0xb0, 22, rel(d)]);
+    sim.press = (id) => {
+      toApp([0x91, id, 127]);
+      toApp([0x81, id, 0]);
+    };
+    sim.hit = (pad, v) => toApp([0x92, pad, v]);
+    sim.release = (pad) => toApp([0x82, pad, 0]);
     const ascii = (d: Uint8Array, from: number, to: number) =>
       String.fromCharCode(...Array.from(d.subarray(from, to)));
 
@@ -303,14 +269,23 @@ async function installSimulatedMaschine(page: Page, socket: 'open' | 'refuse') {
         const end = d.length - 1;
         if (cmd === 0x01) {
           sim.hellos++;
-          toApp([...HDR, 0x02, 1, 0xf7]);
+          sim.leds.fill(0);
+          sim.overlays = {};
+          toApp([...HDR, 0x02, 2, 0xf7]);
         } else if (cmd === 0x10) sim.legends[d[6]] = ascii(d, 13, end);
         else if (cmd === 0x11) sim.values[d[6]] = ascii(d, 9, end);
         else if (cmd === 0x12) {
           delete sim.legends[d[6]];
           delete sim.values[d[6]];
-        } else if (cmd === 0x20) sim.modes[d[6]] = d[7];
-        else if (cmd === 0x30) {
+        } else if (cmd === 0x20) {
+          sim.modes[d[6]] = d[7];
+          sim.titles[d[6]] = ascii(d, 8, end);
+        } else if (cmd === 0x21) {
+          // screen accent: screen, then r g b as two bytes each
+        } else if (cmd === 0x22) sim.overlays[d[6]] = ascii(d, 13, end);
+        else if (cmd === 0x40) {
+          for (let i = 7; i < end; i++) if (d[6] + i - 7 < sim.leds.length) sim.leds[d[6] + i - 7] = d[i];
+        } else if (cmd === 0x30) {
           const screen = d[6];
           const seq = d[7];
           const index = (d[8] << 7) | d[9];
@@ -387,6 +362,9 @@ async function readSim(page: Page) {
       legends: { ...s.legends },
       values: { ...s.values },
       modes: { ...s.modes },
+      titles: { ...s.titles },
+      overlays: { ...s.overlays },
+      leds: [...s.leds],
       frames: [...s.frames],
       times: s.times.map((t) => [...t]),
       last: s.last.map((f) =>
@@ -574,49 +552,126 @@ async function meanLevel(page: Page, nodeId: string) {
   }, nodeId);
 }
 
-test('simulated device: turning an encoder moves the assigned param, and the device shows its name and value', async ({ page }) => {
-  await installSimulatedMaschine(page, 'open');
-  await setup(page);
-  await sendToEncoder(page, 'attack', 0);
-  await sendToEncoder(page, 'decay', 1);
-  // Park both params at known values (a fresh node stores none).
-  await page.evaluate(() => {
-    const w = window as unknown as { __patch: { nodes: Record<string, PatchNode> } };
-    w.__patch.nodes['adsr-1'].params.attack = 0.05;
-    w.__patch.nodes['adsr-1'].params.decay = 0.2;
-  });
-  await waitForParam(page, 'adsr-1', 'attack', 'eq', 0.05);
-  await pressConnect(page);
 
+/** The real voice the clip player plays: lane 1 pitch/gate → VCO → VCA → SCOPE,
+ *  the chain clipplayer.spec.ts proves. The VCO sits in lane 1, so lane 1 is
+ *  the lane the Maschine shows. */
+async function spawnVoice(page: Page, clips: Record<string, unknown> = {}) {
+  await spawnPatch(
+    page,
+    [
+      MC,
+      { id: 'tl-1', type: 'timelorde', position: { x: 60, y: 900 }, domain: 'audio', params: { running: 0, bpm: 200 } },
+      { id: 'cp-1', type: 'clipplayer', position: { x: 60, y: 600 }, domain: 'audio',
+        params: { quantize: 0, stepDiv: 2, gateLength: 0.9, octave: 0 } },
+      { id: 'vco-1', type: 'analogVco', position: { x: 60, y: 60 }, domain: 'audio' },
+      { id: 'vca-1', type: 'vca', position: { x: 360, y: 600 }, domain: 'audio', params: { base: 0, cvAmount: 1 } },
+      { id: 'scp-1', type: 'scope', position: { x: 640, y: 600 }, domain: 'audio', params: { timeMs: 200 } },
+    ],
+    [
+      { id: 'e1', from: { nodeId: 'cp-1', portId: 'pitch1' }, to: { nodeId: 'vco-1', portId: 'pitch' },
+        sourceType: 'polyPitchGate', targetType: 'pitch' },
+      { id: 'e2', from: { nodeId: 'vco-1', portId: 'sine' }, to: { nodeId: 'vca-1', portId: 'audio' },
+        sourceType: 'audio', targetType: 'audio' },
+      { id: 'e3', from: { nodeId: 'cp-1', portId: 'gate1' }, to: { nodeId: 'vca-1', portId: 'cv' },
+        sourceType: 'gate', targetType: 'cv' },
+      { id: 'e4', from: { nodeId: 'vca-1', portId: 'audio' }, to: { nodeId: 'scp-1', portId: 'ch1' },
+        sourceType: 'audio', targetType: 'audio' },
+    ],
+  );
+  await setData(page, 'vco-1', { channel: 1 });
+  await setData(page, 'cp-1', { clips });
+}
+
+/** Wait, inside the page, until SCOPE's newest buffer is quiet (RMS below
+ *  `below`). The window reader reports the LOUDEST poll, and the scope's buffer
+ *  still holds the note for a while after it ends, so "it went quiet" is a
+ *  wait for a quiet buffer, bounded by Playwright's timeout. */
+async function waitForScopeQuiet(page: Page, nodeId: string, below: number) {
+  await page.waitForFunction(
+    ([id, max]) => {
+      const w = globalThis as unknown as {
+        __engine?: () => { read: (n: unknown, k: string) => unknown } | null;
+        __patch: { nodes: Record<string, unknown> };
+      };
+      const snap = w.__engine?.()?.read(w.__patch.nodes[id], 'snapshot') as { ch1: Float32Array } | undefined;
+      if (!snap || snap.ch1.length === 0) return false;
+      let e = 0;
+      for (let i = 0; i < snap.ch1.length; i++) e += snap.ch1[i] * snap.ch1[i];
+      return Math.sqrt(e / snap.ch1.length) < max;
+    },
+    [nodeId, below] as const,
+  );
+}
+
+async function waitForLed(page: Page, led: number, want: number) {
+  await page.waitForFunction(
+    ([i, w]) => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.leds[i] === w,
+    [led, want] as const,
+  );
+}
+
+const ledState = (b: number) => b & 3;
+
+type SimAct = { turn: [number, number, number] } | { press: number } | { hit: [number, number] } | { release: number } | { nav: number };
+
+/** Work the simulated panel, as the daemon reports it. `turn` is
+ *  [knob, detents, times]. */
+async function panel(page: Page, act: SimAct) {
+  await page.evaluate((a) => {
+    const s = (globalThis as unknown as { __maschineSim: Sim }).__maschineSim;
+    if ('turn' in a) for (let i = 0; i < a.turn[2]; i++) s.turn(a.turn[0], a.turn[1]);
+    else if ('press' in a) s.press(a.press);
+    else if ('hit' in a) s.hit(a.hit[0], a.hit[1]);
+    else if ('release' in a) s.release(a.release);
+    else s.nav(a.nav);
+  }, act);
+}
+
+async function waitForLedState(page: Page, led: number, state: number) {
+  await page.waitForFunction(
+    ([i, st]) => ((globalThis as unknown as { __maschineSim: Sim }).__maschineSim.leds[i] & 3) === st,
+    [led, state] as const,
+  );
+}
+
+test("simulated device: lane 1's module is on the knobs, a turn moves its param, and the device and the copy show it", async ({ page }) => {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack?seed=none');
+  await page.waitForLoadState('networkidle');
+  await spawnPatch(page, [
+    MC,
+    { id: 'adsr-1', type: 'adsr', position: { x: 60, y: 60 }, domain: 'audio', params: { attack: 0.05, decay: 0.2 } },
+  ]);
+  await setData(page, 'adsr-1', { channel: 1 });
+  await pressConnect(page);
+  // The ADSR's Push card is attack, decay, sustain, release: knobs 1-4.
   await page.waitForFunction(() => {
     const s = (globalThis as unknown as { __maschineSim: Sim }).__maschineSim;
-    return s.values[0] !== undefined && s.values[1] !== undefined;
+    return [0, 1, 2, 3].every((i) => s.values[i] !== undefined);
   });
   const painted = await readSim(page);
   expect(painted.hellos).toBe(1);
-  // Each encoder is told its own param's name (ATTACK and DECAY differ).
-  expect(painted.legends[0]).toBeTruthy();
-  expect(painted.legends[1]).toBeTruthy();
-  expect(painted.legends[0]).not.toBe(painted.legends[1]);
+  expect(painted.titles[0]).toBe('ADSR');
+  expect(painted.modes).toEqual({ 0: 0, 1: 0 });
+  expect(new Set([0, 1, 2, 3].map((i) => painted.legends[i])).size).toBe(4);
+  expect(painted.legends[4]).toBeUndefined();
+  // CHANNEL is lit, and so is the first lane button (the lane on screen).
+  expect(ledState(painted.leds[MaschineLed.CHANNEL])).toBe(MaschineLedState.Bright);
+  expect(painted.leds[MaschineLed.BUTTON_1]).not.toBe(0);
+  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Pad · Lane 1');
+
   const attack0 = await readParam(page, 'adsr-1', 'attack');
   const decay0 = await readParam(page, 'adsr-1', 'decay');
   const text0 = painted.values[0];
-
-  // Turn encoder 1 (index 0) clockwise, well past the panel's rounding.
-  await page.evaluate(() => {
-    const s = (globalThis as unknown as { __maschineSim: Sim }).__maschineSim;
-    for (let i = 0; i < 12; i++) s.turn(0, 8);
-  });
+  await panel(page, { turn: [0, 8, 12] });
   await waitForParam(page, 'adsr-1', 'attack', 'gt', attack0!);
-  // The device is told the new value...
   await page.waitForFunction(
     (before) => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.values[0] !== before,
     text0,
   );
-  // ...and the control: the param on the OTHER encoder did not move.
+  // The control: the param on the next knob did not move.
   expect(await readParam(page, 'adsr-1', 'decay')).toBe(decay0);
-  // The small copy of the left screen draws what the device was told: the
-  // names and the new value (owner ruling 2026-12-22).
   const told = await readSim(page);
   await page.waitForFunction(
     (want) =>
@@ -626,13 +681,112 @@ test('simulated device: turning an encoder moves the assigned param, and the dev
   );
   const copy = (await readFace(page)).thumbs[0];
   expect(copy.kind).toBe('legends');
+  expect(copy.name).toBe('Left screen on the Maschine: showing ADSR');
   expect(copy.text).toContain(told.legends[0]);
-  expect(copy.text).toContain(told.legends[1]);
   expect(copy.text).toContain(told.values[0]);
+  expect(told.errors).toEqual([]);
+});
+
+test('simulated device: a pad launches its clip, PLAY starts the clock, and the clip is heard', async ({ page }) => {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack?seed=none');
+  await page.waitForLoadState('networkidle');
+  // A clip in lane 1, slot 3 (the fourth pad of the top row).
+  await spawnVoice(page, {
+    '3': {
+      kind: 'note', lengthSteps: 4, root: 48, loop: true,
+      steps: [
+        { step: 0, midi: 72, velocity: 127, lengthSteps: 1 },
+        { step: 1, midi: 74, velocity: 127, lengthSteps: 1 },
+        { step: 2, midi: 76, velocity: 127, lengthSteps: 1 },
+        { step: 3, midi: 79, velocity: 127, lengthSteps: 1 },
+      ],
+    },
+  });
+  await pressConnect(page);
+  // The loaded pad is lit, dim; an empty pad is dark.
+  await page.waitForFunction(
+    (i) => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.leds[i] !== 0,
+    MASCHINE_LED_PAD + 3,
+  );
+  const lit = await readSim(page);
+  expect(ledState(lit.leds[MASCHINE_LED_PAD + 3])).toBe(MaschineLedState.Dim);
+  expect(lit.leds[MASCHINE_LED_PAD + 2]).toBe(0);
+
+  const quiet = await readScopePeakOverWindow(page, 'scp-1', 500);
+  expect(quiet.rms, 'silent before anything is launched').toBeLessThan(0.03);
+
+  // Hit the pad: the lane takes the clip. With nothing playing yet the clip
+  // player starts it at once rather than waiting for a loop end (its QNT
+  // rule), so the lane holds it queued or playing, and its pad flashes.
+  await panel(page, { hit: [3, 100] });
+  await page.waitForFunction(() => {
+    const w = globalThis as unknown as { __patch: { nodes: Record<string, PatchNode> } };
+    const d = w.__patch.nodes['cp-1']?.data as { queued?: unknown[]; playing?: unknown[] } | undefined;
+    return d?.queued?.[0] === 3 || d?.playing?.[0] === 3;
+  });
+  await page.waitForFunction(
+    (i) => ((globalThis as unknown as { __maschineSim: Sim }).__maschineSim.leds[i] & 1) === 1,
+    MASCHINE_LED_PAD + 3,
+  );
+  await panel(page, { release: 3 });
+  const frozen = await readScopePeakOverWindow(page, 'scp-1', 500);
+  expect(frozen.rms, 'still silent: the clock is stopped').toBeLessThan(0.03);
+
+  // PLAY: the clock runs, the clip plays and is heard, and its pad goes bright.
+  await panel(page, { press: MaschineButton.PLAY });
+  await waitForParam(page, 'tl-1', 'running', 'eq', 1);
+  const heard = await readScopePeakOverWindow(page, 'scp-1', 1500, { untilRms: 0.05, minMs: 300 });
+  expect(heard.polls, 'SCOPE was polled across the window').toBeGreaterThan(0);
+  expect(heard.rms, 'the launched clip is heard').toBeGreaterThan(0.03);
+  expect(heard.nonzeroSamples, 'structured signal, not a glitch').toBeGreaterThan(50);
+  await waitForLedState(page, MASCHINE_LED_PAD + 3, MaschineLedState.BrightFlash);
+  await waitForLedState(page, MaschineLed.PLAY, MaschineLedState.Bright);
+
+  // STOP stops the clock.
+  await panel(page, { press: MaschineButton.STOP });
+  await waitForParam(page, 'tl-1', 'running', 'eq', 0);
   expect((await readSim(page)).errors).toEqual([]);
 });
 
-test('simulated device: a screen gets frames of its assigned video module, and follows a change of module', async ({ page }) => {
+test('simulated device: a keyboard pad held down is heard, and goes quiet when let go', async ({ page }) => {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack?seed=none');
+  await page.waitForLoadState('networkidle');
+  await spawnVoice(page);
+  await pressConnect(page);
+  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Pad · Lane 1');
+
+  // KEYBOARD: the mode's name shows over the screens and on the face.
+  await panel(page, { press: MaschineButton.KEYBOARD });
+  await page.waitForFunction(
+    () => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.overlays[0] === 'Keyboard',
+  );
+  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 1');
+  await expect(page.getByTestId('maschine-control-screen-overlay-0')).toHaveText('Keyboard');
+  // C4, the root, is the bottom-left pad (12), lit red; the transport is stopped.
+  const keys = await readSim(page);
+  expect(keys.leds[MASCHINE_LED_PAD + 12] >> 2, 'the root pad is red').toBe(1);
+  expect(await readParam(page, 'tl-1', 'running')).toBe(0);
+
+  const quiet = await readScopePeakOverWindow(page, 'scp-1', 500);
+  expect(quiet.rms, 'silent before a pad is hit').toBeLessThan(0.03);
+
+  await panel(page, { hit: [12, 110] });
+  const held = await readScopePeakOverWindow(page, 'scp-1', 1500, { untilRms: 0.05, minMs: 300 });
+  expect(held.polls).toBeGreaterThan(0);
+  expect(held.rms, 'the held pad is heard with the clock stopped').toBeGreaterThan(0.03);
+  expect(held.nonzeroSamples).toBeGreaterThan(50);
+  // The held pad is white while it is down.
+  await waitForLed(page, MASCHINE_LED_PAD + 12, (31 << 2) | MaschineLedState.Bright);
+
+  await panel(page, { release: 12 });
+  // Quiet again once the pad is let go (bounded by the test's timeout).
+  await waitForScopeQuiet(page, 'scp-1', 0.03);
+  expect((await readSim(page)).errors).toEqual([]);
+});
+
+test('simulated device: video mode streams the first video module, and the 4-D encoder moves to the next', async ({ page }) => {
   await installSimulatedMaschine(page, 'open');
   // ⚠ THE ENGINE LOOP IS PAUSED, AND THE TEST OWNS THE FRAMES. A screen's
   // render lease takes the engine off its frame cap (it renders every display
@@ -644,27 +798,34 @@ test('simulated device: a screen gets frames of its assigned video module, and f
   await installRenderSmokeHooks(page);
   await page.goto('/rack?seed=none');
   await page.waitForLoadState('networkidle');
-  // Two SHAPES at very different zooms, so their pictures differ in brightness
-  // (measured just below, not assumed).
+  // Two SHAPES in the video area at very different zooms, so their pictures
+  // differ in brightness (measured just below, not assumed). A is left of B,
+  // so video mode shows A first.
+  // MASCHINE CONTROL sits in the area too, so its card is on screen with them.
   await spawnPatch(page, [
-    { id: 'mc-1', type: 'maschineControl', position: { x: 700, y: 60 }, domain: 'meta' },
-    { id: 'shapes-a', type: 'shapes', position: { x: 60, y: 60 }, domain: 'video', params: { zoom: 0.3 } },
-    { id: 'shapes-b', type: 'shapes', position: { x: 60, y: 420 }, domain: 'video', params: { zoom: 10 } },
+    { ...MC, position: inVideoArea(4) },
+    { id: 'shapes-a', type: 'shapes', position: inVideoArea(0), domain: 'video', params: { zoom: 0.3 } },
+    { id: 'shapes-b', type: 'shapes', position: inVideoArea(2), domain: 'video', params: { zoom: 10 } },
   ]);
+  // Frame the video area, as a person would (the `v` key): the engine does not
+  // draw a module whose card is off screen until something leases it, and the
+  // brightness measured below needs both drawn.
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('v');
+  for (const id of ['shapes-a', 'shapes-b', 'mc-1']) {
+    await expect(page.locator(`.svelte-flow__node[data-id="${id}"]`), `${id} on screen`).toBeInViewport();
+  }
   const drawn = await stepAndReadStats(page, { nodeId: 'shapes-a', steps: 3 });
   expect(drawn.framesDelta, 'the engine drew exactly the frames this test stepped').toBe(3);
   const levelA = await meanLevel(page, 'shapes-a');
   const levelB = await meanLevel(page, 'shapes-b');
-  // Precondition: if the two sources looked alike, this test could not tell
-  // which one a frame came from.
   expect(Math.abs(levelA - levelB), `A ${levelA.toFixed(1)} vs B ${levelB.toFixed(1)}`).toBeGreaterThan(25);
   const nearer = (l: number, want: number, other: number) => Math.abs(l - want) < Math.abs(l - other);
   const said = (seen: { levels: number[]; spanMs: number }) =>
     `frames ${seen.levels.map((l) => l.toFixed(0)).join(', ')} over ${seen.spanMs.toFixed(0)} ms; ` +
     `A ${levelA.toFixed(1)}, B ${levelB.toFixed(1)}`;
 
-  // At rest the face is as it was before the session existed: the button says
-  // its caption, and both screen copies are dark and empty.
+  // At rest the face is as it was before the session existed.
   const board = await openBoard(page);
   const rest = await readFace(page);
   expect(rest).toMatchObject({ label: 'Connect Maschine', tone: null });
@@ -674,46 +835,45 @@ test('simulated device: a screen gets frames of its assigned video module, and f
   ]);
 
   await board.locator(`${CONNECT} button`).click();
-  // The button says how the connection is going (owner ruling 2026-12-22).
   await waitForConnectLabel(page, 'Connected');
   expect(await readFace(page)).toMatchObject({
     label: 'Connected',
     title: 'Connected. Screens get video over the USB cable.',
     tone: 'ok',
   });
+  // Play mode streams nothing: no lane has a video module.
+  expect((await readSim(page)).frames).toEqual([0, 0]);
 
-  await board.locator('[data-testid="maschine-control-screen-pick-0"]').selectOption('shapes-a');
+  // CHANNEL: video mode. The left screen shows A's picture, the right its controls.
+  await panel(page, { press: MaschineButton.CHANNEL });
+  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Video · Shapes');
   const onA = await waitForFrameLike(page, 0, 0, levelA, levelB, 6);
   expect(onA.levels.some((l) => nearer(l, levelA, levelB)), said(onA)).toBe(true);
-  // The small copy under the picker shows that same picture; the other
-  // screen's copy draws its legends.
   const thumbA = await waitForThumbLike(page, 0, levelA, levelB, 6);
   expect(thumbA !== null && nearer(thumbA, levelA, levelB), `copy ${thumbA}; ${said(onA)}`).toBe(true);
   const face = await readFace(page);
   expect(face.thumbs[0]).toMatchObject({ kind: 'frame', name: 'Left screen on the Maschine: showing SHAPES', img: true });
-  expect(face.thumbs[1]).toMatchObject({ kind: 'legends', name: 'Right screen on the Maschine: showing the encoder names', img: false });
+  expect(face.thumbs[1]).toMatchObject({ kind: 'legends', img: false });
+  expect(face.thumbs[1].name).toMatch(/^Right screen on the Maschine: showing SHAPES/);
 
   const first = await readSim(page);
   expect(first.last[0]).toMatchObject({ width: 480, height: 272, transport: 'websocket' });
-  expect(first.modes).toEqual({ 0: 1, 1: 0 });
-  // The other screen is on legends and gets nothing.
+  expect(first.modes).toEqual({ 0: 2, 1: 3 });
   expect(first.frames[1]).toBe(0);
 
-  // Point the screen at the other module: the frames follow. A frame of A
-  // already on its way when the switch lands may still arrive, so this waits
-  // for the first frame of B within a budget of frames.
+  // The 4-D encoder turns to the next module: the frames follow. A frame of A
+  // already on its way may still arrive, so this waits for the first frame of
+  // B within a budget of frames.
   const sent = first.frames[0];
-  await board.locator('[data-testid="maschine-control-screen-pick-0"]').selectOption('shapes-b');
+  await panel(page, { nav: 1 });
   const onB = await waitForFrameLike(page, 0, sent, levelB, levelA, 6);
   expect(onB.levels.some((l) => nearer(l, levelB, levelA)), said(onB)).toBe(true);
   const thumbB = await waitForThumbLike(page, 0, levelB, levelA, 6);
   expect(thumbB !== null && nearer(thumbB, levelB, levelA), `copy ${thumbB}; ${said(onB)}`).toBe(true);
 
-  // ⚠ NO PACE CHECK HERE, deliberately. This test used to bound the arrival
-  // rate (<= 20 fps), and CI showed it cannot see pacing at all: on run
-  // 51054458356 the CI renderer delivered 4 frames in 7.7 s, far below the
-  // 15 fps cap, so an uncapped pump would have passed it too. The cap is pinned
-  // with a controlled clock in maschine-screen-pump.test.ts instead.
+  // ⚠ NO PACE CHECK HERE, deliberately: CI's renderer delivers far below the
+  // 15 fps cap, so a pace bound here cannot see pacing. The cap is pinned with
+  // a controlled clock in maschine-screen-pump.test.ts instead.
   expect((await readSim(page)).errors).toEqual([]);
 });
 
@@ -722,15 +882,16 @@ test('simulated device: with no video socket, frames come over SysEx on the MIDI
   await page.goto('/rack?seed=none');
   await page.waitForLoadState('networkidle');
   await spawnPatch(page, [
-    { id: 'mc-1', type: 'maschineControl', position: { x: 700, y: 60 }, domain: 'meta' },
-    { id: 'shapes-a', type: 'shapes', position: { x: 60, y: 60 }, domain: 'video', params: { zoom: 0.3 } },
+    MC,
+    { id: 'shapes-a', type: 'shapes', position: inVideoArea(0), domain: 'video', params: { zoom: 0.3 } },
   ]);
-  const board = await pressConnect(page);
-  await board.locator('[data-testid="maschine-control-screen-pick-1"]').selectOption('shapes-a');
-  await waitForFrames(page, 1, 2);
+  await pressConnect(page);
+  await waitForConnectLabel(page, 'Connected');
+  await panel(page, { press: MaschineButton.CHANNEL });
+  await waitForFrames(page, 0, 2);
   const seen = await readSim(page);
   expect(seen.sockets).toBe(1);
-  expect(seen.last[1]).toMatchObject({ width: 480, height: 272, transport: 'sysex' });
-  expect(seen.frames[0]).toBe(0);
-  expect((await readSim(page)).errors).toEqual([]);
+  expect(seen.last[0]).toMatchObject({ width: 480, height: 272, transport: 'sysex' });
+  expect(seen.frames[1]).toBe(0);
+  expect(seen.errors).toEqual([]);
 });

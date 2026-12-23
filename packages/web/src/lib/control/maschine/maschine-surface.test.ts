@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { ParamDef } from '$lib/graph/types';
-import type { MaschineControlData } from '$lib/graph/maschine-control';
 import { MASCHINE_ENCODERS } from '$lib/graph/maschine-control';
 import {
+  MASCHINE_LED_COUNT,
   MASCHINE_POSITION_MAX,
   MaschineScreenMode,
   decodeMaschineSysex,
   type MaschineTxMessage,
 } from './maschine-protocol';
+import type { MaschineDeviceView, MaschineKnobTarget, MaschineScreenSpec } from './maschine-modes';
 import {
   MaschineFeedback,
+  ledRuns,
   maschineSurfaceState,
   maschineValueText,
   turnEncoder,
@@ -41,20 +43,27 @@ const wave: ParamDef = {
 /** A tiny live rack: values the resolver reads and the tests mutate. */
 function rack(values: Record<string, number>) {
   const defs: Record<string, ParamDef> = { cutoff, wave };
-  const resolveSlot = (moduleId: string, paramId: string): ResolvedMaschineSlot | null => {
-    const def = defs[paramId];
-    if (!def || moduleId === 'gone') return null;
-    return {
-      moduleId,
-      paramId,
-      def,
-      value: values[`${moduleId}:${paramId}`] ?? def.defaultValue,
-      colorHex: '#ff0000',
-    };
+  return (t: MaschineKnobTarget): ResolvedMaschineSlot | null => {
+    const def = defs[t.paramId];
+    if (!def || t.moduleId === 'gone') return null;
+    return { ...t, def, value: values[`${t.moduleId}:${t.paramId}`] ?? def.defaultValue, colorHex: '#ff0000' };
   };
-  const resolveScreenTitle = (moduleId: string) =>
-    moduleId === 'rec-1' ? 'RECORDERBOX' : null;
-  return { resolveSlot, resolveScreenTitle };
+}
+
+const legends = (title: string): MaschineScreenSpec => ({
+  mode: MaschineScreenMode.Legends,
+  title,
+  accentHex: '#ff7a10',
+  sourceId: null,
+  overlay: null,
+});
+
+/** The modes' view with knob 0 on the filter cutoff and knob 5 on the VCO wave. */
+function view(over: Partial<MaschineDeviceView> = {}): MaschineDeviceView {
+  const knobs: Array<MaschineKnobTarget | null> = new Array(MASCHINE_ENCODERS).fill(null);
+  knobs[0] = { moduleId: 'flt', paramId: 'cutoff' };
+  knobs[5] = { moduleId: 'vco', paramId: 'wave' };
+  return { screens: [legends('FILTER'), legends('VCO')], knobs, leds: new Uint8Array(MASCHINE_LED_COUNT), line: '', ...over };
 }
 
 function collect(): { frames: MaschineTxMessage[]; send: (f: Uint8Array) => void } {
@@ -70,44 +79,24 @@ function collect(): { frames: MaschineTxMessage[]; send: (f: Uint8Array) => void
 }
 
 describe('maschineSurfaceState', () => {
-  it('resolves bound slots and leaves the rest empty', () => {
-    const data: MaschineControlData = {
-      slots: { '0': { moduleId: 'flt', paramId: 'cutoff' }, '5': { moduleId: 'vco', paramId: 'wave', name: 'Shape' } },
-    };
-    const state = maschineSurfaceState({ data, ...rack({ 'flt:cutoff': 1, 'vco:wave': 1 }) });
+  it("shows each knob's control and leaves the rest empty", () => {
+    const state = maschineSurfaceState(view(), rack({ 'flt:cutoff': 1, 'vco:wave': 1 }));
     expect(state.slots).toHaveLength(MASCHINE_ENCODERS);
-    expect(state.slots[0]).toEqual({
-      label: 'Cutoff',
-      colorHex: '#ff0000',
-      position: MASCHINE_POSITION_MAX,
-      text: '1.00',
-    });
-    expect(state.slots[5]?.label).toBe('Shape');
+    expect(state.slots[0]).toEqual({ label: 'Cutoff', colorHex: '#ff0000', position: MASCHINE_POSITION_MAX, text: '1.00' });
+    expect(state.slots[5]?.label).toBe('Wave');
     expect(state.slots[5]?.text).toBe('SAW');
     expect(state.slots.filter((s) => s === null)).toHaveLength(MASCHINE_ENCODERS - 2);
   });
 
-  it('treats an unresolvable binding as an empty slot', () => {
-    const data: MaschineControlData = { slots: { '2': { moduleId: 'gone', paramId: 'cutoff' } } };
-    expect(maschineSurfaceState({ data, ...rack({}) }).slots[2]).toBeNull();
+  it('treats a control that no longer resolves as an empty knob', () => {
+    const knobs = view().knobs.slice();
+    knobs[2] = { moduleId: 'gone', paramId: 'cutoff' };
+    expect(maschineSurfaceState(view({ knobs }), rack({})).slots[2]).toBeNull();
   });
 
-  it('puts an assigned screen in video mode and an unassigned one in legends', () => {
-    const data: MaschineControlData = { screens: { '1': { moduleId: 'rec-1' } } };
-    const { screens } = maschineSurfaceState({ data, ...rack({}) });
-    expect(screens[0]).toEqual({ mode: MaschineScreenMode.Legends, title: '', sourceId: null });
-    expect(screens[1]).toEqual({
-      mode: MaschineScreenMode.Video,
-      title: 'RECORDERBOX',
-      sourceId: 'rec-1',
-    });
-  });
-
-  it('falls back to legends when the assigned source is not a live video module', () => {
-    const data: MaschineControlData = { screens: { '0': { moduleId: 'not-video' } } };
-    const { screens } = maschineSurfaceState({ data, ...rack({}) });
-    expect(screens[0].mode).toBe(MaschineScreenMode.Legends);
-    expect(screens[0].sourceId).toBeNull();
+  it('cuts a long title to the limit', () => {
+    const state = maschineSurfaceState(view({ screens: [legends('X'.repeat(40)), legends('')] }), rack({}));
+    expect(state.screens[0].title).toHaveLength(24);
   });
 });
 
@@ -118,66 +107,94 @@ describe('maschineValueText', () => {
   });
 });
 
-describe('MaschineFeedback', () => {
-  const data: MaschineControlData = {
-    slots: { '0': { moduleId: 'flt', paramId: 'cutoff' } },
-    screens: { '1': { moduleId: 'rec-1' } },
-  };
+describe('ledRuns', () => {
+  it('is every LED with nothing before, and only the changed runs after', () => {
+    const a = new Uint8Array(MASCHINE_LED_COUNT);
+    expect(ledRuns(null, a)).toEqual([[0, Array.from(a)]]);
+    const b = Uint8Array.from(a);
+    b[3] = 9;
+    b[5] = 9; // within the gap: one run 3..5
+    b[90] = 7; // far away: its own run
+    expect(ledRuns(a, b)).toEqual([[3, [9, 0, 9]], [90, [7]]]);
+    expect(ledRuns(b, b)).toEqual([]);
+  });
+});
 
+describe('MaschineFeedback', () => {
   it('paints the whole device on first sync', () => {
     const fb = new MaschineFeedback();
     const out = collect();
-    fb.sync(maschineSurfaceState({ data, ...rack({}) }), out.send);
-    // 1 bound slot = legend + value; 7 empty = clear each; 2 screens.
-    expect(out.frames.filter((f) => f.cmd === 'slotLegend')).toHaveLength(1);
-    expect(out.frames.filter((f) => f.cmd === 'slotValue')).toHaveLength(1);
-    expect(out.frames.filter((f) => f.cmd === 'slotClear')).toHaveLength(MASCHINE_ENCODERS - 1);
+    fb.sync(maschineSurfaceState(view(), rack({})), out.send);
+    // 2 filled knobs = legend + value each; 6 empty = clear each; 2 screens,
+    // each a mode and an accent; every LED in one message; no overlay.
+    expect(out.frames.filter((f) => f.cmd === 'slotLegend')).toHaveLength(2);
+    expect(out.frames.filter((f) => f.cmd === 'slotValue')).toHaveLength(2);
+    expect(out.frames.filter((f) => f.cmd === 'slotClear')).toHaveLength(MASCHINE_ENCODERS - 2);
     expect(out.frames.filter((f) => f.cmd === 'screenMode')).toHaveLength(2);
+    expect(out.frames.filter((f) => f.cmd === 'screenAccent')).toHaveLength(2);
+    expect(out.frames.filter((f) => f.cmd === 'leds')).toHaveLength(1);
+    expect(out.frames.filter((f) => f.cmd === 'overlay')).toHaveLength(0);
   });
 
   it('sends nothing when nothing changed', () => {
     const fb = new MaschineFeedback();
-    const state = maschineSurfaceState({ data, ...rack({}) });
-    fb.sync(state, () => {});
+    fb.sync(maschineSurfaceState(view(), rack({})), () => {});
     const out = collect();
-    expect(fb.sync(maschineSurfaceState({ data, ...rack({}) }), out.send)).toBe(0);
+    expect(fb.sync(maschineSurfaceState(view(), rack({})), out.send)).toBe(0);
     expect(out.frames).toEqual([]);
   });
 
   it('sends only the value when a param moves', () => {
     const fb = new MaschineFeedback();
-    fb.sync(maschineSurfaceState({ data, ...rack({ 'flt:cutoff': 0 }) }), () => {});
+    fb.sync(maschineSurfaceState(view(), rack({ 'flt:cutoff': 0 })), () => {});
     const out = collect();
-    fb.sync(maschineSurfaceState({ data, ...rack({ 'flt:cutoff': 1 }) }), out.send);
-    expect(out.frames).toEqual([
-      { cmd: 'slotValue', slot: 0, position: MASCHINE_POSITION_MAX, text: '1.00' },
-    ]);
+    fb.sync(maschineSurfaceState(view(), rack({ 'flt:cutoff': 1 })), out.send);
+    expect(out.frames).toEqual([{ cmd: 'slotValue', slot: 0, position: MASCHINE_POSITION_MAX, text: '1.00' }]);
   });
 
-  it('clears a slot once when its binding goes away', () => {
+  it('clears a knob once when nothing is under it any more', () => {
     const fb = new MaschineFeedback();
-    fb.sync(maschineSurfaceState({ data, ...rack({}) }), () => {});
+    fb.sync(maschineSurfaceState(view(), rack({})), () => {});
+    const knobs = view().knobs.slice();
+    knobs[0] = null;
     const out = collect();
-    const empty: MaschineControlData = { screens: data.screens };
-    fb.sync(maschineSurfaceState({ data: empty, ...rack({}) }), out.send);
+    fb.sync(maschineSurfaceState(view({ knobs }), rack({})), out.send);
     expect(out.frames).toEqual([{ cmd: 'slotClear', slot: 0 }]);
-    expect(fb.sync(maschineSurfaceState({ data: empty, ...rack({}) }), out.send)).toBe(0);
+    expect(fb.sync(maschineSurfaceState(view({ knobs }), rack({})), out.send)).toBe(0);
   });
 
-  it('sends a screen mode only when the mode or title changes', () => {
+  it('sends a screen mode, an accent or an overlay only when it changes', () => {
     const fb = new MaschineFeedback();
-    fb.sync(maschineSurfaceState({ data, ...rack({}) }), () => {});
+    fb.sync(maschineSurfaceState(view(), rack({})), () => {});
     const out = collect();
-    const unassigned: MaschineControlData = { slots: data.slots };
-    fb.sync(maschineSurfaceState({ data: unassigned, ...rack({}) }), out.send);
+    const right: MaschineScreenSpec = { ...legends('VCO'), mode: MaschineScreenMode.Video, sourceId: 'cam', accentHex: '#2060ff' };
+    fb.sync(maschineSurfaceState(view({ screens: [legends('FILTER'), right] }), rack({})), out.send);
     expect(out.frames).toEqual([
-      { cmd: 'screenMode', screen: 1, mode: MaschineScreenMode.Legends, title: '' },
+      { cmd: 'screenMode', screen: 1, mode: MaschineScreenMode.Video, title: 'VCO' },
+      { cmd: 'screenAccent', screen: 1, rgb: [0x20, 0x60, 0xff] },
     ]);
+    const shown = collect();
+    const banner = { ...legends('FILTER'), overlay: { text: 'Keyboard', colorHex: '#ffffff' } };
+    fb.sync(maschineSurfaceState(view({ screens: [banner, right] }), rack({})), shown.send);
+    expect(shown.frames).toEqual([{ cmd: 'overlay', screen: 0, rgb: [255, 255, 255], text: 'Keyboard' }]);
+    const gone = collect();
+    fb.sync(maschineSurfaceState(view({ screens: [legends('FILTER'), right] }), rack({})), gone.send);
+    expect(gone.frames).toEqual([{ cmd: 'overlay', screen: 0, rgb: [255, 255, 255], text: '' }]);
+  });
+
+  it('sends only the LEDs that changed', () => {
+    const fb = new MaschineFeedback();
+    fb.sync(maschineSurfaceState(view(), rack({})), () => {});
+    const leds = new Uint8Array(MASCHINE_LED_COUNT);
+    leds[100] = 6;
+    const out = collect();
+    fb.sync(maschineSurfaceState(view({ leds }), rack({})), out.send);
+    expect(out.frames).toEqual([{ cmd: 'leds', first: 100, bytes: [6] }]);
   });
 
   it('repaints everything after reset', () => {
     const fb = new MaschineFeedback();
-    const state = maschineSurfaceState({ data, ...rack({}) });
+    const state = maschineSurfaceState(view(), rack({}));
     const first = fb.sync(state, () => {});
     fb.reset();
     expect(fb.sync(state, () => {})).toBe(first);

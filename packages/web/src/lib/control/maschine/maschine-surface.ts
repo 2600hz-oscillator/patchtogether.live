@@ -3,8 +3,9 @@
 //
 // THREE PIECES
 //
-//   maschineSurfaceState()  the desired state of all 8 slots + 2 screens, as a
-//                           function of the node's data and the live rack.
+//   maschineSurfaceState()  the desired state of all 8 legends, 2 screens and
+//                           every LED, from the modes' view (maschine-modes.ts)
+//                           and the live values of the controls it points at.
 //   MaschineFeedback        remembers what the device was last told and emits
 //                           only what changed. `reset()` forgets everything, so
 //                           the next sync repaints the whole device (a
@@ -21,25 +22,21 @@ import { nearestByValue } from '$lib/ui/controls/knob-vocabulary-model';
 import { formatParamNumber } from '$lib/ui/controls/param-format';
 import { nudgeParamValue } from '$lib/control/push2/push-card-encoder';
 import {
-  MASCHINE_ENCODERS,
-  MASCHINE_SCREENS,
-  bindingAtEncoder,
-  maschineSlotLabel,
-  sourceAtScreen,
-  type MaschineControlData,
-} from '$lib/graph/maschine-control';
-import {
   MASCHINE_LABEL_MAX,
+  MASCHINE_LED_COUNT,
   MASCHINE_TITLE_MAX,
   MASCHINE_VALUE_TEXT_MAX,
-  MaschineScreenMode,
   type MaschineScreenModeValue,
   fracToPosition,
+  frameLeds,
+  frameOverlay,
+  frameScreenAccent,
   frameScreenMode,
   frameSlotClear,
   frameSlotLegend,
   frameSlotValue,
 } from './maschine-protocol';
+import type { MaschineDeviceView, MaschineKnobTarget } from './maschine-modes';
 
 /** One bound encoder, resolved against the live rack. */
 export interface ResolvedMaschineSlot {
@@ -61,15 +58,19 @@ export interface MaschineSlotState {
 export interface MaschineScreenState {
   mode: MaschineScreenModeValue;
   title: string;
-  /** The video module to stream, or null in legend mode. */
+  accentHex: string;
+  /** The video module to stream, or null. */
   sourceId: string | null;
+  overlay: { text: string; colorHex: string } | null;
 }
 
 export interface MaschineSurfaceState {
-  /** Index = encoder. null = unassigned or unresolvable. */
+  /** Index = encoder. null = nothing to turn. */
   slots: Array<MaschineSlotState | null>;
   /** Index = screen. */
   screens: MaschineScreenState[];
+  /** One byte per LED (maschineLedByte). */
+  leds: Uint8Array;
 }
 
 /** The value text the device prints: the option's own label for a stepped
@@ -82,52 +83,65 @@ export function maschineValueText(def: ParamDef, value: number): string {
   return formatParamNumber(value, def.units ?? '').slice(0, MASCHINE_VALUE_TEXT_MAX);
 }
 
-export function maschineSurfaceState(args: {
-  data: MaschineControlData;
-  /** Resolve an encoder's binding, or null if its source is gone/unresolvable. */
-  resolveSlot: (moduleId: string, paramId: string) => ResolvedMaschineSlot | null;
-  /** A video module's display title, or null if `moduleId` is not a live video
-   *  source (the screen then falls back to legends). */
-  resolveScreenTitle: (moduleId: string) => string | null;
-}): MaschineSurfaceState {
-  const slots: Array<MaschineSlotState | null> = [];
-  for (let i = 0; i < MASCHINE_ENCODERS; i++) {
-    const b = bindingAtEncoder(args.data, i);
-    const r = b ? args.resolveSlot(b.moduleId, b.paramId) : null;
-    if (!b || !r) {
-      slots.push(null);
-      continue;
+/** One knob's legend: its control's label, colour, position and value text. */
+export function maschineSlotState(r: ResolvedMaschineSlot): MaschineSlotState {
+  return {
+    label: (r.def.label ?? r.paramId).slice(0, MASCHINE_LABEL_MAX),
+    colorHex: r.colorHex,
+    position: fracToPosition(knobValueToFrac(r.value, r.def.min, r.def.max, r.def.curve)),
+    text: maschineValueText(r.def, r.value),
+  };
+}
+
+/** The whole device as the modes want it, with each knob's live value. */
+export function maschineSurfaceState(
+  view: MaschineDeviceView,
+  resolve: (target: MaschineKnobTarget) => ResolvedMaschineSlot | null,
+): MaschineSurfaceState {
+  return {
+    slots: view.knobs.map((t) => {
+      const r = t ? resolve(t) : null;
+      return r ? maschineSlotState(r) : null;
+    }),
+    screens: view.screens.map((sc) => ({ ...sc, title: sc.title.slice(0, MASCHINE_TITLE_MAX) })),
+    leds: view.leds,
+  };
+}
+
+/** LED runs closer than this are sent as one message. */
+const LED_RUN_GAP = 4;
+
+/** The runs of LEDs that differ between `prev` and `next`, as
+ *  [first, bytes] — every LED when there is no `prev`. */
+export function ledRuns(prev: Uint8Array | null, next: Uint8Array): Array<[number, number[]]> {
+  if (!prev) return [[0, Array.from(next.subarray(0, MASCHINE_LED_COUNT))]];
+  const runs: Array<[number, number[]]> = [];
+  let first = -1;
+  let last = -1;
+  for (let i = 0; i < MASCHINE_LED_COUNT; i++) {
+    if (prev[i] === next[i]) continue;
+    if (first >= 0 && i - last > LED_RUN_GAP) {
+      runs.push([first, Array.from(next.subarray(first, last + 1))]);
+      first = -1;
     }
-    const label = maschineSlotLabel(b, r.def.label ?? r.paramId);
-    slots.push({
-      label: label.slice(0, MASCHINE_LABEL_MAX),
-      colorHex: r.colorHex,
-      position: fracToPosition(knobValueToFrac(r.value, r.def.min, r.def.max, r.def.curve)),
-      text: maschineValueText(r.def, r.value),
-    });
+    if (first < 0) first = i;
+    last = i;
   }
-  const screens: MaschineScreenState[] = [];
-  for (let s = 0; s < MASCHINE_SCREENS; s++) {
-    const sourceId = sourceAtScreen(args.data, s);
-    const title = sourceId ? args.resolveScreenTitle(sourceId) : null;
-    screens.push(
-      sourceId && title !== null
-        ? { mode: MaschineScreenMode.Video, title: title.slice(0, MASCHINE_TITLE_MAX), sourceId }
-        : { mode: MaschineScreenMode.Legends, title: '', sourceId: null },
-    );
-  }
-  return { slots, screens };
+  if (first >= 0) runs.push([first, Array.from(next.subarray(first, last + 1))]);
+  return runs;
 }
 
 /** Delta sender: tells the device only what differs from what it last heard. */
 export class MaschineFeedback {
   private slots: Array<MaschineSlotState | null | undefined> = [];
-  private screens: Array<{ mode: number; title: string } | undefined> = [];
+  private screens: Array<{ mode: number; title: string; accentHex: string; overlay: string } | undefined> = [];
+  private leds: Uint8Array | null = null;
 
   /** Forget everything — the next `sync` repaints the whole device. */
   reset(): void {
     this.slots = [];
     this.screens = [];
+    this.leds = null;
   }
 
   /** Emit the frames that move the device from its last-told state to `next`.
@@ -157,8 +171,16 @@ export class MaschineFeedback {
       if (!prev || prev.mode !== screen.mode || prev.title !== screen.title) {
         emit(frameScreenMode(i, screen.mode, screen.title));
       }
-      this.screens[i] = { mode: screen.mode, title: screen.title };
+      if (!prev || prev.accentHex !== screen.accentHex) emit(frameScreenAccent(i, screen.accentHex));
+      const overlay = screen.overlay ? `${screen.overlay.colorHex} ${screen.overlay.text}` : '';
+      // A new session's device has no overlay, so an empty one is not sent.
+      if (prev ? prev.overlay !== overlay : overlay !== '') {
+        emit(frameOverlay(i, screen.overlay?.colorHex ?? '#ffffff', screen.overlay?.text ?? ''));
+      }
+      this.screens[i] = { mode: screen.mode, title: screen.title, accentHex: screen.accentHex, overlay };
     });
+    for (const [first, bytes] of ledRuns(this.leds, next.leds)) emit(frameLeds(first, bytes));
+    this.leds = Uint8Array.from(next.leds);
     return sent;
   }
 }

@@ -24,6 +24,12 @@ type Slot struct {
 type Screen struct {
 	Mode  int    `json:"mode"`
 	Title string `json:"title"`
+	// Accent is the title's colour; white until the app sets one.
+	Accent    [3]uint8 `json:"accent"`
+	HasAccent bool     `json:"hasAccent"`
+	// Overlay is a big message over the screen; empty when there is none.
+	Overlay    string   `json:"overlay"`
+	OverlayRGB [3]uint8 `json:"overlayRgb"`
 }
 
 // Snapshot is a copy of the whole state, safe to read without locks.
@@ -82,17 +88,39 @@ func (s *State) Apply(m protocol.Message) Changed {
 		case protocol.KindSlotClear:
 			*sl = Slot{}
 		}
-		return 1 << uint(ScreenOf(m.Slot))
+		changed := Changed(1 << uint(ScreenOf(m.Slot)))
+		for i, sc := range s.snap.Screens {
+			if sc.Mode == protocol.ModeLegends8 {
+				changed |= 1 << uint(i)
+			}
+		}
+		return changed
 	case protocol.KindScreenMode:
 		if m.Screen < 0 || m.Screen >= protocol.Screens {
 			s.ignored++
 			return 0
 		}
 		mode := m.Mode
-		if mode != protocol.ModeVideo {
+		switch mode {
+		case protocol.ModeVideo, protocol.ModePicture, protocol.ModeLegends8:
+		default:
 			mode = protocol.ModeLegends
 		}
-		s.snap.Screens[m.Screen] = Screen{Mode: mode, Title: m.Title}
+		sc := &s.snap.Screens[m.Screen]
+		sc.Mode, sc.Title = mode, m.Title
+		// eight legends are on one screen: a slot change redraws both
+		return allScreens
+	case protocol.KindScreenAccent, protocol.KindOverlay:
+		if m.Screen < 0 || m.Screen >= protocol.Screens {
+			s.ignored++
+			return 0
+		}
+		sc := &s.snap.Screens[m.Screen]
+		if m.Kind == protocol.KindScreenAccent {
+			sc.Accent, sc.HasAccent = m.RGB, true
+		} else {
+			sc.Overlay, sc.OverlayRGB = m.Text, m.RGB
+		}
 		return 1 << uint(m.Screen)
 	}
 	return 0

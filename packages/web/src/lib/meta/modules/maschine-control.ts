@@ -1,18 +1,17 @@
-// MASCHINE CONTROL — a fixed control surface laid out for a Maschine+ running
-// our own daemon: EIGHT encoder slots (four under each display) and TWO
-// assignable screens. electraControl's sibling, on the same pointer model.
+// MASCHINE CONTROL — the rack's end of a Maschine+ running our own program.
+// CONNECT links the two; from then on the panel follows the modes
+// ($lib/control/maschine/maschine-modes.ts, docs/maschine-modes.md):
 //
-// USAGE
-//   Right-click any MIDI-assignable knob/fader and choose "Send to <maschine>"
-//   → Encoder 1..8. The control's pointer (moduleId:paramId) lands on that
-//   encoder; turning it on the hardware turns the SOURCE module's live param,
-//   and the display above it shows the name, colour and value.
-//   Each screen can instead be pointed at a video module, which it previews.
+//   PLAY   the eight screen buttons pick a clip lane; the knobs and screens
+//          follow the lane's modules; the pads launch clips or play notes.
+//   VIDEO  the pads launch video looks; the screens show a video module and
+//          its controls.
+//   SCENE  the pads launch scenes.
 //
 // MODEL
-//   Pointers, not copies. All persistent state is on the node's `data`
-//   (Yjs-synced) — see $lib/graph/maschine-control.ts. Which physical device
-//   and transport carry it is rig state and is not stored here.
+//   Nothing is assigned by hand and nothing is stored for the device: what it
+//   shows is worked out from the rack each time (owner ruling 2026-12-23).
+//   Which physical device and transport carry it is rig state.
 //
 // IO
 //   Inputs: none. Outputs: none. Params: none. Meta domain: no engine binding.
@@ -37,8 +36,7 @@ export const maschineControlDef: MetaModuleDef = {
   // ONE family, for electraControl's reason: `params` is empty, so the only key
   // `face.order` can hold is a `<familyId>-{n}` template, and every declared
   // family must be ranked. CONNECT is the one gesture here that is the module's
-  // own — everything else on the surface proxies a param on ANOTHER node, which
-  // no face key can address.
+  // own — everything else on the surface is a read-out of the device.
   controlFamilies: [
     {
       id: 'maschine-connect-button',
@@ -52,7 +50,7 @@ export const maschineControlDef: MetaModuleDef = {
   // would fall to `static`, which module-face-lint refuses. No `pages`: one
   // ranked cell is one band. No `rear`: there are no jacks.
   //
-  // The eight encoder proxies and the two screen pickers are the extension's
+  // The mode line and the two screen copies are the extension's
   // `fullViewBody` — see $lib/ui/modules/maschineControl/shell-extension.ts.
   face: {
     glyph: 'none',

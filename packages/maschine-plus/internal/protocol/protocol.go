@@ -10,21 +10,45 @@
 //
 // Two planes:
 //
-//	CONTROL, USB MIDI channel 1
-//	  device -> app  relative CC per encoder (7-bit two's complement)
+//	CONTROL, USB MIDI
+//	  device -> app  channel 1: relative CC per encoder and for the 4-D
+//	                 encoder's turn (7-bit two's complement)
+//	                 channel 2: each panel button as a note (NI's button
+//	                 number), note on 127 pressed, note off released
+//	                 channel 3: the pads as notes 0..15 (0 is the top left),
+//	                 velocity 1..127, note off on release
 //	  app -> device  SysEx F0 7D 'P' 'T' 'M' <cmd> <payload...> F7
 //	VIDEO, a byte stream of self-delimiting 'PTMF' packets (see frame.go)
 package protocol
 
 // Version is MASCHINE_PROTOCOL_VERSION. The app refuses a device that reports
 // another one.
-const Version = 1
+const Version = 2
 
 // MIDIChannel is zero-based: channel 1.
 const MIDIChannel = 0
 
 // EncoderCCBase is the CC number of encoder 0; encoder n sends CC EncoderCCBase+n.
 const EncoderCCBase = 14
+
+// NavCC is MASCHINE_NAV_CC: the 4-D encoder's turn, a relative CC on
+// MIDIChannel.
+const NavCC = 22
+
+// ButtonChannel and PadChannel are zero-based: channels 2 and 3.
+const (
+	ButtonChannel = 1
+	PadChannel    = 2
+	Pads          = 16
+)
+
+// LED numbering (MaschineLed): one byte per LED across the panel's two LED
+// reports, the pads at LEDPad + pad id.
+const (
+	LEDCount       = 103
+	LEDReportSplit = 62
+	LEDPad         = 87
+)
 
 // Encoders, Screens and EncodersPerScreen describe the hardware the app models:
 // encoders 0-3 sit under the left screen (0), 4-7 under the right one (1).
@@ -55,6 +79,9 @@ const (
 	CmdScreenMode = 0x20 // app -> device, <screen> <mode> <title...>
 	CmdVideoChunk = 0x30 // app -> device, <screen> <seq> <chunk msb lsb> <count msb lsb> <packed slice...>
 	CmdFrameAck   = 0x31 // device -> app, <screen> <seq> <result>
+	CmdLeds       = 0x40 // app -> device, <first led> <byte...>
+	CmdAccent     = 0x21 // app -> device, <screen> <rgb hi lo x3>
+	CmdOverlay    = 0x22 // app -> device, <screen> <rgb hi lo x3> <text...>
 )
 
 // FRAME ACK results.
@@ -69,15 +96,21 @@ const VideoChunkBytes = 256
 
 // Screen modes (MaschineScreenMode).
 const (
-	ModeLegends = 0
-	ModeVideo   = 1
+	ModeLegends  = 0
+	ModeVideo    = 1
+	ModePicture  = 2 // the video alone, no legends
+	ModeLegends8 = 3 // all eight legends, two rows
 )
+
+// ShowsVideo reports whether a screen in this mode shows the video stream.
+func ShowsVideo(mode int) bool { return mode == ModeVideo || mode == ModePicture }
 
 // Text limits the app truncates to before sending, and the position range.
 const (
 	LabelMax     = 16
 	ValueTextMax = 12
 	TitleMax     = 24
+	OverlayMax   = 20
 	PositionMax  = 0x3fff
 )
 
@@ -100,6 +133,9 @@ const (
 	KindSlotClear
 	KindScreenMode
 	KindVideoChunk
+	KindLeds
+	KindScreenAccent
+	KindOverlay
 )
 
 func (k Kind) String() string {
@@ -116,6 +152,12 @@ func (k Kind) String() string {
 		return "screenMode"
 	case KindVideoChunk:
 		return "videoChunk"
+	case KindLeds:
+		return "leds"
+	case KindScreenAccent:
+		return "screenAccent"
+	case KindOverlay:
+		return "overlay"
 	}
 	return "unknown"
 }
@@ -139,6 +181,8 @@ type Message struct {
 	Chunk int
 	Count int
 	Data  []byte
+	// LEDs: a run of LED bytes starting at LED First, in Data.
+	First int
 }
 
 // IsOurs reports whether b starts with our SysEx header and ends with F7.
@@ -204,6 +248,24 @@ func DecodeSysex(b []byte) (Message, bool) {
 			Mode:   int(b[p+1]),
 			Title:  ascii(b[p+2 : end]),
 		}, true
+	case CmdAccent, CmdOverlay:
+		if end < p+7 {
+			return Message{}, false
+		}
+		m := Message{
+			Kind:   KindScreenAccent,
+			Screen: int(b[p]),
+			RGB:    [3]uint8{join8(b[p+1], b[p+2]), join8(b[p+3], b[p+4]), join8(b[p+5], b[p+6])},
+		}
+		if b[cmdAt] == CmdOverlay {
+			m.Kind, m.Text = KindOverlay, ascii(b[p+7:end])
+		}
+		return m, true
+	case CmdLeds:
+		if end < p+1 {
+			return Message{}, false
+		}
+		return Message{Kind: KindLeds, First: int(b[p]), Data: append([]byte{}, b[p+1:end]...)}, true
 	case CmdVideoChunk:
 		if end < p+6 {
 			return Message{}, false
@@ -327,4 +389,37 @@ func EncoderCCs(slot, detents int) [][]byte {
 		detents -= step
 	}
 	return out
+}
+
+// NavTurn turns the 4-D encoder's movement into one relative CC, clamped to
+// +-63 clicks; zero is nothing to send.
+func NavTurn(detents int) []byte {
+	if detents == 0 {
+		return nil
+	}
+	return []byte{0xb0 | MIDIChannel, NavCC, EncodeRelative(detents)}
+}
+
+// ButtonNote is a button pressed (note on, velocity 127) or released (note
+// off), as the app's frameButton.
+func ButtonNote(id int, down bool) []byte {
+	if down {
+		return []byte{0x90 | ButtonChannel, byte(id) & 0x7f, 127}
+	}
+	return []byte{0x80 | ButtonChannel, byte(id) & 0x7f, 0}
+}
+
+// PadNote is a pad hit (note on, velocity clamped to 1..127) or released
+// (note off), as the app's framePad.
+func PadNote(pad int, down bool, velocity int) []byte {
+	if !down {
+		return []byte{0x80 | PadChannel, byte(pad) & 0x7f, 0}
+	}
+	if velocity < 1 {
+		velocity = 1
+	}
+	if velocity > 127 {
+		velocity = 127
+	}
+	return []byte{0x90 | PadChannel, byte(pad) & 0x7f, byte(velocity)}
 }

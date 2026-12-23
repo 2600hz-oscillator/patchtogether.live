@@ -6,7 +6,6 @@
     ELECTRA_KNOBS as ELECTRA_KNOB_COUNT,
     slotIndex as electraSlot,
   } from '$lib/graph/electra-control';
-  import { MASCHINE_ENCODERS, MASCHINE_SCREEN_LABELS, screenOfEncoder } from '$lib/graph/maschine-control';
   //
   //   MIDI Learn          — capture next CC and bind it to this control
   //   Forget MIDI binding — drop the saved binding (if any)
@@ -45,12 +44,6 @@
     onassignelectra?: (electraId: string, slot: number) => void;
     /** Clear this control from (electraId, slot). */
     onclearelectra?: (electraId: string, slot: number) => void;
-    /** MASCHINE CONTROL surfaces this control can be sent to a fixed encoder on.
-     *  `assignedSlot` = the 0..7 encoder it already occupies (null when
-     *  unassigned). Omitted/empty → the section is hidden. */
-    maschines?: Array<{ id: string; name: string; assignedSlot: number | null }>;
-    onassignmaschine?: (maschineId: string, slot: number) => void;
-    onclearmaschine?: (maschineId: string, slot: number) => void;
     /** True when THIS control has RECORDED envelopes in some clip → we offer
      *  "Clear recorded automation" (deletes the recorded envelopes; lane
      *  ASSIGNMENT is MODULE-level and lives on the module card's right-click
@@ -77,9 +70,6 @@
     electras = [],
     onassignelectra,
     onclearelectra,
-    maschines = [],
-    onassignmaschine,
-    onclearmaschine,
     automationRecorded = false,
     onclearautomation,
   }: Props = $props();
@@ -114,22 +104,6 @@
     onassignelectra?.(electraId, electraSlot(row, knob));
     onclose();
   }
-  // Maschine flyout: one level, eight encoders. The roster and the screen each
-  // encoder sits under come from `$lib/graph/maschine-control`, never re-typed.
-  const MASCHINE_SLOTS = Array.from({ length: MASCHINE_ENCODERS }, (_, i) => i);
-  let activeMaschineId = $state<string | null>(null);
-  $effect(() => {
-    if (!open) activeMaschineId = null;
-  });
-  function assignMaschine(maschineId: string, slot: number) {
-    onassignmaschine?.(maschineId, slot);
-    onclose();
-  }
-  function clearMaschine(m: { id: string; assignedSlot: number | null }) {
-    if (m.assignedSlot !== null) onclearmaschine?.(m.id, m.assignedSlot);
-    onclose();
-  }
-
   function clearElectra(e: { id: string; assignedSlot: number | null }) {
     if (e.assignedSlot !== null) onclearelectra?.(e.id, e.assignedSlot);
     onclose();
@@ -291,58 +265,6 @@
                       onclick={() => assignElectra(e.id, activeRow!, knob)}
                     >
                       {knob}
-                    </button>
-                  </li>
-                {/each}
-              </ul>
-            {/if}
-          </div>
-        {/each}
-      {/if}
-      {#if maschines.length > 0}
-        <div class="ctx-divider" role="separator"></div>
-        {#each maschines as m (m.id)}
-          <div class="cascade-row">
-            <div class="cascade-col">
-              <button
-                class="ctx-item cascade-trigger"
-                class:active={activeMaschineId === m.id}
-                type="button"
-                role="menuitem"
-                aria-haspopup="menu"
-                aria-expanded={activeMaschineId === m.id}
-                data-testid={`ctx-maschine-${m.id}`}
-                onmouseenter={() => { activeMaschineId = m.id; }}
-                onfocus={() => { activeMaschineId = m.id; }}
-                onclick={() => { activeMaschineId = m.id; }}
-              >
-                Send to {m.name} <span class="chev" aria-hidden="true">▸</span>
-              </button>
-              {#if m.assignedSlot !== null}
-                <button
-                  class="ctx-item subtle"
-                  type="button"
-                  role="menuitem"
-                  data-testid={`ctx-maschine-${m.id}-clear`}
-                  onclick={() => clearMaschine(m)}
-                >
-                  Remove from {m.name}
-                </button>
-              {/if}
-            </div>
-            {#if activeMaschineId === m.id}
-              <ul class="submenu submenu-rows" role="menu" aria-label="Encoders" data-testid={`ctx-maschine-${m.id}-encoders`}>
-                {#each MASCHINE_SLOTS as slot (slot)}
-                  <li>
-                    <button
-                      type="button"
-                      class="ctx-item"
-                      class:active={m.assignedSlot === slot}
-                      role="menuitem"
-                      data-testid={`ctx-maschine-${m.id}-encoder-${slot}`}
-                      onclick={() => assignMaschine(m.id, slot)}
-                    >
-                      Encoder {slot + 1} · {MASCHINE_SCREEN_LABELS[screenOfEncoder(slot)]}
                     </button>
                   </li>
                 {/each}

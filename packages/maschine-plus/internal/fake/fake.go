@@ -17,33 +17,77 @@ import (
 
 // ── panel ───────────────────────────────────────────────────────────────────
 
-// Panel turns encoders on request.
+// Panel turns, presses and hits on request, and keeps the LEDs it is told.
 type Panel struct {
-	turns chan device.Turn
+	inputs chan device.Input
+	mu     sync.Mutex
+	leds   [protocol.LEDCount]byte
+	sets   int
 }
 
-// NewPanel returns a panel with nothing turned.
-func NewPanel() *Panel { return &Panel{turns: make(chan device.Turn, 256)} }
+// NewPanel returns a panel with nothing touched and every LED off.
+func NewPanel() *Panel { return &Panel{inputs: make(chan device.Input, 256)} }
 
 // Turn moves one encoder. It reports false if the slot does not exist.
 func (p *Panel) Turn(slot, detents int) bool {
 	if slot < 0 || slot >= protocol.Encoders {
 		return false
 	}
-	p.turns <- device.Turn{Slot: slot, Detents: detents}
+	p.inputs <- device.Input{Kind: device.InputKnob, Index: slot, Detents: detents}
+	return true
+}
+
+// Nav turns the 4-D encoder.
+func (p *Panel) Nav(detents int) {
+	p.inputs <- device.Input{Kind: device.InputNav, Detents: detents}
+}
+
+// Press presses or releases a button. It reports false for a number that is
+// not a button.
+func (p *Panel) Press(button int, down bool) bool {
+	if button < 0 || button >= 80 || button == 1 || button == 32 || button == 63 {
+		return false
+	}
+	p.inputs <- device.Input{Kind: device.InputButton, Index: button, Down: down}
+	return true
+}
+
+// Hit hits (velocity 1..127) or releases a pad. It reports false for a pad
+// that does not exist.
+func (p *Panel) Hit(pad int, down bool, velocity int) bool {
+	if pad < 0 || pad >= protocol.Pads {
+		return false
+	}
+	p.inputs <- device.Input{Kind: device.InputPad, Index: pad, Down: down, Velocity: velocity}
 	return true
 }
 
 // Run implements device.Panel.
-func (p *Panel) Run(ctx context.Context, turn func(device.Turn)) error {
+func (p *Panel) Run(ctx context.Context, input func(device.Input)) error {
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case t := <-p.turns:
-			turn(t)
+		case in := <-p.inputs:
+			input(in)
 		}
 	}
+}
+
+// SetLEDs implements device.Panel.
+func (p *Panel) SetLEDs(leds [protocol.LEDCount]byte) error {
+	p.mu.Lock()
+	p.leds = leds
+	p.sets++
+	p.mu.Unlock()
+	return nil
+}
+
+// LEDs is a copy of the LED bytes last set, and how many times they were set.
+func (p *Panel) LEDs() ([protocol.LEDCount]byte, int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.leds, p.sets
 }
 
 // Close implements device.Panel.

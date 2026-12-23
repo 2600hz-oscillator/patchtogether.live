@@ -1,28 +1,9 @@
 // Spoken names for the Maschine board. Built here rather than inline so the
 // accessible expression and the painted one are structurally different.
 
-import { MASCHINE_SCREEN_LABELS, screenOfEncoder } from '$lib/graph/maschine-control';
+import { MASCHINE_SCREEN_LABELS } from '$lib/graph/maschine-control';
 import type { MaschineLinkStatus } from '$lib/ui/modules/maschine-cell-actions';
 import type { MaschineVideoTransport } from '$lib/control/maschine/maschine-video-link';
-
-/** `Encoder 6, right screen`. `slot` is 0-based. */
-export function encoderPositionName(slot: number): string {
-  const screen = MASCHINE_SCREEN_LABELS[screenOfEncoder(slot)]?.toLowerCase() ?? '';
-  return `Encoder ${slot + 1}, ${screen} screen`;
-}
-
-export function emptyEncoderName(slot: number): string {
-  return `${encoderPositionName(slot)} — empty`;
-}
-
-export function screenPickerName(screen: number): string {
-  const side = MASCHINE_SCREEN_LABELS[screen]?.toLowerCase() ?? '';
-  return `What the ${side} screen shows`;
-}
-
-export function boardName(assigned: number, total: number): string {
-  return `Maschine board — two screens of four encoders, ${assigned} of ${total} assigned`;
-}
 
 // ── The CONNECT button's words (owner ruling 2026-12-22, "Yes, wording as
 //    shown") ──────────────────────────────────────────────────────────────
@@ -87,7 +68,7 @@ export function maschineConnectWords(
 // ── The small copy of each screen (owner ruling 2026-12-22, "Yes, add it") ──
 
 /** What a screen's small copy shows: nothing (not connected), the picture
- *  last sent, or a drawing of the four legends the device shows. */
+ *  last sent, or a drawing of the title and legends the device shows. */
 export type MaschineThumbKind = 'dark' | 'frame' | 'legends';
 
 /** `Left screen on the Maschine: showing SHAPES`. */
@@ -98,7 +79,7 @@ export function screenThumbName(screen: number, kind: MaschineThumbKind, title: 
     kind === 'dark'
       ? 'not connected'
       : kind === 'legends'
-        ? 'showing the encoder names'
+        ? `showing ${title ?? 'the knob names'}`
         : `showing ${title ?? 'a video module'}`;
   return `${side} screen on the Maschine: ${what}`;
 }

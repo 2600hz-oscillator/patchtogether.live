@@ -50,6 +50,7 @@ type ScreenStats struct {
 // Stats is a snapshot of the counters.
 type Stats struct {
 	SysexIn      int64          `json:"sysexIn"`
+	LedsIn       int64          `json:"ledsIn"`
 	SysexUnknown int64          `json:"sysexUnknown"`
 	CCsOut       int64          `json:"ccsOut"`
 	Screens      [2]ScreenStats `json:"screens"`
@@ -95,6 +96,14 @@ type Daemon struct {
 	dirty  [protocol.Screens]chan struct{}
 	video  [protocol.Screens]*videoMailbox
 	sstats [protocol.Screens]screenStats
+
+	// The LEDs the app asked for. ledsDirty wakes the LED loop, which sends
+	// the newest state to the panel; a burst of LED messages becomes one
+	// panel write.
+	ledsMu    sync.Mutex
+	leds      [protocol.LEDCount]byte
+	ledsDirty chan struct{}
+	ledsIn    atomic.Int64
 }
 
 // New builds a daemon. Call Run to start it.
@@ -105,7 +114,7 @@ func New(o Options) *Daemon {
 	if o.Log == nil {
 		o.Log = log.Default()
 	}
-	d := &Daemon{o: o, log: o.Log}
+	d := &Daemon{o: o, log: o.Log, ledsDirty: make(chan struct{}, 1)}
 	d.chunks.OnPacket = d.handleChunkedPacket
 	d.chunks.OnAbandon = func(screen, seq int) {
 		d.sstats[screen].chunkedDropped.Add(1)
@@ -137,6 +146,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 	start(d.runMIDI)
 	start(d.runPanel)
+	start(d.runLEDs)
 	for s := 0; s < protocol.Screens; s++ {
 		s := s
 		start(func(ctx context.Context) error { return d.runDecoder(ctx, s) })
@@ -156,7 +166,7 @@ func (d *Daemon) State() surface.Snapshot { return d.state.Snapshot() }
 
 // Stats is a copy of the counters.
 func (d *Daemon) Stats() Stats {
-	st := Stats{SysexIn: d.sysexIn.Load(), SysexUnknown: d.sysexUnknown.Load(), CCsOut: d.ccsOut.Load()}
+	st := Stats{SysexIn: d.sysexIn.Load(), LedsIn: d.ledsIn.Load(), SysexUnknown: d.sysexUnknown.Load(), CCsOut: d.ccsOut.Load()}
 	for i := range d.sstats {
 		s := &d.sstats[i]
 		st.Screens[i] = ScreenStats{
@@ -219,6 +229,11 @@ func (d *Daemon) HandleSysex(msg []byte) {
 		if err := d.write(protocol.HelloReply()); err != nil {
 			d.log.Printf("midi: hello reply: %v", err)
 		}
+		// A new session: forget the last one's lights. The app sends its own.
+		d.setLEDs(0, make([]byte, protocol.LEDCount))
+	case protocol.KindLeds:
+		d.setLEDs(m.First, m.Data)
+		return
 	case protocol.KindVideoChunk:
 		d.chunksMu.Lock()
 		d.chunks.Add(m)
@@ -234,17 +249,77 @@ func (d *Daemon) HandleSysex(msg []byte) {
 }
 
 func (d *Daemon) runPanel(ctx context.Context) error {
-	return d.o.Panel.Run(ctx, d.HandleTurn)
+	return d.o.Panel.Run(ctx, d.HandleInput)
 }
 
-// HandleTurn sends one encoder movement to the app.
-func (d *Daemon) HandleTurn(t device.Turn) {
-	for _, cc := range protocol.EncoderCCs(t.Slot, t.Detents) {
-		if err := d.write(cc); err != nil {
-			d.log.Printf("midi: encoder %d: %v", t.Slot, err)
+// HandleInput sends one panel input to the app.
+func (d *Daemon) HandleInput(in device.Input) {
+	var msgs [][]byte
+	switch in.Kind {
+	case device.InputKnob:
+		msgs = protocol.EncoderCCs(in.Index, in.Detents)
+	case device.InputNav:
+		if m := protocol.NavTurn(in.Detents); m != nil {
+			msgs = [][]byte{m}
+		}
+	case device.InputButton:
+		msgs = [][]byte{protocol.ButtonNote(in.Index, in.Down)}
+	case device.InputPad:
+		msgs = [][]byte{protocol.PadNote(in.Index, in.Down, in.Velocity)}
+	}
+	for _, m := range msgs {
+		if err := d.write(m); err != nil {
+			d.log.Printf("midi: panel input %+v: %v", in, err)
 			return
 		}
 		d.ccsOut.Add(1)
+	}
+}
+
+// setLEDs takes a run of LED bytes starting at LED first; a run past the last
+// LED is cut there.
+func (d *Daemon) setLEDs(first int, run []byte) {
+	if first < 0 || first >= protocol.LEDCount {
+		return
+	}
+	d.ledsMu.Lock()
+	for i, b := range run {
+		if first+i >= protocol.LEDCount {
+			break
+		}
+		d.leds[first+i] = b & 0x7f
+	}
+	d.ledsMu.Unlock()
+	d.ledsIn.Add(1)
+	select {
+	case d.ledsDirty <- struct{}{}:
+	default:
+	}
+}
+
+// LEDs is a copy of the LED bytes the app asked for.
+func (d *Daemon) LEDs() [protocol.LEDCount]byte {
+	d.ledsMu.Lock()
+	defer d.ledsMu.Unlock()
+	return d.leds
+}
+
+// runLEDs sends the newest LED state to the panel whenever it changes, and
+// turns every LED off at start.
+func (d *Daemon) runLEDs(ctx context.Context) error {
+	var off [protocol.LEDCount]byte
+	if err := d.o.Panel.SetLEDs(off); err != nil {
+		d.log.Printf("panel: LEDs: %v", err)
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-d.ledsDirty:
+			if err := d.o.Panel.SetLEDs(d.LEDs()); err != nil {
+				d.log.Printf("panel: LEDs: %v", err)
+			}
+		}
 	}
 }
 
@@ -353,7 +428,7 @@ func (d *Daemon) runRenderer(ctx context.Context, screen int) error {
 			}
 		}
 		snap := d.state.Snapshot()
-		showsVideo := snap.Connected && snap.Screens[screen].Mode == protocol.ModeVideo
+		showsVideo := snap.Connected && protocol.ShowsVideo(snap.Screens[screen].Mode)
 		mb := d.video[screen]
 		mb.mu.Lock()
 		f := mb.frame

@@ -5,24 +5,29 @@
 // real daemon is written against — so a test against it exercises the wire
 // format rather than a second interpretation of it.
 //
-// It answers HELLO like the daemon, keeps what each encoder and screen was
+// It answers HELLO like the daemon, keeps what each encoder, screen and LED was
 // told, reassembles and counts video frames per screen, and acknowledges each
-// frame on the control plane (immediately, on demand, or never).
+// frame on the control plane (immediately, on demand, or never). Its panel can
+// be turned, pressed and hit, sending what the daemon sends.
 
 import type { MidiFullAccessLike } from '$lib/electra/broker';
 import type { MidiEventLike, MidiInputLike } from '$lib/audio/modules/midi-cv-buddy';
 import type { MidiOutputLike } from '$lib/audio/modules/midi-out-buddy';
 import {
-  MASCHINE_ENCODER_CC_BASE,
   MASCHINE_FRAME_HEADER_BYTES,
+  MASCHINE_LED_COUNT,
   MASCHINE_PORT_NAMES,
   MASCHINE_PROTOCOL_VERSION,
   MaschineChunkAssembler,
   MaschineCmd,
   MaschineFrameResult,
   decodeMaschineSysex,
+  frameButton,
+  frameEncoderTurn,
   frameFrameAck,
   frameMaschineSysex,
+  frameNavTurn,
+  framePad,
   readMaschineFrameHeader,
   type MaschineFrameHeader,
 } from '../maschine-protocol';
@@ -52,6 +57,9 @@ export function createSimulatedMaschine(opts: SimulatedMaschineOptions = {}) {
   const ackMode = opts.ack ?? 'auto';
   const slots = new Map<number, { label?: string; text?: string; position?: number; rgb?: number[] }>();
   const screens = new Map<number, { mode: number; title: string }>();
+  const accents = new Map<number, number[]>();
+  const overlays = new Map<number, string>();
+  const leds = new Uint8Array(MASCHINE_LED_COUNT);
   const frames = new Map<number, SimulatedFrame[]>();
   const pendingAcks: Array<{ screen: number; seq: number; result: number }> = [];
   let droppedChunked = 0;
@@ -96,6 +104,8 @@ export function createSimulatedMaschine(opts: SimulatedMaschineOptions = {}) {
       if (!msg) throw new Error('device received an undecodable frame');
       if (msg.cmd === 'hello') {
         if (opts.answersHello === false) return;
+        leds.fill(0);
+        overlays.clear();
         toApp(frameMaschineSysex(MaschineCmd.HelloReply, [opts.version ?? MASCHINE_PROTOCOL_VERSION]));
       } else if (msg.cmd === 'slotLegend') {
         slots.set(msg.slot, { ...slots.get(msg.slot), label: msg.label, rgb: msg.rgb });
@@ -105,6 +115,14 @@ export function createSimulatedMaschine(opts: SimulatedMaschineOptions = {}) {
         slots.delete(msg.slot);
       } else if (msg.cmd === 'screenMode') {
         screens.set(msg.screen, { mode: msg.mode, title: msg.title });
+      } else if (msg.cmd === 'screenAccent') {
+        accents.set(msg.screen, msg.rgb);
+      } else if (msg.cmd === 'overlay') {
+        overlays.set(msg.screen, msg.text);
+      } else if (msg.cmd === 'leds') {
+        msg.bytes.forEach((b, i) => {
+          if (msg.first + i < MASCHINE_LED_COUNT) leds[msg.first + i] = b;
+        });
       } else if (msg.cmd === 'frameChunk') {
         const whole = assembler.push(msg);
         if (whole) receivePacket(whole, 'sysex');
@@ -164,6 +182,9 @@ export function createSimulatedMaschine(opts: SimulatedMaschineOptions = {}) {
     access,
     slots,
     screens,
+    accents,
+    overlays,
+    leds,
     frames,
     WebSocket: SimSocket as unknown as WebSocketCtor,
     /** Frames received on `screen`, by any transport. */
@@ -192,8 +213,17 @@ export function createSimulatedMaschine(opts: SimulatedMaschineOptions = {}) {
       for (const a of pendingAcks.splice(0)) toApp(frameFrameAck(a.screen, a.seq, a.result));
       return n;
     },
-    turn: (slot: number, detents: number) =>
-      toApp([0xb0, MASCHINE_ENCODER_CC_BASE + slot, detents > 0 ? detents : 128 + detents]),
+    turn: (slot: number, detents: number) => toApp(frameEncoderTurn(slot, detents)),
+    /** Turn the 4-D encoder. */
+    nav: (detents: number) => toApp(frameNavTurn(detents)),
+    /** Press and release a button (NI's button number). */
+    press(id: number): void {
+      toApp(frameButton(id, true));
+      toApp(frameButton(id, false));
+    },
+    /** Hit a pad (0 is the top left); `release` lets go of it. */
+    hit: (pad: number, velocity = 100) => toApp(framePad(pad, true, velocity)),
+    release: (pad: number) => toApp(framePad(pad, false)),
   };
 }
 

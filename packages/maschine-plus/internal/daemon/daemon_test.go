@@ -297,3 +297,48 @@ func TestVideoOverSysexChunks(t *testing.T) {
 		t.Fatalf("counters %+v", st)
 	}
 }
+
+func TestButtonsPadsAndTheNavEncoderReachTheApp(t *testing.T) {
+	r := start(t)
+	r.panel.Press(56, true)  // CHANNEL
+	r.panel.Press(56, false) //
+	r.panel.Hit(0, true, 100)
+	r.panel.Hit(0, false, 0)
+	r.panel.Nav(-2)
+	want := [][]byte{
+		{0x91, 56, 127}, {0x81, 56, 0},
+		{0x92, 0, 100}, {0x82, 0, 0},
+		{0xb0, protocol.NavCC, 126},
+	}
+	for i, w := range want {
+		if got := r.sent(t); !bytes.Equal(got, w) {
+			t.Fatalf("message %d: % x, want % x", i, got, w)
+		}
+	}
+	if r.panel.Press(32, true) {
+		t.Fatal("the mic flag was accepted as a button")
+	}
+}
+
+func TestLedRunsLandAndHelloClearsThem(t *testing.T) {
+	r := start(t)
+	until(t, "the LEDs to be cleared at start", func() bool { _, n := r.panel.LEDs(); return n >= 1 })
+	// pads 5 and 6 bright red, then a run that runs off the end
+	r.midi.Send(sx(protocol.CmdLeds, byte(protocol.LEDPad+5), 1<<2|2, 1<<2|2))
+	r.midi.Send(sx(protocol.CmdLeds, byte(protocol.LEDCount-1), 31<<2|3, 0x55))
+	until(t, "the LEDs to land", func() bool {
+		l, _ := r.panel.LEDs()
+		return l[protocol.LEDPad+5] == 6 && l[protocol.LEDPad+6] == 6 && l[protocol.LEDCount-1] == 31<<2|3
+	})
+	if got := r.d.LEDs(); got[protocol.LEDPad+4] != 0 || got[0] != 0 {
+		t.Fatalf("an LED outside the runs was set: pad 4 %#x, LED 0 %#x", got[protocol.LEDPad+4], got[0])
+	}
+	r.midi.Send(sx(protocol.CmdHello))
+	if got := r.sent(t); !bytes.Equal(got, protocol.HelloReply()) {
+		t.Fatalf("hello reply % x", got)
+	}
+	until(t, "HELLO to turn the LEDs off", func() bool {
+		l, _ := r.panel.LEDs()
+		return l == [protocol.LEDCount]byte{}
+	})
+}
