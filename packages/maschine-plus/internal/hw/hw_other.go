@@ -45,7 +45,9 @@ func (*Display) Close() error { return nil }
 func DetachConsole() error { return errNotHere }
 
 // MIDI is unavailable off the device.
-type MIDI struct{}
+type MIDI struct {
+	Log *log.Logger
+}
 
 // OpenMIDI fails off the device.
 func OpenMIDI(string) (*MIDI, error) { return nil, errNotHere }

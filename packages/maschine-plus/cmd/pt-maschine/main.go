@@ -97,6 +97,7 @@ func run(lg *log.Logger, backend, listen string, origins []string, midiPath, mid
 		if err != nil {
 			return err
 		}
+		m.Log = lg
 		defer m.Close()
 		panel, display, midi, midiAt = p, d, m, m.Name()
 	case "fake":

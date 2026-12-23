@@ -321,13 +321,33 @@ func DetachConsole() error {
 // ── raw MIDI of the USB MIDI gadget ─────────────────────────────────────────
 
 // MIDI is the gadget's raw MIDI device.
+//
+// The gadget can go away and come back while the daemon runs: on 2026-12-23 it
+// vanished for a moment (the read failed with "no such device") and the
+// device node was made again a second later, and the daemon, which used to
+// exit on any read error, was gone. Run now waits for the device to come back
+// and carries on, so the app's next HELLO is answered.
 type MIDI struct {
-	f   *os.File
-	wmu sync.Mutex
+	f    *os.File
+	wmu  sync.Mutex
+	path string // as asked for: a path, or "auto"
+	// Log, when set, is told when the device goes away and comes back.
+	Log *log.Logger
 }
+
+// midiReopenEvery is how often Run looks for the device again once it is gone.
+const midiReopenEvery = 500 * time.Millisecond
 
 // OpenMIDI opens path, or finds the gadget's device when path is "auto".
 func OpenMIDI(path string) (*MIDI, error) {
+	f, err := openMIDIFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return &MIDI{f: f, path: path}, nil
+}
+
+func openMIDIFile(path string) (*os.File, error) {
 	if path == "" || path == "auto" {
 		var err error
 		if path, err = findGadgetMIDI(); err != nil {
@@ -338,7 +358,7 @@ func OpenMIDI(path string) (*MIDI, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	return &MIDI{f: f}, nil
+	return f, nil
 }
 
 // findGadgetMIDI looks for the gadget's card by where it sits in sysfs, then
@@ -366,30 +386,79 @@ func findGadgetMIDI() (string, error) {
 }
 
 // Name is the device path.
-func (m *MIDI) Name() string { return m.f.Name() }
+func (m *MIDI) Name() string {
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	return m.f.Name()
+}
 
-// Run implements device.MIDIPort.
+func (m *MIDI) file() *os.File {
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	return m.f
+}
+
+func (m *MIDI) logf(format string, args ...any) {
+	if m.Log != nil {
+		m.Log.Printf(format, args...)
+	}
+}
+
+// Run implements device.MIDIPort. A failed read closes the device and waits
+// for it to come back (see MIDI); only the end of ctx stops it.
 func (m *MIDI) Run(ctx context.Context, onBytes func([]byte)) error {
 	go func() {
 		<-ctx.Done()
-		_ = m.f.Close() // unblocks the read
+		_ = m.file().Close() // unblocks the read
 	}()
 	buf := make([]byte, 4096)
 	for {
-		n, err := m.f.Read(buf)
+		f := m.file()
+		n, err := f.Read(buf)
 		if n > 0 {
 			onBytes(buf[:n])
 		}
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
+		if err == nil {
+			continue
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		m.logf("midi: read: %v; waiting for the USB MIDI device to come back", err)
+		_ = f.Close()
+		nf, ok := m.reopen(ctx)
+		if !ok {
+			return nil
+		}
+		m.wmu.Lock()
+		m.f = nf
+		m.wmu.Unlock()
+		if ctx.Err() != nil { // ctx ended while swapping: the closer saw the old file
+			_ = nf.Close()
+			return nil
+		}
+		m.logf("midi: back on %s", nf.Name())
+	}
+}
+
+// reopen polls for the device until it opens or ctx ends.
+func (m *MIDI) reopen(ctx context.Context) (*os.File, bool) {
+	t := time.NewTicker(midiReopenEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, false
+		case <-t.C:
+			if f, err := openMIDIFile(m.path); err == nil {
+				return f, true
 			}
-			return fmt.Errorf("midi: read: %w", err)
 		}
 	}
 }
 
-// Write implements device.MIDIPort.
+// Write implements device.MIDIPort. While the device is gone it fails, and the
+// caller logs that.
 func (m *MIDI) Write(b []byte) error {
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
@@ -398,4 +467,4 @@ func (m *MIDI) Write(b []byte) error {
 }
 
 // Close implements device.MIDIPort.
-func (m *MIDI) Close() error { return m.f.Close() }
+func (m *MIDI) Close() error { return m.file().Close() }
