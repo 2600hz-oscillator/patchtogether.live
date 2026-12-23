@@ -22,6 +22,16 @@
 //     the top left pad), then the event kind in the top four bits and a 12-bit
 //     value. The kinds are switch on, hit on, switch off, hit off, pressure. A
 //     zero pad, zero kind and zero value ends the list.
+//
+// What the pads were MEASURED to do on the device (2026-12-23, the PT_MASCHINE_
+// LOG_PADS log, the owner pressing one pad softly, at medium strength and
+// hard): a soft or medium press sends SWITCH on and off and nothing else; a
+// hard press sends HIT on and off and nothing else. Pressure streams between
+// them, about every 25 ms. The value a press arrives with ran from 23 (soft)
+// to 245 (hard), and earlier ordinary hits came in at about 260 to 480: far
+// below the 12-bit range the pressure readings use. Listening to hit events
+// alone, scaled to 4095, was why soft presses played nothing and hard ones
+// played at velocity 8 to 15.
 //   - Output reports 0x80 and 0x81 set the LEDs, one byte each
 //     (`colour << 2 | state`): 0x80 carries LEDs 0 to 61, 0x81 LEDs 62 to 102.
 //   - Output report 0xF4 carries commands; the bytes 01 40 02 put the panel in
@@ -31,6 +41,7 @@ package hw
 import (
 	"encoding/binary"
 	"errors"
+	"math"
 
 	"patchtogether.live/maschine-plus/internal/protocol"
 )
@@ -103,9 +114,18 @@ func ParsePadEvents(report []byte) ([]PadEvent, bool) {
 	return out, true
 }
 
-// PadVelocity maps a hit's 12-bit value to MIDI velocity 1..127.
+// PadVelocityFull is the press value that plays at full velocity: a hard hit
+// (see the measurements above).
+const PadVelocityFull = 400
+
+// PadVelocity maps the value a press arrives with to MIDI velocity 1..127, on a
+// square-root curve so soft presses keep some range: 23 plays at 30, 115 at
+// 68, 245 at 99, and PadVelocityFull and above at 127.
 func PadVelocity(value int) int {
-	v := (value*127 + PadMax/2) / PadMax
+	if value <= 0 {
+		return 1
+	}
+	v := int(math.Round(127 * math.Sqrt(float64(value)/PadVelocityFull)))
 	if v < 1 {
 		v = 1
 	}
@@ -113,6 +133,45 @@ func PadVelocity(value int) int {
 		v = 127
 	}
 	return v
+}
+
+// PadChange is one press, with its velocity, or one release.
+type PadChange struct {
+	Pad      int
+	Down     bool
+	Velocity int
+}
+
+// PadTracker turns pad events into presses and releases. A switch and a hit
+// are both a press (the panel picks one by how hard the pad is struck), so
+// either on event presses the pad and either off event lets it go. A press of
+// a pad that is already down, and a release of one that is up, are dropped,
+// so one press can never become two notes.
+type PadTracker struct {
+	down [protocol.Pads]bool
+}
+
+// Update takes one pad event and reports the press or release it makes, if
+// any. Pressure readings make neither.
+func (t *PadTracker) Update(e PadEvent) (PadChange, bool) {
+	if e.Pad < 0 || e.Pad >= protocol.Pads {
+		return PadChange{}, false
+	}
+	switch e.Kind {
+	case PadSwitchOn, PadHitOn:
+		if t.down[e.Pad] {
+			return PadChange{}, false
+		}
+		t.down[e.Pad] = true
+		return PadChange{Pad: e.Pad, Down: true, Velocity: PadVelocity(e.Value)}, true
+	case PadSwitchOff, PadHitOff:
+		if !t.down[e.Pad] {
+			return PadChange{}, false
+		}
+		t.down[e.Pad] = false
+		return PadChange{Pad: e.Pad}, true
+	}
+	return PadChange{}, false
 }
 
 // ParseButtons reads the 80 button bits of a controls report.

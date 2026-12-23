@@ -114,7 +114,8 @@ func TestParsePadEventsStopsAtTheZeroEventAndDropsBadPads(t *testing.T) {
 }
 
 func TestPadVelocityCoversOneTo127(t *testing.T) {
-	for _, c := range []struct{ value, want int }{{0, 1}, {1, 1}, {PadMax, 127}, {PadMax / 2, 63}, {9999, 127}} {
+	// 23 and 245 are the softest and hardest presses measured on the device.
+	for _, c := range []struct{ value, want int }{{0, 1}, {1, 6}, {23, 30}, {115, 68}, {245, 99}, {PadVelocityFull, 127}, {PadMax, 127}, {9999, 127}} {
 		if got := PadVelocity(c.value); got != c.want {
 			t.Errorf("PadVelocity(%d) = %d, want %d", c.value, got, c.want)
 		}
@@ -135,5 +136,52 @@ func TestLEDReportsSplitAt62(t *testing.T) {
 	}
 	if protocol.LEDPad+15 != protocol.LEDCount-1 {
 		t.Errorf("the last pad's LED is %d, the last LED %d", protocol.LEDPad+15, protocol.LEDCount-1)
+	}
+}
+
+// The press shapes measured on the device (2026-12-23): soft and medium presses
+// send switch events only, hard ones hit events only, pressure in between.
+func TestPadTrackerTakesSwitchesAndHitsAsPresses(t *testing.T) {
+	var tr PadTracker
+	events := []PadEvent{
+		{12, PadPressure, 21},
+		{12, PadSwitchOn, 23}, {12, PadPressure, 136}, {12, PadPressure, 3106}, {12, PadSwitchOff, 0}, {12, PadPressure, 0},
+		{12, PadHitOn, 245}, {12, PadPressure, 4094}, {12, PadHitOff, 0},
+	}
+	var got []PadChange
+	for _, e := range events {
+		if c, ok := tr.Update(e); ok {
+			got = append(got, c)
+		}
+	}
+	want := []PadChange{{12, true, PadVelocity(23)}, {12, false, 0}, {12, true, PadVelocity(245)}, {12, false, 0}}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("change %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+func TestPadTrackerNeverPressesAPadTwice(t *testing.T) {
+	var tr PadTracker
+	steps := []struct {
+		e    PadEvent
+		want bool
+	}{
+		{PadEvent{3, PadSwitchOn, 50}, true},
+		{PadEvent{3, PadHitOn, 300}, false}, // already down
+		{PadEvent{3, PadSwitchOn, 60}, false},
+		{PadEvent{4, PadHitOff, 0}, false}, // never pressed
+		{PadEvent{3, PadHitOff, 0}, true},
+		{PadEvent{3, PadSwitchOff, 0}, false}, // already up
+		{PadEvent{99, PadHitOn, 300}, false},  // not a pad
+	}
+	for i, s := range steps {
+		if _, ok := tr.Update(s.e); ok != s.want {
+			t.Errorf("step %d (%+v): changed = %v, want %v", i, s.e, ok, s.want)
+		}
 	}
 }

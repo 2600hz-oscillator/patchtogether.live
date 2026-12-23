@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"patchtogether.live/maschine-plus/internal/device"
@@ -60,7 +61,11 @@ type Panel struct {
 	track   KnobTracker
 	nav     NavTracker
 	buttons ButtonTracker
+	pads    PadTracker
 	log     *log.Logger
+	// logPads logs every raw pad event (PT_MASCHINE_LOG_PADS set): how the
+	// pad thresholds and the velocity curve are tuned against the real pads.
+	logPads bool
 	wmu     sync.Mutex
 	// The LED reports last sent, report id first; nil until the first send.
 	sentLEDs [2][]byte
@@ -107,7 +112,8 @@ func OpenPanel(countsPerDetent int, lg *log.Logger) (*Panel, error) {
 		size = 64
 	}
 	p := &Panel{f: f, hid: hid, track: KnobTracker{CountsPerDetent: countsPerDetent}, log: lg,
-		rbuf: make([]byte, size), wbuf: make([]byte, 64)}
+		logPads: os.Getenv("PT_MASCHINE_LOG_PADS") != "",
+		rbuf:    make([]byte, size), wbuf: make([]byte, 64)}
 	if hid.Out != 0 {
 		if err := p.write(StandaloneCommand, 1000); err != nil {
 			lg.Printf("panel: standalone command: %v", err)
@@ -144,6 +150,7 @@ func (p *Panel) read(timeoutMs uint32) ([]byte, error) {
 
 // Run implements device.Panel.
 func (p *Panel) Run(ctx context.Context, input func(device.Input)) error {
+	start := time.Now()
 	for ctx.Err() == nil {
 		report, err := p.read(250)
 		if err != nil {
@@ -154,11 +161,11 @@ func (p *Panel) Run(ctx context.Context, input func(device.Input)) error {
 		}
 		if events, ok := ParsePadEvents(report); ok {
 			for _, e := range events {
-				switch e.Kind {
-				case PadHitOn:
-					input(device.Input{Kind: device.InputPad, Index: e.Pad, Down: true, Velocity: PadVelocity(e.Value)})
-				case PadHitOff:
-					input(device.Input{Kind: device.InputPad, Index: e.Pad})
+				if p.logPads {
+					p.log.Printf("pad %d kind %d value %d t %dus", e.Pad, e.Kind, e.Value, time.Since(start).Microseconds())
+				}
+				if c, ok := p.pads.Update(e); ok {
+					input(device.Input{Kind: device.InputPad, Index: c.Pad, Down: c.Down, Velocity: c.Velocity})
 				}
 			}
 			continue
