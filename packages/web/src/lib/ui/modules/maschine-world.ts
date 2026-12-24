@@ -12,6 +12,9 @@
 //                (DOOM too: the owner said yes to it, 2026-12-23).
 //   running      the first TIMELORDE's `running`.
 //   record       the take this Maschine is recording (maschine-record.ts).
+//   step         per lane, the clip STEP edits: the one SHIFT+pad opened, else
+//                the playing clip, else the lane's first note clip.
+//   canPaste     the app's clipboard holds a clip (the card menu's PASTE rule).
 
 import { patch } from '$lib/graph/store';
 import { setNodeParam } from '$lib/graph/mutate';
@@ -49,7 +52,12 @@ import { isCanvasHiddenNode } from '$lib/graph/hidden-card';
 import { MASCHINE_CONTROL_TYPE } from '$lib/graph/maschine-control';
 import { firstClipplayer } from '$lib/ui/modules/push2-cell-actions';
 import {
+  clipplayerCanPasteClip,
+  copyClipplayerClipToClipboard,
+  emptyClipplayerClip,
+  ensureClipplayerClip,
   launchClipplayerScene,
+  pasteClipboardIntoClipplayer,
   queueClipplayerLane,
   stopAllClipplayerLanes,
   toggleClipplayerNote,
@@ -161,7 +169,13 @@ function transportRunning(): boolean {
   return typeof r === 'number' ? r >= 0.5 : false;
 }
 
-function laneWorld(clipNodeId: string | null, data: ClipPlayerData | undefined, lane: number, running: boolean): MaschineLaneWorld {
+function laneWorld(
+  clipNodeId: string | null,
+  data: ClipPlayerData | undefined,
+  lane: number,
+  running: boolean,
+  stepSlot: number | null,
+): MaschineLaneWorld {
   const nodes = patch.nodes as Record<string, ModuleNode | undefined>;
   const modules = laneMembers(nodes, mixerColumns(), lane + 1)
     .map(moduleView)
@@ -169,7 +183,11 @@ function laneWorld(clipNodeId: string | null, data: ClipPlayerData | undefined, 
   const clips: ClipPadState[] = [];
   for (let slot = 0; slot < MASCHINE_PADS; slot++) clips.push(data ? clipPadState(data, clipIndex(slot, lane)) : 'empty');
   const playing = data ? lanePlaying(data, lane) : null;
-  const source = data ? laneClip(data, lane) : null;
+  const keySource = data ? laneClip(data, lane) : null;
+  // STEP edits the clip SHIFT+pad opened while it is a note clip; the key
+  // stays the playing clip's, so the keyboard keeps its colours.
+  const focus = stepSlot !== null ? noteClip(data, lane, stepSlot) : null;
+  const source = focus && stepSlot !== null ? { slot: stepSlot, clip: focus } : keySource;
   let step: MaschineStepClip | null = null;
   if (source && clipNodeId) {
     const head = getLanePlayhead(clipNodeId, lane);
@@ -186,7 +204,7 @@ function laneWorld(clipNodeId: string | null, data: ClipPlayerData | undefined, 
       playhead: running && playing === source.slot && head >= 0 ? head : null,
     };
   }
-  const scale = source?.clip.scale;
+  const scale = keySource?.clip.scale;
   return {
     colorHex: laneColorEff(data, lane),
     modules,
@@ -194,7 +212,7 @@ function laneWorld(clipNodeId: string | null, data: ClipPlayerData | undefined, 
     playing,
     queued: data ? laneQueued(data, lane) : null,
     mono: laneMono(data, lane),
-    keyRoot: source ? ((source.clip.root % 12) + 12) % 12 : 0,
+    keyRoot: keySource ? ((keySource.clip.root % 12) + 12) % 12 : 0,
     keyScale: scale ? scaleSteps(scale) : [],
     step,
   };
@@ -247,12 +265,13 @@ export function maschineRecordStop(): void {
   recorder.stop();
 }
 
-/** The rack as the modes see it, read fresh. */
-export function maschineWorld(): MaschineWorld {
+/** The rack as the modes see it, read fresh. `stepSlots` is the clip STEP
+ *  edits on each lane (the modes' `stepSlots()`; null = the default). */
+export function maschineWorld(stepSlots: ReadonlyArray<number | null> = []): MaschineWorld {
   const clipNodeId = firstClipplayer();
   const data = clipNodeId ? ((patch.nodes[clipNodeId] as ModuleNode | undefined)?.data as ClipPlayerData | undefined) : undefined;
   const running = transportRunning();
-  const lanes = Array.from({ length: MASCHINE_LANES }, (_, lane) => laneWorld(clipNodeId, data, lane, running));
+  const lanes = Array.from({ length: MASCHINE_LANES }, (_, lane) => laneWorld(clipNodeId, data, lane, running, stepSlots[lane] ?? null));
   // A scene is what the app's scene launch accepts: a clip in any lane, or a
   // video look (owner: the Maschine's scene flags are the app's).
   const scenes = Array.from({ length: MASCHINE_PADS }, (_, slot) => sceneLaunchPlan(data, slot).anyContent);
@@ -272,6 +291,7 @@ export function maschineWorld(): MaschineWorld {
     videoModules: videoModules(),
     running,
     record: recorder.world(),
+    canPaste: clipplayerCanPasteClip(),
   };
 }
 
@@ -310,9 +330,21 @@ export function maschineAct(action: MaschineRackAction): void {
       // keyboard's colours stay put.
       const data = (patch.nodes[clipNodeId] as ModuleNode | undefined)?.data as ClipPlayerData | undefined;
       const key = laneClip(data, action.lane)?.clip ?? null;
-      recorder.start(action.lane, action.slot, key ? { root: key.root, scale: key.scale } : null);
+      recorder.start(action.lane, action.slot, key ? { root: key.root, scale: key.scale } : null, action.overdub);
       return;
     }
+    case 'newClip':
+      ensureClipplayerClip(clipNodeId, clipIndex(action.slot, action.lane));
+      return;
+    case 'emptyClip':
+      emptyClipplayerClip(clipNodeId, clipIndex(action.slot, action.lane));
+      return;
+    case 'copyClip':
+      copyClipplayerClipToClipboard(clipNodeId, clipIndex(action.slot, action.lane));
+      return;
+    case 'pasteClip':
+      pasteClipboardIntoClipplayer(clipNodeId, clipIndex(action.slot, action.lane));
+      return;
     case 'recStop':
       recorder.stop();
       return;

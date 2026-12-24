@@ -221,6 +221,9 @@ export function createSimulatedMaschine(opts: SimulatedMaschineOptions = {}) {
       toApp(frameButton(id, true));
       toApp(frameButton(id, false));
     },
+    /** Hold a button down; `letGo` releases it. */
+    hold: (id: number) => toApp(frameButton(id, true)),
+    letGo: (id: number) => toApp(frameButton(id, false)),
     /** Hit a pad (0 is the top left); `release` lets go of it. */
     hit: (pad: number, velocity = 100) => toApp(framePad(pad, true, velocity)),
     release: (pad: number) => toApp(framePad(pad, false)),

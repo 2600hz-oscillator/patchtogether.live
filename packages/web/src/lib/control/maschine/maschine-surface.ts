@@ -37,6 +37,7 @@ import {
   frameSlotValue,
 } from './maschine-protocol';
 import type { MaschineDeviceView, MaschineFixedSlot, MaschineKnobTarget } from './maschine-modes';
+import type { MaschineHelpScreen } from './maschine-help';
 
 /** One bound encoder, resolved against the live rack. */
 export interface ResolvedMaschineSlot {
@@ -62,6 +63,8 @@ export interface MaschineScreenState {
   /** The video module to stream, or null. */
   sourceId: string | null;
   overlay: { text: string; colorHex: string } | null;
+  /** The help page the app draws on this screen (IDEAS held), or absent. */
+  help?: MaschineHelpScreen | null;
 }
 
 export interface MaschineSurfaceState {

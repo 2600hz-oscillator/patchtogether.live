@@ -27,6 +27,7 @@ import {
   MaschineButton,
   MaschineLed,
   MaschineLedState,
+  MaschineScreenMode,
 } from '../../packages/web/src/lib/control/maschine/maschine-protocol';
 
 interface PatchNode {
@@ -1075,6 +1076,9 @@ for (const voice of [
 // ── RECORD (owner, 2026-12-23): "shift+rec starts to record a new clip … if
 // transport is stopped, it will start playing at beat 1 as soon as we hit a
 // note … by default we play through the clip once and then stop recording."
+// Changed 2026-12-24: "we should just enter Rec by pressing rec, not
+// shift+rec, and this enters one-off mode. if we shift+rec then this puts us
+// straight into overdub mode."
 
 async function readNoteRec(page: Page) {
   return await page.evaluate(() => {
@@ -1099,7 +1103,7 @@ async function shiftRec(page: Page) {
   await panel(page, { up: MaschineButton.SHIFT });
 }
 
-test('simulated device: SHIFT+REC records a new clip from the keyboard: the first note starts the clock, one pass, then it plays back', async ({ page }) => {
+test('simulated device: REC records a new clip from the keyboard: the first note starts the clock, one pass, then it plays back', async ({ page }) => {
   await installSimulatedMaschine(page, 'open');
   await page.goto('/rack?seed=none');
   await page.waitForLoadState('networkidle');
@@ -1108,8 +1112,8 @@ test('simulated device: SHIFT+REC records a new clip from the keyboard: the firs
   await panel(page, { press: MaschineButton.KEYBOARD });
   await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 1');
 
-  // SHIFT+REC: a new 16-step clip in lane 1's first slot, armed.
-  await shiftRec(page);
+  // REC: a new 16-step clip in lane 1's first slot, armed, once through.
+  await panel(page, { press: MaschineButton.REC });
   await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 1 · Armed');
   expect(await readNoteRec(page)).toEqual({ lane: 0, slot: 0, armed: true, recording: false, overdub: false });
   expect((await readClipSteps(page, 0))?.lengthSteps).toBe(16);
@@ -1139,7 +1143,7 @@ test('simulated device: SHIFT+REC records a new clip from the keyboard: the firs
   expect((await readSim(page)).errors).toEqual([]);
 });
 
-test('simulated device: SHIFT+REC from the pad view asks for a lane, and a lane button starts the take there', async ({ page }) => {
+test('simulated device: SHIFT+REC from the pad view asks for a lane, and a lane button starts an overdub take there', async ({ page }) => {
   await installSimulatedMaschine(page, 'open');
   await page.goto('/rack?seed=none');
   await page.waitForLoadState('networkidle');
@@ -1148,19 +1152,83 @@ test('simulated device: SHIFT+REC from the pad view asks for a lane, and a lane 
   await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Pad · Lane 1');
 
   await shiftRec(page);
-  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Record · Select a lane');
+  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Overdub · Select a lane');
   await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.overlays[0] === 'Select a lane');
   expect(await readNoteRec(page)).toBeNull();
 
   await panel(page, { press: MaschineButton.BUTTON_3 });
   await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 3 · Armed');
-  expect(await readNoteRec(page)).toEqual({ lane: 2, slot: 0, armed: true, recording: false, overdub: false });
+  expect(await readNoteRec(page)).toEqual({ lane: 2, slot: 0, armed: true, recording: false, overdub: true });
+  await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.titles[1] === 'OVERDUB - PLAY A NOTE');
 
-  // A SHIFT tap switches overdub on; SHIFT+REC ends the take.
+  // A SHIFT tap switches overdub off; REC ends the take.
   await panel(page, { press: MaschineButton.SHIFT });
-  await expect.poll(async () => (await readNoteRec(page))?.overdub).toBe(true);
-  await shiftRec(page);
+  await expect.poll(async () => (await readNoteRec(page))?.overdub).toBe(false);
+  await panel(page, { press: MaschineButton.REC });
   await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 3');
   expect(await readNoteRec(page)).toBeNull();
+  expect((await readSim(page)).errors).toEqual([]);
+});
+
+// ── HELP (owner, 2026-12-24): "if we hold IDEA button it shoyld show us a
+// mapping of what all the buttons currently do in that mode, using both
+// screens". The pages are pictures the app draws, so this runs the real
+// canvas and JPEG encoder and decodes what the device got.
+
+/** Decode the last frame `screen` got, inside the page, and say what share of
+ *  the pixels below the header are bright (text): about 0 for a blank page. */
+async function brightShare(page: Page, screen: number): Promise<number> {
+  return await page.evaluate(async (i) => {
+    const f = (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.last[i];
+    if (!f) return -1;
+    const bmp = await createImageBitmap(new Blob([Uint8Array.from(f.jpeg)], { type: 'image/jpeg' }));
+    const c = new OffscreenCanvas(bmp.width, bmp.height);
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(bmp, 0, 0);
+    const px = ctx.getImageData(0, 30, bmp.width, 200).data;
+    let bright = 0;
+    for (let k = 0; k < px.length; k += 4) if ((px[k] + px[k + 1] + px[k + 2]) / 3 > 128) bright++;
+    return bright / (px.length / 4);
+  }, screen);
+}
+
+test('simulated device: holding IDEAS shows a help picture on both screens, and letting go brings the knobs back', async ({ page }) => {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack?seed=none');
+  await page.waitForLoadState('networkidle');
+  await spawnVoice(page);
+  await pressConnect(page);
+  const line = page.getByTestId('maschine-control-mode-line');
+  await expect(line).toHaveText('Play · Pad · Lane 1');
+  const before = await readSim(page);
+  expect(before.frames).toEqual([0, 0]); // legends only: no pictures yet
+
+  await panel(page, { down: MaschineButton.IDEAS });
+  await expect(line).toHaveText(/^Help 1\/\d · Play · Pad · Lane 1$/);
+  await waitForFrames(page, 0, 1);
+  await waitForFrames(page, 1, 1);
+  const held = await readSim(page);
+  expect(held.titles[0]).toBe('HELP PAD LANE 1');
+  expect([held.modes[0], held.modes[1]]).toEqual([MaschineScreenMode.Picture, MaschineScreenMode.Picture]);
+  for (const screen of [0, 1]) {
+    const share = await brightShare(page, screen);
+    expect(share, `screen ${screen}: text was drawn`).toBeGreaterThan(0.01);
+    expect(share, `screen ${screen}: not a white page`).toBeLessThan(0.4);
+  }
+  expect((await readFace(page)).thumbs.map((t) => t.kind)).toEqual(['frame', 'frame']);
+
+  // The encoder turns the page: the right screen's title says which.
+  const pages = Number(held.titles[1].split('/')[1]);
+  await panel(page, { nav: 1 });
+  await page.waitForFunction(
+    (n) => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.titles[1] === `HELP 2/${n}`,
+    pages,
+  );
+  await waitForFrames(page, 1, 2);
+
+  await panel(page, { up: MaschineButton.IDEAS });
+  await expect(line).toHaveText('Play · Pad · Lane 1');
+  await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.modes[0] === 0);
+  expect((await readSim(page)).titles[0]).toBe(before.titles[0]);
   expect((await readSim(page)).errors).toEqual([]);
 });

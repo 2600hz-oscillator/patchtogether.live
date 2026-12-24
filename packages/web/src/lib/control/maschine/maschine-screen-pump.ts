@@ -22,6 +22,12 @@
 //      it, and send it — unless the screen was pointed elsewhere while it
 //      encoded, in which case the stale picture is thrown away.
 //
+// STILLS. A screen can show a picture the app draws itself instead of a video
+// module: the help pages (maschine-help.ts). A still needs no engine and no
+// lease. It is painted, encoded at MASCHINE_VIDEO.stillJpegQuality (text) and
+// sent once; it goes again only when its `key` changes or the device did not
+// show it (dropped, or no ack in time) — the device keeps the last frame.
+//
 // RENDER LEASES. A screen holds a render lease on its source for as long as it
 // is assigned, so the source keeps drawing when its tile is off-screen or
 // collapsed — the same reason a projector holds one (node-present-registry).
@@ -37,6 +43,19 @@ import {
   packMaschineFrame,
 } from './maschine-protocol';
 import type { MaschineVideoLink, MaschineVideoTransport } from './maschine-video-link';
+
+/** A picture the app draws itself (a help page), in place of a video module. */
+export interface MaschineStill {
+  /** What the stats call it, e.g. 'help'. */
+  id: string;
+  /** Changes whenever the picture would; equal keys are the same picture. */
+  key: string;
+  /** Draw it onto screen `screen`'s own surface; null when nothing could be drawn. */
+  paint(screen: number): unknown | null;
+}
+
+/** What one screen streams: a video module's id, a still, or nothing. */
+export type MaschinePumpSource = string | MaschineStill | null;
 
 /** The engine's drawing buffer, as far as the pump cares. */
 export interface MaschineFrameSource {
@@ -74,8 +93,9 @@ export interface MaschinePumpDeps<C = unknown> {
   /** Copy `source` into screen `screen`'s own MASCHINE_VIDEO-sized surface,
    *  black outside `fit`. Synchronous. Null when nothing could be drawn. */
   capture(screen: number, source: MaschineFrameSource, fit: MaschineFitRect): C | null;
-  /** The captured surface as JPEG bytes, or null when encoding failed. */
-  encode(captured: C): Promise<Uint8Array | null>;
+  /** The captured surface as JPEG bytes, or null when encoding failed.
+   *  `quality` is MASCHINE_VIDEO.jpegQuality unless given. */
+  encode(captured: C, quality?: number): Promise<Uint8Array | null>;
   link(): MaschineVideoLink | null;
   /** Milliseconds, monotonic. */
   now(): number;
@@ -123,12 +143,15 @@ export function maschineCaptureIntervalMs(transport: MaschineVideoTransport): nu
 
 interface ScreenSlot {
   source: string | null;
+  still: MaschineStill | null;
+  /** The still key the device last said it showed. */
+  stillShown: string | null;
   leased: string | null;
   release: (() => void) | null;
   /** Bumped whenever the source changes, so a late encode is recognised. */
   epoch: number;
   encoding: number;
-  outstanding: Array<{ seq: number; at: number }>;
+  outstanding: Array<{ seq: number; at: number; still?: string }>;
   lastCaptureAt: number;
   nextSeq: number;
   stats: MaschineScreenStats;
@@ -148,6 +171,8 @@ export class MaschineScreenPump<C = unknown> {
   ) {
     this.screens = Array.from({ length: screenCount }, () => ({
       source: null,
+      still: null,
+      stillShown: null,
       leased: null,
       release: null,
       epoch: 0,
@@ -159,19 +184,34 @@ export class MaschineScreenPump<C = unknown> {
     }));
   }
 
-  /** Point each screen at a video module (null = legends, no frames). */
-  setSources(sources: ReadonlyArray<string | null>): void {
+  /** Point each screen at a video module or a still (null = legends, no frames). */
+  setSources(sources: ReadonlyArray<MaschinePumpSource>): void {
     this.screens.forEach((s, i) => {
       const next = sources[i] ?? null;
-      if (next === s.source) return;
-      s.source = next;
-      s.epoch++;
-      s.encoding = 0;
-      s.outstanding = [];
-      s.lastCaptureAt = Number.NEGATIVE_INFINITY;
-      s.stats = emptyStats(next);
-      this.releaseLease(s);
+      if (next !== null && typeof next === 'object') {
+        // The same still again (it is rebuilt every frame): keep its state.
+        if (s.still && s.still.id === next.id) {
+          s.still = next;
+          return;
+        }
+        this.reset(s, null, next);
+        return;
+      }
+      if (next === s.source && !s.still) return;
+      this.reset(s, next, null);
     });
+  }
+
+  private reset(s: ScreenSlot, source: string | null, still: MaschineStill | null): void {
+    s.source = source;
+    s.still = still;
+    s.stillShown = null;
+    s.epoch++;
+    s.encoding = 0;
+    s.outstanding = [];
+    s.lastCaptureAt = Number.NEGATIVE_INFINITY;
+    s.stats = emptyStats(source ?? still?.id ?? null);
+    this.releaseLease(s);
   }
 
   /** One pass over every screen. Call once per display frame. */
@@ -181,13 +221,18 @@ export class MaschineScreenPump<C = unknown> {
     const engine = this.deps.engine();
     this.screens.forEach((s, i) => {
       if (engine) this.ensureLease(s, engine);
-      if (!s.source) return;
+      if (!s.source && !s.still) return;
       // A lost ack must not freeze the screen.
       while (s.outstanding.length && now - s.outstanding[0].at >= MASCHINE_VIDEO.ackTimeoutMs) {
         s.outstanding.shift();
         s.stats.timedOut++;
       }
       if (s.encoding + s.outstanding.length >= MASCHINE_VIDEO.inFlight) return;
+      if (s.still) {
+        this.tickStill(s, i, now);
+        return;
+      }
+      if (!s.source) return;
       const link = this.deps.link();
       if (!link || !link.canSend() || !engine) return;
       if (now - s.lastCaptureAt < maschineCaptureIntervalMs(link.transport)) return;
@@ -212,15 +257,37 @@ export class MaschineScreenPump<C = unknown> {
     });
   }
 
+  /** Paint, encode and send a still that the device has not shown yet. */
+  private tickStill(s: ScreenSlot, screen: number, now: number): void {
+    const still = s.still!;
+    if (s.stillShown === still.key) return;
+    const link = this.deps.link();
+    if (!link || !link.canSend()) return;
+    if (now - s.lastCaptureAt < maschineCaptureIntervalMs(link.transport)) return;
+    const captured = still.paint(screen) as C | null;
+    if (captured === null) return;
+    s.lastCaptureAt = now;
+    s.encoding++;
+    s.stats.captured++;
+    const epoch = s.epoch;
+    const key = still.key;
+    this.deps.encode(captured, MASCHINE_VIDEO.stillJpegQuality).then(
+      (bytes) => this.finish(screen, epoch, bytes, key),
+      () => this.finish(screen, epoch, null, key),
+    );
+  }
+
   /** The device's FRAME ACK for (screen, seq). */
   onAck(screen: number, seq: number, result: number): void {
     const s = this.screens[screen];
     if (!s) return;
     const at = s.outstanding.findIndex((o) => o.seq === seq);
     if (at < 0) return; // late (already timed out) or from before a source change
-    s.outstanding.splice(at, 1);
-    if (result === MaschineFrameResult.Shown) s.stats.shown++;
-    else s.stats.deviceDropped++;
+    const [frame] = s.outstanding.splice(at, 1);
+    if (result === MaschineFrameResult.Shown) {
+      s.stats.shown++;
+      if (frame?.still !== undefined) s.stillShown = frame.still;
+    } else s.stats.deviceDropped++;
   }
 
   stats(screen: number): MaschineScreenStats | null {
@@ -239,7 +306,7 @@ export class MaschineScreenPump<C = unknown> {
     }
   }
 
-  private finish(screen: number, epoch: number, bytes: Uint8Array | null): void {
+  private finish(screen: number, epoch: number, bytes: Uint8Array | null, still?: string): void {
     const s = this.screens[screen];
     if (this.stopped || s.epoch !== epoch) return; // stale: the counts were reset
     s.encoding = Math.max(0, s.encoding - 1);
@@ -260,7 +327,7 @@ export class MaschineScreenPump<C = unknown> {
     );
     // Counted as outstanding BEFORE it is sent: a device (or a simulated one)
     // may acknowledge inside `send`, and that ack must find the frame.
-    s.outstanding.push({ seq, at: this.deps.now() });
+    s.outstanding.push(still === undefined ? { seq, at: this.deps.now() } : { seq, at: this.deps.now(), still });
     s.stats.sent++;
     s.stats.bytes += bytes.length;
     link.send(screen, seq, packet);

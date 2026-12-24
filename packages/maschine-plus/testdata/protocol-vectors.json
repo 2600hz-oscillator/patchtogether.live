@@ -201,7 +201,8 @@
       "sysexMaxFps": 5,
       "inFlight": 1,
       "ackTimeoutMs": 250,
-      "jpegQuality": 0.6
+      "jpegQuality": 0.6,
+      "stillJpegQuality": 0.9
     },
     "videoWsUrl": "ws://192.168.99.1:7177/ptm",
     "portNames": [

@@ -171,13 +171,17 @@ sends that knob's new SLOT VALUE.
 |---|---|---|
 | size | 480 × 272 per screen, the panel's native size | `MASCHINE_VIDEO.width/height` |
 | visible rows | the picture is fitted into the top 270 rows, keeping its aspect and centred; rows 270–271 (hidden by the case) are black | `MASCHINE_VIDEO.visibleHeight` |
-| format | baseline JPEG, quality 0.6 (the panel is RGB565, so finer is wasted) | `MASCHINE_VIDEO.jpegQuality` |
+| format | baseline JPEG, quality 0.6 (the panel is RGB565, so finer is wasted); 0.9 for a still the app draws, where small text rings at 0.6 | `MASCHINE_VIDEO.jpegQuality`, `stillJpegQuality` |
 | rate | at most 15 frames a second per screen over the socket, 5 over SysEx | `MASCHINE_VIDEO.maxFps`, `sysexMaxFps` |
 | in flight | at most 1 frame per screen sent and not yet acknowledged; a frame that cannot go is dropped, never queued | `MASCHINE_VIDEO.inFlight` |
 | ack timeout | after 250 ms without a FRAME ACK the app stops waiting for that frame | `MASCHINE_VIDEO.ackTimeoutMs` |
 
 A screen gets frames only while the app is connected and the screen is in mode
-1 or 2 showing a video module.
+1 or 2 showing a video module, or in mode 2 showing a still the app draws
+itself: the help pages, while IDEAS is held (2026-12-24). The device treats a
+still like any frame. The app sends a still once, and again only when it
+changes or the device did not show it (a Dropped ack, or no ack in time): the
+device keeps showing the last frame it decoded.
 
 ### PTMF packet
 

@@ -18,14 +18,24 @@
 // scene pads do. A row is a scene by the app's own rule (`sceneLaunchPlan`):
 // a clip in any lane, or a video look.
 //
-// RECORD (owner, 2026-12-23): SHIFT+REC records a new clip. From KEYBOARD or
+// RECORD (owner, 2026-12-23; REC alone since 2026-12-24): REC records a new
+// clip once through, SHIFT+REC records it as an overdub. From KEYBOARD or
 // CHORDS it records the lane on the screens; from anywhere else the left screen
 // says "Select a lane" and one of the eight buttons picks it. The right screen
 // then shows Division, Length, Key and x2 on knobs 5-8. A SHIFT tap during a
-// take switches overdub on and off; SHIFT+REC again ends the take.
+// take switches overdub on and off; REC again ends the take.
 //
 // STEP EDIT: hold a step pad and knobs 5 and 6 set that note's chance and how
 // often it plays (every loop, every 2nd …), as SHIFT+tap does on a Launchpad.
+//
+// CLIPS (owner, 2026-12-24): in PAD view SHIFT+pad opens that clip in STEP, or
+// makes a new clip on a dark pad. In STEP, SHIFT+STOP asks "Delete clip?" and a
+// second SHIFT+STOP deletes the clip's notes. Anywhere in play mode, SCENE+pad
+// copies a clip to the app's clipboard and PATTERN+pad pastes it; while either
+// is held the pads show the lane's clips.
+//
+// HELP (owner, 2026-12-24): hold IDEAS and both screens say what every control
+// does right now (maschine-help.ts); turning the encoder pages.
 //
 // PURE. The caller builds a MaschineWorld from the rack, passes each panel
 // input to `handle` and carries out the actions it returns, and paints the
@@ -33,10 +43,12 @@
 // `now` is passed in.
 
 import { MAX_CLIP_STEPS, type ClipPadState } from '$lib/audio/modules/clip-types';
+import { maschineHelp, type MaschineHelpContext, type MaschineHelpPage, type MaschineHelpScreen } from './maschine-help';
 import {
   MASCHINE_LED_COUNT,
   MASCHINE_LED_PAD,
   MASCHINE_PADS,
+  MASCHINE_PALETTE,
   MASCHINE_PALETTE_WHITE,
   MASCHINE_SCREEN_BUTTONS,
   MaschineButton,
@@ -54,6 +66,8 @@ import {
 export const MASCHINE_OVERLAY_MS = 2000;
 /** A second hit on the same pad within this launches now, not at the loop end. */
 export const MASCHINE_DOUBLE_TAP_MS = 300;
+/** How long "Delete clip?" waits for the second SHIFT+STOP. */
+export const MASCHINE_CONFIRM_MS = 5000;
 /** The bottom-left pad's note when the keyboard opens: C4. */
 export const MASCHINE_KEYBOARD_START = 60;
 /** The keyboard's lowest and highest bottom-left note (16 pads must fit). */
@@ -86,10 +100,24 @@ export const MaschineColour = {
   Amber: 4,
   Yellow: 5,
   Green: 7,
+  Violet: 12,
   Purple: 13,
+  Lilac: 14,
+  Magenta: 15,
+  Pink: 16,
   Grey: 30,
   White: MASCHINE_PALETTE_WHITE,
 } as const;
+
+/** The names the help gives the step marks' colours. */
+const COLOUR_NAMES: Record<number, string> = {
+  [MaschineColour.Red]: 'Red',
+  [MaschineColour.DeepOrange]: 'Deep orange',
+  [MaschineColour.Orange]: 'Orange',
+  [MaschineColour.Purple]: 'Purple',
+  [MaschineColour.Magenta]: 'Magenta',
+  [MaschineColour.Pink]: 'Pink',
+};
 
 export type MaschineMode = 'play' | 'video' | 'scene';
 export type MaschinePlayView = 'pad' | 'keyboard' | 'chord' | 'step';
@@ -166,6 +194,8 @@ export interface MaschineWorld {
   running: boolean;
   /** The take this Maschine is recording, or null/absent. */
   record?: MaschineRecordWorld | null;
+  /** The app's clipboard holds a clip that PATTERN+pad can paste. */
+  canPaste?: boolean;
 }
 
 /** The take being recorded, as the screens show it. */
@@ -202,11 +232,19 @@ export type MaschineAction =
   | { kind: 'transport'; running: boolean }
   | { kind: 'turn'; moduleId: string; paramId: string; delta: number }
   | { kind: 'toggleStep'; lane: number; slot: number; step: number; midi: number }
-  | { kind: 'recStart'; lane: number; slot: number }
+  | { kind: 'recStart'; lane: number; slot: number; overdub: boolean }
   | { kind: 'recStop' }
   | { kind: 'recOverdub' }
   | { kind: 'recSetting'; setting: MaschineRecordSetting; delta: number }
-  | { kind: 'stepSetting'; lane: number; slot: number; steps: number[]; midi: number; setting: MaschineStepSetting; delta: number };
+  | { kind: 'stepSetting'; lane: number; slot: number; steps: number[]; midi: number; setting: MaschineStepSetting; delta: number }
+  /** A new, empty clip in that slot (SHIFT+pad on a dark pad). */
+  | { kind: 'newClip'; lane: number; slot: number }
+  /** Delete the notes in that clip and keep the clip (SHIFT+STOP twice). */
+  | { kind: 'emptyClip'; lane: number; slot: number }
+  /** Put that clip on the app's clipboard (SCENE+pad). */
+  | { kind: 'copyClip'; lane: number; slot: number }
+  /** Paste the clipboard's clip into that slot (PATTERN+pad). */
+  | { kind: 'pasteClip'; lane: number; slot: number };
 
 export interface MaschineKnobTarget {
   moduleId: string;
@@ -220,6 +258,9 @@ export interface MaschineScreenSpec {
   /** The video module this screen streams, or null. */
   sourceId: string | null;
   overlay: { text: string; colorHex: string } | null;
+  /** IDEAS is held: the help page this screen shows, drawn by the app as a
+   *  picture (mode Picture). */
+  help?: MaschineHelpScreen | null;
 }
 
 /** A knob the modes label themselves (record settings, the step editor),
@@ -367,8 +408,21 @@ export class MaschineModes {
   /** Index into world.videoModules. */
   video = 0;
   videoPage = 0;
-  /** SHIFT+REC from a view without a keyboard: waiting for a lane button. */
+  /** REC from a view without a keyboard: waiting for a lane button. */
   picking = false;
+  /** The take waiting for a lane is an overdub (SHIFT+REC). */
+  private pickOverdub = false;
+  /** The clip STEP edits on each lane, picked with SHIFT+pad; null = the
+   *  playing clip, else the lane's first note clip. */
+  private readonly editSlots: Array<number | null> = new Array(MASCHINE_LANES).fill(null);
+  /** SHIFT+STOP once in STEP: the clip, until the second press must come. */
+  private confirmDelete: { lane: number; slot: number; until: number } | null = null;
+  private sceneDown = false;
+  private patternDown = false;
+  /** IDEAS is held: the screens show help. */
+  private ideasDown = false;
+  /** The help page, counted from the first; wraps. */
+  helpPage = 0;
   private overlay: Overlay | null = null;
   private lastTap: { pad: number; at: number; mode: MaschineMode } | null = null;
   private lastSceneTap: { scene: number; at: number } | null = null;
@@ -382,6 +436,24 @@ export class MaschineModes {
    *  button release, an unknown button) return nothing. */
   handle(ev: MaschineRxEvent, world: MaschineWorld, now: number): MaschineAction[] {
     if (this.shiftDown && !(ev.kind === 'button' && ev.id === MaschineButton.SHIFT)) this.shiftUsed = true;
+    const press = ev.kind === 'encoder' || ev.kind === 'nav' || ((ev.kind === 'button' || ev.kind === 'pad') && ev.down);
+    if (this.ideasDown) {
+      // Help is up: the encoder turns its pages and nothing else acts. Let-gos
+      // still count, so a note held from before ends and SHIFT comes up.
+      if (ev.kind === 'nav') {
+        if (ev.delta) {
+          const n = this.help(world).length;
+          this.helpPage = (((this.helpPage + Math.sign(ev.delta)) % n) + n) % n;
+        }
+        return [];
+      }
+      if (press) return [];
+    }
+    // "Delete clip?" waits for SHIFT+STOP; any other press means no.
+    const yes = ev.kind === 'button' && (ev.id === MaschineButton.SHIFT || (ev.id === MaschineButton.STOP && this.shiftDown));
+    if (this.confirmDelete && press && !yes) {
+      this.confirmDelete = null;
+    }
     switch (ev.kind) {
       case 'encoder':
         return this.knob(ev.slot, ev.delta, world);
@@ -409,6 +481,12 @@ export class MaschineModes {
   /** The pads held right now, for tests and the face. */
   heldPads(): number[] {
     return [...this.held.keys(), ...this.heldSteps.keys()];
+  }
+
+  /** The clip STEP edits on each lane (null = the playing clip, else the
+   *  first), for the world to read that clip's steps. */
+  stepSlots(): ReadonlyArray<number | null> {
+    return this.editSlots;
   }
 
   // ── inputs ──
@@ -454,6 +532,9 @@ export class MaschineModes {
   }
 
   private buttonUp(id: number, world: MaschineWorld, now: number): MaschineAction[] {
+    if (id === MaschineButton.IDEAS) this.ideasDown = false;
+    if (id === MaschineButton.SCENE) this.sceneDown = false;
+    if (id === MaschineButton.PATTERN) this.patternDown = false;
     if (id !== MaschineButton.SHIFT) return [];
     const tap = this.shiftDown && !this.shiftUsed;
     this.shiftDown = false;
@@ -463,8 +544,9 @@ export class MaschineModes {
     return [{ kind: 'recOverdub' }];
   }
 
-  /** SHIFT+REC: end a take, give up choosing a lane, or start a take. */
-  private recButton(world: MaschineWorld, now: number): MaschineAction[] {
+  /** REC (owner, 2026-12-24): start a take once through, or with SHIFT as an
+   *  overdub; during a take, end it; while choosing a lane, give up. */
+  private recButton(world: MaschineWorld, now: number, overdub: boolean): MaschineAction[] {
     if (world.record) {
       this.picking = false;
       this.show([null, 'Recording off'], MASCHINE_RECORD_HEX, now);
@@ -475,15 +557,16 @@ export class MaschineModes {
       return [];
     }
     if (this.mode === 'play' && (this.padView === 'keyboard' || this.padView === 'chord')) {
-      return this.startTake(this.lane, world, now);
+      return this.startTake(this.lane, world, now, overdub);
     }
     this.picking = true;
+    this.pickOverdub = overdub;
     return [];
   }
 
   /** Start a take on `lane`, in its first empty clip slot, with the pads a
    *  keyboard (CHORDS stays CHORDS). */
-  private startTake(lane: number, world: MaschineWorld, now: number): MaschineAction[] {
+  private startTake(lane: number, world: MaschineWorld, now: number, overdub: boolean): MaschineAction[] {
     this.picking = false;
     const clips = world.lanes[lane]?.clips ?? [];
     let slot = -1;
@@ -505,8 +588,8 @@ export class MaschineModes {
     }
     this.mode = 'play';
     if (this.padView !== 'keyboard' && this.padView !== 'chord') this.padView = 'keyboard';
-    this.show(['Play a note', null], MASCHINE_RECORD_HEX, now);
-    return [{ kind: 'recStart', lane, slot }];
+    this.show([overdub ? 'Overdub: play a note' : 'Play a note', null], MASCHINE_RECORD_HEX, now);
+    return [{ kind: 'recStart', lane, slot, overdub }];
   }
 
   private button(id: number, world: MaschineWorld, now: number): MaschineAction[] {
@@ -515,7 +598,20 @@ export class MaschineModes {
       this.shiftUsed = false;
       return [];
     }
-    if (id === MaschineButton.REC) return this.shiftDown ? this.recButton(world, now) : [];
+    if (id === MaschineButton.IDEAS) {
+      this.ideasDown = true;
+      this.helpPage = 0;
+      return [];
+    }
+    if (id === MaschineButton.SCENE) {
+      this.sceneDown = true;
+      return [];
+    }
+    if (id === MaschineButton.PATTERN) {
+      this.patternDown = true;
+      return [];
+    }
+    if (id === MaschineButton.REC) return this.recButton(world, now, this.shiftDown);
     const sceneButton = MASCHINE_SCENE_BUTTONS.indexOf(id);
     if (sceneButton >= 0) {
       const t = this.lastSceneTap;
@@ -524,7 +620,10 @@ export class MaschineModes {
       return this.launchScene(sceneButton, double, world);
     }
     if (id === MaschineButton.PLAY) return world.running ? [] : [{ kind: 'transport', running: true }];
-    if (id === MaschineButton.STOP) return world.running ? [{ kind: 'transport', running: false }] : [];
+    if (id === MaschineButton.STOP) {
+      if (this.shiftDown && this.editing(world)) return this.deleteButton(world, now);
+      return world.running ? [{ kind: 'transport', running: false }] : [];
+    }
     if (id === MaschineButton.CHANNEL) {
       this.picking = false;
       this.mode = this.mode === 'play' ? 'video' : this.mode === 'video' ? 'scene' : 'play';
@@ -552,7 +651,7 @@ export class MaschineModes {
     }
     const laneButton = MASCHINE_SCREEN_BUTTONS.indexOf(id);
     if (laneButton >= 0) {
-      if (this.picking) return this.startTake(laneButton, world, now);
+      if (this.picking) return this.startTake(laneButton, world, now, this.pickOverdub);
       if (this.mode === 'video' || laneButton === this.lane) return [];
       this.heldSteps.clear();
       this.lane = laneButton;
@@ -617,8 +716,60 @@ export class MaschineModes {
     }
   }
 
+  /** SHIFT+STOP in STEP: the first asks, the second deletes the clip's notes. */
+  private deleteButton(world: MaschineWorld, now: number): MaschineAction[] {
+    const clip = this.laneWorld(world).step!;
+    const c = this.confirmDelete;
+    if (c && c.lane === this.lane && c.slot === clip.slot && now <= c.until) {
+      this.confirmDelete = null;
+      this.show(['Notes deleted', null], MASCHINE_RECORD_HEX, now);
+      return [{ kind: 'emptyClip', lane: this.lane, slot: clip.slot }];
+    }
+    this.confirmDelete = { lane: this.lane, slot: clip.slot, until: now + MASCHINE_CONFIRM_MS };
+    return [];
+  }
+
+  /** SHIFT+pad in PAD view: open the clip in STEP, or make one on a dark pad. */
+  private shiftPad(pad: number, world: MaschineWorld, now: number): MaschineAction[] {
+    const lane = this.laneWorld(world);
+    if ((lane.clips[pad] ?? 'empty') === 'empty') {
+      this.show([null, `New clip ${pad + 1}`], lane.colorHex, now);
+      return [{ kind: 'newClip', lane: this.lane, slot: pad }];
+    }
+    this.editSlots[this.lane] = pad;
+    this.heldSteps.clear();
+    this.padView = 'step';
+    this.stepPage = 0;
+    this.show([`Edit clip ${pad + 1}`, `Edit clip ${pad + 1}`], lane.colorHex, now);
+    return [];
+  }
+
+  /** SCENE+pad copies the clip, PATTERN+pad pastes into the pad. */
+  private clipboardPad(pad: number, world: MaschineWorld, now: number): MaschineAction[] {
+    const lane = this.laneWorld(world);
+    const n = pad + 1;
+    if (this.sceneDown) {
+      if ((lane.clips[pad] ?? 'empty') === 'empty') {
+        this.show([null, 'No clip to copy'], lane.colorHex, now);
+        return [];
+      }
+      this.show([null, `Copied clip ${n}`], lane.colorHex, now);
+      return [{ kind: 'copyClip', lane: this.lane, slot: pad }];
+    }
+    if (!world.canPaste) {
+      this.show([null, 'Nothing to paste'], lane.colorHex, now);
+      return [];
+    }
+    this.show([null, `Pasted into ${n}`], lane.colorHex, now);
+    return [{ kind: 'pasteClip', lane: this.lane, slot: pad }];
+  }
+
   private padDown(pad: number, velocity: number, world: MaschineWorld, now: number): MaschineAction[] {
     if (pad < 0 || pad >= MASCHINE_PADS) return [];
+    if (this.mode === 'play') {
+      if (this.sceneDown || this.patternDown) return this.clipboardPad(pad, world, now);
+      if (this.shiftDown && this.padView === 'pad') return this.shiftPad(pad, world, now);
+    }
     const double =
       this.lastTap !== null && this.lastTap.pad === pad && this.lastTap.mode === this.mode && now - this.lastTap.at <= MASCHINE_DOUBLE_TAP_MS;
     this.lastTap = double ? null : { pad, at: now, mode: this.mode };
@@ -683,6 +834,22 @@ export class MaschineModes {
 
   private laneWorld(world: MaschineWorld): MaschineLaneWorld {
     return world.lanes[this.lane] ?? EMPTY_LANE;
+  }
+
+  /** In STEP with a clip to edit: SHIFT+STOP deletes its notes. */
+  private editing(world: MaschineWorld): boolean {
+    return this.mode === 'play' && this.padView === 'step' && this.laneWorld(world).step !== null;
+  }
+
+  /** "Delete clip?" is waiting, and for this clip. */
+  private confirming(world: MaschineWorld, now: number): boolean {
+    const c = this.confirmDelete;
+    if (!c) return false;
+    if (now > c.until || !this.editing(world) || c.lane !== this.lane || c.slot !== this.laneWorld(world).step?.slot) {
+      this.confirmDelete = null;
+      return false;
+    }
+    return true;
   }
 
   /** The right screen shows the take's settings. */
@@ -774,6 +941,7 @@ export class MaschineModes {
 
   view(world: MaschineWorld, now: number): MaschineDeviceView {
     const lane = this.laneWorld(world);
+    if (this.ideasDown) return this.helpView(world, lane);
     const screens = this.mode === 'video' ? this.videoScreens(world) : this.laneScreens(world, lane);
     const o = this.overlay && now < this.overlay.until ? this.overlay : null;
     if (!o) this.overlay = null;
@@ -789,8 +957,75 @@ export class MaschineModes {
     } else if (this.recordScreen(world)) {
       this.recordScreenSpec(world.record!, screens[1], fixed);
     }
-    if (this.picking) screens[0].overlay = { text: 'Select a lane', colorHex: MASCHINE_RECORD_HEX };
+    if (this.picking) {
+      screens[0].overlay = { text: 'Select a lane', colorHex: MASCHINE_RECORD_HEX };
+      // SHIFT+REC: say the take will be an overdub before the lane is picked.
+      if (this.pickOverdub) screens[1].overlay = { text: 'Overdub', colorHex: MASCHINE_RECORD_HEX };
+    }
+    if (this.confirming(world, now)) {
+      // The owner's warning on the left; how to say yes on the right (my choice).
+      screens[0].overlay = { text: 'Delete clip?', colorHex: MASCHINE_RECORD_HEX };
+      screens[1].overlay = { text: 'SHIFT+STOP to delete', colorHex: MASCHINE_RECORD_HEX };
+    }
     return { screens, knobs: this.knobTargets(world), fixed, leds: this.leds(world, lane), line: this.line(world) };
+  }
+
+  /** Every help page for where the modes are now (maschine-help.ts). */
+  help(world: MaschineWorld): MaschineHelpPage[] {
+    const lane = this.laneWorld(world);
+    const [left, right] = this.mode === 'video' ? [null, null] : this.screenModules(world);
+    const laneColour = nearestMaschineColour(lane.colorHex);
+    const hex = (c: number) => `#${(MASCHINE_PALETTE[c] ?? 0xffffff).toString(16).padStart(6, '0')}`;
+    const mark = (c: number) => ({ hex: hex(c), name: COLOUR_NAMES[c] ?? 'Colour' });
+    const rec = world.record;
+    const ctx: MaschineHelpContext = {
+      mode: this.mode,
+      padView: this.padView,
+      lane: this.lane,
+      laneHex: lane.colorHex,
+      lanesWithModules: Array.from({ length: MASCHINE_LANES }, (_, i) => (world.lanes[i]?.modules.length ?? 0) > 0),
+      modules: [left?.title ?? null, right?.title ?? null],
+      mono: lane.mono,
+      keyRange: `${maschineNoteName(this.keyBase)} - ${maschineNoteName(this.keyBase + MASCHINE_PADS - 1)}`,
+      chordRoot: maschineNoteName(12 * Math.floor(this.keyBase / 12) + mod12(lane.keyRoot)),
+      stepNote: maschineNoteName(this.stepNote),
+      stepClip: lane.step ? lane.step.slot + 1 : null,
+      stepPages: !!lane.step && lane.step.length > MASCHINE_STEPS_PER_PAGE,
+      stepHeld: this.stepEdit(world) !== null,
+      confirmDelete: this.confirmDelete !== null,
+      record: rec ? { phase: rec.phase, overdub: rec.overdub } : null,
+      picking: this.picking,
+      video: this.mode === 'video' ? (world.videoModules[this.video]?.title ?? null) : null,
+      stepColours: {
+        always: hex(laneColour),
+        every: mark(everyColour(laneColour)),
+        own: mark(ownChanceColour(laneColour)),
+        clip: mark(clipChanceColour(laneColour)),
+      },
+    };
+    return maschineHelp(ctx);
+  }
+
+  /** IDEAS held: both screens show the help page, as pictures the app draws. */
+  private helpView(world: MaschineWorld, lane: MaschineLaneWorld): MaschineDeviceView {
+    const pages = this.help(world);
+    const at = clamp(this.helpPage, 0, pages.length - 1);
+    const page = pages[at]!;
+    const screen = (h: MaschineHelpScreen): MaschineScreenSpec => ({
+      mode: MaschineScreenMode.Picture,
+      title: h.title,
+      accentHex: h.accentHex,
+      sourceId: null,
+      overlay: null,
+      help: h,
+    });
+    return {
+      screens: [screen(page.screens[0]), screen(page.screens[1])],
+      knobs: this.knobTargets(world),
+      fixed: new Array(MASCHINE_KNOBS).fill(null),
+      leds: this.leds(world, lane),
+      line: `Help ${at + 1}/${pages.length} · ${this.line(world)}`,
+    };
   }
 
   /** The right screen during a take: where it is, and knobs 5-8. */
@@ -799,8 +1034,9 @@ export class MaschineModes {
     screen.mode = MaschineScreenMode.Legends;
     screen.sourceId = null;
     screen.accentHex = MASCHINE_RECORD_HEX;
-    screen.title =
-      rec.phase === 'armed' ? `ARMED${where || ' - PLAY A NOTE'}` : `${rec.phase === 'overdubbing' ? 'OVERDUB' : 'REC'}${where}`;
+    // An overdub take (SHIFT+REC) says so from the start.
+    const armed = where ? `ARMED${rec.overdub ? ' OVERDUB' : ''}${where}` : `${rec.overdub ? 'OVERDUB' : 'ARMED'} - PLAY A NOTE`;
+    screen.title = rec.phase === 'armed' ? armed : `${rec.phase === 'overdubbing' ? 'OVERDUB' : 'REC'}${where}`;
     const red = MASCHINE_RECORD_HEX;
     fixed[4] = { label: 'Division', text: rec.divLabel, frac: rec.div / Math.max(1, rec.divCount - 1), colorHex: red };
     fixed[5] = { label: 'Length', text: `${rec.length} steps`, frac: rec.length / MAX_CLIP_STEPS, colorHex: red };
@@ -864,13 +1100,15 @@ export class MaschineModes {
   }
 
   private line(world: MaschineWorld): string {
-    if (this.picking) return 'Record · Select a lane';
+    if (this.picking) return `${this.pickOverdub ? 'Overdub' : 'Record'} · Select a lane`;
     const rec = world.record
       ? ` · ${world.record.phase === 'armed' ? 'Armed' : world.record.phase === 'overdubbing' ? 'Overdub' : 'Rec'}`
       : '';
     if (this.mode === 'video') return `Video · ${titleCase(world.videoModules[this.video]?.title ?? 'no video')}${rec}`;
     if (this.mode === 'scene') return `Scenes · Lane ${this.lane + 1}${rec}`;
-    return `Play · ${VIEW_NAMES[this.padView]} · Lane ${this.lane + 1}${rec}`;
+    const step = this.laneWorld(world).step;
+    const clip = this.padView === 'step' && step ? ` · Clip ${step.slot + 1}` : '';
+    return `Play · ${VIEW_NAMES[this.padView]} · Lane ${this.lane + 1}${clip}${rec}`;
   }
 
   private leds(world: MaschineWorld, lane: MaschineLaneWorld): Uint8Array {
@@ -882,10 +1120,15 @@ export class MaschineModes {
 
     white(MaschineLed.CHANNEL, Bright);
     white(MaschineLed.SHIFT, this.shiftDown ? Bright : Dim);
+    white(MaschineLed.IDEAS, this.ideasDown ? Bright : Dim);
+    if (this.mode === 'play') {
+      white(MaschineLed.SCENE, this.sceneDown ? Bright : Dim);
+      white(MaschineLed.PATTERN, this.patternDown ? Bright : Dim);
+    }
     const rec = world.record?.phase;
     white(MaschineLed.REC, rec === 'recording' ? Bright : rec === 'overdubbing' ? BrightFlash : rec === 'armed' || this.picking ? DimFlash : Dim);
     white(MaschineLed.PLAY, world.running ? Bright : Dim);
-    white(MaschineLed.STOP, Dim);
+    white(MaschineLed.STOP, this.confirmDelete ? BrightFlash : Dim);
     const views: Array<[number, MaschinePlayView]> = [
       [MaschineLed.PAD_MODE, 'pad'],
       [MaschineLed.KEYBOARD, 'keyboard'],
@@ -931,7 +1174,9 @@ export class MaschineModes {
       return played(MaschineColour.Purple, !!world.looks[pad], world.lookPlaying === pad, world.lookQueued === pad);
     }
     const laneColour = nearestMaschineColour(lane.colorHex);
-    switch (this.padView) {
+    // SCENE or PATTERN held: the pads show the lane's clips, whatever the view.
+    const view = this.sceneDown || this.patternDown ? 'pad' : this.padView;
+    switch (view) {
       case 'pad': {
         const state = lane.clips[pad] ?? 'empty';
         if (state === 'rec-active') return maschineLedByte(MaschineColour.Red, BrightFlash);
@@ -987,11 +1232,26 @@ function sceneLed(slot: number, world: MaschineWorld): number {
 
 /** A step note's colour, the Launchpad's language: red plays only some loops,
  *  purple has its own chance, orange follows the clip's chance; a note that
- *  always plays keeps the lane colour. */
+ *  always plays keeps the lane colour. Each mark takes another shade where the
+ *  lane is that colour itself (owner, 2026-12-23 for orange, 2026-12-24 for red
+ *  and purple). */
 export function stepNoteColour(n: MaschineStepNote, laneColour: number): number {
-  if ((n.every ?? 1) > 1) return MaschineColour.Red;
-  if ((n.chance ?? 1) < 1) return n.ownChance ? MaschineColour.Purple : clipChanceColour(laneColour);
+  if ((n.every ?? 1) > 1) return everyColour(laneColour);
+  if ((n.chance ?? 1) < 1) return n.ownChance ? ownChanceColour(laneColour) : clipChanceColour(laneColour);
   return laneColour;
+}
+
+/** The plays-some-loops red, or pink on a red lane (default lane 1). */
+export function everyColour(laneColour: number): number {
+  return laneColour === MaschineColour.Red ? MaschineColour.Pink : MaschineColour.Red;
+}
+
+/** The own-chance purple, or magenta on a purple lane (default lane 7) or
+ *  the two palette shades either side of it. */
+export function ownChanceColour(laneColour: number): number {
+  return laneColour === MaschineColour.Violet || laneColour === MaschineColour.Purple || laneColour === MaschineColour.Lilac
+    ? MaschineColour.Magenta
+    : MaschineColour.Purple;
 }
 
 /** The clip-chance orange, in a shade the lane is not (owner, 2026-12-23: "a

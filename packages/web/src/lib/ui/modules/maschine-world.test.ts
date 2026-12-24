@@ -10,6 +10,7 @@ import { columnPitch, videoAreaBand } from '$lib/graph/channel-columns';
 import { clipIndex, defaultNoteClip, type ClipPlayerData } from '$lib/audio/modules/clip-types';
 import { drainAudition } from '$lib/audio/modules/clip-audition';
 import { PUSH_CARD_CONTROLS } from '$lib/control/push2/push-card-config';
+import { __test_resetClipboard } from '$lib/audio/modules/clip-clipboard';
 import { maschineAct, maschineWorld } from './maschine-world';
 
 const CLIP = 'mw-clipplayer';
@@ -36,6 +37,7 @@ function makeNode(
 const clipData = () => patch.nodes[CLIP]!.data as ClipPlayerData;
 
 beforeEach(() => {
+  __test_resetClipboard();
   const melody = { ...defaultNoteClip(), root: 57, scale: 'minor' as const, steps: [{ step: 2, midi: 69 }] };
   makeNode(CLIP, 'clipplayer', 'audio', {
     data: {
@@ -49,8 +51,35 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  __test_resetClipboard();
   for (const id of IDS) if (patch.nodes[id]) delete patch.nodes[id];
   drainAudition(CLIP);
+});
+
+describe('maschineWorld: the clip STEP edits (owner, 2026-12-24: SHIFT+pad opens a clip)', () => {
+  it('is the clip SHIFT+pad opened; the key stays the playing clip’s', () => {
+    expect(maschineWorld().lanes[0]!.step?.slot).toBe(3); // the playing clip
+    const opened = maschineWorld([0]).lanes[0]!;
+    expect(opened.step?.slot).toBe(0);
+    expect(opened.step?.notes).toEqual([]);
+    expect([opened.keyRoot, opened.keyScale.length]).toEqual([9, 7]); // A minor, from clip 4
+    // a slot with no clip falls back to the playing one
+    expect(maschineWorld([7]).lanes[0]!.step?.slot).toBe(3);
+    // another lane's pick does not move lane 1
+    expect(maschineWorld([null, 0]).lanes[0]!.step?.slot).toBe(3);
+  });
+
+  it('new, emptied, copied and pasted clips go through the clip player', () => {
+    maschineAct({ kind: 'newClip', lane: 0, slot: 5 });
+    expect(clipData().clips?.[String(clipIndex(5, 0))]).toBeDefined();
+    expect(maschineWorld().canPaste).toBe(false);
+    maschineAct({ kind: 'copyClip', lane: 0, slot: 3 });
+    expect(maschineWorld().canPaste).toBe(true);
+    maschineAct({ kind: 'pasteClip', lane: 0, slot: 6 });
+    expect((clipData().clips?.[String(clipIndex(6, 0))] as { steps: unknown[] }).steps).toEqual([{ step: 2, midi: 69 }]);
+    maschineAct({ kind: 'emptyClip', lane: 0, slot: 3 });
+    expect((clipData().clips?.[String(clipIndex(3, 0))] as { steps: unknown[] }).steps).toEqual([]);
+  });
 });
 
 describe('maschineWorld', () => {

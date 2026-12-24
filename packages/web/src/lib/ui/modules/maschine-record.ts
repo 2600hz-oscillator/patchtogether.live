@@ -1,5 +1,9 @@
 // MASCHINE+ RECORD — the rack side of record mode (owner, 2026-12-23):
 //
+//   (2026-12-24: "we should just enter Rec by pressing rec, not shift+rec, and
+//    this enters one-off mode. if we shift+rec then this puts us straight into
+//    overdub mode.")
+//
 //   "shift+rec starts to record a new clip … if transport is stopped, it will
 //    start playing at beat 1 as soon as we hit a note; if transport is playing,
 //    the currently playing note is highlighted. new clips default to 16 steps …
@@ -155,8 +159,9 @@ export class MaschineRecorder {
 
   // ── what the modes ask for ──
 
-  /** Arm a new clip in `slot` of `lane`, in the key of the clip the lane is on. */
-  start(lane: number, slot: number, key: { root: number; scale: NoteClipRecord['scale'] } | null): void {
+  /** Arm a new clip in `slot` of `lane`, in the key of the clip the lane is
+   *  on; an overdub take (SHIFT+REC) keeps going round until switched off. */
+  start(lane: number, slot: number, key: { root: number; scale: NoteClipRecord['scale'] } | null, overdub = false): void {
     const node = this.node();
     if (!node) return;
     this.stop(); // one take at a time
@@ -171,7 +176,7 @@ export class MaschineRecorder {
       writeClipplayerClip(node, index, next);
     }
     this.take = { lane, slot };
-    this.writeRec(node, { lane, slot, armed: true, recording: false, overdub: false });
+    this.writeRec(node, { lane, slot, armed: true, recording: false, overdub });
     // With the clock running the new clip plays now, so the screen can follow
     // where the take will land; it starts recording on the first note.
     if (this.seams.transportRunning()) this.activate(node, lane, slot);

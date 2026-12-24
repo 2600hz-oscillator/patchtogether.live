@@ -56,8 +56,11 @@ import {
   type MaschineFitRect,
   type MaschineFrameSource,
   type MaschinePumpEngine,
+  type MaschinePumpSource,
   type MaschineScreenStats,
 } from '$lib/control/maschine/maschine-screen-pump';
+import type { MaschineHelpScreen } from '$lib/control/maschine/maschine-help';
+import { paintMaschineHelp, type MaschineHelpCtx } from '$lib/control/maschine/maschine-help-paint';
 import {
   createSysexVideoLink,
   openWebSocketVideoLink,
@@ -197,7 +200,9 @@ function liveDeliver(moduleId: string, paramId: string, value: number): void {
 export interface MaschineVideoSeam {
   engine(): MaschinePumpEngine | null;
   capture(screen: number, source: MaschineFrameSource, fit: MaschineFitRect): unknown | null;
-  encode(captured: unknown): Promise<Uint8Array | null>;
+  encode(captured: unknown, quality?: number): Promise<Uint8Array | null>;
+  /** Draw a help page onto screen `screen`'s own surface (IDEAS held). */
+  paintHelp(screen: number, help: MaschineHelpScreen): unknown | null;
   /** The WebSocket constructor, or null where there is none. */
   WebSocket(): WebSocketCtor | null;
   /** Run `fn` once per display frame until the returned stop is called. */
@@ -257,10 +262,16 @@ const LIVE_VIDEO: MaschineVideoSeam = {
     drawPreviewDownscaled(ctx, source as unknown as CanvasImageSource, fit.x, fit.y, fit.w, fit.h);
     return c;
   },
-  async encode(captured) {
+  paintHelp(screen, help) {
+    const c = screenSurface(screen);
+    const ctx = c?.getContext('2d', { alpha: false }) as CanvasRenderingContext2D | null | undefined;
+    if (!c || !ctx) return null;
+    paintMaschineHelp(ctx as unknown as MaschineHelpCtx, help);
+    return c;
+  },
+  async encode(captured, quality = MASCHINE_VIDEO.jpegQuality) {
     const c = captured as ScreenSurface;
     const type = 'image/jpeg';
-    const quality = MASCHINE_VIDEO.jpegQuality;
     const blob =
       'convertToBlob' in c
         ? await c.convertToBlob({ type, quality })
@@ -294,6 +305,8 @@ let release: (() => void) | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 let helloTimer: ReturnType<typeof setTimeout> | null = null;
 let pump: MaschineScreenPump | null = null;
+/** The picture edge of the session now running (the live one, or a test's). */
+let videoSeam: MaschineVideoSeam = LIVE_VIDEO;
 let stopFrames: (() => void) | null = null;
 let sysexLink: MaschineVideoLink | null = null;
 let socketLink: MaschineVideoLink | null = null;
@@ -391,7 +404,7 @@ export function maschineScreenView(screen: number): MaschineScreenView {
   const state = controller.screenStates[screen];
   if (!state) return dark;
   const common = { title: state.title, accentHex: state.accentHex, overlay: state.overlay?.text ?? null };
-  if (state.sourceId) {
+  if (state.sourceId || state.help) {
     const sent = lastSent[screen] ?? null;
     return { kind: 'frame', jpeg: sent?.jpeg ?? null, frameNo: sent?.n ?? 0, ...common, legends: [], rows: 1 };
   }
@@ -440,6 +453,17 @@ export function maschineScreenSources(): Array<string | null> {
   return (controller?.screenStates ?? []).map((s) => s.sourceId);
 }
 
+/** What the pump streams to each screen: the video module, or the help page
+ *  the app draws while IDEAS is held. */
+function pumpSources(): MaschinePumpSource[] {
+  const video = videoSeam;
+  return (controller?.screenStates ?? []).map((s) => {
+    const help = s.help;
+    if (!help) return s.sourceId;
+    return { id: 'help', key: JSON.stringify(help), paint: (screen: number) => video.paintHelp(screen, help) };
+  });
+}
+
 /** Which way frames are going right now, or null when none can go. */
 export function maschineVideoTransport(): MaschineVideoTransport | null {
   return currentVideoLink()?.transport ?? null;
@@ -463,7 +487,7 @@ export function maschineRefresh(): number {
 /** One pass of the frame pump, as the frame ticker runs it. */
 export function maschineVideoTick(): void {
   if (!pump) return;
-  pump.setSources(status === 'ready' ? maschineScreenSources() : []);
+  pump.setSources(status === 'ready' ? pumpSources() : []);
   pump.tick();
 }
 
@@ -561,6 +585,7 @@ export function maschineConnect(
 ): boolean {
   const recordPress = opts.recordPress !== false;
   const video = opts.video ?? LIVE_VIDEO;
+  videoSeam = video;
   const ticking = opts.tick !== false;
   if (status === 'connecting') return false;
   if (!seam.midiAvailable()) {
@@ -605,8 +630,9 @@ export function maschineConnect(
         setStatus(link);
         return;
       }
-      const session = new MaschineController({
-        world: maschineWorld,
+      const session: MaschineController = new MaschineController({
+        // STEP shows the clip SHIFT+pad opened, so the world needs the modes' pick.
+        world: () => maschineWorld(session.modes.stepSlots()),
         resolveSlot: liveResolveSlot,
         deliver: liveDeliver,
         act: maschineAct,

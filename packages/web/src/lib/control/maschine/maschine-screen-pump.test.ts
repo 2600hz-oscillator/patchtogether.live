@@ -21,7 +21,7 @@ import type { MaschineVideoLink, MaschineVideoTransport } from './maschine-video
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-function rig(opts: { videoNodes?: string[]; transport?: MaschineVideoTransport } = {}) {
+function rig(opts: { videoNodes?: string[]; transport?: MaschineVideoTransport; noEngine?: boolean } = {}) {
   const videoNodes = new Set(opts.videoNodes ?? ['vid-a', 'vid-b']);
   let clock = 0;
   let drawn: string | null = null;
@@ -49,14 +49,16 @@ function rig(opts: { videoNodes?: string[]; transport?: MaschineVideoTransport }
   };
   let linkUp = true;
   const told: Array<{ screen: number; jpeg: Uint8Array }> = [];
+  const qualities: Array<number | undefined> = [];
   const pump = new MaschineScreenPump<{ screen: number; picture: string | null }>(
     {
-      engine: () => engine,
+      engine: () => (opts.noEngine ? null : engine),
       capture: (screen) => ({ screen, picture: drawn }),
       // Encoding resolves only when the test says so, so "still encoding" is a
       // state a test can hold the pump in.
-      encode: (c) =>
+      encode: (c, quality) =>
         new Promise((resolve) => {
+          qualities.push(quality);
           pending.push(() => resolve(enc.encode(`jpeg:${c.picture}`)));
         }),
       link: () => (linkUp ? link : null),
@@ -70,6 +72,7 @@ function rig(opts: { videoNodes?: string[]; transport?: MaschineVideoTransport }
     sent,
     told,
     leases,
+    qualities,
     advance: (ms: number) => {
       clock += ms;
     },
@@ -317,5 +320,96 @@ describe('maschine screen pump — the face hears what went out', () => {
     r.pump.setSources(['vid-b', null]);
     await r.encodeAll();
     expect(r.told).toHaveLength(1);
+  });
+});
+
+describe('MaschineScreenPump — stills the app draws (the help pages)', () => {
+  const still = (key: string, painted: string[] = []) => ({
+    id: 'help',
+    key,
+    paint: (screen: number) => {
+      painted.push(key);
+      return { screen, picture: `help ${key}` };
+    },
+  });
+
+  it('paints a still, encodes it finer than video, sends it once, and needs no engine or lease', async () => {
+    const r = rig({ noEngine: true });
+    const painted: string[] = [];
+    r.pump.setSources([still('page 1', painted), null]);
+    r.pump.tick();
+    await r.encodeAll();
+    expect(r.sent).toHaveLength(1);
+    expect(r.pictureOf(0)).toBe('help page 1');
+    expect(r.qualities).toEqual([MASCHINE_VIDEO.stillJpegQuality]);
+    expect(MASCHINE_VIDEO.stillJpegQuality).toBeGreaterThan(MASCHINE_VIDEO.jpegQuality);
+    r.pump.onAck(0, r.sent[0].seq, MaschineFrameResult.Shown);
+    for (let i = 0; i < 10; i++) {
+      r.advance(FRAME);
+      // rebuilt every display frame, as the session does: the same picture
+      r.pump.setSources([still('page 1', painted), null]);
+      r.pump.tick();
+      await r.encodeAll();
+    }
+    expect(r.sent).toHaveLength(1);
+    expect(painted).toEqual(['page 1']);
+    expect(r.leases.size).toBe(0);
+    expect(r.pump.stats(0)).toMatchObject({ source: 'help', sent: 1, shown: 1 });
+  });
+
+  it('sends again when the picture changes', async () => {
+    const r = rig();
+    r.pump.setSources([still('page 1'), null]);
+    r.pump.tick();
+    await r.encodeAll();
+    r.pump.onAck(0, r.sent[0].seq, MaschineFrameResult.Shown);
+    r.advance(FRAME);
+    r.pump.setSources([still('page 2'), null]);
+    r.pump.tick();
+    await r.encodeAll();
+    expect(r.sent.map((_, i) => r.pictureOf(i))).toEqual(['help page 1', 'help page 2']);
+  });
+
+  it('sends again when the device dropped it or never said', async () => {
+    const r = rig();
+    r.pump.setSources([still('page 1'), null]);
+    r.pump.tick();
+    await r.encodeAll();
+    // the screen was not in picture mode yet when it arrived
+    r.pump.onAck(0, r.sent[0].seq, MaschineFrameResult.Dropped);
+    r.advance(FRAME);
+    r.pump.tick();
+    await r.encodeAll();
+    expect(r.sent).toHaveLength(2);
+    // no ack at all: after the ack timeout it goes again
+    r.advance(MASCHINE_VIDEO.ackTimeoutMs);
+    r.pump.tick();
+    await r.encodeAll();
+    expect(r.sent).toHaveLength(3);
+    r.pump.onAck(0, r.sent[2].seq, MaschineFrameResult.Shown);
+    r.advance(FRAME);
+    r.pump.tick();
+    await r.encodeAll();
+    expect(r.sent).toHaveLength(3);
+  });
+
+  it('a video screen that shows a still lets go of its lease, and streams again after', async () => {
+    const r = rig();
+    r.pump.setSources(['vid-a', null]);
+    r.pump.tick();
+    expect(r.leases.get('vid-a')).toBe(1);
+    await r.encodeAll();
+    r.advance(FRAME);
+    r.pump.setSources([still('page 1'), null]);
+    expect(r.leases.get('vid-a')).toBe(0);
+    r.pump.tick();
+    await r.encodeAll();
+    expect(r.pictureOf(r.sent.length - 1)).toBe('help page 1');
+    r.advance(FRAME);
+    r.pump.setSources(['vid-a', null]);
+    r.pump.tick();
+    await r.encodeAll();
+    expect(r.pictureOf(r.sent.length - 1)).toBe('vid-a');
+    expect(r.leases.get('vid-a')).toBe(1);
   });
 });

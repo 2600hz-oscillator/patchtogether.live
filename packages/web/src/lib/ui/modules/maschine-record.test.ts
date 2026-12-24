@@ -58,7 +58,7 @@ afterEach(() => {
 
 describe('a take with the transport stopped', () => {
   it('arms a new 16-step clip in the lane key, and waits for a note', () => {
-    maschineAct({ kind: 'recStart', lane: 0, slot: 2 });
+    maschineAct({ kind: 'recStart', lane: 0, slot: 2, overdub: false });
     const clip = clipAt(2)!;
     expect(clip.lengthSteps).toBe(16);
     expect(clip.steps).toEqual([]);
@@ -71,7 +71,7 @@ describe('a take with the transport stopped', () => {
   });
 
   it('the first note starts the transport from the top and lands on step 1, with its velocity', () => {
-    maschineAct({ kind: 'recStart', lane: 0, slot: 2 });
+    maschineAct({ kind: 'recStart', lane: 0, slot: 2, overdub: false });
     maschineAct({ kind: 'note', lane: 0, midi: 62, velocity: 37, on: true });
     expect(running()).toBe(1);
     expect(data().playing?.[0]).toBe(2);
@@ -83,7 +83,7 @@ describe('a take with the transport stopped', () => {
   });
 
   it('plays through the clip once and then stops recording', () => {
-    maschineAct({ kind: 'recStart', lane: 0, slot: 2 });
+    maschineAct({ kind: 'recStart', lane: 0, slot: 2, overdub: false });
     maschineAct({ kind: 'note', lane: 0, midi: 62, velocity: 90, on: true });
     for (let s = 0; s <= 5; s++) tick(s);
     maschineAct({ kind: 'note', lane: 0, midi: 65, velocity: 90, on: true });
@@ -101,7 +101,7 @@ describe('a take with the transport stopped', () => {
 describe('a take with the transport running', () => {
   it('the new clip plays at once; the first note starts the take on its own step', () => {
     patch.nodes[TL]!.params.running = 1;
-    maschineAct({ kind: 'recStart', lane: 0, slot: 2 });
+    maschineAct({ kind: 'recStart', lane: 0, slot: 2, overdub: false });
     expect(data().playing?.[0]).toBe(2);
     tick(5);
     expect(maschineWorld().record).toMatchObject({ phase: 'armed', step: 5 });
@@ -118,7 +118,7 @@ describe('a take with the transport running', () => {
 
 describe('overdub', () => {
   it('a SHIFT tap makes the take loop; another tap stops it at the loop end', () => {
-    maschineAct({ kind: 'recStart', lane: 0, slot: 2 });
+    maschineAct({ kind: 'recStart', lane: 0, slot: 2, overdub: false });
     maschineAct({ kind: 'note', lane: 0, midi: 62, velocity: 90, on: true });
     maschineAct({ kind: 'recOverdub' });
     expect(readNoteRec(data())?.overdub).toBe(true);
@@ -134,7 +134,7 @@ describe('overdub', () => {
   });
 
   it('can be switched on before the first note too', () => {
-    maschineAct({ kind: 'recStart', lane: 0, slot: 2 });
+    maschineAct({ kind: 'recStart', lane: 0, slot: 2, overdub: false });
     maschineAct({ kind: 'recOverdub' });
     expect(readNoteRec(data())).toMatchObject({ armed: true, overdub: true });
   });
@@ -142,7 +142,7 @@ describe('overdub', () => {
 
 describe('the take settings and the end', () => {
   it('Division, Length, Key and x2 change the clip being recorded', () => {
-    maschineAct({ kind: 'recStart', lane: 0, slot: 2 });
+    maschineAct({ kind: 'recStart', lane: 0, slot: 2, overdub: false });
     maschineAct({ kind: 'recSetting', setting: 'div', delta: 1 });
     expect(clipAt(2)!.div).toBe(4);
     expect(maschineWorld().record?.divLabel).toBe('2x');
@@ -158,14 +158,14 @@ describe('the take settings and the end', () => {
   });
 
   it('recStop ends the take at once and keeps the clip', () => {
-    maschineAct({ kind: 'recStart', lane: 0, slot: 2 });
+    maschineAct({ kind: 'recStart', lane: 0, slot: 2, overdub: false });
     maschineAct({ kind: 'recStop' });
     expect(readNoteRec(data())).toBeNull();
     expect(clipAt(2)).toBeDefined();
   });
 
   it('a take something else ended is let go', () => {
-    maschineAct({ kind: 'recStart', lane: 0, slot: 2 });
+    maschineAct({ kind: 'recStart', lane: 0, slot: 2, overdub: false });
     (patch.nodes[CLIP]!.data as ClipPlayerData).noteRec = null;
     expect(maschineWorld().record).toBeNull();
     maschineAct({ kind: 'note', lane: 0, midi: 62, velocity: 90, on: true });
@@ -174,7 +174,7 @@ describe('the take settings and the end', () => {
   });
 
   it('never records over a clip that is there', () => {
-    maschineAct({ kind: 'recStart', lane: 0, slot: 1 });
+    maschineAct({ kind: 'recStart', lane: 0, slot: 1, overdub: false });
     expect(readNoteRec(data())).toBeNull();
     expect(clipAt(1)!.steps).toEqual([{ step: 2, midi: 69 }]);
   });

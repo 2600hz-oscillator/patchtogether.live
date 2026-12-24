@@ -27,7 +27,9 @@ import {
   maschineLedByte,
 } from '$lib/control/maschine/maschine-protocol';
 import { MaschineColour } from '$lib/control/maschine/maschine-modes';
-import { clipIndex, defaultNoteClip, type ClipPlayerData } from '$lib/audio/modules/clip-types';
+import { clipIndex, defaultNoteClip, readClip, type ClipPlayerData, type NoteClipRecord } from '$lib/audio/modules/clip-types';
+import { clipboardClip, __test_resetClipboard } from '$lib/audio/modules/clip-clipboard';
+import { nearestMaschineColour, MASCHINE_LED_PAD } from '$lib/control/maschine/maschine-protocol';
 import { maschineCaptureIntervalMs, type MaschinePumpEngine } from '$lib/control/maschine/maschine-screen-pump';
 import {
   createSimulatedMaschine,
@@ -95,6 +97,7 @@ function fakeVideo(sim: SimulatedMaschine) {
     capture: () => drawn,
     encode: async (picture) =>
       Uint8Array.from([0xff, 0xd8, ...enc.encode(String(picture)), 0xff, 0xd9]),
+    paintHelp: (screen, help) => `help ${screen}: ${help.title}`,
     WebSocket: () => sim.WebSocket,
     everyFrame: () => () => {},
     now: () => clock,
@@ -359,6 +362,127 @@ describe('maschineConnect — the live rack', () => {
     sim.turn(KNOB, 4);
     expect(sourceParam()).toBe(before);
     expect(maschineScreenSources()).toEqual([]);
+  });
+});
+
+describe('maschineConnect — clips, record and help (owner, 2026-12-24)', () => {
+  const CP = 'maschine-action-clips';
+  const clip = (steps: number[]): NoteClipRecord => ({ ...defaultNoteClip(), steps: steps.map((step) => ({ step, midi: 60 })) });
+  const data = () => patch.nodes[CP]!.data as ClipPlayerData;
+  const notesAt = (slot: number) => (readClip(data(), clipIndex(slot, 0)) as NoteClipRecord | null)?.steps.map((n) => n.step) ?? null;
+  const pad = (sim: SimulatedMaschine, n: number) => sim.leds[MASCHINE_LED_PAD + n];
+
+  beforeEach(() => {
+    __test_resetClipboard();
+    // lane 1: clip 1 has notes on steps 1 and 5, clip 3 one on step 9
+    makeNode(CP, 'clipplayer', 'audio', { x: 0, y: 0 }, {
+      clips: { [String(clipIndex(0, 0))]: clip([0, 4]), [String(clipIndex(2, 0))]: clip([8]) },
+    });
+  });
+  afterEach(() => {
+    delete patch.nodes[CP];
+    __test_resetClipboard();
+  });
+
+  it('SHIFT+pad opens that clip in STEP, and a dark pad gets a new clip', async () => {
+    const sim = createSimulatedMaschine();
+    await connect(sim);
+    sim.hold(MaschineButton.SHIFT);
+    sim.hit(2);
+    sim.release(2);
+    sim.letGo(MaschineButton.SHIFT);
+    expect(maschineModeLine()).toBe('Play · Step · Lane 1 · Clip 3');
+    // the steps are clip 3's: step 9 lit, step 1 empty
+    const lane = nearestMaschineColour('#d92626');
+    expect(pad(sim, 8)).toBe(maschineLedByte(lane, MaschineLedState.Bright));
+    expect(pad(sim, 0)).toBe(maschineLedByte(MaschineColour.Grey, MaschineLedState.Dim));
+    // a step pad now writes into clip 3
+    sim.hit(1);
+    sim.release(1);
+    expect(notesAt(2)).toEqual([8, 1]);
+    expect(notesAt(0)).toEqual([0, 4]);
+    sim.press(MaschineButton.PAD_MODE);
+    sim.hold(MaschineButton.SHIFT);
+    sim.hit(6);
+    sim.letGo(MaschineButton.SHIFT);
+    expect(notesAt(5 + 1)).toEqual([]);
+  });
+
+  it('in STEP, SHIFT+STOP asks first, then deletes the notes and keeps the clip', async () => {
+    const sim = createSimulatedMaschine();
+    await connect(sim);
+    sim.press(MaschineButton.STEP); // the lane's first clip: clip 1
+    const shiftStop = () => {
+      sim.hold(MaschineButton.SHIFT);
+      sim.press(MaschineButton.STOP);
+      sim.letGo(MaschineButton.SHIFT);
+    };
+    shiftStop();
+    expect(sim.overlays.get(0)).toBe('Delete clip?');
+    expect(notesAt(0)).toEqual([0, 4]);
+    shiftStop();
+    expect(notesAt(0)).toEqual([]);
+    expect(sim.overlays.get(0)).toBe('Notes deleted');
+  });
+
+  it('SCENE+pad copies a clip as the clip menu does, PATTERN+pad pastes it', async () => {
+    const sim = createSimulatedMaschine();
+    await connect(sim);
+    sim.hold(MaschineButton.SCENE);
+    sim.hit(2);
+    sim.letGo(MaschineButton.SCENE);
+    expect((clipboardClip() as NoteClipRecord | null)?.steps).toEqual([{ step: 8, midi: 60 }]);
+    sim.hold(MaschineButton.PATTERN);
+    sim.hit(9);
+    sim.letGo(MaschineButton.PATTERN);
+    expect(notesAt(9)).toEqual([8]);
+    expect(sim.overlays.get(1)).toBe('Pasted into 10');
+    // and over a clip: it replaces it
+    sim.hold(MaschineButton.PATTERN);
+    sim.hit(0);
+    sim.letGo(MaschineButton.PATTERN);
+    expect(notesAt(0)).toEqual([8]);
+  });
+
+  it('REC records a new clip once through; SHIFT+REC as an overdub', async () => {
+    const sim = createSimulatedMaschine();
+    await connect(sim);
+    sim.press(MaschineButton.KEYBOARD);
+    sim.press(MaschineButton.REC);
+    expect(data().noteRec).toMatchObject({ lane: 0, slot: 1, armed: true, overdub: false });
+    sim.press(MaschineButton.REC);
+    expect(data().noteRec ?? null).toBeNull();
+    sim.hold(MaschineButton.SHIFT);
+    sim.press(MaschineButton.REC);
+    sim.letGo(MaschineButton.SHIFT);
+    expect(data().noteRec).toMatchObject({ lane: 0, armed: true, overdub: true });
+  });
+
+  it('holding IDEAS puts a help picture on both screens, sent once; turning pages it; letting go brings the knobs back', async () => {
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    const title = sim.screens.get(0)?.title;
+    sim.hold(MaschineButton.IDEAS);
+    expect(sim.screens.get(0)).toEqual({ mode: MaschineScreenMode.Picture, title: 'HELP PAD LANE 1' });
+    expect(sim.screens.get(1)?.mode).toBe(MaschineScreenMode.Picture);
+    const pages = Number(sim.screens.get(1)!.title.split('/')[1]);
+    expect(pages).toBeGreaterThan(1);
+    await video.frame();
+    expect(pictureOf(sim.lastFrame(0))).toBe('help 0: HELP PAD LANE 1');
+    expect(pictureOf(sim.lastFrame(1))).toBe(`help 1: HELP 1/${pages}`);
+    await video.frame();
+    await video.frame();
+    expect([sim.frameCount(0), sim.frameCount(1)]).toEqual([1, 1]);
+    expect(maschineScreenView(1).kind).toBe('frame');
+    expect(maschineModeLine()).toBe(`Help 1/${pages} · Play · Pad · Lane 1`);
+    sim.nav(1);
+    await video.frame();
+    expect(pictureOf(sim.lastFrame(1))).toBe(`help 1: HELP 2/${pages}`);
+    sim.letGo(MaschineButton.IDEAS);
+    expect(sim.screens.get(0)).toEqual({ mode: MaschineScreenMode.Legends, title });
+    expect(maschineScreenView(0).kind).toBe('legends');
+    await video.frame();
+    expect(sim.frameCount(0)).toBe(2); // nothing more once the help is gone
   });
 });
 

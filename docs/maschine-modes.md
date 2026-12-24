@@ -82,6 +82,9 @@ being recorded is red.
   the end of the longest playing clip, or at once if nothing is playing.
 - Hit it twice quickly to launch it right away.
 - Hit a dark pad to stop the lane at the end of its clip.
+- Hold **SHIFT** and hit a pad to edit that clip: the pads switch to STEP on
+  that clip. Hold SHIFT and hit a dark pad to make a new, empty clip there
+  (owner, 2026-12-24). See "Clips from the pads" below.
 
 ### KEYBOARD: play notes
 
@@ -114,8 +117,9 @@ On a mono instrument the chord pads act like the keyboard.
 
 The owner approved this pad design on 2026-12-23 ("step pad design is fine").
 
-The 16 pads are 16 steps of the lane's clip (the playing one, or else the
-lane's first note clip). Hit an empty step to put the current note on it. Tap
+The 16 pads are 16 steps of the lane's clip: the one you opened with
+SHIFT+pad, or else the playing one, or else the lane's first note clip. The
+keyboard's key still comes from the playing clip. Hit an empty step to put the current note on it. Tap
 a step that has the note to take it off again. Turn the 4-D encoder to change
 the current note; its name shows on the screen. Steps holding the current note
 are bright, steps with other notes are dim, and empty steps are grey. While
@@ -141,9 +145,22 @@ lane's colour, **purple** has its own chance below 100%, **orange** follows the
 clip's chance below 100%, and **red** plays only some loops. Where both apply,
 red wins (my choice).
 
-The orange is never the lane's own colour (owner, 2026-12-23: "can we use a
-different shade of orange"). It is light orange, and deep orange on a lane
-whose colour is light orange or amber.
+None of these marks is ever the lane's own colour. The owner asked for this
+for orange on 2026-12-23 ("can we use a different shade of orange") and said
+"yes" for red and purple on 2026-12-24:
+
+- orange is light orange, or deep orange on a light orange or amber lane;
+- red is pink on a red lane (the app's default lane 1);
+- purple is magenta on a purple lane (the app's default lane 7), or on the two
+  palette shades either side of purple.
+
+The help pages (hold IDEAS) name the colour the lane really shows.
+
+**Delete a clip's notes.** In STEP, hold SHIFT and press STOP. The left screen
+asks **Delete clip?**, STOP flashes, and the right screen says
+`SHIFT+STOP to delete`. Hold SHIFT and press STOP again, within 5 seconds, to
+delete every note in the clip. Anything else you press means no. Elsewhere,
+SHIFT+STOP just stops the transport.
 
 ## Video mode
 
@@ -173,16 +190,68 @@ Hit a dark pad to stop everything at the end of its clips.
 The screens, knobs and the eight lane buttons stay as they were in play mode,
 so you can launch scenes and still play with the lane.
 
+## Clips from the pads
+
+The owner asked for these on 2026-12-24.
+
+- **SHIFT+pad** (PAD MODE): on a clip, open it in STEP. On a dark pad, make a
+  new, empty clip there. The pads stay on PAD MODE after a new clip (my
+  reading: the owner asked for edit view only on a clip pad); SHIFT+pad again
+  opens it.
+- **SHIFT+STOP** (STEP): asks "Delete clip?", and a second SHIFT+STOP deletes
+  the clip's notes (see STEP above).
+- **SCENE+pad**: copy that clip, with its automation and audio, onto the app's
+  clipboard. It is the same copy as the clip player's right-click **copy**
+  (one shared function), so a clip copied on the Maschine pastes in the app,
+  on the Launchpad and on the Push, and the other way round.
+- **PATTERN+pad**: paste the clipboard's clip into that pad, as the
+  right-click **paste** does. It replaces a clip that is already there.
+
+SCENE and PATTERN work in every play view. While you hold either one, the pads
+show the lane's clips, so you can see what you are copying or pasting onto,
+and the button you hold is bright. With nothing copied, PATTERN+pad says
+`Nothing to paste`; SCENE on a dark pad says `No clip to copy`.
+
+## Help: hold IDEAS
+
+The owner asked on 2026-12-24 for help pages "sort of like we have in Push2":
+hold **IDEAS** and both screens show what every control does right now, in the
+mode and view you are in. Turn the 4-D encoder clockwise for the next page; it
+goes round. Anticlockwise goes back. Let go of IDEAS and the screens come back.
+
+How the two screens are shared (my layout):
+
+- Each screen describes the side of the panel it sits over. The **left** screen
+  has CHANNEL, the arrow buttons, the transport (PLAY, REC, STOP, SHIFT) and
+  A–H. The **right** screen has the pads, the buttons that pick what they do,
+  SCENE and PATTERN, the 4-D encoder, and what the pad lights mean.
+- Along the **top** of each screen, under the four buttons above it, is what
+  each button does (the lanes, or "Record lane 3" while picking a lane).
+- Along the **bottom**, over the knobs, is what the knobs turn.
+
+While IDEAS is held, nothing else acts, so you can look without changing
+anything; a pad you were already holding still lets go.
+
+The pages are pictures the app draws and sends like a video frame, so they
+need no new program on the Maschine. A test presses every button in every
+mode and checks that the help lists exactly the ones that do something.
+
 ## Record
 
-The owner's design, 2026-12-23. Hold **SHIFT** and press **REC** to record a
-new clip.
+The owner's design, 2026-12-23. Since 2026-12-24 ("we should just enter Rec by
+pressing rec, not shift+rec, and this enters one-off mode. if we shift+rec then
+this puts us straight into overdub mode"):
+
+- **REC** records a new clip once through.
+- **SHIFT+REC** records a new clip as an overdub from the start. The right
+  screen says `OVERDUB - PLAY A NOTE`, and while you pick a lane the right
+  screen says `Overdub`.
 
 - **Which lane.** From KEYBOARD or CHORDS, the take goes on the lane you are
   on. From anywhere else (PAD MODE, STEP, video or scene mode) the left screen
   says **Select a lane** and the eight buttons above the screens flash; press
   one to pick the lane. STEP was not in the owner's list; I treat it like PAD
-  MODE because its pads don't play notes. SHIFT+REC again, or CHANNEL, gives
+  MODE because its pads don't play notes. REC again, or CHANNEL, gives
   up. The pads then become a keyboard (CHORDS stays CHORDS).
 - **The new clip** goes in the lane's first empty clip slot. It is 16 steps
   long, in the key of the clip the lane is on. A lane with no empty slot says
@@ -194,12 +263,12 @@ new clip.
 - **While you record**, the keys that the clip plays at that moment light
   white. This is my reading of the owner's "the currently playing note is
   highlighted".
-- **One pass.** By default the take plays through the clip once, then stops
+- **One pass.** A REC take plays through the clip once, then stops
   recording, and the clip keeps playing.
 - **Overdub.** Tap SHIFT during a take, with the transport running or not, to
   switch overdub on and off. An overdub keeps going round the loop. Switched
   off, it stops at the end of the loop.
-- **SHIFT+REC** during a take ends it at once (my choice).
+- **REC** during a take, with SHIFT or without, ends it at once (my choice).
 - Recording only adds notes. It never takes any away.
 
 **The right screen** shows where the take is (`ARMED - PLAY A NOTE`,
@@ -232,6 +301,9 @@ you hold it.
 | a pad, white | you are holding it, the playhead (STEP), or a note the take's clip plays now (record) |
 | a pad, flashing white | a step you are holding to edit (STEP) |
 | REC | flashing dim: armed or picking a lane; bright: recording; flashing bright: overdub |
+| STOP, flashing bright | "Delete clip?" is waiting for a second SHIFT+STOP |
+| IDEAS | dim: help is there; bright: you are holding it |
+| SCENE, PATTERN | dim in play mode: copy and paste are there; bright: you are holding it |
 | purple pads | video looks |
 | green pads | scenes |
 | A–H, green | scenes 1–8, in every mode; lit the same way as the scene pads |
@@ -243,6 +315,13 @@ of each screen. There is nothing to assign: knobs are no longer assigned by
 hand and screens are no longer pointed at a module (owner ruling, 2026-12-23).
 
 ## Not settled yet
+
+- "Delete the contents of the clip": I read this as deleting the clip's notes
+  and keeping the clip, because the owner wrote "delete the contents". The
+  warning still says "Delete clip?" as the owner wrote it. If the clip itself
+  should go, that is a one-line change.
+- After SHIFT+pad makes a new clip, the pads stay on PAD MODE (my reading).
+- The help layout and wording are mine.
 
 - More ways to set a new clip's length (the owner: "we'll worry about making
   that more customizable next"). The key knob moves the root only, not the

@@ -585,6 +585,9 @@ export const MASCHINE_VIDEO = {
   /** JPEG quality for `canvas.toBlob`. The panel is RGB565, so anything finer
    *  is thrown away by the driver. */
   jpegQuality: 0.6,
+  /** The same for a still the app draws (the help pages): small text rings
+   *  at 0.6, and a still is sent once, not 15 times a second. */
+  stillJpegQuality: 0.9,
 } as const;
 
 /** The daemon's video socket over USB Ethernet. Binary messages; the app sends
