@@ -488,6 +488,13 @@ async function waitForConnectLabel(page: Page, label: string) {
  * picture nearer `want` than `other`, or until `budget` more frames have
  * reached the device without that (the failure path). Returns the copy's
  * level, measured on the same middle region as the device's frames.
+ *
+ * The level comes back from the same in-page check that ended the wait. A
+ * second read afterwards (as this once did) can land just after the copy took
+ * the next frame and is still loading it, and read null though the copy was
+ * right (CI, e10e10dbd: "copy null" with the device on B). On the failure path
+ * it returns the last level the page measured, or null if the copy never
+ * loaded a picture.
  */
 async function waitForThumbLike(
   page: Page,
@@ -495,44 +502,36 @@ async function waitForThumbLike(
   want: number,
   other: number,
   budget: number,
-) {
-  const level = () =>
-    page.evaluate((s) => {
-      const img = document.querySelector(
-        `[data-testid="dock-full-view"] [data-testid="maschine-control-screen-thumb-${s}"] img`,
-      ) as HTMLImageElement | null;
-      if (!img || !img.complete || !img.naturalWidth) return null;
-      const c = new OffscreenCanvas(img.naturalWidth, 270);
-      const ctx = c.getContext('2d')!;
-      ctx.drawImage(img, 0, 0);
-      const w = c.width;
-      const h = c.height;
-      const px = ctx.getImageData(Math.round(w * 0.3), Math.round(h * 0.15), Math.round(w * 0.4), Math.round(h * 0.6)).data;
-      let sum = 0;
-      for (let i = 0; i < px.length; i += 4) sum += (px[i] + px[i + 1] + px[i + 2]) / 3;
-      return sum / (px.length / 4);
-    }, screen);
+): Promise<number | null> {
+  await page.evaluate((s) => {
+    const g = globalThis as unknown as { __thumbSeen?: Record<number, number> };
+    if (g.__thumbSeen) delete g.__thumbSeen[s];
+  }, screen);
   const start = (await readSim(page)).frames[screen];
-  await page.waitForFunction(
+  const found = await page.waitForFunction(
     ([s, w, o, until]) => {
-      const sim = (globalThis as unknown as { __maschineSim: Sim }).__maschineSim;
-      if (sim.frames[s] >= until) return true;
+      const g = globalThis as unknown as { __maschineSim: Sim; __thumbSeen?: Record<number, number> };
+      const seen = (g.__thumbSeen ??= {});
       const img = document.querySelector(
         `[data-testid="dock-full-view"] [data-testid="maschine-control-screen-thumb-${s}"] img`,
       ) as HTMLImageElement | null;
-      if (!img || !img.complete || !img.naturalWidth) return false;
-      const c = new OffscreenCanvas(img.naturalWidth, 270);
-      const ctx = c.getContext('2d')!;
-      ctx.drawImage(img, 0, 0);
-      const px = ctx.getImageData(Math.round(c.width * 0.3), Math.round(c.height * 0.15), Math.round(c.width * 0.4), Math.round(c.height * 0.6)).data;
-      let sum = 0;
-      for (let i = 0; i < px.length; i += 4) sum += (px[i] + px[i + 1] + px[i + 2]) / 3;
-      const l = sum / (px.length / 4);
-      return Math.abs(l - w) < Math.abs(l - o);
+      if (img && img.complete && img.naturalWidth) {
+        const c = new OffscreenCanvas(img.naturalWidth, 270);
+        const ctx = c.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        const px = ctx.getImageData(Math.round(c.width * 0.3), Math.round(c.height * 0.15), Math.round(c.width * 0.4), Math.round(c.height * 0.6)).data;
+        let sum = 0;
+        for (let i = 0; i < px.length; i += 4) sum += (px[i] + px[i + 1] + px[i + 2]) / 3;
+        const l = sum / (px.length / 4);
+        seen[s] = l;
+        if (Math.abs(l - w) < Math.abs(l - o)) return { level: l };
+      }
+      if (g.__maschineSim.frames[s] >= until) return { level: seen[s] ?? null };
+      return false;
     },
     [screen, want, other, start + budget] as const,
   );
-  return await level();
+  return ((await found.jsonValue()) as { level: number | null }).level;
 }
 
 async function pressConnect(page: Page) {
