@@ -4,6 +4,7 @@ import ClipplayerDocs from './ClipplayerDocs.svelte';
 import Push2Docs from './Push2Docs.svelte';
 import Push2PadGuide from './Push2PadGuide.svelte';
 import LaunchpadDocs from './LaunchpadDocs.svelte';
+import MaschineDocs from './MaschineDocs.svelte';
 import { clipplayerDef } from '$lib/audio/modules/clipplayer';
 
 describe('Clip Player guide ownership and navigation', () => {
@@ -21,6 +22,7 @@ describe('Clip Player guide ownership and navigation', () => {
     for (const initialPairTab of ['matrix','deck','editor','keys','audio']) {
       pages.push(render(LaunchpadDocs, { props: { initialTopTab:'pair', initialPairTab } } as never).body);
     }
+    pages.push(render(MaschineDocs).body);
     const links = pages.flatMap(page => [...page.matchAll(/href="\/docs\/modules\/clipplayer#([^"]+)"/g)].map(m => m[1]));
     expect(links.length).toBeGreaterThan(15);
     for (const anchor of links) expect(ids.has(anchor), `missing Clip Player section #${anchor}`).toBe(true);

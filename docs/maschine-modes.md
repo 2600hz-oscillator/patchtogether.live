@@ -4,6 +4,12 @@ With the Maschine Control module connected, the Maschine+ follows the rack.
 You don't assign anything: the knobs, pads and screens show whatever lane or
 video module you are on.
 
+The guide for players is in the app: right-click the Maschine Control module
+and pick **Docs** (`/docs/modules/maschineControl`). Its panel pictures and
+control lists come from the modes themselves, run on a sample rack
+(`packages/web/src/lib/docs/maschine-docs-rig.ts`). This page is the design
+record: who decided what, and what is still open.
+
 The design is the owner's (2026-12-23), with ten follow-up rulings the same
 day, more requests on 2026-12-24, and a usability review the owner accepted
 in full on 2026-12-24 ("i accept all your suggestions"). What that review

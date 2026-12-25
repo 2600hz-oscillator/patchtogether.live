@@ -137,6 +137,8 @@ const HOLD_BUTTONS: readonly number[] = [
   MaschineButton.DUPLICATE, MaschineButton.MUTE, MaschineButton.SOLO, MaschineButton.TEMPO,
   MaschineButton.VOLUME, MaschineButton.NOTE_REPEAT,
 ];
+/** The same list, for the guide page, which holds them down for you. */
+export const MASCHINE_HOLD_BUTTONS = HOLD_BUTTONS;
 /** The knob touches, knob 1 first. */
 const TOUCH_KNOBS: readonly number[] = [
   MaschineButton.TOUCH_KNOB_1, MaschineButton.TOUCH_KNOB_2, MaschineButton.TOUCH_KNOB_3, MaschineButton.TOUCH_KNOB_4,
