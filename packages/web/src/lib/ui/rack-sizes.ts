@@ -161,6 +161,7 @@ export const RACK_SIZE_DEFAULTS: Record<string, { size: RackSize; hp: number }> 
 
   // ── meta domain ──
   electraControl: { size: '3u', hp: 2 }, // 519×360px
+  maschineControl: { size: '3u', hp: 2 },
   launchpadControlLeft: { size: '1u', hp: 2 }, // 169×340px — consolidated launchpad control (pair) card (compact wide 1u)
 
   // ── video domain ──

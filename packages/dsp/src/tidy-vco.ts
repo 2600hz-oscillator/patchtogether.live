@@ -251,6 +251,9 @@ class TidyVcoProcessor extends AudioWorkletProcessor {
     this.bus.relCv = inputs[24]?.[0]?.[0] ?? 0;
     this.bus.widthCv = inputs[25]?.[0]?.[0] ?? 0;
     this.bus.levelCv = inputs[26]?.[0]?.[0] ?? 0;
+    // Note velocity (input 27): NOT on the factory's silence pin, so an
+    // unpatched input has no channel and reads undefined (full level).
+    this.bus.vel = inputs[27]?.[0]?.[0];
 
     // Knobs: block-rate smoothed reads off the frozen param table.
     const p = this.p;

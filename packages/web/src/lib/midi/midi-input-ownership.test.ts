@@ -255,6 +255,13 @@ const SUBSCRIBER_LEDGER: Record<string, SubscriberRow> = {
     messages: 'sysex (0xF0), CC (0xB0), note on/off',
     why: 'scoped to inputs named /electra/i (mirroring resolvePorts() on the output side), falling back to every input when none is named. Fixes real crosstalk: autoconfig.handleCc() WRITES a rack param from a CC number, and the generated allocations overlap the Push map (CC 15, 20-27, 71-79) and CC 1.',
   },
+  'ui/modules/maschine-cell-actions.ts': {
+    ports: 'named-device',
+    device: 'name-match',
+    channel: 'none',
+    messages: 'relative CC on channel 1 in the encoder range (CC 14..21) and 7D "PTM"-tagged sysex (the hello reply and the video frame acks); everything else is dropped by decodeMaschineMessage',
+    why: 'scoped to the ONE connected input whose name contains "MASCHINE Plus" (NI\'s own gadget name) or "PT Maschine" (MASCHINE_PORT_NAMES, selectMaschinePorts()), and attach()ed to that input only. No fallback to other inputs: with no such port the connect ends in no-device. A STOCK Maschine+ shares the name, so nothing is routed until the device answers HELLO with the matching protocol version: a stock unit, or a foreign device on a same-named port, is never driven and its CCs never reach a param.',
+  },
   'control/push2/push2-device.svelte.ts': {
     ports: 'own-port',
     device: 'name-match',

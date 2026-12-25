@@ -121,6 +121,12 @@ export function clipRedo(id: string): void {
   if (m && m.redoStack.length > 0) m.redo();
 }
 
+/** The next edit on node `id` starts its own undo step, however soon it comes
+ *  (a press on a controller is one edit; a drag on the card is many, merged). */
+export function clipUndoBreak(id: string): void {
+  ensureManager(id)?.stopCapturing();
+}
+
 /** TEST-ONLY: drop every node's manager so the next use rebuilds fresh, empty
  *  stacks. (The card never resets mid-session; e2e runs on a fresh page.) */
 export function __test_resetClipUndo(): void {

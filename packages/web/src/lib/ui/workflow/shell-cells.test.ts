@@ -488,6 +488,29 @@ describe('shell cells — ACTION cells declare the handler their MODE needs', ()
     }
     expect(modes, 'at least one registered action cell uses mode gate').not.toEqual([]);
   });
+
+  it('an action whose words follow an outcome says its own caption at rest', () => {
+    // `words` may replace the caption only after a press (ShellActionCell). On
+    // a fresh plate, with no session started, it must say exactly `label` and
+    // `title`, colour nothing, and so paint nothing the caption does not.
+    const withWords: string[] = [];
+    const problems: string[] = [];
+    for (const type of typesWithShellCells()) {
+      for (const key of shellCellKeys(type)) {
+        const cell = shellCellFor(type, { key, kind: 'family', label: key });
+        if (cell?.kind !== 'action' || !cell.words) continue;
+        withWords.push(`${type}:${key}`);
+        const w = cell.words();
+        if (w.label !== cell.label) problems.push(`${type}:${key}: says "${w.label}" at rest, caption is "${cell.label}"`);
+        if (w.title !== (cell.title ?? cell.label)) problems.push(`${type}:${key}: hover text at rest differs from its title`);
+        if (w.tone !== undefined) problems.push(`${type}:${key}: coloured "${w.tone}" at rest`);
+      }
+    }
+    expect(withWords, 'the sweep reached the one shipped user (maschineControl CONNECT)').toContain(
+      'maschineControl:maschine-connect-button-{n}',
+    );
+    expect(problems.join('\n')).toBe('');
+  });
 });
 
 describe('shell cells — NO ORPHANS (a renamed face key cannot leave a dead hook)', () => {

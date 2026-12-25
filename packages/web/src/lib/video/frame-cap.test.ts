@@ -18,6 +18,7 @@ import {
 import { VideoEngine, type VideoNodeHandle } from '$lib/video/engine';
 import { registerVideoModule } from '$lib/video/module-registry';
 import type { ModuleNode } from '$lib/graph/types';
+import { MaschineScreenPump, type MaschinePumpEngine } from '$lib/control/maschine/maschine-screen-pump';
 
 /** Seeded LCG in [0, 1): the same jitter on every run. */
 function seeded(seed: number): () => number {
@@ -208,7 +209,7 @@ interface LoopRig {
   draws(): number;
 }
 
-async function makeLoopRig(): Promise<LoopRig> {
+async function makeLoopRig(opts: { pullExempt?: boolean } = {}): Promise<LoopRig> {
   const queue: Array<(ts: number) => void> = [];
   vi.stubGlobal('requestAnimationFrame', (cb: (ts: number) => void) => {
     queue.push(cb);
@@ -240,7 +241,7 @@ async function makeLoopRig(): Promise<LoopRig> {
     inputs: [],
     outputs: [{ id: 'out', type: 'video' }],
     params: [],
-    pullExempt: true,
+    pullExempt: opts.pullExempt ?? true,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     factory: (() => handle) as any,
   });
@@ -270,6 +271,7 @@ describe('engine rAF loop under the frame cap', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     delete (globalThis as { __videoEnginePause?: boolean }).__videoEnginePause;
+    delete (globalThis as { __videoPullEval?: boolean }).__videoPullEval;
   });
 
   it('60 Hz: one step per tick; 120 Hz: one per two; 144 Hz: about 60 a second', async () => {
@@ -306,6 +308,83 @@ describe('engine rAF loop under the frame cap', () => {
     f = rig.engine.currentFrameCount();
     rig.run(120, 240);
     expect(rig.engine.currentFrameCount() - f, '2 s at 120 Hz, lease released').toBe(120);
+    rig.engine.dispose();
+  });
+
+  // ── The MASCHINE CONTROL screen pump's lease (cap-keeping) ──────────────
+  //
+  // The node here is NOT pull-exempt and its card is known to be off screen,
+  // so nothing but a lease makes it draw. That is what lets one test show both
+  // halves: the pump's lease keeps the module rendering, and keeps the cap.
+
+  /** A real pump pointed at node 'n' on the rig's engine: one tick takes its
+   *  lease. Nothing is ever captured (the spy node has no output texture). */
+  function pumpOn(rig: LoopRig): MaschineScreenPump {
+    const pump = new MaschineScreenPump(
+      {
+        engine: () => rig.engine as unknown as MaschinePumpEngine,
+        capture: () => null,
+        encode: async () => null,
+        link: () => null,
+        now: () => 0,
+      },
+      2,
+    );
+    pump.setSources(['n', null]);
+    pump.tick();
+    return pump;
+  }
+
+  async function offscreenRig(): Promise<LoopRig> {
+    (globalThis as { __videoPullEval?: boolean }).__videoPullEval = true;
+    const rig = await makeLoopRig({ pullExempt: false });
+    rig.engine.setCardVisibility('n', false);
+    return rig;
+  }
+
+  it("the Maschine screen pump's lease keeps a module rendering, at the capped rate", async () => {
+    const rig = await offscreenRig();
+    rig.run(120, 1);
+    // Control: unleased and off screen, the node does not draw at all.
+    let d = rig.draws();
+    rig.run(120, 240);
+    expect(rig.draws() - d, '2 s at 120 Hz, no lease, card off screen').toBe(0);
+
+    const pump = pumpOn(rig);
+    d = rig.draws();
+    let f = rig.engine.currentFrameCount();
+    rig.run(120, 240);
+    expect(rig.draws() - d, '2 s at 120 Hz, pump lease: the module keeps rendering').toBe(120);
+    expect(rig.engine.currentFrameCount() - f, '2 s at 120 Hz, pump lease: the engine stays capped').toBe(120);
+
+    pump.stop();
+    d = rig.draws();
+    f = rig.engine.currentFrameCount();
+    rig.run(120, 240);
+    expect(rig.draws() - d, 'released: the node stops drawing again').toBe(0);
+    expect(rig.engine.currentFrameCount() - f).toBe(120);
+    rig.engine.dispose();
+  });
+
+  it('an ordinary lease still gets every frame while the pump holds its own', async () => {
+    const rig = await offscreenRig();
+    rig.run(120, 1);
+    const pump = pumpOn(rig);
+    const release = rig.engine.acquireRenderLease('n');
+    let f = rig.engine.currentFrameCount();
+    let d = rig.draws();
+    rig.run(120, 240);
+    expect(rig.engine.currentFrameCount() - f, '2 s at 120 Hz, both leases').toBe(240);
+    expect(rig.draws() - d).toBe(240);
+
+    // The ordinary lease ends: back on the cap, still rendering for the pump.
+    release();
+    f = rig.engine.currentFrameCount();
+    d = rig.draws();
+    rig.run(120, 240);
+    expect(rig.engine.currentFrameCount() - f, '2 s at 120 Hz, pump lease only').toBe(120);
+    expect(rig.draws() - d).toBe(120);
+    pump.stop();
     rig.engine.dispose();
   });
 
