@@ -188,6 +188,7 @@ export const RACK_SIZE_DEFAULTS: Record<string, { size: RackSize; hp: number }> 
   edgefader: { size: '1u', hp: 2 }, // 180×360px — A/B + MELT + THRESH/THICK faders in one row
   edges: { size: '1u', hp: 2 }, // 180×360px — 2 faders one row beside handles
   feedback: { size: '3u', hp: 2 }, // 411×320px
+  tubeset: { size: '3u', hp: 4 }, // TUBESET — 10-page tabbed face (tab rail), backdraft-class video processor
   frametable: { size: '3u', hp: 2 }, // ~288×~490px — mode selector + 176×132 preview + CHAOS/LIVE + FREEZE/SAVE + MORPH/SPREAD + (SMOOTH: 2 X-Y pads + shape knobs / CHAOS: shimmer+shape / MORPH: none)
   freezeframe: { size: '3u', hp: 2 }, // ~470×260px — enlarged preview fills the body
   gibribbon: { size: '3u', hp: 5 }, // 398×836px

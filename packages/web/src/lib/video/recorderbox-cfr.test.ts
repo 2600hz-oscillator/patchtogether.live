@@ -1,11 +1,11 @@
 // Unit coverage for the CONSTANT-FRAME-RATE clock — the OSX slow-mo fix. The bug
 // was VARIABLE video frame timing (PTS off wall clock + drop-on-backpressure
 // cadence), which a player reads as slow-motion. The fix synthesizes an even grid
-// of PTS; these tests are the regression net: even grid, constant duration, NO
-// duplicate PTS, NO gaps, under jittery rAF input. PURE — CI-safe, no encoder.
+// of PTS; these tests are the regression net: on-grid PTS, NO duplicate PTS,
+// NO gaps (each frame ends where the next begins), under jittery rAF input. PURE — CI-safe, no encoder.
 
 import { describe, it, expect } from 'vitest';
-import { CfrClock, planCfrEmit } from './recorderbox-cfr';
+import { CfrClock, planCfrSpan, type CfrSpan } from './recorderbox-cfr';
 
 const FPS = 30;
 
@@ -49,88 +49,85 @@ describe('CfrClock — exact grid PTS', () => {
   });
 });
 
-describe('planCfrEmit — drop/duplicate to the grid', () => {
-  it('emits exactly ONE frame when on pace', () => {
+/** Run planCfrSpan over a tick sequence (seconds) → the emitted spans. */
+function run(c: CfrClock, ticks: number[]): CfrSpan[] {
+  const out: CfrSpan[] = [];
+  let emitted = 0;
+  for (const t of ticks) {
+    const s = planCfrSpan(c, emitted, t);
+    if (!s) continue;
+    out.push(s);
+    emitted += s.frames;
+  }
+  return out;
+}
+
+/** The two properties the slow-mo + A/V fixes both rest on. */
+function expectOnGridGapFree(spans: CfrSpan[]): void {
+  let next = 0;
+  for (const s of spans) {
+    expect(Number.isInteger(s.index) && Number.isInteger(s.frames)).toBe(true);
+    expect(s.frames).toBeGreaterThanOrEqual(1);
+    expect(s.index, 'each frame starts exactly where the previous ended').toBe(next);
+    next = s.index + s.frames;
+  }
+}
+
+describe('planCfrSpan — one frame per tick, covering every due slot', () => {
+  it('a 1-slot frame when on pace', () => {
     const c = new CfrClock(FPS);
-    // 1 frame emitted, elapsed at 2/30 → grid wants 2 → emit index 1.
-    expect(planCfrEmit(c, 1, 2 / 30)).toEqual([1]);
+    expect(planCfrSpan(c, 0, 1 / 30)).toEqual({ index: 0, frames: 1 });
+    expect(planCfrSpan(c, 1, 2 / 30)).toEqual({ index: 1, frames: 1 });
   });
 
-  it('emits NOTHING when ahead of the grid (fast machine — no collision)', () => {
+  it('nothing when ahead of the grid (fast machine — no collision)', () => {
     const c = new CfrClock(FPS);
-    // Already emitted 3 frames but only 2 grid slots are due → skip.
-    expect(planCfrEmit(c, 3, 2 / 30)).toEqual([]);
-    // Exactly on the grid (due === emitted) → also skip (no second frame in slot).
-    expect(planCfrEmit(c, 2, 2 / 30)).toEqual([]);
+    expect(planCfrSpan(c, 3, 2 / 30)).toBeNull();
+    expect(planCfrSpan(c, 2, 2 / 30)).toBeNull();
+    expect(planCfrSpan(c, 0, 0)).toBeNull();
   });
 
-  it('catches up (duplicates) when behind, BOUNDED by maxCatchup', () => {
+  it('ONE held frame spanning every missed slot when behind (no duplicates, no cap)', () => {
     const c = new CfrClock(FPS);
-    // 0 emitted, elapsed at 10/30 → grid wants 10. With default maxCatchup=2 we
-    // emit at most 1+2 = 3 frames this tick (indices 0,1,2), not all 10.
-    expect(planCfrEmit(c, 0, 10 / 30)).toEqual([0, 1, 2]);
-    // A bigger bound emits more.
-    expect(planCfrEmit(c, 0, 10 / 30, 4)).toEqual([0, 1, 2, 3, 4]);
-    // maxCatchup=0 → at most one frame even when far behind.
-    expect(planCfrEmit(c, 0, 10 / 30, 0)).toEqual([0]);
-  });
-
-  it('returns contiguous indices starting at `emitted`', () => {
-    const c = new CfrClock(FPS);
-    const out = planCfrEmit(c, 7, 9 / 30); // wants 9, behind by 2 → [7,8]
-    expect(out).toEqual([7, 8]);
+    expect(planCfrSpan(c, 0, 10 / 30)).toEqual({ index: 0, frames: 10 });
+    expect(planCfrSpan(c, 7, 9 / 30)).toEqual({ index: 7, frames: 2 });
+    // A multi-second stall is still covered in full: duration must track wall clock.
+    expect(planCfrSpan(c, 30, 5)).toEqual({ index: 30, frames: 120 });
   });
 });
 
-describe('CFR regression net — jittery rAF input yields an EVEN grid', () => {
-  it('produces strictly increasing, evenly-spaced PTS with NO dup + NO gap', () => {
+describe('CFR regression net — jittery rAF input stays on-grid and gap-free', () => {
+  it('jittery ticks → contiguous on-grid spans whose total equals the grid', () => {
     const c = new CfrClock(FPS);
-    // Simulate a realistic rAF timestamp sequence: nominal ~33.3 ms steps with
-    // heavy jitter — some ticks fast (>30 Hz), some slow (a hitch). This is the
-    // exact input shape that produced wall-clock slow-mo before the fix.
-    const jitterMs = [
+    const ms = [
       0, 10, 22, 33, 33, 40, 70, 80, 90, 130, 133, 140, 200, 205, 210, 215, 250,
       300, 340, 380, 400, 433, 470, 500, 800, 833, 870, 900, 933, 1000,
     ];
-    const emittedPts: number[] = [];
-    let emitted = 0;
-    for (const ms of jitterMs) {
-      const plan = planCfrEmit(c, emitted, ms / 1000);
-      for (const idx of plan) {
-        emittedPts.push(c.ptsForFrame(idx));
-        emitted++;
-      }
-    }
-
-    // (a) at least one frame landed.
-    expect(emittedPts.length).toBeGreaterThan(0);
-    // (b) strictly increasing — NO duplicate PTS (the collision/0-duration bug).
-    for (let i = 1; i < emittedPts.length; i++) {
-      expect(emittedPts[i]).toBeGreaterThan(emittedPts[i - 1]);
-    }
-    // (c) EVEN grid — every step is exactly 1/fps (NO sparse/slow-mo stretch).
-    for (let i = 1; i < emittedPts.length; i++) {
-      expect(emittedPts[i] - emittedPts[i - 1]).toBeCloseTo(1 / 30, 9);
-    }
-    // (d) the indices are 0,1,2,…,N-1 (a dense grid, no holes).
-    emittedPts.forEach((pts, i) => expect(pts).toBeCloseTo(i / 30, 9));
+    const spans = run(c, ms.map((m) => m / 1000));
+    expect(spans.length).toBeGreaterThan(0);
+    expectOnGridGapFree(spans);
+    const total = spans.reduce((a, s) => a + s.frames, 0);
+    expect(total).toBe(c.framesDue(1));
   });
 
-  it('never emits two frames in the same grid slot on a SUSTAINED fast machine', () => {
+  it('never two frames in one slot on a SUSTAINED fast machine (all 1-slot frames)', () => {
     const c = new CfrClock(FPS);
-    // 120 Hz rAF (8.33 ms steps) for ~0.5 s → only ~15 grid frames should emit.
-    let emitted = 0;
-    const seen = new Set<number>();
-    for (let ms = 0; ms <= 500; ms += 8.333) {
-      const plan = planCfrEmit(c, emitted, ms / 1000);
-      for (const idx of plan) {
-        expect(seen.has(idx)).toBe(false); // no slot reused
-        seen.add(idx);
-        emitted++;
-      }
-    }
-    // ~15 frames over 0.5 s @ 30 fps (not the ~60 a per-rAF emit would make).
-    expect(emitted).toBeGreaterThanOrEqual(14);
-    expect(emitted).toBeLessThanOrEqual(16);
+    const ticks: number[] = [];
+    for (let m = 0; m <= 500; m += 8.333) ticks.push(m / 1000);
+    const spans = run(c, ticks);
+    expectOnGridGapFree(spans);
+    for (const s of spans) expect(s.frames).toBe(1);
+    expect(spans.length).toBeGreaterThanOrEqual(14);
+    expect(spans.length).toBeLessThanOrEqual(16);
+  });
+
+  it('a slow ~3 fps render: video duration still equals wall clock', () => {
+    const c = new CfrClock(FPS);
+    const ticks: number[] = [];
+    for (let t = 1 / 3; t <= 9 + 1e-9; t += 1 / 3) ticks.push(t);
+    const spans = run(c, ticks);
+    expectOnGridGapFree(spans);
+    const total = spans.reduce((a, s) => a + s.frames, 0);
+    expect(total).toBe(c.framesDue(ticks[ticks.length - 1]));
   });
 });

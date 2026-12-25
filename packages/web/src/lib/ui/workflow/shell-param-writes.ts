@@ -25,6 +25,7 @@
 // settles. See `midi-cc-write-storm-fix`.
 
 import { applyCloudseedPreset } from '$lib/ui/modules/cloudseed-preset-actions';
+import { applyTubesetPreset } from '$lib/ui/modules/tubeset-preset-actions';
 import { setShowGrid, setSurfaceCountTo } from '$lib/ui/modules/mappy-edit';
 import { setPhasesMode } from '$lib/ui/modules/phases/phases-actions';
 import { patch } from '$lib/graph/store';
@@ -71,6 +72,17 @@ const cloudseedPresetCommit = createSettleCommit<number>(
 );
 
 /**
+ * Storm-guarded TUBESET preset recall — cloudseed's shape exactly (one number
+ * stands for ~80 params), keyed by nodeId; `readCurrent` reads the live
+ * `preset` param for the same reason cloudseed's does (undo / rack-mates / rack
+ * loads move it behind the guard's back).
+ */
+const tubesetPresetCommit = createSettleCommit<number>(
+  (nodeId, slot) => applyTubesetPreset(nodeId, slot),
+  { readCurrent: (nodeId) => readNodeParam(nodeId, 'preset') },
+);
+
+/**
  * `moduleType → paramId → writer`. Deliberately tiny and explicit: an override
  * makes a param's write path stop being the one every other param uses, so
  * each entry has to be worth reading about.
@@ -87,6 +99,10 @@ export const SHELL_PARAM_WRITES: Readonly<Record<string, Readonly<Record<string,
     // the dial's `discrete` snap is a display concern, not a guarantee about
     // what a CV/MIDI-motorized value hands us.
     preset_index: (nodeId, v) => cloudseedPresetCommit.write(nodeId, Math.round(v)),
+  },
+  tubeset: {
+    // The whole-look recall: one undoable stamp over every TUBESET param.
+    preset: (nodeId, v) => tubesetPresetCommit.write(nodeId, Math.round(v)),
   },
 
   // ── MAPPY — the registry's SECOND entry, and a different KIND of macro ─────
@@ -138,4 +154,5 @@ export function shellParamWrite(moduleType: string, paramId: string): ShellParam
 /** Force any staged macro write to commit NOW (test/teardown seam). */
 export function flushShellParamWrites(): void {
   cloudseedPresetCommit.flush();
+  tubesetPresetCommit.flush();
 }

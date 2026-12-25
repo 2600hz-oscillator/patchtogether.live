@@ -504,6 +504,11 @@ describe('module-face lint — MOMENTARY pads (face.momentary)', () => {
    *  an id here ONLY after confirming against the module's DSP/card that the
    *  control latches; a press-pad goes on `face.momentary` instead. */
   const ACKNOWLEDGED_LATCHING = new Set<string>([
+    // TUBESET, 2026-12-24. `modDir` (wave bands travel forward / reverse) and
+    // `extendEdges` (clip / extend the picture beyond the glass) are MODES read
+    // as plain levels every frame by the signal / display passes
+    // (tubeset/signal-math.ts resolveSignal, display-math.ts) — no edge detector.
+    'tubeset:modDir', 'tubeset:extendEdges',
     // Persistent envelope modes, including edge-toggled Loop and Reverse.
     'phases:loop', 'phases:polarity', 'phases:reverse',
     // native/beads/bridge.cc reads both as levels on every processing block.

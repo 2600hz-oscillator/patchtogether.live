@@ -462,8 +462,17 @@ function exportedNames(fileName: string, text: string): string[] {
 // the non-gating CI jobs. An entry naming a file that is in no basis is RED here
 // by construction (the assertion is `toEqual`, both directions), which is
 // exactly how this list is supposed to behave when the artifact moves.
+//
+// The four TUBESET notes are design notes kept next to the pass code that
+// cites them. Markdown has no comment syntax to strip, so an edit to one moves
+// the hash and asks for a re-attest. That over-hashes, which is the safe
+// direction. The cost is a GPU run for a docs-only edit.
 const EXPECTED_RAW_BASIS_FILES = [
   '.flox/env/manifest.toml',
+  'packages/web/src/lib/video/tubeset/NOTES-display.md',
+  'packages/web/src/lib/video/tubeset/NOTES-host.md',
+  'packages/web/src/lib/video/tubeset/NOTES-signal.md',
+  'packages/web/src/lib/video/tubeset/NOTES-subcontrols.md',
   'packages/web/src/lib/video/vfpga/__snapshots__/bitstream.test.ts.snap',
 ] as const;
 

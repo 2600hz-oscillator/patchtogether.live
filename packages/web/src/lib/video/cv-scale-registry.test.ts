@@ -25,6 +25,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { collectVideoDefs } from '$lib/video/modules';
+import { TUBESET_MOD_SLOTS, modPortId } from './tubeset/mod-slots';
 
 // Video modules whose `cv`-typed input(s) INTENTIONALLY omit `cvScale`. Every
 // entry is a GATE/TRIGGER input the module edge-detects (paramTarget is a
@@ -77,6 +78,14 @@ const VIDEO_PASSTHROUGH_BY_DESIGN: Record<string, string[]> = {
   // passthrough by design (like DOOM), no continuous knob; scaling would distort
   // the rise/fall the detector keys off.
   blood: ['up', 'down', 'left', 'right', 'fire', 'altfire', 'use', 'jump', 'crouch', 'weapnext', 'weapprev', 'esc', 'enter'],
+  // TUBESET mod1..mod8: raw signal by design, not gates. Each jack writes a
+  // hidden modIn<N> (−1..+1, the cable's own value every frame), and the mod
+  // slot adds depth × that value to the chosen control. A cvScale would centre
+  // the sample on a stored knob that means nothing here and park on idle. The
+  // twelve performance jacks (dryWet, the macros, circuitBend, geoCurve) do
+  // carry cvScale. The real chain (joystick → mod1 → modIn1) is proved in
+  // tubeset-render-smoke.spec.ts. See the header of tubeset/mod-slots.ts.
+  tubeset: TUBESET_MOD_SLOTS.map(modPortId),
 };
 
 // DOOM declares its per-slot fire gates programmatically (p1_up … p4_use), so

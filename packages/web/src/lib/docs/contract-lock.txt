@@ -3708,6 +3708,183 @@ treeohvox param resonance 0..1 linear default=0.5
 treeohvox param tune -12..12 linear default=0 unit=st
 treeohvox param waveform 0..1 linear default=0
 treeohvox family treeohvox-gate kind=other prefix=treeohvox-gate
+tubeset meta domain=video
+tubeset in circuitBend cv param=circuitBend cvScale=linear
+tubeset in dryWet cv param=dryWet cvScale=linear
+tubeset in geoCurve cv param=geoCurve cvScale=linear
+tubeset in in video
+tubeset in macroBend cv param=macroBend cvScale=linear
+tubeset in macroCapture cv param=macroCapture cvScale=linear
+tubeset in macroColor cv param=macroColor cvScale=linear
+tubeset in macroConverge cv param=macroConverge cvScale=linear
+tubeset in macroDamage cv param=macroDamage cvScale=linear
+tubeset in macroGlass cv param=macroGlass cvScale=linear
+tubeset in macroNoise cv param=macroNoise cvScale=linear
+tubeset in macroScreen cv param=macroScreen cvScale=linear
+tubeset in macroWaves cv param=macroWaves cvScale=linear
+tubeset in mod1 cv param=modIn1
+tubeset in mod2 cv param=modIn2
+tubeset in mod3 cv param=modIn3
+tubeset in mod4 cv param=modIn4
+tubeset in mod5 cv param=modIn5
+tubeset in mod6 cv param=modIn6
+tubeset in mod7 cv param=modIn7
+tubeset in mod8 cv param=modIn8
+tubeset out out video
+tubeset param agcSpeed 0.1..4 log default=1 unit=×
+tubeset param analogSnow 0..1 linear default=0
+tubeset param analogSnowPool 0..1 linear default=0
+tubeset param analogSnowSize 0..1 linear default=1
+tubeset param beamConvergeAngle 0..360 linear default=333.4349 unit=deg
+tubeset param bendBoostDB 0..48 linear default=24 unit=dB
+tubeset param bendFeedback 0..0.25 linear default=0.009
+tubeset param bendFeedbackDelay 0..1.5 linear default=0 unit=µs
+tubeset param bendFrequencyMHz 0.05..5.5 log default=0.914 unit=MHz
+tubeset param bendMotion -1..1 linear default=0
+tubeset param bendQ 0.25..30 log default=5
+tubeset param bendThresholdHighIRE -40..160 linear default=160 unit=IRE
+tubeset param bendThresholdLowIRE -40..160 linear default=18 unit=IRE
+tubeset param bleed 0..2.5 linear default=1 unit=×
+tubeset param burn 0.4..2 linear default=1 unit=×
+tubeset param chromaBleed 0..1 linear default=0
+tubeset param circuitBend 0..1 linear default=0
+tubeset param convergeShift 0..1 linear default=0
+tubeset param displayType 0..4 discrete default=0
+tubeset param drift 0..1.2 linear default=0
+tubeset param dropoutLength 0.1..4 log default=1 unit=×
+tubeset param dropoutRate 0.02..1 log default=1
+tubeset param dropouts 0..1 linear default=0
+tubeset param dropoutStyle 0..4 discrete default=0
+tubeset param dryWet 0..1 linear default=1
+tubeset param exposureFlash 0..1 linear default=0
+tubeset param extendEdges 0..1 discrete default=0
+tubeset param flashRate 0.1..4 log default=1 unit=×
+tubeset param flicker 0..1 linear default=0
+tubeset param flickerSpeed 0.1..4 log default=1 unit=×
+tubeset param freeze 0..1 linear default=0
+tubeset param fringe 0..1 linear default=0
+tubeset param geoCurve 0..1 linear default=0
+tubeset param geoStretch -1..1 linear default=0
+tubeset param geoZoom 0..1 linear default=0
+tubeset param ghostDelay 0.25..4 log default=1 unit=×
+tubeset param ghosting 0..1 linear default=0
+tubeset param glow 0..1 linear default=0
+tubeset param glowCore 0.25..4 log default=1 unit=×
+tubeset param glowTail 0.25..4 log default=1 unit=×
+tubeset param glowThreshold 0..0.9 linear default=0.22
+tubeset param grit 0..1 linear default=0
+tubeset param gritSize 0.25..4 log default=1 unit=×
+tubeset param halation 0..1 linear default=0
+tubeset param halationRadius 0.25..2 log default=1 unit=×
+tubeset param halationTint 0..2 linear default=1
+tubeset param headSwitch 0..1 linear default=0
+tubeset param headSwitchHeight 0.25..4 log default=1 unit=×
+tubeset param humBands 1..8 linear default=1
+tubeset param humBar 0..1 linear default=0
+tubeset param humSpeed -3..3 linear default=1 unit=×
+tubeset param jitter 0..1 linear default=0
+tubeset param jitterRate 0.02..1 log default=1
+tubeset param leftEdge 0..1 linear default=0
+tubeset param lensFisheye -1..2 linear default=0
+tubeset param macroBend 0..1 linear default=0.5
+tubeset param macroCapture 0..1 linear default=0.5
+tubeset param macroColor 0..1 linear default=0.5
+tubeset param macroConverge 0..1 linear default=0.5
+tubeset param macroDamage 0..1 linear default=0.5
+tubeset param macroGlass 0..1 linear default=0.5
+tubeset param macroNoise 0..1 linear default=0.5
+tubeset param macroScreen 0..1 linear default=0.5
+tubeset param macroWaves 0..1 linear default=0.5
+tubeset param maskScale 0..1 linear default=0.5
+tubeset param modBlend 0..3 discrete default=2
+tubeset param modColor 0..1 discrete default=1
+tubeset param modDepth1 -1..1 linear default=0
+tubeset param modDepth2 -1..1 linear default=0
+tubeset param modDepth3 -1..1 linear default=0
+tubeset param modDepth4 -1..1 linear default=0
+tubeset param modDepth5 -1..1 linear default=0
+tubeset param modDepth6 -1..1 linear default=0
+tubeset param modDepth7 -1..1 linear default=0
+tubeset param modDepth8 -1..1 linear default=0
+tubeset param modDest1 0..111 discrete default=0
+tubeset param modDest2 0..111 discrete default=0
+tubeset param modDest3 0..111 discrete default=0
+tubeset param modDest4 0..111 discrete default=0
+tubeset param modDest5 0..111 discrete default=0
+tubeset param modDest6 0..111 discrete default=0
+tubeset param modDest7 0..111 discrete default=0
+tubeset param modDest8 0..111 discrete default=0
+tubeset param modDir 0..1 discrete default=0
+tubeset param modIn1 -1..1 linear default=0
+tubeset param modIn2 -1..1 linear default=0
+tubeset param modIn3 -1..1 linear default=0
+tubeset param modIn4 -1..1 linear default=0
+tubeset param modIn5 -1..1 linear default=0
+tubeset param modIn6 -1..1 linear default=0
+tubeset param modIn7 -1..1 linear default=0
+tubeset param modIn8 -1..1 linear default=0
+tubeset param modLowpass 0..8 linear default=3
+tubeset param modMix 0..1 linear default=0
+tubeset param modOrient 0..1 discrete default=1
+tubeset param modReact 0..0.3 linear default=0
+tubeset param modSmooth1 0..2000 exp default=0 unit=ms
+tubeset param modSmooth2 0..2000 exp default=0 unit=ms
+tubeset param modSmooth3 0..2000 exp default=0 unit=ms
+tubeset param modSmooth4 0..2000 exp default=0 unit=ms
+tubeset param modSmooth5 0..2000 exp default=0 unit=ms
+tubeset param modSmooth6 0..2000 exp default=0 unit=ms
+tubeset param modSmooth7 0..2000 exp default=0 unit=ms
+tubeset param modSmooth8 0..2000 exp default=0 unit=ms
+tubeset param modSpeed 0..8 linear default=1 unit=×
+tubeset param modWaves 10..150 log default=50
+tubeset param moire 0..1 linear default=0
+tubeset param moireBeat 0..0.3 linear default=0.06
+tubeset param moireSpeed -6..6 linear default=1.5 unit=rad/s
+tubeset param outputBrightness -0.25..0.25 linear default=0
+tubeset param outputContrast 0.5..1.5 linear default=1 unit=×
+tubeset param phosphor 0..1 linear default=0
+tubeset param phosphorBloom 0..1 linear default=0
+tubeset param phosphorBloomRadius 0.25..4 log default=1 unit=×
+tubeset param phosphorConverge 0..1 linear default=0
+tubeset param postGlow 0..1 linear default=0
+tubeset param postGlowSpread 0.25..4 log default=1 unit=×
+tubeset param postSharpen 0..1 linear default=0
+tubeset param preset 0..11 discrete default=0
+tubeset param rainbowInterference 0..1 linear default=0
+tubeset param rainbowSpeed -5..5 linear default=1.25 unit=Hz
+tubeset param rainbowStripes 0.5..12 log default=3.2
+tubeset param rasterTier 0..2 discrete default=0
+tubeset param rfNoise 0..1 linear default=0
+tubeset param rgbShift 0..1 linear default=0
+tubeset param rgbShiftAngle -180..180 linear default=0 unit=deg
+tubeset param rollSpeed -3..3 linear default=1 unit=×
+tubeset param scanBlend 0.25..3 log default=1 unit=×
+tubeset param screenPulse 0..1 linear default=0
+tubeset param screenPulseAngle -90..90 linear default=0 unit=deg
+tubeset param screenPulseEdge 0..1 linear default=0.25
+tubeset param screenPulseJitter 0..1 linear default=0
+tubeset param screenPulsePersistence 0..1 linear default=0.35
+tubeset param screenPulseRatio 0..2 linear default=1
+tubeset param screenPulseReadout 0..1.5 linear default=0
+tubeset param screenPulseRefresh 50..120 linear default=59.94 unit=Hz
+tubeset param screenPulseShutter 24..500 log default=48 unit=1/s
+tubeset param screenPulseSoft 0.25..4 log default=1 unit=×
+tubeset param signalClean 0..1 linear default=0
+tubeset param snowFloor 0..1 linear default=0
+tubeset param soften 0..1 linear default=0
+tubeset param softenRadius 0.25..4 log default=1 unit=×
+tubeset param sparkle 0..1 linear default=0
+tubeset param sparkleBand 0..1 linear default=0.5
+tubeset param spectral 0..1 linear default=0
+tubeset param spectralSpread 0.25..3 log default=1 unit=×
+tubeset param tear 0..1 linear default=0
+tubeset param tearRate 0.02..1 log default=1
+tubeset param topSpectral 0..1 linear default=0
+tubeset param transparentOutside 0..1 discrete default=1
+tubeset param tube 0..1 linear default=0
+tubeset param vignette 0..1 linear default=0
+tubeset param vignetteSize 0.5..2 log default=1 unit=×
+tubeset param vroll 0..1 linear default=0
 tvLibrarian meta domain=video
 tvLibrarian in next gate param=cv_next edge=trigger
 tvLibrarian in random gate param=cv_random edge=trigger

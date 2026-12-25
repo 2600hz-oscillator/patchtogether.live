@@ -230,9 +230,17 @@ describe('the LIVE registry — which faces are tabbed today', () => {
       // every tab panel and therefore cannot be hidden. Both dock baselines
       // move with it, deliberately. See FACE_TAB_OPT_IN below for the verbatim
       // instruction.
+      // ⚠ tubeset (2026-12-25) gets its rail by the THRESHOLD route and
+      // declares no `face.tabbed`. Its pages follow the signal from input to
+      // glass: MASTER, then the nine groups that each have a macro, then MOD
+      // for the eight mod slots. They are the module's own groups, not a
+      // number picked to reach the line. It is a new face, so its dock
+      // baseline is captured tabbed from the start and no other baseline
+      // moves. The band count equals the page count, so no control is
+      // unpaged.
     ).toEqual([
       'backdraft', 'clipplayer', 'cloudseed', 'foxy', 'pentemelodica', 'spirographs',
-      'twotracks', 'videocube', 'wavesculpt',
+      'tubeset', 'twotracks', 'videocube', 'wavesculpt',
     ]);
   });
 

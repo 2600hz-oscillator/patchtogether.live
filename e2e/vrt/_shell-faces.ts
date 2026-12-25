@@ -2944,6 +2944,35 @@ export const FACES = [
       + 'surface ChromakeyCard.svelte never had.',
   },
   {
+    type: 'tubeset',
+    pages: 11,
+    // MEASURED on two capture runs. The first timed the compact scene at 54.2 s,
+    // and its dock scene hit the 90 s base bound while it waited for frames
+    // after unfolding. With a floor declared, the second run captured the dock
+    // in 2.8 min. Locally under SwiftShader the same dock scene takes 15.4 s,
+    // so the cost is the narrower CI runner, not a stuck frame.
+    sceneWeight: measuredSceneWeight({
+      compactMs: 54_200,
+      dockMs: 168_000,
+      measuredOn: 'vrt-update capture runs 51813679417 (compact) and 51819273592 (dock, 2.8 min), ubuntu-latest, SwiftShader',
+      why:
+        'a whole signal chain per frame: the composite encode, the tape / RF transport and the '
+        + 'receiver decode at the SD raster (910 samples a line), then the beam, phosphor, mask, '
+        + 'bloom and glass passes on RGBA16F targets, all on a software rasteriser. The compact '
+        + 'scene, which draws no dock body, already costs 54.2 s against 13-21 s for the plain '
+        + 'video faces, so the weight belongs to the module rather than the faceplate.',
+    }),
+    videoFaceWhy:
+      'a VIDEO module — same video-zone boot requirement. An ACCUMULATOR (phosphor persistence '
+      + 'reads its own previous lit frame; the receiver carries sync / colour-lock / AGC state '
+      + 'across frames) AND self-animating by construction (frame-hashed FM noise, the 4-field '
+      + 'colour sequence), so a clock pin alone would NOT hold it. What holds it is the module\'s '
+      + 'own `freeze` param: once a frozen frame is drawn the factory stops re-running its pass '
+      + 'graph and keeps the last output, so the picture is bit-still. Nothing is patched into '
+      + '`in`, so the tube shows its raster of a black signal — deliberately dark. Eleven pages '
+      + '(MASTER, nine groups, MOD), so the dock renders a TAB RAIL.',
+  },
+  {
     type: 'feedback',
     pages: 1,
     videoFaceWhy:
