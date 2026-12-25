@@ -79,7 +79,7 @@ export const VC_NEW_PARAMS: readonly VcParamSpec[] = [
     ['LINE', 'The decoded signal straight out, bends included, with no tube'],
   ], VC_OUTPUT_TUBE, 'Which picture leaves OUT. TUBE draws the whole set. LINE skips the tube and sends the decoded signal, so the damage can feed a keyer or another processor. Switching keeps every setting and the receiver keeps its lock.'),
   toggle('lite', 'Lite',
-    'One-pass mode for slower computers: BENTBOX\'s picture, with its scanlines and RGB triads. It honours Mix, Bright, Contrast, Tear, Drift X, Drift Y, Wobble, Hue, Shimmer, Solarize, Solar Gain, Fold, Crush, Cell Bloom, Fine Grain, Scanlines, Lines and the mirrors, and ignores the rest.'),
+    'One-pass mode for slower computers: BENTBOX\'s picture, with its scanlines and RGB triads. It honours Mix, Bright, Contrast, Tear, Drift X, Drift Y, Wobble, Hue, Shimmer, Swim, Solarize, Solar Gain, Fold, Crush, Cell Bloom, Fine Grain, Scanlines, Lines and the mirrors, and ignores the rest.'),
   choice('liteLines', 'Lines', [
     ['240', 'BENTBOX\'s 240-line picture'],
     ['FULL', 'One line per output pixel row'],

@@ -60,10 +60,16 @@ const CV_INPUTS: PortDef[] = VC_CV_PARAMS.map((id) => ({
   cvScale: { mode: 'linear' },
 }));
 
-/** Mirror gates: raw passthrough (no cvScale); a rising edge toggles the mirror. */
+/**
+ * Mirror gates: raw passthrough (no cvScale); a rising edge toggles the mirror.
+ * Declared `edge: 'trigger'` so a patched trigger reaches `setParam` as the
+ * bridge's counted `0, 1, level` replay, and the edge is detected THERE, on the
+ * bridge's clock. Reading the level in `draw()` (what BENTBOX and B3NTB0X do)
+ * misses a trigger shorter than a frame: see trigger-edge-placement.test.ts.
+ */
 const MIRROR_GATE_INPUTS: PortDef[] = [
-  { id: 'mirror_x_gate', type: 'cv', paramTarget: 'mirrorXGate' },
-  { id: 'mirror_y_gate', type: 'cv', paramTarget: 'mirrorYGate' },
+  { id: 'mirror_x_gate', type: 'cv', edge: 'trigger', paramTarget: 'mirrorXGate' },
+  { id: 'mirror_y_gate', type: 'cv', edge: 'trigger', paramTarget: 'mirrorYGate' },
 ];
 
 function toTier(v: number | undefined): RasterTier {
@@ -289,15 +295,6 @@ export const virtualcrtDef: VideoModuleDef = {
       texture: front.texture,
       draw(f) {
         const g = f.gl;
-        // Mirror gates: one toggle per rising edge, none while held.
-        if (detectEdge(mirrorEdge.x, params.mirrorXGate ?? 0)?.pressed === true) {
-          params.mirrorX = params.mirrorX >= 0.5 ? 0 : 1;
-          dirty = true;
-        }
-        if (detectEdge(mirrorEdge.y, params.mirrorYGate ?? 0)?.pressed === true) {
-          params.mirrorY = params.mirrorY >= 0.5 ? 0 : 1;
-          dirty = true;
-        }
         const frozen = (params.freeze ?? 0) >= 0.5;
         const src = f.getInputTexture(node.id, 'in');
         if (
@@ -425,12 +422,24 @@ export const virtualcrtDef: VideoModuleDef = {
     return {
       domain: 'video',
       surface,
-      setParam(id, v) {
+      setParam(paramId, v) {
+        if (typeof v !== 'number') return;
+        // Mirror gates: one toggle per rising edge, detected here on the
+        // bridge's clock (hysteresis rise > 0.6, fall < 0.4), never in draw().
+        if (paramId === 'mirrorXGate' || paramId === 'mirrorYGate') {
+          params[paramId] = v;
+          const axis = paramId === 'mirrorXGate' ? 'mirrorX' : 'mirrorY';
+          if (detectEdge(paramId === 'mirrorXGate' ? mirrorEdge.x : mirrorEdge.y, v)?.pressed === true) {
+            params[axis] = params[axis]! >= 0.5 ? 0 : 1;
+            dirty = true;
+          }
+          return;
+        }
         // `preset` is store-only: recall is a graph edit (virtualcrt-preset-actions).
-        if (!(id in params) || typeof v !== 'number') return;
-        if (params[id] === v) return;
-        params[id] = v;
-        if (id !== 'preset' && id !== 'freeze' && id !== 'mirrorXGate' && id !== 'mirrorYGate') dirty = true;
+        if (!(paramId in params)) return;
+        if (params[paramId] === v) return;
+        params[paramId] = v;
+        if (paramId !== 'preset' && paramId !== 'freeze') dirty = true;
       },
       readParam(id) {
         return params[id];

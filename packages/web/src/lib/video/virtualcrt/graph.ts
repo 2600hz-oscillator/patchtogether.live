@@ -66,12 +66,13 @@ export function isTube(p: PassCtx['p']): boolean {
   return Math.round(num(p, 'output', VC_OUTPUT_TUBE)) === VC_OUTPUT_TUBE;
 }
 
-function circuitPass(): TubesetPass {
+/** The circuit takes over transportPre's raster target, widened to four channels for the AC baseline. */
+function circuitPass(raw: TubesetPass): TubesetPass {
   return {
     id: 'vc.circuit',
     out: 'sig.pre',
     inputs: ['vc.preRaw', 'prev:sig.pre'],
-    target: { size: { kind: 'raster' }, format: 'rgba32f', filter: 'nearest' },
+    target: { ...raw.target, format: 'rgba32f' },
     frag: CIRCUIT_FRAG,
     uniforms: (ctx) => {
       const p = ctx.p;
@@ -88,12 +89,13 @@ function circuitPass(): TubesetPass {
   };
 }
 
-function lockPass(): TubesetPass {
+/** The lock takes over lineState's per-line target as it is. */
+function lockPass(raw: TubesetPass): TubesetPass {
   return {
     id: 'vc.lock',
     out: 'sig.lines',
     inputs: ['vc.linesRaw'],
-    target: { size: { kind: 'lines', w: 1 }, format: 'rgba32f', filter: 'nearest' },
+    target: raw.target,
     frag: LOCK_FRAG,
     uniforms: (ctx) => ({ u_lock: Math.min(1, Math.max(0, num(ctx.p, 'lock', 0))) }),
     enabled: (ctx) => num(ctx.p, 'lock', 0) > 0,
@@ -106,9 +108,9 @@ export function virtualcrtPasses(tier: RasterTier): TubesetPass[] {
   const out: TubesetPass[] = [];
   for (const p of buildSignalPasses(tier)) {
     if (p.id === 'sig.transportPre') {
-      out.push({ ...p, out: 'vc.preRaw' }, circuitPass());
+      out.push({ ...p, out: 'vc.preRaw' }, circuitPass(p));
     } else if (p.id === 'sig.lineState') {
-      out.push({ ...p, out: 'vc.linesRaw' }, lockPass());
+      out.push({ ...p, out: 'vc.linesRaw' }, lockPass(p));
     } else {
       out.push(p);
     }

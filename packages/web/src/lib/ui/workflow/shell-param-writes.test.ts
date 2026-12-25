@@ -32,6 +32,8 @@ describe('SHELL_PARAM_WRITES — the macro-write registry', () => {
     expect(typeof shellParamWrite('mappy', 'showGrid')).toBe('function');
     // TUBESET's whole-look recall: cloudseed's shape (one number → every param).
     expect(typeof shellParamWrite('tubeset', 'preset')).toBe('function');
+    // VIRTUAL CRT's whole-look recall: TUBESET's shape.
+    expect(typeof shellParamWrite('virtualcrt', 'preset')).toBe('function');
   });
 
   it('nothing else is overridden — an override is not the default', () => {
@@ -45,6 +47,7 @@ describe('SHELL_PARAM_WRITES — the macro-write registry', () => {
       'phases.loop',
       'phases.reverse',
       'tubeset.preset',
+      'virtualcrt.preset',
     ]);
   });
 

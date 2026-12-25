@@ -4155,8 +4155,8 @@ virtualcrt in macroGlass cv param=macroGlass cvScale=linear
 virtualcrt in macroNoise cv param=macroNoise cvScale=linear
 virtualcrt in macroScreen cv param=macroScreen cvScale=linear
 virtualcrt in macroWaves cv param=macroWaves cvScale=linear
-virtualcrt in mirror_x_gate cv param=mirrorXGate
-virtualcrt in mirror_y_gate cv param=mirrorYGate
+virtualcrt in mirror_x_gate cv param=mirrorXGate edge=trigger
+virtualcrt in mirror_y_gate cv param=mirrorYGate edge=trigger
 virtualcrt in mod1 cv param=modIn1
 virtualcrt in mod2 cv param=modIn2
 virtualcrt in mod3 cv param=modIn3

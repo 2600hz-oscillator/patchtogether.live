@@ -2979,6 +2979,36 @@ export const FACES = [
       + '(MASTER, nine groups, MOD), so the dock renders a TAB RAIL.',
   },
   {
+    type: 'virtualcrt',
+    pages: 13,
+    // ⚠ NO CI SCENES, FROM THE START: the face is checked on the real GPU in the
+    // attest's heavy set, TUBESET's arrangement. The owner, 2026-12-25, about
+    // this module's tests: "it's fine if they are gpu attest tests". The pass
+    // graph is TUBESET's plus two passes, so under SwiftShader it would cost what
+    // TUBESET's scenes cost (54.2 s compact, 2.8 min dock). `freeze` IS a
+    // determinism seam here, so this is a scope decision, not a
+    // `FACES_WITHOUT_SCENES` exemption. To add CI scenes, delete `scenes` and
+    // `replacedBy` and dispatch `GREP=face-virtualcrt task vrt:commit`.
+    scenes: [],
+    replacedBy: {
+      specs: ['e2e/tests/virtualcrt-face-render-smoke.spec.ts'],
+      what:
+        'the compact tile and the dock, booted with these same helpers on the real GPU: the '
+        + 'well and the preview paint, freeze holds them (still, and no frames drawn), a second '
+        + 'boot paints the same picture within a measured tolerance, nothing in the dock is '
+        + 'clipped, and there is one tab chip per page with one band shown. It has no pixel '
+        + 'baseline, so a pure layout change that keeps those checks true is no longer seen.',
+    },
+    videoFaceWhy:
+      'a VIDEO module — same video-zone boot requirement. TUBESET\'s pass graph with two passes '
+      + 'spliced in, so the same ACCUMULATOR argument holds: phosphor persistence, the tape\'s '
+      + 'dropouts and the receiver\'s lock are carried frame to frame, and the FM noise and the '
+      + '4-field colour sequence animate it by themselves, so a clock pin alone would NOT hold it. '
+      + 'What holds it is the module\'s own `freeze` param: a frozen frame is drawn from fresh '
+      + 'history with the clocks at zero, then held. Nothing is patched into `in`. Thirteen pages, '
+      + 'so the dock renders a TAB RAIL.',
+  },
+  {
     type: 'feedback',
     pages: 1,
     videoFaceWhy:

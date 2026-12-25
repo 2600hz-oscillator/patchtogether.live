@@ -650,6 +650,16 @@ const NUMERIC_LABEL_EXEMPTIONS: readonly { type: string; param: string; label: s
         + 'this module prints exactly this glyph between its −/+ buttons, and there is no name '
         + 'for "three surfaces" that is not the integer.',
     })),
+  // ── VIRTUAL CRT · `liteLines` (2026-12-25) ───────────────────────────────
+  {
+    type: 'virtualcrt',
+    param: 'liteLines',
+    label: '240',
+    why:
+      'a LINE COUNT — Lite\'s 240 is not a reading of the dial, it is the picture BENTBOX drew: '
+      + '240 lines, the number people use for that look (the owner asked about it as "240p"). '
+      + 'Its other state is FULL, a name. There is no word for a 240-line picture that is not the number.',
+  },
 ];
 
 /** Every label that could reach a painted readout, as `(type, param, label)`. */
