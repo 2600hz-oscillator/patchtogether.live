@@ -11,6 +11,8 @@ import { clipIndex, defaultNoteClip, type ClipPlayerData } from '$lib/audio/modu
 import { drainAudition } from '$lib/audio/modules/clip-audition';
 import { PUSH_CARD_CONTROLS } from '$lib/control/push2/push-card-config';
 import { __test_resetClipboard } from '$lib/audio/modules/clip-clipboard';
+import { __test_resetClipUndo } from '$lib/control/clip-undo';
+import { flushGraphCcCommits } from '$lib/midi/graph-param-dispatch';
 import { maschineAct, maschineWorld } from './maschine-world';
 
 const CLIP = 'mw-clipplayer';
@@ -38,6 +40,7 @@ const clipData = () => patch.nodes[CLIP]!.data as ClipPlayerData;
 
 beforeEach(() => {
   __test_resetClipboard();
+  __test_resetClipUndo();
   const melody = { ...defaultNoteClip(), root: 57, scale: 'minor' as const, steps: [{ step: 2, midi: 69 }] };
   makeNode(CLIP, 'clipplayer', 'audio', {
     data: {
@@ -195,5 +198,102 @@ describe('maschineAct', () => {
     maschineAct({ kind: 'toggleStep', lane: 0, slot: 3, step: 5, midi: 64 });
     const again = clipData().clips?.[String(clipIndex(3, 0))] as { steps: Array<{ step: number; midi: number }> };
     expect(again.steps.some((n) => n.step === 5 && n.midi === 64)).toBe(false);
+  });
+});
+
+// ── the review the owner accepted on 2026-12-24 ──
+
+describe('maschineAct and maschineWorld: the printed buttons', () => {
+  const at = (slot: number) => clipData().clips?.[String(clipIndex(slot, 0))] as {
+    steps: Array<{ step: number; midi: number; velocity?: number; lengthSteps?: number; prob?: number }>;
+    lengthSteps: number;
+  };
+  const setNotes = (slot: number, steps: unknown[], lengthSteps = 16) => {
+    clipData().clips![String(clipIndex(slot, 0))] = { ...defaultNoteClip(), lengthSteps, steps } as never;
+  };
+
+  it('step velocity and length: knobs 7 and 8 on a held step, attributes kept, never past the clip end', () => {
+    setNotes(3, [{ step: 2, midi: 69, velocity: 100, prob: 0.5 }]);
+    maschineAct({ kind: 'stepSetting', lane: 0, slot: 3, steps: [2], midi: 69, setting: 'velocity', delta: 3 });
+    expect(at(3).steps[0]).toMatchObject({ step: 2, velocity: 106, prob: 0.5 });
+    maschineAct({ kind: 'stepSetting', lane: 0, slot: 3, steps: [2], midi: 69, setting: 'velocity', delta: 50 });
+    expect(at(3).steps[0]!.velocity).toBe(127);
+    maschineAct({ kind: 'stepSetting', lane: 0, slot: 3, steps: [2], midi: 69, setting: 'length', delta: 1 });
+    expect(at(3).steps).toEqual([expect.objectContaining({ step: 2, lengthSteps: 2, velocity: 127, prob: 0.5 })]);
+    maschineAct({ kind: 'stepSetting', lane: 0, slot: 3, steps: [2], midi: 69, setting: 'length', delta: -1 });
+    expect(at(3).steps).toEqual([expect.objectContaining({ step: 2, lengthSteps: 1 })]);
+    maschineAct({ kind: 'stepSetting', lane: 0, slot: 3, steps: [2], midi: 69, setting: 'length', delta: -1 });
+    expect(at(3).steps[0]!.lengthSteps).toBe(1); // at least one step
+    setNotes(3, [{ step: 15, midi: 69 }]);
+    maschineAct({ kind: 'stepSetting', lane: 0, slot: 3, steps: [15], midi: 69, setting: 'length', delta: 1 });
+    expect(at(3).steps[0]!.lengthSteps ?? 1).toBe(1); // the clip ends there
+    // the world shows them
+    setNotes(3, [{ step: 2, midi: 69, velocity: 90, lengthSteps: 3 }]);
+    expect(maschineWorld().lanes[0]!.step?.notes[0]).toMatchObject({ velocity: 90, length: 3 });
+  });
+
+  it('nudge moves every note a step, wrapping at the end; a long note is cut at the clip end', () => {
+    setNotes(3, [{ step: 0, midi: 60 }, { step: 15, midi: 62 }, { step: 13, midi: 64, lengthSteps: 2 }]);
+    maschineAct({ kind: 'nudgeNotes', lane: 0, slot: 3, delta: 1 });
+    expect(at(3).steps.map((n) => [n.step, n.lengthSteps ?? 1])).toEqual([[1, 1], [0, 1], [14, 2]]);
+    maschineAct({ kind: 'nudgeNotes', lane: 0, slot: 3, delta: 1 });
+    expect(at(3).steps.map((n) => [n.step, n.lengthSteps ?? 1])).toEqual([[2, 1], [1, 1], [15, 1]]);
+    maschineAct({ kind: 'nudgeNotes', lane: 0, slot: 3, delta: -1 });
+    expect(at(3).steps.map((n) => n.step)).toEqual([1, 0, 14]);
+  });
+
+  it('clear auto deletes the clip’s automation and keeps its notes', () => {
+    clipData().auto = { [String(clipIndex(3, 0))]: { points: [] } as never };
+    maschineAct({ kind: 'clearAuto', lane: 0, slot: 3 });
+    expect(clipData().auto?.[String(clipIndex(3, 0))]).toBeUndefined();
+    expect(at(3).steps).toEqual([{ step: 2, midi: 69 }]);
+  });
+
+  it('undo and redo are the clip player’s own, and the world says when there is something to undo', () => {
+    expect(maschineWorld().canUndo).toBe(false);
+    maschineAct({ kind: 'toggleStep', lane: 0, slot: 3, step: 5, midi: 64 });
+    expect(maschineWorld().canUndo).toBe(true);
+    maschineAct({ kind: 'undo' });
+    expect(at(3).steps).toEqual([{ step: 2, midi: 69 }]);
+    expect(maschineWorld().canRedo).toBe(true);
+    maschineAct({ kind: 'redo' });
+    expect(at(3).steps.some((n) => n.step === 5)).toBe(true);
+  });
+
+  it('mute, solo, tempo and restart reach the clip player and the clock', () => {
+    maschineAct({ kind: 'muteLane', lane: 1 });
+    expect(maschineWorld().lanes.map((l) => l.muted)).toEqual([false, true, false, false, false, false, false, false]);
+    maschineAct({ kind: 'setMutes', muted: [true, false, true, true, true, true, true, true] });
+    expect(clipData().muted).toEqual([true, false, true, true, true, true, true, true]);
+    expect(maschineWorld().bpm).toBe(120); // TIMELORDE's default
+    maschineAct({ kind: 'tempo', bpm: 97.5 });
+    flushGraphCcCommits();
+    expect(patch.nodes[TL]!.params.bpm).toBe(97.5);
+    expect(maschineWorld().bpm).toBe(97.5);
+    const nonce = clipData().resetNonce ?? 0;
+    maschineAct({ kind: 'restart' });
+    expect(clipData().resetNonce).toBe(nonce + 1);
+  });
+
+  it('the clipboard says what is on it and where it came from; a lane’s volume is its mixer channel', () => {
+    maschineAct({ kind: 'copyClip', lane: 0, slot: 3 });
+    expect(maschineWorld().clipboard).toEqual({ lane: 0, slot: 3, steps: 16, notes: 1, audio: false });
+    expect(maschineWorld().lanes[2]!.volume).toBeNull(); // no mixer here
+    makeNode('pinned-mixmstrs', 'mixmstrs', 'audio');
+    try {
+      expect(maschineWorld().lanes[2]!.volume).toEqual({ moduleId: 'pinned-mixmstrs', paramId: 'ch3_volume' });
+    } finally {
+      delete patch.nodes['pinned-mixmstrs'];
+    }
+  });
+
+  it('an armed take moves to another lane; the empty clip it waited in goes, a clip with notes stays', () => {
+    maschineAct({ kind: 'recStart', lane: 0, slot: 5, overdub: false });
+    expect(clipData().clips?.[String(clipIndex(5, 0))]).toBeDefined();
+    maschineAct({ kind: 'recMove', lane: 2, slot: 0 });
+    expect(clipData().clips?.[String(clipIndex(5, 0))]).toBeUndefined();
+    expect(clipData().noteRec).toMatchObject({ lane: 2, slot: 0, armed: true, overdub: false });
+    expect(maschineWorld().record).toMatchObject({ lane: 2, slot: 0, phase: 'armed' });
+    maschineAct({ kind: 'recStop' });
   });
 });

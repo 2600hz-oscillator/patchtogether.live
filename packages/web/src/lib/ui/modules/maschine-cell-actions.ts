@@ -640,7 +640,8 @@ export function maschineConnect(
           link.send(frame);
           controlSent();
         },
-        now: () => performance.now(),
+        // The video seam's clock (performance.now()): one clock for the session.
+        now: video.now,
         onStatus: sessionStatus,
         onFrameAck: (screen, seq, result) => pump?.onAck(screen, seq, result),
       });

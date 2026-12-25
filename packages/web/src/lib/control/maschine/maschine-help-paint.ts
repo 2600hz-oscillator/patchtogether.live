@@ -87,7 +87,13 @@ export function paintMaschineHelp(ctx: MaschineHelpCtx, h: MaschineHelpScreen): 
   ctx.fillRect(0, 0, W, L.headerH);
   ctx.fillStyle = h.accentHex;
   ctx.fillRect(0, L.headerH, W, 2);
-  if (h.pages > 1) {
+  if (h.note) {
+    // What the last press does, when no line says.
+    ctx.font = `600 12px ${FONT}`;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = TEXT;
+    ctx.fillText(fitText(ctx, h.note, W - 16), W - 8, L.headerH / 2);
+  } else if (h.pages > 1) {
     ctx.font = `12px ${FONT}`;
     ctx.textAlign = 'right';
     ctx.fillStyle = DIM;
@@ -103,7 +109,12 @@ export function paintMaschineHelp(ctx: MaschineHelpCtx, h: MaschineHelpScreen): 
       if (!a) return;
       const x0 = i * COL + 6;
       const w = COL - 12;
-      if (i === h.abovePicked) {
+      if (i === h.focusAbove) {
+        // The button last pressed: white, so it stands out from the picked one.
+        ctx.fillStyle = TEXT;
+        ctx.fillRect(x0, L.aboveY, w, L.aboveH);
+        ctx.fillStyle = '#111111';
+      } else if (i === h.abovePicked) {
         ctx.fillStyle = h.accentHex;
         ctx.fillRect(x0, L.aboveY, w, L.aboveH);
         ctx.fillStyle = '#111111';
@@ -129,6 +140,14 @@ export function paintMaschineHelp(ctx: MaschineHelpCtx, h: MaschineHelpScreen): 
   ctx.textAlign = 'left';
   h.lines.forEach((l, i) => {
     const cy = top + i * L.lineH + L.lineH / 2;
+    if (i === h.focus) {
+      // The line the last press is on.
+      ctx.fillStyle = h.accentHex;
+      ctx.globalAlpha = 0.3;
+      ctx.fillRect(0, cy - L.lineH / 2, W, L.lineH);
+      ctx.globalAlpha = 1;
+      ctx.fillRect(0, cy - L.lineH / 2, 4, L.lineH);
+    }
     let kx = L.keysX;
     if (l.light) {
       swatch(ctx, l.light, L.keysX, cy - 6);

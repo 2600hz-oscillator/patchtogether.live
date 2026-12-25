@@ -19,9 +19,10 @@ import { test, expect } from './_fixtures';
 import { type Page, type Locator } from '@playwright/test';
 import { spawnPatch, type SpawnNode } from './_helpers';
 import { installRenderSmokeHooks, stepAndReadStats } from './_render-smoke';
-import { readScopePeakOverWindow } from './_module-coverage-helpers';
+import { readScopePeakOverWindow, setNodeParams } from './_module-coverage-helpers';
 import { BOOT_MS } from '../_helpers/boot-budget';
 import { SHELL_COLUMN_W, videoAreaBand } from '../../packages/web/src/lib/graph/channel-columns';
+import { clipIndex } from '../../packages/web/src/lib/audio/modules/clip-types';
 import {
   MASCHINE_LED_PAD,
   MaschineButton,
@@ -735,7 +736,8 @@ test('simulated device: a pad launches its clip, PLAY starts the clock, and the 
 
   // Hit the pad: the lane takes the clip. With nothing playing yet the clip
   // player starts it at once rather than waiting for a loop end (its QNT
-  // rule), so the lane holds it queued or playing, and its pad flashes.
+  // rule), so the lane holds it queued or playing, and its pad goes bright:
+  // flashing while it waits, steady while it plays (review, 2026-12-24).
   await panel(page, { hit: [3, 100] });
   await page.waitForFunction(() => {
     const w = globalThis as unknown as { __patch: { nodes: Record<string, PatchNode> } };
@@ -743,21 +745,21 @@ test('simulated device: a pad launches its clip, PLAY starts the clock, and the 
     return d?.queued?.[0] === 3 || d?.playing?.[0] === 3;
   });
   await page.waitForFunction(
-    (i) => ((globalThis as unknown as { __maschineSim: Sim }).__maschineSim.leds[i] & 1) === 1,
+    (i) => ((globalThis as unknown as { __maschineSim: Sim }).__maschineSim.leds[i] & 2) === 2,
     MASCHINE_LED_PAD + 3,
   );
   await panel(page, { release: 3 });
   const frozen = await readScopePeakOverWindow(page, 'scp-1', 500);
   expect(frozen.rms, 'still silent: the clock is stopped').toBeLessThan(0.03);
 
-  // PLAY: the clock runs, the clip plays and is heard, and its pad goes bright.
+  // PLAY: the clock runs, the clip plays and is heard, and its pad is steady bright.
   await panel(page, { press: MaschineButton.PLAY });
   await waitForParam(page, 'tl-1', 'running', 'eq', 1);
   const heard = await readScopePeakOverWindow(page, 'scp-1', 1500, { untilRms: 0.05, minMs: 300 });
   expect(heard.polls, 'SCOPE was polled across the window').toBeGreaterThan(0);
   expect(heard.rms, 'the launched clip is heard').toBeGreaterThan(0.03);
   expect(heard.nonzeroSamples, 'structured signal, not a glitch').toBeGreaterThan(50);
-  await waitForLedState(page, MASCHINE_LED_PAD + 3, MaschineLedState.BrightFlash);
+  await waitForLedState(page, MASCHINE_LED_PAD + 3, MaschineLedState.Bright);
   await waitForLedState(page, MaschineLed.PLAY, MaschineLedState.Bright);
 
   // STOP stops the clock.
@@ -1142,7 +1144,7 @@ test('simulated device: REC records a new clip from the keyboard: the first note
   expect((await readSim(page)).errors).toEqual([]);
 });
 
-test('simulated device: SHIFT+REC from the pad view asks for a lane, and a lane button starts an overdub take there', async ({ page }) => {
+test('simulated device: SHIFT+REC from the pad view arms lane 1 at once as an overdub, and a lane button moves the take', async ({ page }) => {
   await installSimulatedMaschine(page, 'open');
   await page.goto('/rack?seed=none');
   await page.waitForLoadState('networkidle');
@@ -1150,15 +1152,20 @@ test('simulated device: SHIFT+REC from the pad view asks for a lane, and a lane 
   await pressConnect(page);
   await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Pad · Lane 1');
 
+  // The review the owner accepted on 2026-12-24: REC arms the lane on the
+  // screens straight away, with the pads a keyboard.
   await shiftRec(page);
-  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Overdub · Select a lane');
-  await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.overlays[0] === 'Select a lane');
-  expect(await readNoteRec(page)).toBeNull();
+  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 1 · Armed');
+  expect(await readNoteRec(page)).toEqual({ lane: 0, slot: 0, armed: true, recording: false, overdub: true });
+  expect((await readClipSteps(page, 0))?.steps).toEqual([]);
+  await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.titles[1] === 'OVERDUB - PLAY A NOTE');
+  // the lane buttons flash: one of them moves the take
+  await waitForLedState(page, MaschineLed.BUTTON_1 + 2, MaschineLedState.DimFlash);
 
   await panel(page, { press: MaschineButton.BUTTON_3 });
   await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 3 · Armed');
   expect(await readNoteRec(page)).toEqual({ lane: 2, slot: 0, armed: true, recording: false, overdub: true });
-  await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.titles[1] === 'OVERDUB - PLAY A NOTE');
+  expect(await readClipSteps(page, 0)).toBeNull(); // the empty clip it waited in is gone
 
   // A SHIFT tap switches overdub off; REC ends the take.
   await panel(page, { press: MaschineButton.SHIFT });
@@ -1166,6 +1173,128 @@ test('simulated device: SHIFT+REC from the pad view asks for a lane, and a lane 
   await panel(page, { press: MaschineButton.REC });
   await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 3');
   expect(await readNoteRec(page)).toBeNull();
+  expect((await readSim(page)).errors).toEqual([]);
+});
+
+test('simulated device: SELECT, DUPLICATE, SHIFT+pad undo and MUTE work on the real clip player', async ({ page }) => {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack?seed=none');
+  await page.waitForLoadState('networkidle');
+  // lane 1: a clip in slot 1 (the top-left pad) with one note
+  await spawnVoice(page, { '0': { kind: 'note', lengthSteps: 16, root: 48, loop: true, steps: [{ step: 4, midi: 60, velocity: 100, lengthSteps: 1 }] } });
+  await pressConnect(page);
+  const line = page.getByTestId('maschine-control-mode-line');
+  await expect(line).toHaveText('Play · Pad · Lane 1');
+
+  // DUPLICATE held: the first pad is the clip, the next gets a copy.
+  await panel(page, { down: MaschineButton.DUPLICATE });
+  await panel(page, { hit: [0, 100] });
+  await panel(page, { release: 0 });
+  await panel(page, { hit: [1, 100] });
+  await panel(page, { release: 1 });
+  await panel(page, { up: MaschineButton.DUPLICATE });
+  await expect.poll(async () => (await readClipSteps(page, clipIndex(1, 0)))?.steps).toEqual([{ step: 4, midi: 60, velocity: 100 }]);
+
+  // SHIFT + pad 1 (bottom left): undo, through the clip player's own undo.
+  await panel(page, { down: MaschineButton.SHIFT });
+  await panel(page, { hit: [12, 100] });
+  await panel(page, { release: 12 });
+  await panel(page, { up: MaschineButton.SHIFT });
+  await expect.poll(async () => await readClipSteps(page, clipIndex(1, 0))).toBeNull();
+
+  // SELECT + pad: that clip in STEP.
+  await panel(page, { down: MaschineButton.SELECT });
+  await panel(page, { hit: [0, 100] });
+  await panel(page, { release: 0 });
+  await panel(page, { up: MaschineButton.SELECT });
+  await expect(line).toHaveText('Play · Step · Lane 1 · Clip 1');
+
+  // MUTE + lane button 2: lane 2 muted in the clip player.
+  await panel(page, { down: MaschineButton.MUTE });
+  await panel(page, { press: MaschineButton.BUTTON_2 });
+  await panel(page, { up: MaschineButton.MUTE });
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const w = globalThis as unknown as { __patch: { nodes: Record<string, PatchNode> } };
+        return (w.__patch.nodes['cp-1']?.data as { muted?: boolean[] } | undefined)?.muted?.[1] ?? false;
+      }),
+    )
+    .toBe(true);
+  expect((await readSim(page)).errors).toEqual([]);
+});
+
+/** Count, INSIDE THE PAGE, how often SCOPE's buffer comes back from quiet
+ *  (RMS under 0.01) to loud (over 0.03) during `windowMs`, stopping early at
+ *  `enough`. The first snapshot sets where it starts and is not counted, so a
+ *  note already sounding is not an onset. Throws if it never got a buffer. */
+async function countReturns(page: Page, nodeId: string, windowMs: number, enough: number) {
+  const r = await page.evaluate(
+    ({ id, windowMs, enough }) =>
+      new Promise<{ returns: number; polls: number; elapsedMs: number }>((resolve) => {
+        const w = globalThis as unknown as {
+          __engine?: () => { read: (n: unknown, k: string) => unknown } | null;
+          __patch: { nodes: Record<string, unknown> };
+        };
+        const t0 = performance.now();
+        let state: 'loud' | 'quiet' | null = null;
+        let returns = 0;
+        let polls = 0;
+        const timer = setInterval(() => {
+          const snap = w.__engine?.()?.read(w.__patch.nodes[id], 'snapshot') as { ch1: Float32Array } | undefined;
+          if (snap && snap.ch1.length > 0) {
+            polls++;
+            let e = 0;
+            for (let i = 0; i < snap.ch1.length; i++) e += snap.ch1[i] * snap.ch1[i];
+            const rms = Math.sqrt(e / snap.ch1.length);
+            const now = rms > 0.03 ? 'loud' : rms < 0.01 ? 'quiet' : state;
+            if (state === 'quiet' && now === 'loud') returns++;
+            state = now;
+          }
+          const elapsedMs = performance.now() - t0;
+          if (returns >= enough || elapsedMs >= windowMs) {
+            clearInterval(timer);
+            resolve({ returns, polls, elapsedMs });
+          }
+        }, 10);
+      }),
+    { id: nodeId, windowMs, enough },
+  );
+  if (r.polls === 0) throw new Error(`countReturns: no scope buffer in ${r.elapsedMs.toFixed(0)} ms`);
+  return r;
+}
+
+test('simulated device: NOTE REPEAT plays a held key again and again at the tempo, and a held key without it sounds once', async ({ page }) => {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack?seed=none');
+  await page.waitForLoadState('networkidle');
+  await spawnVoice(page);
+  await pressConnect(page);
+  await panel(page, { press: MaschineButton.KEYBOARD });
+  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 1');
+  // 60 bpm and quarter notes: a hit every second, half of it sounding, so the
+  // scope's buffer is quiet between hits.
+  await setNodeParams(page, 'tl-1', { bpm: 60 });
+
+  // The control: a key held without NOTE REPEAT sounds and never starts again.
+  await panel(page, { hit: [12, 110] });
+  const one = await readScopePeakOverWindow(page, 'scp-1', 1500, { untilRms: 0.05, minMs: 300 });
+  expect(one.rms, 'the held key is heard').toBeGreaterThan(0.03);
+  const steady = await countReturns(page, 'scp-1', 2500, 1);
+  expect(steady.returns, `no repeats without NOTE REPEAT (${steady.polls} polls, ${steady.elapsedMs.toFixed(0)} ms)`).toBe(0);
+  await panel(page, { release: 12 });
+  await waitForScopeQuiet(page, 'scp-1', 0.01);
+
+  // NOTE REPEAT held, turned to 1/4, then the key: it sounds again each beat.
+  await panel(page, { down: MaschineButton.NOTE_REPEAT });
+  await panel(page, { nav: -5 });
+  await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.overlays[1] === 'Repeat 1/4');
+  await panel(page, { hit: [12, 110] });
+  const again = await countReturns(page, 'scp-1', 5000, 2);
+  expect(again.returns, `the key sounds again on the beat (${again.polls} polls, ${again.elapsedMs.toFixed(0)} ms)`).toBeGreaterThanOrEqual(2);
+  await panel(page, { release: 12 });
+  await panel(page, { up: MaschineButton.NOTE_REPEAT });
+  await waitForScopeQuiet(page, 'scp-1', 0.01);
   expect((await readSim(page)).errors).toEqual([]);
 });
 
@@ -1224,6 +1353,13 @@ test('simulated device: holding IDEAS shows a help picture on both screens, and 
     pages,
   );
   await waitForFrames(page, 1, 2);
+
+  // While the help is up a press is looked up, not done: TAP's line is lit,
+  // so its button is bright, and a button with nothing to do here is dark.
+  await panel(page, { press: MaschineButton.TAP });
+  await waitForLedState(page, MaschineLed.TAP, MaschineLedState.Bright);
+  expect((await readSim(page)).leds[MaschineLed.MIXER]).toBe(0);
+  expect(await readParam(page, 'tl-1', 'bpm')).toBe(200); // not tapped
 
   await panel(page, { up: MaschineButton.IDEAS });
   await expect(line).toHaveText('Play · Pad · Lane 1');

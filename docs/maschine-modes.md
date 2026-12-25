@@ -5,8 +5,12 @@ You don't assign anything: the knobs, pads and screens show whatever lane or
 video module you are on.
 
 The design is the owner's (2026-12-23), with ten follow-up rulings the same
-day. Where this page says "my choice", the agent that built it picked it and
-the owner has not ruled on it yet. The code is
+day, more requests on 2026-12-24, and a usability review the owner accepted
+in full on 2026-12-24 ("i accept all your suggestions"). What that review
+changed, and why, is in
+[reviews/2026-12-24-maschine-usability-review.md](reviews/2026-12-24-maschine-usability-review.md).
+Where this page says "my choice", the agent that built it picked it and the
+owner has not ruled on it yet. The code is
 `packages/web/src/lib/control/maschine/maschine-modes.ts`; if this page and
 the code disagree, the code wins and this page gets fixed.
 
@@ -16,13 +20,26 @@ Press **CHANNEL** to go from one mode to the next:
 
 **play** → **video** → **scene** → back to **play**.
 
-The Maschine starts in play mode. Each time the mode changes, its name shows
-big on both screens for 2 seconds. The Maschine Control module shows the same
-thing: a line with the mode, the pad view and the lane (for example
-"Play · Keyboard · Lane 2"), and a small copy of each screen.
+Hold **SHIFT** and press CHANNEL to go back one. The Maschine starts in play
+mode. Each time the mode changes, its name shows big on both screens for 2
+seconds. The Maschine Control module shows the same thing: a line with the
+mode, the pad view and the lane (for example "Play · Keyboard · Lane 2"), and
+a small copy of each screen.
 
-**PLAY** starts the transport and **STOP** stops it, in every mode. PLAY is lit
-bright while the transport runs.
+## The transport, in every mode
+
+- **PLAY** starts the clock, and stops it if it is running. It is bright while
+  the clock runs.
+- **STOP** stops the clock.
+- **RESTART** takes every lane back to the start of its clip. If the clock is
+  stopped, it starts it too (my choice).
+- **TEMPO** held, then turn the 4-D encoder: the tempo, 1 BPM a click, or 0.1
+  with SHIFT held too. The left screen shows it while you hold TEMPO.
+- **TAP**: tap it in time, twice or more, to set the tempo. It averages the
+  last five taps; a gap over 2 seconds starts the count again.
+
+The tempo is the rack's clock (TIMELORDE's BPM, 10 to 300). With no clock in
+the rack, TEMPO and TAP say `No clock`.
 
 ## Scenes on A–H, in every mode
 
@@ -37,7 +54,7 @@ dark one to stop everything at the end of its clips. A scene's video look comes
 on with it.
 
 They light green the same way the scene pads do: dim where there is a scene,
-flashing dim while it waits to start, flashing bright while it plays, dark where
+flashing while it waits to start, steady bright while it plays, dark where
 there is nothing.
 
 What counts as a scene is the app's own rule, the one the app's scene launch
@@ -56,6 +73,12 @@ The eight buttons above the screens pick clip lanes 1 to 8. Lane 1 is picked
 when you connect. The picked lane's button is bright, lanes with modules in
 them are dim, and empty lanes are dark.
 
+**Mute and solo.** Hold **MUTE** and press a lane button to mute that lane, or
+to hear it again. Hold **SOLO** and press a lane button to hear only that lane;
+do it again on the same lane to hear every lane. While you hold either one,
+the lane buttons show which lanes you can hear (bright) and which are muted
+(dim). These are the clip player's own lane mutes, in every mode.
+
 **Screens.** The left screen shows the lane's bottom module and the right
 screen the one above it. Each shows the module's name in the lane's colour and
 its four most important controls as dials with their values (the same order
@@ -63,7 +86,13 @@ the Push uses). A video module shows its live picture, with its controls along
 the bottom. An empty spot says `LANE n`.
 
 **Knobs.** The four knobs under each screen turn the four controls shown above
-them.
+them. Touch a knob and its name and value show big on its screen. Hold SHIFT
+while you turn for a fine turn, a fifth of the usual step.
+
+**Volume.** Hold **VOLUME** and turn the 4-D encoder to turn the picked lane's
+volume on the rack's mixer. While you hold VOLUME, the eight knobs are the
+eight lanes' volumes, and the screens say `VOLUME LANES 1-4` and `5-8`. With no
+mixer in the rack, there is nothing to turn.
 
 **4-D encoder.** Tilt it left or right to move up and down the lane's stack of
 modules. Tilt it up or down to page through both modules' controls, four at a
@@ -74,17 +103,17 @@ time. The arrows light where there is somewhere to go.
 ### PAD MODE: launch clips
 
 The pads are the lane's first 16 clips: the top-left pad is clip 1, then left
-to right and down a row. Pads with a clip are lit in the lane's colour. A clip
-waiting to start flashes dim, the playing clip flashes bright, and a clip
-being recorded is red.
+to right and down a row. Pads with a clip are dim in the lane's colour. A clip
+waiting to start flashes, the playing clip is steady bright, and a clip being
+recorded is red (pink on a red lane, so it never looks like the lane's own
+clips).
 
 - Hit a pad to launch its clip. It starts the way a launch in the app does: at
   the end of the longest playing clip, or at once if nothing is playing.
 - Hit it twice quickly to launch it right away.
 - Hit a dark pad to stop the lane at the end of its clip.
-- Hold **SHIFT** and hit a pad to edit that clip: the pads switch to STEP on
-  that clip. Hold SHIFT and hit a dark pad to make a new, empty clip there
-  (owner, 2026-12-24). See "Clips from the pads" below.
+
+To edit, copy or make clips from the pads, see "Clips from the pads" below.
 
 ### KEYBOARD: play notes
 
@@ -98,8 +127,15 @@ D#5.
 - A pad you are holding is white.
 - Turn the 4-D encoder to move the whole keyboard up or down one semitone per
   click. The new range shows on the right screen for 2 seconds. Push the
-  encoder to go back to C4.
+  encoder to go back to C4. SHIFT and pads 13 to 16 do the same: a semitone
+  down or up, an octave down or up.
 - On a mono instrument, a held note takes over from the playing clip.
+- **FIXED VEL** on (it is bright): every pad plays at velocity 100, however
+  hard you hit it. Press it again for off.
+- **NOTE REPEAT**: hold it and hold pads, and the notes play again and again
+  in time with the clock. Turn the 4-D encoder while you hold NOTE REPEAT to
+  pick how fast: 1/4, 1/8, 1/8T, 1/16 (the start), 1/16T or 1/32. With no clock
+  in the rack it uses 120 BPM. NOTE REPEAT is lit only in KEYBOARD and CHORDS.
 
 The notes sound with the transport stopped, too.
 
@@ -108,8 +144,9 @@ The notes sound with the transport stopped, too.
 Each pad plays a chord in the lane's key. The lower eight pads are the key's
 triads from I up to the I an octave higher; the upper eight are the same
 degrees as sevenths. The tonic pads are red, the other triads yellow and the
-sevenths orange. Turn the 4-D encoder to move the chords an octave. A key that
-doesn't have seven notes builds the chords on major.
+sevenths orange. Turn the 4-D encoder, or SHIFT and pad 15 or 16, to move the
+chords an octave. A key that doesn't have seven notes builds the chords on
+major. FIXED VEL and NOTE REPEAT work here too.
 
 On a mono instrument the chord pads act like the keyboard.
 
@@ -118,22 +155,29 @@ On a mono instrument the chord pads act like the keyboard.
 The owner approved this pad design on 2026-12-23 ("step pad design is fine").
 
 The 16 pads are 16 steps of the lane's clip: the one you opened with
-SHIFT+pad, or else the playing one, or else the lane's first note clip. The
-keyboard's key still comes from the playing clip. Hit an empty step to put the current note on it. Tap
-a step that has the note to take it off again. Turn the 4-D encoder to change
-the current note; its name shows on the screen. Steps holding the current note
-are bright, steps with other notes are dim, and empty steps are grey. While
-the clip plays, the step under the playhead is white. The left and right arrow
-buttons page through a clip longer than 16 steps.
+SELECT+pad, or else the playing one, or else the lane's first note clip. The
+keyboard's key still comes from the playing clip. Hit an empty step to put the
+current note on it. Tap a step that has the note to take it off again. Turn
+the 4-D encoder to change the current note: its name shows on the screen and
+you hear it (not during a recording). SHIFT and pads 13 to 16 move it a
+semitone or an octave the same way.
+
+Steps holding the current note are lit in its mark's colour, steps with other
+notes are grey, and empty steps are dim grey. While the clip plays, the step
+under the playhead is white. The left and right arrow buttons page through a
+clip longer than 16 steps.
 
 **Hold a step to edit it.** The owner asked for a way to set a step's chance
 and how often it plays from STEP, informed by the Launchpad. On the Launchpad
 you hold SHIFT and tap a note. Here you hold the step pad, and it flashes
-white. While you hold it, the right screen shows `STEP 5 C4` and two knobs:
+white. While you hold it, the right screen shows `STEP 5 C4` and four knobs:
 
 - **knob 5, Chance**: how likely the note is to play, 5% per click. It starts
   from what the note plays at now: its own chance, or the clip's.
 - **knob 6, Every**: play it every loop, every 2nd loop, up to every 8th.
+- **knob 7, Velocity**: how hard the note plays, 1 to 127, 2 per click.
+- **knob 8, Length**: how many steps the note lasts, one per click, from one
+  step up to the end of the clip.
 
 Hold more than one step to change them all at once. A step you turned a knob
 on keeps its note when you let go; a step you only tapped gives it up. Hitting
@@ -143,7 +187,9 @@ it in one go.
 The step colours follow the Launchpad: a note that plays every time is in the
 lane's colour, **purple** has its own chance below 100%, **orange** follows the
 clip's chance below 100%, and **red** plays only some loops. Where both apply,
-red wins (my choice).
+red wins (my choice). The marks for "only sometimes" (purple, orange, red) are
+dim, and a note that always plays is bright, so the marks differ in brightness
+as well as colour.
 
 None of these marks is ever the lane's own colour. The owner asked for this
 for orange on 2026-12-23 ("can we use a different shade of orange") and said
@@ -154,19 +200,21 @@ for orange on 2026-12-23 ("can we use a different shade of orange") and said
 - purple is magenta on a purple lane (the app's default lane 7), or on the two
   palette shades either side of purple.
 
-The help pages (hold IDEAS) name the colour the lane really shows.
+The help pages (IDEAS) name the colour the lane really shows.
 
 **Delete a clip's notes.** In STEP, hold SHIFT and press STOP. The left screen
 asks **Delete clip?**, STOP flashes, and the right screen says
 `SHIFT+STOP to delete`. Hold SHIFT and press STOP again, within 5 seconds, to
-delete every note in the clip. Anything else you press means no. Elsewhere,
-SHIFT+STOP just stops the transport.
+delete every note in the clip. Anything else you press means no. If you did
+not mean it, SHIFT and pad 1 undoes it. Elsewhere, SHIFT+STOP just stops the
+transport.
 
 ## Video mode
 
 **Pads.** The pads are the clip player's video looks: a pad with a saved look
 is purple. Hit it to change to that look the way the app does; hit it twice
-quickly to change at once. The playing look flashes bright.
+quickly to change at once. A look waiting to come on flashes; the one showing
+is steady bright.
 
 **Screens.** The left screen shows a video module's live picture, filling the
 screen. It starts on the main video output. Turn the 4-D encoder (or tilt it
@@ -175,10 +223,12 @@ top row first, left to right. Push the encoder to go back to the main output.
 The right screen shows that module's controls, all eight knobs in two rows.
 Tilt the encoder up or down to page through more of them, eight at a time.
 
+**Buttons.** The eight buttons above the screens pick video modules 1 to 8,
+in the same order. The one on the screen is bright, the others there are dim,
+and a button with no module is dark.
+
 DOOM is on the list like any other video module: the owner said yes to it
 on 2026-12-23 ("yes to doom").
-
-**Buttons.** The eight buttons above the screens do nothing in video mode.
 
 ## Scene mode
 
@@ -192,67 +242,70 @@ so you can launch scenes and still play with the lane.
 
 ## Clips from the pads
 
-The owner asked for these on 2026-12-24.
+The owner asked for copy, paste, edit and new clip on 2026-12-24, and the
+review moved some of them to the buttons that are printed for them.
 
-- **SHIFT+pad** (PAD MODE): on a clip, open it in STEP. On a dark pad, make a
-  new, empty clip there. The pads stay on PAD MODE after a new clip (my
-  reading: the owner asked for edit view only on a clip pad); SHIFT+pad again
-  opens it.
-- **SHIFT+STOP** (STEP): asks "Delete clip?", and a second SHIFT+STOP deletes
-  the clip's notes (see STEP above).
+- **SELECT+pad**: on a clip, open it in STEP. On a dark pad, make a new, empty
+  clip there; the pads stay on PAD MODE, and SELECT+pad again opens it.
+- **DUPLICATE**: hold it, hit a clip, then hit another pad: the clip is copied
+  there. Keep holding and hit more pads for more copies. The clip you are
+  copying flashes white. It goes through the app's clipboard, so it is the
+  same copy as the clip player's right-click **copy** and **paste**.
 - **SCENE+pad**: copy that clip, with its automation and audio, onto the app's
   clipboard. It is the same copy as the clip player's right-click **copy**
   (one shared function), so a clip copied on the Maschine pastes in the app,
   on the Launchpad and on the Push, and the other way round.
 - **PATTERN+pad**: paste the clipboard's clip into that pad, as the
-  right-click **paste** does. It replaces a clip that is already there.
+  right-click **paste** does. It replaces a clip that is already there. While
+  you hold PATTERN, the right screen says what is on the clipboard, for
+  example `Paste clip 3 lane 1` and `16 steps, 4 notes`, or `Nothing to paste`.
+- **SHIFT+STOP** (STEP): asks "Delete clip?", and a second SHIFT+STOP deletes
+  the clip's notes (see STEP above).
 
-SCENE and PATTERN work in every play view. While you hold either one, the pads
-show the lane's clips, so you can see what you are copying or pasting onto,
-and the button you hold is bright. With nothing copied, PATTERN+pad says
-`Nothing to paste`; SCENE on a dark pad says `No clip to copy`.
+SELECT, DUPLICATE, SCENE and PATTERN work in every play view. While you hold
+one, the pads show the lane's clips, so you can see what you are picking, and
+the button you hold is bright.
 
-## Help: hold IDEAS
+## SHIFT and a pad: what is printed above it
 
-The owner asked on 2026-12-24 for help pages "sort of like we have in Push2":
-hold **IDEAS** and both screens show what every control does right now, in the
-mode and view you are in. Turn the 4-D encoder clockwise for the next page; it
-goes round. Anticlockwise goes back. Let go of IDEAS and the screens come back.
+Hold SHIFT and hit a pad to do what is printed above that pad. Maschine
+numbers the pads 1 to 16 from the bottom left; this works in every mode.
 
-How the two screens are shared (my layout):
+| pad | printed | does |
+|---|---|---|
+| 1 | Undo | undo the last clip edit, the clip player's own undo |
+| 2 | Redo | redo it |
+| 3, 4 | Step undo, Step redo | not used yet |
+| 5, 6 | Quantize, Quantize 50% | not used yet: notes here sit on steps already |
+| 7 | Nudge < | move every note of the clip a step earlier (the first goes to the end) |
+| 8 | Nudge > | move every note a step later (the last goes to the start) |
+| 9 | Clear | delete the clip's notes, at once (undo brings them back) |
+| 10 | Clear auto | delete the clip's automation, and keep its notes |
+| 11 | Copy | copy the clip onto the app's clipboard |
+| 12 | Paste | paste the clipboard into the clip |
+| 13, 14 | Semitone -, + | move the keyboard, or STEP's note, a semitone |
+| 15, 16 | Octave -, + | move the keyboard, the chords, or STEP's note, an octave |
 
-- Each screen describes the side of the panel it sits over. The **left** screen
-  has CHANNEL, the arrow buttons, the transport (PLAY, REC, STOP, SHIFT) and
-  A–H. The **right** screen has the pads, the buttons that pick what they do,
-  SCENE and PATTERN, the 4-D encoder, and what the pad lights mean.
-- Along the **top** of each screen, under the four buttons above it, is what
-  each button does (the lanes, or "Record lane 3" while picking a lane).
-- Along the **bottom**, over the knobs, is what the knobs turn.
-
-While IDEAS is held, nothing else acts, so you can look without changing
-anything; a pad you were already holding still lets go.
-
-The pages are pictures the app draws and sends like a video frame, so they
-need no new program on the Maschine. A test presses every button in every
-mode and checks that the help lists exactly the ones that do something.
+"The clip" is STEP's clip: the one you opened with SELECT+pad, or else the
+playing one, or else the lane's first note clip. The left screen says what
+happened (`Undone`, `Clip 3 cleared`, `Nothing to paste`). Each press is one
+undo step; turning a knob on a held step is one step for the whole turn.
 
 ## Record
 
-The owner's design, 2026-12-23. Since 2026-12-24 ("we should just enter Rec by
-pressing rec, not shift+rec, and this enters one-off mode. if we shift+rec then
-this puts us straight into overdub mode"):
+The owner's design, 2026-12-23, with the owner's change on 2026-12-24 ("we
+should just enter Rec by pressing rec, not shift+rec, and this enters one-off
+mode. if we shift+rec then this puts us straight into overdub mode"), and the
+review's: REC arms the lane straight away.
 
 - **REC** records a new clip once through.
 - **SHIFT+REC** records a new clip as an overdub from the start. The right
-  screen says `OVERDUB - PLAY A NOTE`, and while you pick a lane the right
-  screen says `Overdub`.
-
-- **Which lane.** From KEYBOARD or CHORDS, the take goes on the lane you are
-  on. From anywhere else (PAD MODE, STEP, video or scene mode) the left screen
-  says **Select a lane** and the eight buttons above the screens flash; press
-  one to pick the lane. STEP was not in the owner's list; I treat it like PAD
-  MODE because its pads don't play notes. REC again, or CHANNEL, gives
-  up. The pads then become a keyboard (CHORDS stays CHORDS).
+  screen says `OVERDUB - PLAY A NOTE`.
+- **Which lane.** The take goes on the lane on the screens, from any mode or
+  view. The Maschine goes to play mode and the pads become a keyboard (CHORDS
+  stays CHORDS). Before you play the first note, the eight lane buttons flash:
+  press one to move the take to that lane. The empty clip it was waiting in
+  goes away. Pressing the take's own lane says `Recording here`.
 - **The new clip** goes in the lane's first empty clip slot. It is 16 steps
   long, in the key of the clip the lane is on. A lane with no empty slot says
   **Lane is full**.
@@ -285,9 +338,43 @@ The owner settled the x2 direction on 2026-12-23: "should be turn right to
 double turn left to ha;ve" (halve). The left screen keeps the lane's module and its
 four knobs.
 
-REC flashes dim while a take is armed or you are picking a lane, is bright
-while recording and flashes bright during an overdub. SHIFT is bright while
-you hold it.
+REC flashes dim while a take is armed, is bright while recording and flashes
+bright during an overdub. SHIFT is bright while you hold it.
+
+## Help: IDEAS
+
+The owner asked on 2026-12-24 for help pages "sort of like we have in Push2":
+both screens show what every control does right now, in the mode and view you
+are in.
+
+- **Tap IDEAS** and the help stays up. Tap it again to close it.
+- **Hold IDEAS** and the help is up while you hold it, and goes when you let
+  go.
+- Turn the 4-D encoder for the next page; it goes round. Anticlockwise goes
+  back.
+- While the help is up, nothing you press acts. Instead, a press shows what
+  that control does: the help turns to the page with its line and lights that
+  line, and the button goes bright. A button that does nothing here says so
+  across the top, for example `MIXER does nothing here`.
+- Every button that does something in this mode is lit dim while the help is
+  up; the ones that are dark do nothing here.
+
+How the two screens are shared (my layout):
+
+- Each screen describes the side of the panel it sits over. The **left** screen
+  has CHANNEL, the arrow buttons, the transport (PLAY, STOP, RESTART, REC, TEMPO,
+  TAP, VOLUME) and A–H. The **right** screen has the pads, the buttons that
+  pick what they do, SELECT, DUPLICATE, SCENE, PATTERN, MUTE, SOLO, SHIFT and a
+  pad, the 4-D encoder, and what the pad lights mean.
+- Along the **top** of each screen, under the four buttons above it, is what
+  each button does (the lanes, the video modules, or "Record lane 3" while a
+  take waits).
+- Along the **bottom**, over the knobs, is what the knobs turn.
+
+The pages are pictures the app draws and sends like a video frame, so they
+need no new program on the Maschine. A test presses every button, alone and
+with every button you hold (SHIFT, SELECT, MUTE, TEMPO and the rest), in every
+mode, and checks that the help lists exactly the ones that do something.
 
 ## Lights at a glance
 
@@ -295,18 +382,31 @@ you hold it.
 |---|---|
 | CHANNEL, bright | the Maschine is connected and following the rack |
 | a pad, dim | there is something there |
-| a pad, flashing dim | it is waiting to start |
-| a pad, flashing bright | it is playing |
-| a pad, red | recording (PAD MODE), or the key root (KEYBOARD) |
+| a pad, flashing | it is waiting to start |
+| a pad, steady bright | it is playing |
+| a pad, red | recording (pink on a red lane), or the key root (KEYBOARD) |
 | a pad, white | you are holding it, the playhead (STEP), or a note the take's clip plays now (record) |
-| a pad, flashing white | a step you are holding to edit (STEP) |
-| REC | flashing dim: armed or picking a lane; bright: recording; flashing bright: overdub |
+| a pad, flashing white | a step you are holding to edit (STEP), or the clip DUPLICATE is copying |
+| a step, grey | another note is there (STEP); dim grey: nothing there |
+| a lane button | bright: the picked lane; dim: a lane with modules; flashing: a take waits, press to move it there |
+| a lane button, MUTE or SOLO held | bright: you hear it; dim: muted |
+| REC | flashing dim: armed; bright: recording; flashing bright: overdub |
 | STOP, flashing bright | "Delete clip?" is waiting for a second SHIFT+STOP |
-| IDEAS | dim: help is there; bright: you are holding it |
-| SCENE, PATTERN | dim in play mode: copy and paste are there; bright: you are holding it |
+| IDEAS | dim: help is there; bright: help is up |
+| SELECT, DUPLICATE, SCENE, PATTERN | dim in play mode: they are there; bright: you are holding it |
+| MUTE, SOLO, TEMPO, VOLUME | dim: they are there; bright: you are holding it |
+| RESTART, TAP | dim: they are there |
+| FIXED VEL | bright: on |
+| NOTE REPEAT | dim in KEYBOARD and CHORDS; bright: you are holding it |
 | purple pads | video looks |
 | green pads | scenes |
 | A–H, green | scenes 1–8, in every mode; lit the same way as the scene pads |
+
+## Buttons that do nothing yet
+
+NOTES, SWING, LOCK, EVENTS, VARIATION, PITCH, MOD, PERFORM, ERASE, FOLLOW,
+MACRO, SETTINGS, SAMPLING, MIXER, PLUGIN, BROWSER, FILE and AUTO, and SHIFT
+with pads 3 to 6. They stay dark, and the help says so if you press one.
 
 ## What the Maschine Control module shows
 
@@ -320,9 +420,9 @@ hand and screens are no longer pointed at a module (owner ruling, 2026-12-23).
   and keeping the clip, because the owner wrote "delete the contents". The
   warning still says "Delete clip?" as the owner wrote it. If the clip itself
   should go, that is a one-line change.
-- After SHIFT+pad makes a new clip, the pads stay on PAD MODE (my reading).
-- The help layout and wording are mine.
-
+- After SELECT+pad makes a new clip, the pads stay on PAD MODE (my reading).
+- The help layout and wording are mine. Whether its 13-pixel text reads well
+  on the Maschine's screens is for the owner to judge on the device.
 - More ways to set a new clip's length (the owner: "we'll worry about making
   that more customizable next"). The key knob moves the root only, not the
   scale.

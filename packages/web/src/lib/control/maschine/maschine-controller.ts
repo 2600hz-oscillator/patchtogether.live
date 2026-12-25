@@ -135,7 +135,7 @@ export class MaschineController {
     }
     const world = this.seams.world();
     for (const a of this.modes.handle(ev, world, this.seams.now())) {
-      if (a.kind === 'turn') this.turn(a.moduleId, a.paramId, a.delta);
+      if (a.kind === 'turn') this.turn(a.moduleId, a.paramId, a.delta, a.fine);
       else this.seams.act(a);
     }
     this.refresh();
@@ -144,6 +144,13 @@ export class MaschineController {
   /** Bring the device up to date with the rack. Returns frames sent. */
   refresh(): number {
     if (this.status !== 'ready') return 0;
+    // NOTE REPEAT's hits and STEP's short notes are due on the clock.
+    if (this.modes.timed) {
+      for (const a of this.modes.tick(this.seams.world(), this.seams.now())) {
+        if (a.kind === 'turn') this.turn(a.moduleId, a.paramId, a.delta, a.fine);
+        else this.seams.act(a);
+      }
+    }
     const view = this.modes.view(this.seams.world(), this.seams.now());
     const state = maschineSurfaceState(view, (t) => this.resolve(t.moduleId, t.paramId));
     this.screens = state.screens;
@@ -152,8 +159,8 @@ export class MaschineController {
     return this.feedback.sync(state, (f) => this.seams.send(f));
   }
 
-  private turn(moduleId: string, paramId: string, delta: number): void {
-    const next = turnEncoder(this.resolve(moduleId, paramId), delta);
+  private turn(moduleId: string, paramId: string, delta: number, fine = false): void {
+    const next = turnEncoder(this.resolve(moduleId, paramId), delta, fine);
     if (next === null) return;
     this.held.set(heldKey(moduleId, paramId), { value: next, at: this.seams.now() });
     this.seams.deliver(moduleId, paramId, next);

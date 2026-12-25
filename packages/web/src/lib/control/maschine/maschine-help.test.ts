@@ -6,7 +6,7 @@
 // presses that do something there.
 import { describe, expect, it } from 'vitest';
 import type { ClipPadState } from '$lib/audio/modules/clip-types';
-import { MASCHINE_TITLE_MAX, MaschineButton, nearestMaschineColour, type MaschineRxEvent } from './maschine-protocol';
+import { MASCHINE_SCREEN_BUTTONS, MASCHINE_TITLE_MAX, MaschineButton, nearestMaschineColour, type MaschineRxEvent } from './maschine-protocol';
 import {
   MaschineColour,
   MaschineModes,
@@ -26,7 +26,7 @@ const mod = (id: string, n: number, picture = false): MaschineModuleView => ({
 });
 
 /** A rack where every control has something to do. */
-function richWorld(over: { running?: boolean; mono?: boolean; record?: boolean; colorHex?: string } = {}): MaschineWorld {
+function richWorld(over: { running?: boolean; mono?: boolean; record?: boolean | 'armed'; colorHex?: string } = {}): MaschineWorld {
   const clips: ClipPadState[] = ['loaded', 'playing', 'loaded', ...new Array<ClipPadState>(13).fill('empty')];
   const lane = (i: number): MaschineLaneWorld => ({
     colorHex: i === 0 ? (over.colorHex ?? '#ff7a10') : '#2060ff',
@@ -41,6 +41,8 @@ function richWorld(over: { running?: boolean; mono?: boolean; record?: boolean; 
       i === 0
         ? { slot: 1, length: 32, notes: [{ step: 0, midi: 60 }, { step: 3, midi: 60, every: 2 }], playhead: null }
         : null,
+    muted: i === 2,
+    volume: { moduleId: 'mixer', paramId: `ch${i + 1}_volume` },
   });
   return {
     lanes: Array.from({ length: 8 }, (_, i) => lane(i)),
@@ -53,9 +55,14 @@ function richWorld(over: { running?: boolean; mono?: boolean; record?: boolean; 
     videoModules: [mod('out', 12, true), mod('doom', 12, true), mod('toybox', 3, true)],
     running: !!over.running,
     canPaste: true,
+    clipboard: { lane: 0, slot: 0, steps: 16, notes: 2, audio: false },
+    bpm: 120,
+    canUndo: true,
+    canRedo: true,
     record: over.record
       ? {
-          lane: 0, slot: 3, phase: 'recording', overdub: false, step: 2, length: 16,
+          lane: 0, slot: 3, phase: over.record === 'armed' ? 'armed' : 'recording', overdub: false,
+          step: over.record === 'armed' ? null : 2, length: 16,
           div: 4, divLabel: '1', divCount: 9, root: 60, keyLabel: 'C maj', sounding: [],
         }
       : null,
@@ -122,10 +129,16 @@ const CONTEXTS: Context[] = [
     },
   },
   { name: 'recording', world: (r) => richWorld({ running: r, record: true }), setup: (m, w) => tap(m, w, MaschineButton.KEYBOARD, 0) },
-  { name: 'choosing a lane to record', world: (r) => richWorld({ running: r }), setup: (m, w) => tap(m, w, MaschineButton.REC, 0) },
+  { name: 'a take waiting for its first note', world: (r) => richWorld({ running: r, record: 'armed' }), setup: (m, w) => tap(m, w, MaschineButton.KEYBOARD, 0) },
+  { name: 'a take waiting, in video mode', world: (r) => richWorld({ running: r, record: 'armed' }), setup: (m, w) => tap(m, w, MaschineButton.CHANNEL, 0) },
 ];
 
-const MODIFIERS = new Set<number>([MaschineButton.SHIFT, MaschineButton.IDEAS, MaschineButton.SCENE, MaschineButton.PATTERN]);
+/** Buttons that only change what the next press does while held. */
+const HOLDS = [
+  MaschineButton.SELECT, MaschineButton.DUPLICATE, MaschineButton.MUTE, MaschineButton.SOLO,
+  MaschineButton.TEMPO, MaschineButton.VOLUME, MaschineButton.NOTE_REPEAT,
+];
+const MODIFIERS = new Set<number>([MaschineButton.SHIFT, MaschineButton.IDEAS, MaschineButton.SCENE, MaschineButton.PATTERN, ...HOLDS]);
 const BUTTONS = [...new Set(Object.values(MaschineButton))].filter((id) => !MODIFIERS.has(id));
 /** Pads to try for a pad gesture: a clip, the playing clip, a dark pad. */
 const PADS = [0, 1, 9];
@@ -212,6 +225,8 @@ describe('help lists what every control does, in every mode', () => {
         [MaschineButton.SCENE, HELP_PAD],
         [MaschineButton.PATTERN, HELP_PAD],
         [HELP_TURN],
+        // every held button with a pad, a turn and the lane buttons
+        ...HOLDS.flatMap((h) => [[h, HELP_PAD], [h, HELP_TURN], ...MASCHINE_SCREEN_BUTTONS.map((b) => [h, b])]),
       ];
       for (const chord of candidates) {
         const combo = chord.length > 1;
@@ -273,8 +288,12 @@ describe('help pages fit the screens', () => {
     const [page] = helpOf(CONTEXTS[0]!);
     const left = page!.screens[0].lines.map((l) => l.keys);
     const right = page!.screens[1].lines.map((l) => l.keys);
-    expect(left).toEqual(expect.arrayContaining(['CHANNEL', 'PLAY / STOP', 'REC', 'SHIFT + REC', 'A - H']));
-    expect(right).toEqual(expect.arrayContaining(['Pad', 'SHIFT + pad', 'SCENE + pad', 'PATTERN + pad']));
+    expect(left).toEqual(expect.arrayContaining(['CHANNEL', 'SHIFT + CHANNEL', 'PLAY', 'STOP', 'RESTART', 'REC', 'SHIFT + REC']));
+    expect(right).toEqual(expect.arrayContaining(['Pad', 'SELECT + pad', 'DUPLICATE + 2 pads', 'SCENE + pad', 'PATTERN + pad']));
+    // on later pages, still each on its own side
+    const side = (i: 0 | 1) => helpOf(CONTEXTS[0]!).flatMap((p) => p.screens[i].lines.map((l) => l.keys));
+    expect(side(0)).toEqual(expect.arrayContaining(['TEMPO + turn', 'TAP', 'VOLUME + turn', 'A - H']));
+    expect(side(1)).toEqual(expect.arrayContaining(['SHIFT + pad', 'MUTE + lane button', 'SOLO + lane button', 'FIXED VEL']));
     // buttons above: the lanes, the picked one marked
     expect(page!.screens[0].above).toEqual(['Lane 1', 'Lane 2', 'Lane 3, empty', 'Lane 4, empty']);
     expect([page!.screens[0].abovePicked, page!.screens[1].abovePicked]).toEqual([0, -1]);
@@ -288,10 +307,11 @@ describe('help pages fit the screens', () => {
     const lights = m.help(red).flatMap((p) => p.screens[1].lines).filter((l) => l.light);
     const hex = (c: number) => `#${({ 1: 'ff2020', 13: 'a040ff', 15: 'ff20ff', 16: 'ff2090' } as Record<number, string>)[c]}`;
     expect(nearestMaschineColour('#d92626')).toBe(MaschineColour.Red);
+    // the marks that play only sometimes are dim on the pads, and say so
     const every = lights.find((l) => l.does === 'Plays only some loops');
-    expect([every?.keys, every?.light?.hex]).toEqual(['Pink', hex(everyColour(MaschineColour.Red))]);
+    expect([every?.keys, every?.light?.hex, every?.light?.dim]).toEqual(['Pink, dim', hex(everyColour(MaschineColour.Red)), true]);
     const own = lights.find((l) => l.does === 'Has its own chance');
-    expect([own?.keys, own?.light?.hex]).toEqual(['Purple', hex(ownChanceColour(MaschineColour.Red))]);
+    expect([own?.keys, own?.light?.hex, own?.light?.dim]).toEqual(['Purple, dim', hex(ownChanceColour(MaschineColour.Red)), true]);
     expect(everyColour(MaschineColour.Red)).toBe(MaschineColour.Pink);
   });
 });

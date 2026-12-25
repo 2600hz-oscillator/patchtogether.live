@@ -24,6 +24,7 @@ import { nudgeParamValue } from '$lib/control/push2/push-card-encoder';
 import {
   MASCHINE_LABEL_MAX,
   MASCHINE_LED_COUNT,
+  MASCHINE_OVERLAY_MAX,
   MASCHINE_TITLE_MAX,
   MASCHINE_VALUE_TEXT_MAX,
   type MaschineScreenModeValue,
@@ -111,14 +112,22 @@ export function maschineSurfaceState(
   view: MaschineDeviceView,
   resolve: (target: MaschineKnobTarget) => ResolvedMaschineSlot | null,
 ): MaschineSurfaceState {
+  const slots = view.knobs.map((t, i) => {
+    const f = view.fixed?.[i];
+    if (f) return maschineFixedSlotState(f);
+    const r = t ? resolve(t) : null;
+    if (!r) return null;
+    const s = maschineSlotState(r);
+    return t?.label ? { ...s, label: t.label.slice(0, MASCHINE_LABEL_MAX) } : s;
+  });
   return {
-    slots: view.knobs.map((t, i) => {
-      const f = view.fixed?.[i];
-      if (f) return maschineFixedSlotState(f);
-      const r = t ? resolve(t) : null;
-      return r ? maschineSlotState(r) : null;
+    slots,
+    screens: view.screens.map(({ touched, ...sc }) => {
+      // A touched knob: the overlay shows its label and value, big.
+      const s = touched === null || touched === undefined ? null : slots[touched];
+      const overlay = s ? { text: `${s.label} ${s.text}`.slice(0, MASCHINE_OVERLAY_MAX), colorHex: s.colorHex } : sc.overlay;
+      return { ...sc, overlay, title: sc.title.slice(0, MASCHINE_TITLE_MAX) };
     }),
-    screens: view.screens.map((sc) => ({ ...sc, title: sc.title.slice(0, MASCHINE_TITLE_MAX) })),
     leds: view.leds,
   };
 }

@@ -12,9 +12,14 @@
 //                (DOOM too: the owner said yes to it, 2026-12-23).
 //   running      the first TIMELORDE's `running`.
 //   record       the take this Maschine is recording (maschine-record.ts).
-//   step         per lane, the clip STEP edits: the one SHIFT+pad opened, else
+//   step         per lane, the clip STEP edits: the one SELECT+pad opened, else
 //                the playing clip, else the lane's first note clip.
-//   canPaste     the app's clipboard holds a clip (the card menu's PASTE rule).
+//   canPaste     the app's clipboard holds a clip (the card menu's PASTE rule),
+//                and clipboard says what it is and where it came from.
+//   muted        each lane's mute in the clip player; volume, its channel's
+//                volume on the pinned mixer (lane n is channel n).
+//   bpm          the first TIMELORDE's tempo.
+//   canUndo      the clip player's undo stack (the card's ↶ and ↷).
 
 import { patch } from '$lib/graph/store';
 import { setNodeParam } from '$lib/graph/mutate';
@@ -28,6 +33,8 @@ import { getMetaModuleDef } from '$lib/meta/module-registry';
 import {
   clipIndex,
   clipPadState,
+  laneOf,
+  slotOf,
   laneColorEff,
   laneMono,
   lanePlaying,
@@ -41,6 +48,8 @@ import {
   type NoteClipRecord,
 } from '$lib/audio/modules/clip-types';
 import { SCENE_STRIDE } from '$lib/audio/modules/clip-types';
+import { clipboardClip, clipboardSourceIndex } from '$lib/audio/modules/clip-clipboard';
+import { clipCanRedo, clipCanUndo, clipRedo, clipUndo, clipUndoBreak } from '$lib/control/clip-undo';
 import { hasVideoLook, readVideoPlaying, readVideoQueued } from '$lib/audio/modules/clip-video';
 import { sceneHasContent, sceneLaunchPlan } from '$lib/audio/modules/clip-scene-repeats';
 import { getLanePlayhead } from '$lib/audio/modules/clip-playhead';
@@ -52,14 +61,21 @@ import { isCanvasHiddenNode } from '$lib/graph/hidden-card';
 import { MASCHINE_CONTROL_TYPE } from '$lib/graph/maschine-control';
 import { firstClipplayer } from '$lib/ui/modules/push2-cell-actions';
 import {
+  clearClipplayerClipAuto,
   clipplayerCanPasteClip,
   copyClipplayerClipToClipboard,
   emptyClipplayerClip,
   ensureClipplayerClip,
   launchClipplayerScene,
+  nudgeClipplayerClipNotes,
+  nudgeClipplayerNoteLength,
+  nudgeClipplayerNoteVelocity,
   pasteClipboardIntoClipplayer,
   queueClipplayerLane,
+  resetClipplayerLanes,
+  setClipplayerLaneMutes,
   stopAllClipplayerLanes,
+  toggleClipplayerLaneMute,
   toggleClipplayerNote,
 } from '$lib/ui/modules/clipplayer/clipplayer-face-actions';
 import { launchClipplayerVideoLook } from '$lib/ui/modules/clipplayer/clipplayer-video-actions';
@@ -131,10 +147,8 @@ function moduleView(id: string): MaschineModuleView | null {
   };
 }
 
-function mixerColumns(): { columns?: Record<string, string[] | undefined> } | undefined {
-  return (patch.nodes[PINNED_MIXER_ID] as ModuleNode | undefined)?.data as
-    | { columns?: Record<string, string[] | undefined> }
-    | undefined;
+function mixerNode(): ModuleNode | undefined {
+  return patch.nodes[PINNED_MIXER_ID] as ModuleNode | undefined;
 }
 
 function noteClip(data: ClipPlayerData | undefined, lane: number, slot: number): NoteClipRecord | null {
@@ -177,7 +191,8 @@ function laneWorld(
   stepSlot: number | null,
 ): MaschineLaneWorld {
   const nodes = patch.nodes as Record<string, ModuleNode | undefined>;
-  const modules = laneMembers(nodes, mixerColumns(), lane + 1)
+  const mixer = mixerNode();
+  const modules = laneMembers(nodes, mixer?.data as { columns?: Record<string, string[] | undefined> } | undefined, lane + 1)
     .map(moduleView)
     .filter((m): m is MaschineModuleView => m !== null);
   const clips: ClipPadState[] = [];
@@ -200,6 +215,8 @@ function laneWorld(
         chance: noteEffProb(source.clip, n),
         ownChance: typeof n.prob === 'number' && Number.isFinite(n.prob),
         every: playEveryEff(n),
+        velocity: n.velocity,
+        length: n.lengthSteps,
       })),
       playhead: running && playing === source.slot && head >= 0 ? head : null,
     };
@@ -215,6 +232,9 @@ function laneWorld(
     keyRoot: keySource ? ((keySource.clip.root % 12) + 12) % 12 : 0,
     keyScale: scale ? scaleSteps(scale) : [],
     step,
+    muted: !!data?.muted?.[lane],
+    // Lane n is the pinned mixer's channel n (MIXMSTRS' own rule).
+    volume: mixer ? { moduleId: PINNED_MIXER_ID, paramId: `ch${lane + 1}_volume` } : null,
   };
 }
 
@@ -292,19 +312,53 @@ export function maschineWorld(stepSlots: ReadonlyArray<number | null> = []): Mas
     running,
     record: recorder.world(),
     canPaste: clipplayerCanPasteClip(),
+    clipboard: clipboardWorld(),
+    bpm: transportBpm(),
+    canUndo: clipNodeId ? clipCanUndo(clipNodeId) : false,
+    canRedo: clipNodeId ? clipCanRedo(clipNodeId) : false,
   };
 }
+
+/** What PATTERN would paste: the clipboard's clip and where it came from. */
+function clipboardWorld(): MaschineWorld['clipboard'] {
+  const clip = clipboardClip();
+  if (!clip) return null;
+  const src = clipboardSourceIndex();
+  const note = clip.kind === 'note' ? clip : null;
+  return {
+    lane: src === null ? null : laneOf(src),
+    slot: src === null ? null : slotOf(src),
+    steps: note ? note.lengthSteps : ((clip as { lengthSteps?: number }).lengthSteps ?? 0),
+    notes: note ? note.steps.length : 0,
+    audio: !note,
+  };
+}
+
+function transportBpm(): number | null {
+  const t = transportNode();
+  if (!t) return null;
+  const bpm = (t.node.params as Record<string, number> | undefined)?.bpm;
+  return typeof bpm === 'number' && Number.isFinite(bpm) ? bpm : 120;
+}
+
+/** The actions that are one undo step each. */
+const UNDO_STEPS = new Set<MaschineRackAction['kind']>(['toggleStep', 'emptyClip', 'pasteClip', 'nudgeNotes', 'clearAuto']);
 
 /** Carry out one of the modes' rack actions. A rack with no clip player has
  *  nothing to launch or play, so those do nothing. */
 export function maschineAct(action: MaschineRackAction): void {
-  if (action.kind === 'transport') {
+  if (action.kind === 'transport' || action.kind === 'tempo') {
     const t = transportNode();
-    if (t) setNodeParam(t.id, 'running', action.running ? 1 : 0);
+    if (!t) return;
+    if (action.kind === 'transport') setNodeParam(t.id, 'running', action.running ? 1 : 0);
+    else setNodeParam(t.id, 'bpm', action.bpm);
     return;
   }
   const clipNodeId = firstClipplayer();
   if (!clipNodeId) return;
+  // Each press is its own undo step, as on Maschine; a knob turned in a burst
+  // (stepSetting) stays one.
+  if (UNDO_STEPS.has(action.kind)) clipUndoBreak(clipNodeId);
   switch (action.kind) {
     case 'queueLane':
       queueClipplayerLane(clipNodeId, action.lane, action.slot, action.immediate);
@@ -351,13 +405,45 @@ export function maschineAct(action: MaschineRackAction): void {
     case 'recOverdub':
       recorder.toggleOverdub();
       return;
+    case 'recMove': {
+      const data = (patch.nodes[clipNodeId] as ModuleNode | undefined)?.data as ClipPlayerData | undefined;
+      const key = laneClip(data, action.lane)?.clip ?? null;
+      recorder.move(action.lane, action.slot, key ? { root: key.root, scale: key.scale } : null);
+      return;
+    }
+    case 'undo':
+      clipUndo(clipNodeId);
+      return;
+    case 'redo':
+      clipRedo(clipNodeId);
+      return;
+    case 'nudgeNotes':
+      nudgeClipplayerClipNotes(clipNodeId, clipIndex(action.slot, action.lane), action.delta);
+      return;
+    case 'clearAuto':
+      clearClipplayerClipAuto(clipNodeId, clipIndex(action.slot, action.lane));
+      return;
+    case 'muteLane':
+      toggleClipplayerLaneMute(clipNodeId, action.lane);
+      return;
+    case 'setMutes':
+      setClipplayerLaneMutes(clipNodeId, action.muted);
+      return;
+    case 'restart':
+      resetClipplayerLanes(clipNodeId);
+      return;
     case 'recSetting':
       recorder.setting(action.setting, action.delta);
       return;
     case 'stepSetting': {
       const index = clipIndex(action.slot, action.lane);
-      if (action.setting === 'chance') nudgeClipplayerNoteChance(clipNodeId, index, action.steps, action.midi, action.delta);
-      else nudgeClipplayerNoteEvery(clipNodeId, index, action.steps, action.midi, action.delta);
+      const nudge = {
+        chance: nudgeClipplayerNoteChance,
+        every: nudgeClipplayerNoteEvery,
+        velocity: nudgeClipplayerNoteVelocity,
+        length: nudgeClipplayerNoteLength,
+      }[action.setting];
+      nudge(clipNodeId, index, action.steps, action.midi, action.delta);
       return;
     }
   }

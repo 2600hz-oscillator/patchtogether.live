@@ -97,3 +97,30 @@ describe('paintMaschineHelp', () => {
     expect(fitText(r.ctx, 'short', 70)).toBe('short');
   });
 });
+
+describe('paintMaschineHelp: what the last press was (review, 2026-12-24)', () => {
+  it('lights the line the press is on, in the accent', () => {
+    const r = recorder();
+    paintMaschineHelp(r.ctx, screen({ focus: 1 }));
+    const band = r.rects.find((b) => b.w === MASCHINE_VIDEO.width && b.h === MASCHINE_HELP_LAYOUT.lineH);
+    expect(band).toMatchObject({ fill: '#ff7a10', alpha: 0.3 });
+    const second = r.texts.find((t) => t.text === 'Lane colour')!;
+    expect(Math.abs(second.y - (band!.y + band!.h / 2))).toBeLessThan(1);
+    const none = recorder();
+    paintMaschineHelp(none.ctx, screen());
+    expect(none.rects.some((b) => b.h === MASCHINE_HELP_LAYOUT.lineH && b.w === MASCHINE_VIDEO.width)).toBe(false);
+  });
+
+  it('lights the button above that was pressed, white, apart from the picked lane', () => {
+    const r = recorder();
+    paintMaschineHelp(r.ctx, screen({ focusAbove: 2 }));
+    expect(r.rects.some((b) => b.fill === '#f0f0f0' && b.y === MASCHINE_HELP_LAYOUT.aboveY && b.x === 2 * 120 + 6)).toBe(true);
+  });
+
+  it('a press on no line says so across the top, in place of the page count', () => {
+    const r = recorder();
+    paintMaschineHelp(r.ctx, screen({ note: 'MIXER does nothing here' }));
+    const head = r.texts.filter((t) => t.y < MASCHINE_HELP_LAYOUT.headerH);
+    expect(head.map((t) => t.text)).toEqual(['MIXER does nothing here']);
+  });
+});

@@ -237,3 +237,22 @@ describe('turnEncoder', () => {
     expect(fine).toBeLessThan(coarse);
   });
 });
+
+describe('maschineSurfaceState: a touched knob and a knob’s own label (review, 2026-12-24)', () => {
+  it('a touched knob’s screen shows its label and value over it, cut to the overlay', () => {
+    const v = view();
+    v.screens[1] = { ...v.screens[1], touched: 5 };
+    const state = maschineSurfaceState(v, rack({ 'vco:wave': 1 }));
+    expect(state.screens[1].overlay).toEqual({ text: 'Wave SAW', colorHex: '#ff0000' });
+    expect('touched' in state.screens[1]).toBe(false); // not sent on to the device
+    // a touched knob with nothing under it keeps the screen as it was
+    v.screens[0] = { ...v.screens[0], touched: 3 };
+    expect(maschineSurfaceState(v, rack({})).screens[0].overlay).toBeNull();
+  });
+
+  it('a knob the modes label (VOLUME: "Lane 2") shows that label', () => {
+    const knobs = view().knobs.slice();
+    knobs[1] = { moduleId: 'mix', paramId: 'cutoff', label: 'Lane 2' };
+    expect(maschineSurfaceState(view({ knobs }), rack({})).slots[1]?.label).toBe('Lane 2');
+  });
+});

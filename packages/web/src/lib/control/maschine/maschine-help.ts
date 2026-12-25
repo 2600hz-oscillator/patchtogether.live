@@ -9,9 +9,11 @@
 // describes the side of the panel it sits over:
 //
 //   left screen   the buttons on the left: CHANNEL, the page arrows, the
-//                 transport (PLAY, REC, STOP, SHIFT) and A-H.
+//                 transport (PLAY, STOP, RESTART, REC, SHIFT), TEMPO, TAP,
+//                 VOLUME and A-H.
 //   right screen  the pad side: the pads, the buttons that pick what they do,
-//                 SCENE and PATTERN, the 4-D encoder, and what the pad
+//                 SELECT, DUPLICATE, SCENE, PATTERN, MUTE, SOLO, FIXED VEL,
+//                 NOTE REPEAT, the 4-D encoder, the knobs, and what the pad
 //                 lights mean.
 //
 // Along the top of each screen, what its four buttons above do; along the
@@ -58,6 +60,12 @@ export interface MaschineHelpScreen {
   lines: MaschineHelpLine[];
   page: number;
   pages: number;
+  /** The line the last press is on (a press while the help is up), lit. */
+  focus?: number;
+  /** The button above the screen the last press was, lit. */
+  focusAbove?: number;
+  /** Across the top: what the last press does, when it is on no line. */
+  note?: string;
 }
 
 export interface MaschineHelpPage {
@@ -75,6 +83,10 @@ export interface MaschineHelpContext {
   lanesWithModules: readonly boolean[];
   /** The modules on the left and right screens. */
   modules: [string | null, string | null];
+  /** The video modules the eight buttons pick in video mode, by title. */
+  videoModules: readonly string[];
+  /** The one on the screens now, an index into videoModules. */
+  videoIndex: number;
   mono: boolean;
   /** "C4 - D#5". */
   keyRange: string;
@@ -90,10 +102,20 @@ export interface MaschineHelpContext {
   stepHeld: boolean;
   /** SHIFT+STOP was pressed once: waiting for the second. */
   confirmDelete: boolean;
-  record: { phase: 'armed' | 'recording' | 'overdubbing'; overdub: boolean } | null;
-  picking: boolean;
+  record: { phase: 'armed' | 'recording' | 'overdubbing'; overdub: boolean; lane: number } | null;
   /** The video module on the screens, or null. */
   video: string | null;
+  /** The clock's tempo, "120", or null with no clock. */
+  bpm: string | null;
+  /** The lane has a volume on the mixer, for VOLUME + turn. */
+  laneVolume: boolean;
+  fixedVelocity: boolean;
+  /** NOTE REPEAT's rate, "1/16". */
+  repeatRate: string;
+  /** What PATTERN would paste, "clip 3, lane 1" or "a clip", or null. */
+  clipboard: string | null;
+  /** The colour of a clip recording on this lane. */
+  recordMark: StepMark;
   /** The step colours on this lane: each mark's colour and its name, which
    *  changes where the lane is that colour itself. */
   stepColours: { always: string; every: StepMark; own: StepMark; clip: StepMark };
@@ -139,23 +161,26 @@ const VIEW_TITLE: Record<MaschineHelpContext['padView'], string> = {
   step: 'STEP',
 };
 
-/** The left screen: CHANNEL, the arrows, the transport and A-H. */
+/** The left screen: CHANNEL, the arrows, the transport, the tempo and A-H. */
 function leftLines(c: MaschineHelpContext): MaschineHelpLine[] {
   const out: MaschineHelpLine[] = [];
   if (c.confirmDelete) {
     out.push(line('SHIFT + STOP', 'Yes: delete the notes in this clip', [B.SHIFT, B.STOP]));
     out.push(line('Anything else', 'No: keep them'));
   }
-  if (c.picking) out.push(line('REC', 'Never mind', [B.REC], [B.SHIFT, B.REC]));
   const next = c.mode === 'play' ? 'Go to video mode' : c.mode === 'video' ? 'Go to scene mode' : 'Back to play mode';
+  const back = c.mode === 'play' ? 'Go to scene mode' : c.mode === 'video' ? 'Back to play mode' : 'Go to video mode';
   out.push(line('CHANNEL', next, [B.CHANNEL]));
-  out.push(line('PLAY / STOP', 'Start or stop the transport', [B.PLAY], [B.STOP]));
+  out.push(line('SHIFT + CHANNEL', back, [B.SHIFT, B.CHANNEL]));
+  out.push(line('PLAY', 'Start the clock, or stop it', [B.PLAY]));
+  out.push(line('STOP', 'Stop the clock', [B.STOP]));
+  out.push(line('RESTART', 'Every clip from its start', [B.RESTART]));
   if (c.record) {
     out.push(line('REC', 'Stop recording', [B.REC], [B.SHIFT, B.REC]));
     out.push(line('SHIFT (tap)', c.record.overdub ? 'Overdub off: stop at the loop end' : 'Overdub on: keep going round'));
-  } else if (!c.picking) {
-    const where = c.mode === 'play' && (c.padView === 'keyboard' || c.padView === 'chord') ? 'on this lane' : 'pick a lane';
-    out.push(line('REC', `Record a new clip once through (${where})`, [B.REC]));
+    if (c.record.phase === 'armed' && c.mode !== 'video') out.push(line('Lane button', 'Before a note: record there instead'));
+  } else {
+    out.push(line('REC', `Record a new clip on lane ${c.lane + 1}, once through`, [B.REC]));
     out.push(line('SHIFT + REC', 'Record a new clip as an overdub', [B.SHIFT, B.REC]));
   }
   if (c.mode === 'play' && c.padView === 'step' && c.stepClip !== null && !c.confirmDelete) {
@@ -164,6 +189,9 @@ function leftLines(c: MaschineHelpContext): MaschineHelpLine[] {
   if (c.mode === 'play' && c.padView === 'step' && c.stepPages) {
     out.push(line('LEFT / RIGHT', 'The next or last 16 steps', [B.LEFT], [B.RIGHT]));
   }
+  out.push(line('TEMPO + turn', c.bpm ? `The tempo, now ${c.bpm} (SHIFT: finely)` : 'The tempo (there is no clock)', [B.TEMPO, HELP_TURN]));
+  out.push(line('TAP', 'Tap the tempo, two taps or more', [B.TAP]));
+  if (c.laneVolume) out.push(line('VOLUME + turn', 'This lane’s volume; the knobs: all 8', [B.VOLUME, HELP_TURN]));
   out.push(line('A - H', 'Scenes 1-8 (twice quickly: now)', [B.A], [B.B], [B.C], [B.D], [B.E], [B.F], [B.G], [B.H]));
   return out;
 }
@@ -176,10 +204,38 @@ function laneTilts(): MaschineHelpLine[] {
   ];
 }
 
-const CLIPBOARD_LINES = (heldShowsClips: boolean): MaschineHelpLine[] => [
-  line('SCENE + pad', heldShowsClips ? 'Copy that clip (pads show clips)' : 'Copy that clip', [B.SCENE, HELP_PAD]),
-  line('PATTERN + pad', 'Paste into that pad', [B.PATTERN, HELP_PAD]),
-];
+const laneChords = (held: number): number[][] => MASCHINE_SCREEN_BUTTONS.map((b) => [held, b]);
+
+/** Play mode, every view: the buttons that pick a clip with a pad. */
+function clipLines(c: MaschineHelpContext): MaschineHelpLine[] {
+  return [
+    line('SELECT + pad', 'Edit that clip (a dark pad: a new clip)', [B.SELECT, HELP_PAD]),
+    line('DUPLICATE + 2 pads', 'Copy the first pad’s clip to the second', [B.DUPLICATE, HELP_PAD]),
+    line('SCENE + pad', 'Copy that clip', [B.SCENE, HELP_PAD]),
+    line('PATTERN + pad', c.clipboard ? `Paste ${c.clipboard} there` : 'Paste into that pad', [B.PATTERN, HELP_PAD]),
+  ];
+}
+
+/** Every mode: SHIFT+pad, MUTE, SOLO, FIXED VEL and the knobs. */
+function everywhereLines(c: MaschineHelpContext): MaschineHelpLine[] {
+  return [
+    line('SHIFT + pad', 'What is printed above it: undo, copy …', [B.SHIFT, HELP_PAD]),
+    line('SHIFT + pads 3-6', 'Not used here yet'),
+    line('MUTE + lane button', 'Mute that lane, or hear it again', ...laneChords(B.MUTE)),
+    line('SOLO + lane button', 'Hear only that lane; again: every lane', ...laneChords(B.SOLO)),
+    line('FIXED VEL', `Pads play at one level (now ${c.fixedVelocity ? 'on' : 'off'})`, [B.FIXED_VEL]),
+    line('Touch a knob', 'See its name and value, big'),
+    line('SHIFT + knob', 'Turn it finely'),
+  ];
+}
+
+/** KEYBOARD and CHORDS: hold NOTE REPEAT. */
+function repeatLines(c: MaschineHelpContext): MaschineHelpLine[] {
+  return [
+    line('NOTE REPEAT + pads', `Hold both: the notes repeat (${c.repeatRate})`, [B.NOTE_REPEAT, HELP_PAD]),
+    line('NOTE REPEAT + turn', 'How fast they repeat', [B.NOTE_REPEAT, HELP_TURN]),
+  ];
+}
 
 /** The right screen: the pads and what picks them, the encoder, the lights. */
 function rightLines(c: MaschineHelpContext): MaschineHelpLine[] {
@@ -191,8 +247,10 @@ function rightLines(c: MaschineHelpContext): MaschineHelpLine[] {
       line('PUSH ENCODER', 'Back to the main output', [B.PUSH_ENCODER]),
       line('ENCODER ^ v', 'More of its controls', [B.ENCODER_UP], [B.ENCODER_DOWN]),
       line('PAD MODE … STEP', 'Back to play mode, with those pads', ...VIEW_BUTTONS),
-      light('Purple', 'A saved look', PURPLE, { dim: true }),
-      light('Flashing', 'Waiting to start (dim) or on (bright)', PURPLE, { flash: true }),
+      ...everywhereLines(c),
+      light('Purple, dim', 'A saved look', PURPLE, { dim: true }),
+      light('Purple', 'The look on now', PURPLE),
+      light('Flashing', 'Waiting to come on', PURPLE, { flash: true }),
     ];
   }
   if (c.mode === 'scene') {
@@ -202,8 +260,10 @@ function rightLines(c: MaschineHelpContext): MaschineHelpLine[] {
       line('Dark pad', 'Stop everything at the loop end'),
       ...laneTilts(),
       line('PAD MODE … STEP', 'Back to play mode, with those pads', ...VIEW_BUTTONS),
-      light('Green', 'A scene', GREEN, { dim: true }),
-      light('Flashing', 'Waiting to start (dim) or playing (bright)', GREEN, { flash: true }),
+      ...everywhereLines(c),
+      light('Green, dim', 'A scene', GREEN, { dim: true }),
+      light('Green', 'Playing', GREEN),
+      light('Flashing', 'Waiting to start', GREEN, { flash: true }),
     ];
   }
   const views = line('PAD MODE … STEP', 'What the pads do', ...VIEW_BUTTONS);
@@ -213,20 +273,23 @@ function rightLines(c: MaschineHelpContext): MaschineHelpLine[] {
         line('Pad', 'Launch its clip at the loop end', [HELP_PAD]),
         line('Pad twice quickly', 'Launch it now'),
         line('Dark pad', 'Stop the lane at the loop end'),
-        line('SHIFT + pad', 'Edit that clip (a dark pad: new clip)', [B.SHIFT, HELP_PAD]),
-        ...CLIPBOARD_LINES(false),
+        ...clipLines(c),
+        ...everywhereLines(c),
         views,
         ...laneTilts(),
-        light('Lane colour', 'A clip', c.laneHex, { dim: true }),
-        light('Flashing', 'Waiting to start (dim) or playing (bright)', c.laneHex, { flash: true }),
-        light('Red', 'Recording audio', RED),
+        light('Lane colour, dim', 'A clip', c.laneHex, { dim: true }),
+        light('Lane colour', 'Playing', c.laneHex),
+        light('Flashing', 'Waiting to start', c.laneHex, { flash: true }),
+        light(c.recordMark.name, 'Recording audio', c.recordMark.hex, { flash: true }),
       ];
     case 'keyboard':
       return [
         line('Pads', `Play notes: ${c.keyRange}`, [HELP_PAD]),
         line('TURN ENCODER', 'Move the keys a semitone', [HELP_TURN]),
         line('PUSH ENCODER', 'Back to C4 at the bottom left', [B.PUSH_ENCODER]),
-        ...CLIPBOARD_LINES(true),
+        ...repeatLines(c),
+        ...clipLines(c),
+        ...everywhereLines(c),
         views,
         ...laneTilts(),
         light('Red', 'The key’s own note', RED),
@@ -238,7 +301,9 @@ function rightLines(c: MaschineHelpContext): MaschineHelpLine[] {
         return [
           line('Pads', `One note at a time: ${c.keyRange}`, [HELP_PAD]),
           line('TURN ENCODER', 'Move the keys a semitone', [HELP_TURN]),
-          ...CLIPBOARD_LINES(true),
+          ...repeatLines(c),
+          ...clipLines(c),
+          ...everywhereLines(c),
           views,
           ...laneTilts(),
           light('Red', 'The key’s own note', RED),
@@ -249,7 +314,9 @@ function rightLines(c: MaschineHelpContext): MaschineHelpLine[] {
         line('Lower 8 pads', `The key’s chords, from ${c.chordRoot}`, [HELP_PAD]),
         line('Upper 8 pads', 'The same chords with a seventh'),
         line('TURN ENCODER', 'Up or down an octave', [HELP_TURN]),
-        ...CLIPBOARD_LINES(true),
+        ...repeatLines(c),
+        ...clipLines(c),
+        ...everywhereLines(c),
         views,
         ...laneTilts(),
         light('Red', 'The key’s own chord', RED),
@@ -264,19 +331,22 @@ function rightLines(c: MaschineHelpContext): MaschineHelpLine[] {
             line('Pad', `Turn the step on or off (${c.stepNote})`, [HELP_PAD]),
             line('Hold pads + knob 5', 'Their chance'),
             line('Hold pads + knob 6', 'How often they play'),
+            line('Hold pads + knob 7', 'Their velocity'),
+            line('Hold pads + knob 8', 'How long they last'),
           ];
       out.push(
-        line('TURN ENCODER', `Pick the note (now ${c.stepNote})`, [HELP_TURN]),
-        ...CLIPBOARD_LINES(true),
+        line('TURN ENCODER', `Pick the note and hear it (${c.stepNote})`, [HELP_TURN]),
+        ...clipLines(c),
+        ...everywhereLines(c),
         views,
         ...laneTilts(),
         light('Lane colour', 'Plays every time', s.always),
         light('White', 'Where the clip is now', WHITE),
-        light(s.every.name, 'Plays only some loops', s.every.hex),
-        light(s.own.name, 'Has its own chance', s.own.hex),
-        light(s.clip.name, 'Plays at the clip’s chance', s.clip.hex),
-        light('Dim', 'Another note is on the step', s.always, { dim: true }),
-        light('Grey', 'An empty step', GREY, { dim: true }),
+        light(`${s.every.name}, dim`, 'Plays only some loops', s.every.hex, { dim: true }),
+        light(`${s.own.name}, dim`, 'Has its own chance', s.own.hex, { dim: true }),
+        light(`${s.clip.name}, dim`, 'Plays at the clip’s chance', s.clip.hex, { dim: true }),
+        light('Grey', 'Another note is on the step', GREY),
+        light('Grey, dim', 'An empty step', GREY, { dim: true }),
       );
       return out;
     }
@@ -286,14 +356,17 @@ function rightLines(c: MaschineHelpContext): MaschineHelpLine[] {
 function laneButtons(c: MaschineHelpContext, screen: 0 | 1): Array<string | null> {
   return Array.from({ length: 4 }, (_, i) => {
     const lane = screen * 4 + i;
-    if (c.picking) return `Record lane ${lane + 1}`;
-    if (c.mode === 'video') return null;
+    if (c.mode === 'video') {
+      const v = c.videoModules[lane];
+      return v ? titleCase(v) : null;
+    }
+    if (c.record?.phase === 'armed') return lane === c.record.lane ? `Recording lane ${lane + 1}` : `Record lane ${lane + 1}`;
     return c.lanesWithModules[lane] || lane === c.lane ? `Lane ${lane + 1}` : `Lane ${lane + 1}, empty`;
   });
 }
 
 function knobs(c: MaschineHelpContext, screen: 0 | 1): MaschineHelpScreen['below'] {
-  if (screen === 1 && c.stepHeld) return { cells: ['Chance', 'How often', null, null] };
+  if (screen === 1 && c.stepHeld) return { cells: ['Chance', 'How often', 'Velocity', 'Length'] };
   if (screen === 1 && c.record && c.mode !== 'video') return { cells: ['Division', 'Length', 'Key', '< halve  double >'] };
   if (c.mode === 'video') return c.video ? { span: `Knobs ${screen ? '5-8' : '1-4'}: ${titleCase(c.video)}` } : null;
   const m = c.modules[screen];
@@ -314,7 +387,7 @@ export function maschineHelp(c: MaschineHelpContext): MaschineHelpPage[] {
   const right = rightLines(c);
   const pages = Math.max(1, Math.ceil(left.length / MASCHINE_HELP_LINES), Math.ceil(right.length / MASCHINE_HELP_LINES));
   const accent = c.mode === 'video' ? PURPLE : c.mode === 'scene' ? GREEN : c.laneHex;
-  const picked = c.mode === 'video' || c.picking ? -1 : c.lane;
+  const picked = c.mode === 'video' ? c.videoIndex : c.record?.phase === 'armed' ? -1 : c.lane;
   return Array.from({ length: pages }, (_, page) => {
     const screen = (i: 0 | 1, lines: MaschineHelpLine[]): MaschineHelpScreen => ({
       title: i === 0 ? headTitle(c) : `HELP ${page + 1}/${pages}`,

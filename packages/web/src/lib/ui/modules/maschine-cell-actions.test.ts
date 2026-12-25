@@ -29,6 +29,8 @@ import {
 import { MaschineColour } from '$lib/control/maschine/maschine-modes';
 import { clipIndex, defaultNoteClip, readClip, type ClipPlayerData, type NoteClipRecord } from '$lib/audio/modules/clip-types';
 import { clipboardClip, __test_resetClipboard } from '$lib/audio/modules/clip-clipboard';
+import { drainAudition } from '$lib/audio/modules/clip-audition';
+import { __test_resetClipUndo } from '$lib/control/clip-undo';
 import { nearestMaschineColour, MASCHINE_LED_PAD } from '$lib/control/maschine/maschine-protocol';
 import { maschineCaptureIntervalMs, type MaschinePumpEngine } from '$lib/control/maschine/maschine-screen-pump';
 import {
@@ -330,7 +332,7 @@ describe('maschineConnect — the live rack', () => {
       expect(d.queued?.[0]).toBe(0);
       expect(d.sceneLaunch).toMatchObject({ slot: 0, n: 1 });
       maschineRefresh();
-      expect(sim.leds[MaschineLed.A]).toBe(maschineLedByte(MaschineColour.Green, MaschineLedState.DimFlash));
+      expect(sim.leds[MaschineLed.A]).toBe(maschineLedByte(MaschineColour.Green, MaschineLedState.BrightFlash)); // waiting: flashing
       sim.press(MaschineButton.B);
       expect(d.sceneLaunch).toMatchObject({ slot: 1, n: 2 });
       sim.press(MaschineButton.C);
@@ -374,6 +376,7 @@ describe('maschineConnect — clips, record and help (owner, 2026-12-24)', () =>
 
   beforeEach(() => {
     __test_resetClipboard();
+    __test_resetClipUndo();
     // lane 1: clip 1 has notes on steps 1 and 5, clip 3 one on step 9
     makeNode(CP, 'clipplayer', 'audio', { x: 0, y: 0 }, {
       clips: { [String(clipIndex(0, 0))]: clip([0, 4]), [String(clipIndex(2, 0))]: clip([8]) },
@@ -384,13 +387,13 @@ describe('maschineConnect — clips, record and help (owner, 2026-12-24)', () =>
     __test_resetClipboard();
   });
 
-  it('SHIFT+pad opens that clip in STEP, and a dark pad gets a new clip', async () => {
+  it('SELECT+pad opens that clip in STEP, and a dark pad gets a new clip', async () => {
     const sim = createSimulatedMaschine();
     await connect(sim);
-    sim.hold(MaschineButton.SHIFT);
+    sim.hold(MaschineButton.SELECT);
     sim.hit(2);
     sim.release(2);
-    sim.letGo(MaschineButton.SHIFT);
+    sim.letGo(MaschineButton.SELECT);
     expect(maschineModeLine()).toBe('Play · Step · Lane 1 · Clip 3');
     // the steps are clip 3's: step 9 lit, step 1 empty
     const lane = nearestMaschineColour('#d92626');
@@ -402,10 +405,142 @@ describe('maschineConnect — clips, record and help (owner, 2026-12-24)', () =>
     expect(notesAt(2)).toEqual([8, 1]);
     expect(notesAt(0)).toEqual([0, 4]);
     sim.press(MaschineButton.PAD_MODE);
-    sim.hold(MaschineButton.SHIFT);
+    sim.hold(MaschineButton.SELECT);
     sim.hit(6);
-    sim.letGo(MaschineButton.SHIFT);
+    sim.letGo(MaschineButton.SELECT);
     expect(notesAt(5 + 1)).toEqual([]);
+  });
+
+  /** SHIFT + the pad Maschine numbers `n` (1 = bottom left). */
+  const shiftPad = (sim: SimulatedMaschine, n: number) => {
+    const p = [12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3][n - 1]!;
+    sim.hold(MaschineButton.SHIFT);
+    sim.hit(p);
+    sim.release(p);
+    sim.letGo(MaschineButton.SHIFT);
+  };
+
+  it('SHIFT+pad 1 undoes a step the Maschine wrote, through the clip player’s own undo; pad 2 redoes it', async () => {
+    const sim = createSimulatedMaschine();
+    await connect(sim);
+    sim.press(MaschineButton.STEP); // clip 1: steps 1 and 5
+    sim.hit(2);
+    sim.release(2);
+    expect(notesAt(0)).toEqual([0, 4, 2]);
+    shiftPad(sim, 1);
+    expect(notesAt(0)).toEqual([0, 4]);
+    expect(sim.overlays.get(1)).toBe('Undone');
+    shiftPad(sim, 2);
+    expect(notesAt(0)).toEqual([0, 4, 2]);
+    // 8 nudges the notes a step later; 9 clears them; undo brings them back
+    shiftPad(sim, 8);
+    expect(notesAt(0)).toEqual([1, 5, 3]);
+    shiftPad(sim, 9);
+    expect(notesAt(0)).toEqual([]);
+    shiftPad(sim, 1);
+    expect(notesAt(0)).toEqual([1, 5, 3]);
+  });
+
+  it('DUPLICATE: hold it, a clip, then a pad: the clip is copied there, as the clip menu does', async () => {
+    const sim = createSimulatedMaschine();
+    await connect(sim);
+    sim.hold(MaschineButton.DUPLICATE);
+    sim.hit(2);
+    sim.hit(7);
+    sim.hit(8);
+    sim.letGo(MaschineButton.DUPLICATE);
+    expect(notesAt(7)).toEqual([8]);
+    expect(notesAt(8)).toEqual([8]);
+    expect(notesAt(2)).toEqual([8]);
+  });
+
+  it('MUTE and SOLO + a lane button set the clip player’s lane mutes', async () => {
+    const sim = createSimulatedMaschine();
+    await connect(sim);
+    sim.hold(MaschineButton.MUTE);
+    sim.press(MaschineButton.BUTTON_3);
+    sim.letGo(MaschineButton.MUTE);
+    expect(data().muted?.[2]).toBe(true);
+    sim.hold(MaschineButton.SOLO);
+    sim.press(MaschineButton.BUTTON_2);
+    expect(data().muted).toEqual([true, false, true, true, true, true, true, true]);
+    sim.press(MaschineButton.BUTTON_2);
+    sim.letGo(MaschineButton.SOLO);
+    expect(data().muted).toEqual(new Array(8).fill(false));
+  });
+
+  it('TEMPO + turn and TAP set the clock’s tempo; RESTART takes the lanes to their start', async () => {
+    makeNode('maschine-action-tl', 'timelorde', 'audio');
+    patch.nodes['maschine-action-tl']!.params = { bpm: 120, running: 1 };
+    try {
+      const sim = createSimulatedMaschine();
+      const video = await connect(sim);
+      sim.hold(MaschineButton.TEMPO);
+      sim.nav(3);
+      sim.letGo(MaschineButton.TEMPO);
+      flushGraphCcCommits();
+      expect(patch.nodes['maschine-action-tl']!.params.bpm).toBe(123);
+      sim.press(MaschineButton.TAP);
+      await video.frame(600);
+      sim.press(MaschineButton.TAP);
+      flushGraphCcCommits();
+      expect(patch.nodes['maschine-action-tl']!.params.bpm).toBe(100);
+      const nonce = data().resetNonce ?? 0;
+      sim.press(MaschineButton.RESTART);
+      expect(data().resetNonce).toBe(nonce + 1);
+    } finally {
+      delete patch.nodes['maschine-action-tl'];
+    }
+  });
+
+  it('VOLUME + turn turns this lane’s volume on the mixer; the knobs are all eight', async () => {
+    makeNode('pinned-mixmstrs', 'mixmstrs', 'audio');
+    try {
+      const sim = createSimulatedMaschine();
+      await connect(sim);
+      sim.press(MaschineButton.BUTTON_2);
+      sim.hold(MaschineButton.VOLUME);
+      expect(sim.screens.get(0)?.title).toBe('VOLUME LANES 1-4');
+      const before = getModuleDef('mixmstrs' as never)!.params.find((p) => p.id === 'ch2_volume')!.defaultValue;
+      sim.nav(2);
+      flushGraphCcCommits();
+      expect(patch.nodes['pinned-mixmstrs']!.params.ch2_volume).toBeGreaterThan(before);
+      sim.letGo(MaschineButton.VOLUME);
+    } finally {
+      delete patch.nodes['pinned-mixmstrs'];
+    }
+  });
+
+  it('NOTE REPEAT: a held key sounds again on the refresh tick, at the tempo', async () => {
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    sim.press(MaschineButton.KEYBOARD);
+    drainAudition(CP);
+    sim.hold(MaschineButton.NOTE_REPEAT);
+    sim.hit(12, 90);
+    expect(drainAudition(CP)).toEqual([{ lane: 0, midi: 60, velocity: 90, on: true }]);
+    // no clock here: 120 bpm, a 1/16 every 125 ms
+    await video.frame(63);
+    maschineRefresh();
+    expect(drainAudition(CP)).toEqual([{ lane: 0, midi: 60, velocity: 0, on: false }]);
+    await video.frame(62);
+    maschineRefresh();
+    expect(drainAudition(CP)).toEqual([{ lane: 0, midi: 60, velocity: 90, on: true }]);
+    sim.release(12);
+    sim.letGo(MaschineButton.NOTE_REPEAT);
+    expect(drainAudition(CP)).toEqual([{ lane: 0, midi: 60, velocity: 0, on: false }]);
+  });
+
+  it('REC arms the lane on the screens; a lane button before the first note moves the take, and the empty clip goes', async () => {
+    const sim = createSimulatedMaschine();
+    await connect(sim);
+    sim.press(MaschineButton.REC); // from PAD view: lane 1 at once
+    expect(data().noteRec).toMatchObject({ lane: 0, slot: 1, armed: true });
+    expect(readClip(data(), clipIndex(1, 0))).not.toBeNull();
+    sim.press(MaschineButton.BUTTON_3);
+    expect(data().noteRec).toMatchObject({ lane: 2, slot: 0, armed: true });
+    expect(data().clips?.[String(clipIndex(1, 0))]).toBeUndefined();
+    expect(maschineModeLine()).toBe('Play · Keyboard · Lane 3 · Armed');
   });
 
   it('in STEP, SHIFT+STOP asks first, then deletes the notes and keeps the clip', async () => {

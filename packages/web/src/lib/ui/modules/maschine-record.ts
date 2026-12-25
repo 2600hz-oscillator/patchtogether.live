@@ -33,6 +33,7 @@ import {
   clipIndex,
   laneMono,
   lanePlaying,
+  laneQueued,
   readNoteRec,
   doubleNoteClip,
   halveNoteClip,
@@ -53,6 +54,7 @@ import {
   clipplayerClipAt,
   clipplayerData,
   ensureClipplayerClip,
+  queueClipplayerLane,
   writeClipplayerClip,
   writeClipplayerData,
 } from '$lib/ui/modules/clipplayer/clipplayer-face-actions';
@@ -195,6 +197,29 @@ export class MaschineRecorder {
       this.writeRec(node, null);
     }
     this.forget();
+  }
+
+  /** The take is still waiting for its first note: move it to `slot` of
+   *  `lane` (a lane button, review accepted 2026-12-24). The empty clip it was
+   *  waiting in goes, so nothing is left behind; one with notes stays. */
+  move(lane: number, slot: number, key: { root: number; scale: NoteClipRecord['scale'] } | null): void {
+    const node = this.node();
+    if (!node || !this.take) return;
+    const rec = this.rec(node);
+    if (!rec || rec.recording) return;
+    const old = this.take;
+    this.stop();
+    const index = clipIndex(old.slot, old.lane);
+    if (clipplayerClipAt(node, index)?.steps.length === 0) {
+      const d = this.data(node);
+      if (lanePlaying(d, old.lane) === old.slot || laneQueued(d, old.lane) === old.slot) {
+        queueClipplayerLane(node, old.lane, 'stop', true);
+      }
+      writeClipplayerData(node, (dd) => {
+        if (dd.clips) delete dd.clips[String(index)];
+      });
+    }
+    this.start(lane, slot, key, rec.overdub);
   }
 
   /** SHIFT tapped during a take: overdub on or off. Turned off mid-take, the

@@ -389,3 +389,40 @@ describe('MaschineController — frame acks', () => {
     expect(ready.delivered).toEqual([]);
   });
 });
+
+describe('MaschineController — fine turns and the tick (review, 2026-12-24)', () => {
+  it('SHIFT + a knob turns it finely: a smaller step than without', () => {
+    const coarse = rig();
+    coarse.controller.start();
+    coarse.device.turn(2, 1);
+    const fine = rig();
+    fine.controller.start();
+    fine.controller.onMessage(frameButton(MaschineButton.SHIFT, true));
+    fine.device.turn(2, 1);
+    fine.controller.onMessage(frameButton(MaschineButton.SHIFT, false));
+    const step = (r: ReturnType<typeof rig>) => r.store['flt:cutoff']! - cutoff.defaultValue;
+    expect(step(fine)).toBeGreaterThan(0);
+    expect(step(fine)).toBeLessThan(step(coarse));
+  });
+
+  it('a refresh hands NOTE REPEAT’s hits to the rack, on the clock it is given', () => {
+    const r = rig({ ...rackWorld(), bpm: 120 });
+    r.controller.start();
+    r.device.press(MaschineButton.KEYBOARD);
+    r.controller.onMessage(frameButton(MaschineButton.NOTE_REPEAT, true));
+    r.controller.onMessage(framePad(12, true, 80));
+    r.acted.length = 0;
+    r.state.clock = 125; // a 1/16 at 120 bpm
+    r.controller.refresh();
+    expect(r.acted).toEqual([
+      { kind: 'note', lane: 0, midi: 60, velocity: 0, on: false },
+      { kind: 'note', lane: 0, midi: 60, velocity: 80, on: true },
+    ]);
+    r.acted.length = 0;
+    r.controller.onMessage(framePad(12, false, 0));
+    r.controller.onMessage(frameButton(MaschineButton.NOTE_REPEAT, false));
+    r.state.clock = 1000;
+    r.controller.refresh();
+    expect(r.acted).toEqual([{ kind: 'note', lane: 0, midi: 60, velocity: 0, on: false }]);
+  });
+});

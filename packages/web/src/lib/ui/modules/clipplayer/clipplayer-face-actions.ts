@@ -34,6 +34,7 @@ import {
   coerceCustomScale,
   coerceLaneColor,
   cycleVelocity,
+  VEL_DEFAULT,
   defaultNoteClip,
   doubleNoteClip,
   laneMono,
@@ -591,6 +592,92 @@ export function nudgeClipplayerNoteEvery(nodeId: string, index: number, steps: r
     next = setNotePlayEvery(next, step, midi, n);
   }
   if (next !== clip) writeClipplayerClip(nodeId, index, next);
+}
+
+/** A velocity nudge per detent. */
+export const NOTE_VELOCITY_STEP = 2;
+
+/** Nudge the VELOCITY of the `midi` note on each of `steps` by `delta` detents
+ *  (NOTE_VELOCITY_STEP each, kept in 1..127), from what it plays at now. One
+ *  undoable write; a step without that note is left alone. */
+export function nudgeClipplayerNoteVelocity(nodeId: string, index: number, steps: readonly number[], midi: number, delta: number): void {
+  const clip = clipplayerClipAt(nodeId, index);
+  if (!clip || !delta) return;
+  const anchors = new Set(steps.map((s) => noteCovering(clip, s, midi)).filter((e) => e !== undefined));
+  let changed = false;
+  const out = clip.steps.map((e) => {
+    if (!anchors.has(e)) return e;
+    const v = Math.max(1, Math.min(127, Math.round((e.velocity ?? VEL_DEFAULT) + delta * NOTE_VELOCITY_STEP)));
+    if (v === e.velocity) return e;
+    changed = true;
+    return { ...e, velocity: v };
+  });
+  if (changed) writeClipplayerClip(nodeId, index, { ...clip, steps: out });
+}
+
+/** Make the `midi` note on each of `steps` one step longer or shorter per turn
+ *  (in the direction of `delta`): at least one step, never past the clip's
+ *  end. Its chance, every and velocity stay. A note that grows over a later
+ *  note of the same pitch takes it in, as a tie does. */
+export function nudgeClipplayerNoteLength(nodeId: string, index: number, steps: readonly number[], midi: number, delta: number): void {
+  const clip = clipplayerClipAt(nodeId, index);
+  if (!clip || !delta) return;
+  const mono = laneMono(clipplayerData(nodeId), laneOf(index));
+  let next = clip;
+  const done = new Set<number>();
+  for (const step of steps) {
+    const anchor = noteCovering(next, step, midi);
+    if (!anchor || done.has(anchor.step)) continue;
+    done.add(anchor.step);
+    const was = anchor.lengthSteps ?? 1;
+    const len = Math.max(1, Math.min(next.lengthSteps - anchor.step, was + Math.sign(delta)));
+    if (len === was) continue;
+    const spanned = setNoteSpan(next, anchor.step, anchor.step + len - 1, midi, { mono, velocity: anchor.velocity });
+    const made = spanned.steps.at(-1)!;
+    const { gateLen: _capturedDuration, ...attributes } = anchor;
+    spanned.steps[spanned.steps.length - 1] = { ...attributes, ...made };
+    next = spanned;
+  }
+  if (next === clip) return;
+  writeClipplayerClip(nodeId, index, next);
+  reconcileClipRemoval(nodeId, clip, next, index, clipplayerData(nodeId));
+}
+
+/** Move every note in the clip one step earlier (`delta` < 0) or later, the
+ *  end wrapping round to the start (Maschine's SHIFT+pad 7 and 8, NUDGE). A
+ *  held note keeps its length up to the clip's end. One undoable write. */
+export function nudgeClipplayerClipNotes(nodeId: string, index: number, delta: number): void {
+  const clip = clipplayerClipAt(nodeId, index);
+  const d = Math.sign(delta);
+  if (!clip || !d || clip.steps.length === 0) return;
+  const len = Math.max(1, clip.lengthSteps);
+  const steps = clip.steps.map((e) => {
+    const step = (((e.step + d) % len) + len) % len;
+    const moved = { ...e, step };
+    if ((e.lengthSteps ?? 1) > len - step) moved.lengthSteps = len - step;
+    return moved;
+  });
+  const next = { ...clip, steps };
+  writeClipplayerClip(nodeId, index, next);
+  reconcileClipRemoval(nodeId, clip, next, index, clipplayerData(nodeId));
+}
+
+/** Delete the clip's automation and keep its notes (Maschine's SHIFT+pad 10,
+ *  CLEAR AUTO). Undoable. */
+export function clearClipplayerClipAuto(nodeId: string, index: number): void {
+  const key = String(index);
+  const d0 = clipplayerData(nodeId);
+  if (!d0?.auto || d0.auto[key] === undefined || d0.auto[key] === null) return;
+  writeClipplayerDataUndoable(nodeId, (d) => {
+    if (d.auto) delete d.auto[key];
+  });
+}
+
+/** Set every lane's mute at once (the Maschine's SOLO). */
+export function setClipplayerLaneMutes(nodeId: string, muted: readonly boolean[]): void {
+  writeClipplayerData(nodeId, (d) => {
+    d.muted = Array.from({ length: CLIP_LANES }, (_, i) => !!muted[i]);
+  });
 }
 
 /** Toggle one note on/off, honouring the lane's MONO (replace-on-add) rule, and
