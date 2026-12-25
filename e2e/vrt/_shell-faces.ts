@@ -2945,6 +2945,23 @@ export const FACES = [
   {
     type: 'tubeset',
     pages: 11,
+    // ⚠ THE DOCK NUMBER IS A FLOOR, NOT A FINISH. On the capture run the compact
+    // scene passed in 54.2 s. The dock scene hit the 90 s base bound while it
+    // waited for frames after unfolding, so 90 s is the least it costs there.
+    // Run locally under SwiftShader, the same scene finishes in 15.4 s and draws
+    // the rail with all eleven tabs, so the scene is slow, not stuck. Replace the
+    // dock figure with the next capture run's measurement.
+    sceneWeight: measuredSceneWeight({
+      compactMs: 54_200,
+      dockMs: 90_000,
+      measuredOn: 'vrt-update capture run 51813679417 (ubuntu-latest, SwiftShader); dock = timed out at the 90 s bound',
+      why:
+        'a whole signal chain per frame: the composite encode, the tape / RF transport and the '
+        + 'receiver decode at the SD raster (910 samples a line), then the beam, phosphor, mask, '
+        + 'bloom and glass passes on RGBA16F targets, all on a software rasteriser. The compact '
+        + 'scene, which draws no dock body, already costs 54.2 s against 13-21 s for the plain '
+        + 'video faces, so the weight belongs to the module rather than the faceplate.',
+    }),
     videoFaceWhy:
       'a VIDEO module — same video-zone boot requirement. An ACCUMULATOR (phosphor persistence '
       + 'reads its own previous lit frame; the receiver carries sync / colour-lock / AGC state '
