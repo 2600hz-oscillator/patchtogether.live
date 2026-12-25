@@ -68,8 +68,9 @@ about to paste.
 **Now.** Hold DUPLICATE, hit a clip (it flashes white), then hit one or more
 pads; each gets a copy. It goes through the app's clipboard, the same one as
 the clip player's right-click copy and paste. While you hold PATTERN, the
-right screen says what PATTERN + pad would paste: `Paste clip 3 lane 1` and
-`16 steps, 4 notes`, or `Audio, 16 steps`, or `Nothing to paste`. To show
+screens say what PATTERN + pad would paste: `Paste clip 3 lane 1` on the left
+and `16 steps, 4 notes` (or `Audio, 16 steps`) on the right, or `Nothing to
+paste`. To show
 "clip 3, lane 1", the clipboard now gives out where its clip came from as well
 as the clip.
 
@@ -212,6 +213,12 @@ The first two were caught by the help test: it presses every button, alone
 and with every held button, in every mode, and checks the help lists exactly
 what does something. The browser test for NOTE REPEAT caught the third. I checked that test works by taking the MUTE line out of the help:
   it failed, naming `MUTE+BUTTON_1`, and passed again once I put the line back.
+
+## The preview
+
+The design canvas has a new artboard, "The usability review, built": each
+change as the screens and pads show it, the real help pictures, and the
+choices above for you to rule on.
 
 ## Tests
 

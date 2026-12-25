@@ -257,8 +257,9 @@ review moved some of them to the buttons that are printed for them.
   on the Launchpad and on the Push, and the other way round.
 - **PATTERN+pad**: paste the clipboard's clip into that pad, as the
   right-click **paste** does. It replaces a clip that is already there. While
-  you hold PATTERN, the right screen says what is on the clipboard, for
-  example `Paste clip 3 lane 1` and `16 steps, 4 notes`, or `Nothing to paste`.
+  you hold PATTERN, the screens say what is on the clipboard, for example
+  `Paste clip 3 lane 1` on the left and `16 steps, 4 notes` on the right, or
+  `Nothing to paste`.
 - **SHIFT+STOP** (STEP): asks "Delete clip?", and a second SHIFT+STOP deletes
   the clip's notes (see STEP above).
 
