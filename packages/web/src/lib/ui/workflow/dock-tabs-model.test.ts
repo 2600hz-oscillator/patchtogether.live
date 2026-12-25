@@ -238,9 +238,12 @@ describe('the LIVE registry — which faces are tabbed today', () => {
       // baseline is captured tabbed from the start and no other baseline
       // moves. The band count equals the page count, so no control is
       // unpaged.
+      // ⚠ virtualcrt (2026-12-25) takes the same THRESHOLD route: thirteen
+      // pages (LIVE, then the circuit and receiver, the signal groups, OUTPUT,
+      // the tube groups, MOD). New face, no CI baseline (attest-checked).
     ).toEqual([
       'backdraft', 'clipplayer', 'cloudseed', 'foxy', 'pentemelodica', 'spirographs',
-      'tubeset', 'twotracks', 'videocube', 'wavesculpt',
+      'tubeset', 'twotracks', 'videocube', 'virtualcrt', 'wavesculpt',
     ]);
   });
 

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Virtual CRT build spec</title>
+<meta name="claude:search" content="Build spec for VIRTUAL CRT, a video module that combines TUBESET, BENTBOX and B3NTB0X. It lists the owner's rulings, the signal path, every control and which renderer honours it, the CV jacks, presets, the deprecated menu section and the build and test plan.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#e9edf2);--mute:light-dark(#4a5560,#a9b3bd);--line:light-dark(#dde3e8,#2a323a);--slab:#ffd84a;--slabInk:#101418;--chip:light-dark(#f1f4f6,#1a2128)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1040px;margin:0 auto;padding:40px 20px 72px}
+h1{font-size:44px;line-height:1.05;margin:0 0 14px}
+h2{font-size:26px;line-height:1.15;margin:44px 0 12px}
+h3{font-size:18px;margin:22px 0 6px}
+p,li{max-width:70ch}
+.lede{font-size:18px;color:var(--mute);margin:0 0 26px}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:18px 0 8px}
+.flow span{background:var(--chip);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-weight:600;font-size:14px}
+.flow .new{background:var(--slab);color:var(--slabInk);border-color:var(--slab)}
+.flow i{color:var(--mute);font-style:normal}
+.note{font-size:14px;color:var(--mute)}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:8px 0 4px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:700}
+.scroll{overflow-x:auto}
+code{font-size:13.5px;background:var(--chip);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.rules li{margin:6px 0}
+.menu{max-width:420px;border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:15px}
+.menu div{padding:9px 14px;border-bottom:1px solid var(--line)}
+.menu .top{font-weight:700;background:var(--chip)}
+.menu .dep{color:var(--mute);padding-left:30px}
+.menu div:last-child{border-bottom:none}
+@media(max-width:600px){h1{font-size:34px}table{font-size:13px}}
+</style>
+</head>
+<body>
+<main>
+<h1>VIRTUAL CRT: build spec</h1>
+<p class="lede">One video module that does the work of TUBESET, BENTBOX and B3NTB0X. It starts from TUBESET's engine and the other agent's TUBEBEND design (25 December 2026), with the owner's later rulings folded in. TUBESET, BENTBOX and B3NTB0X stay loadable, in a new Deprecated section of the module menu.</p>
+
+<div class="flow" role="img" aria-label="Signal path: input, picture bends, encode, tape, circuit, resonator, receiver and lock, decode, then either LINE or TUBE, then mirror and mix, then output. LITE replaces the whole chain with one pass.">
+<span>IN</span><i>→</i><span class="new">Picture bends</span><i>→</i><span>Encode</span><i>→</i><span>Tape</span><i>→</i><span class="new">Circuit</span><i>→</i><span>Resonator</span><i>→</i><span>Receiver</span><i>→</i><span class="new">Lock</span><i>→</i><span>Decode</span><i>→</i><span>LINE or TUBE</span><i>→</i><span class="new">Mirror, mix</span><i>→</i><span>OUT</span>
+</div>
+<p class="note">Yellow stages are new. Everything else is TUBESET's existing pass graph, reused without changing a line of it. With LITE on, one shader, BENTBOX's, replaces the whole chain.</p>
+
+<h2>Owner rulings</h2>
+<ul class="rules">
+<li>"new module, keep the old ones for now but also add a new section to the right click module menu called "deprecated" and move them there." TUBESET is included: the owner answered "yes".</li>
+<li>"old racks do not matter at all and we don't need to worry about them at all so we can make the best decision there." So there is no conversion of old racks.</li>
+<li>"if 240 does not save gpu time then i wil accept your Lite mode as a toggle instead." So there's no 240 output. LITE is a toggle, and it keeps BENTBOX's one-pass cost.</li>
+<li>The owner asked whether the 240-line row steps were a performance limit. They aren't, so the main renderer's row bends follow the real line count, and LITE gets a 240 / FULL choice.</li>
+<li>"also call out new module Virtual CRT". The name is VIRTUAL CRT.</li>
+<li>Earlier, the owner allowed one output at a time and merging near-duplicates. They named the BENTBOX and B3NTB0X feedback controls as the one thing to remove outright.</li>
+</ul>
+
+<h2>Outputs and LITE</h2>
+<table>
+<thead><tr><th>Setting</th><th>What you get</th><th>Cost</th></tr></thead>
+<tbody>
+<tr><td>Output TUBE (default)</td><td>The full set: signal, then phosphor, mask, glass and camera.</td><td>TUBESET's cost.</td></tr>
+<tr><td>Output LINE</td><td>The decoded signal straight out, bends included, with no tube. Ready for a keyer or another processor.</td><td>Skips the tube passes.</td></tr>
+<tr><td>LITE on</td><td>BENTBOX's one-pass picture, with its scanlines and RGB triads. Lines: 240 (BENTBOX's look) or FULL.</td><td>One pass. Ignores Output and the controls it can't do.</td></tr>
+</tbody>
+</table>
+<p>Switching Output doesn't rebuild the graph. The tube passes are switched off, the receiver keeps its lock, and the phosphor starts clean when TUBE comes back. Quality (SD, HI or SOURCE) still sets the signal's detail, as in TUBESET.</p>
+
+<h2>Controls</h2>
+<p>All 121 TUBESET controls are kept with their keys, ranges and macros. These are added. Every new default leaves the picture exactly as TUBESET draws it.</p>
+<div class="scroll">
+<table>
+<thead><tr><th>Key</th><th>Label</th><th>Range, default</th><th>From</th><th>LITE</th></tr></thead>
+<tbody>
+<tr><td><code>output</code></td><td>Output</td><td>TUBE, LINE; TUBE</td><td>new</td><td>ignored</td></tr>
+<tr><td><code>lite</code></td><td>Lite</td><td>off, on; off</td><td>new</td><td>yes</td></tr>
+<tr><td><code>liteLines</code></td><td>Lines</td><td>240, FULL; 240</td><td>BENTBOX</td><td>yes</td></tr>
+<tr><td><code>lineTear</code></td><td>Tear</td><td>0 to 1; 0</td><td>BENTBOX HS Loss</td><td>yes</td></tr>
+<tr><td><code>hDrift</code></td><td>Drift X</td><td>0 to 1; 0</td><td>BENTBOX HS Drift</td><td>yes</td></tr>
+<tr><td><code>wobble</code></td><td>Wobble</td><td>0 to 1; 0</td><td>BENTBOX Wobble</td><td>yes</td></tr>
+<tr><td><code>vDrift</code></td><td>Drift Y</td><td>0 to 1; 0</td><td>BENTBOX VS Drift</td><td>yes</td></tr>
+<tr><td><code>tint</code></td><td>Hue</td><td>−360° to 360°; 0</td><td>both Hue knobs</td><td>yes</td></tr>
+<tr><td><code>shimmer</code></td><td>Shimmer</td><td>0 to 1; 0</td><td>BENTBOX</td><td>yes</td></tr>
+<tr><td><code>swim</code></td><td>Swim</td><td>0 to 1; 0</td><td>B3NTB0X Drift</td><td>no</td></tr>
+<tr><td><code>solar</code></td><td>Solarize</td><td>0 to 1; 0</td><td>BENTBOX Solarize</td><td>yes</td></tr>
+<tr><td><code>solarGain</code></td><td>Solar Gain</td><td>0 to 2; 1</td><td>BENTBOX Gain</td><td>yes</td></tr>
+<tr><td><code>fold</code></td><td>Fold</td><td>−1 to 1; 0</td><td>B3NTB0X Bend A</td><td>yes</td></tr>
+<tr><td><code>comb</code></td><td>Comb</td><td>−1 to 1; 0</td><td>B3NTB0X Bend B</td><td>no</td></tr>
+<tr><td><code>crush</code></td><td>Crush</td><td>0 to 1; 0</td><td>B3NTB0X Bend C</td><td>yes</td></tr>
+<tr><td><code>ripple</code></td><td>Bleed</td><td>−1 to 1; 0</td><td>B3NTB0X Bend D</td><td>no</td></tr>
+<tr><td><code>drive</code></td><td>Sync Gain</td><td>0 to 2; 1</td><td>B3NTB0X Sync Crush</td><td>no</td></tr>
+<tr><td><code>bias</code></td><td>Bias</td><td>−1 to 1; 0</td><td>B3NTB0X</td><td>no</td></tr>
+<tr><td><code>ac</code></td><td>AC/DC</td><td>0 to 1; 0</td><td>B3NTB0X</td><td>no</td></tr>
+<tr><td><code>enhance</code></td><td>Enhance</td><td>0 to 1; 0</td><td>B3NTB0X</td><td>no</td></tr>
+<tr><td><code>starve</code></td><td>Starve</td><td>0 to 1; 0</td><td>B3NTB0X Burst Starve</td><td>no</td></tr>
+<tr><td><code>lock</code></td><td>Lock</td><td>0 to 1; 0</td><td>B3NTB0X TBC/Lock</td><td>no</td></tr>
+<tr><td><code>grain</code></td><td>Fine Grain</td><td>0 to 1; 0</td><td>BENTBOX Noise</td><td>yes</td></tr>
+<tr><td><code>scanDepth</code></td><td>Scanlines</td><td>0 to 1; 1</td><td>BENTBOX mask</td><td>LITE only</td></tr>
+<tr><td><code>mirrorX</code>, <code>mirrorY</code></td><td>Mirror X, Mirror Y</td><td>off, on; off</td><td>both</td><td>yes</td></tr>
+</tbody>
+</table>
+</div>
+<p>LITE also honours Mix, Bright, Contrast and TUBESET's Cell Bloom, which stands in for BENTBOX's Bloom. B3NTB0X's Lock defaults to 0 here, which passes the receiver's tears through as TUBESET does. B3NTB0X's own default of 1 cancelled them.</p>
+<h3>Merged or removed</h3>
+<ul>
+<li>B3NTB0X Enhance and Luma Peak merge into Enhance (on the voltage) and TUBESET's Peaking (on the picture). Chroma Leak becomes Cross Color, Tube Bloom becomes Cell Bloom, Overscan becomes Overscan, and Barrel becomes Curve and Vignette.</li>
+<li>BENTBOX Feedback and Delay and B3NTB0X Feedback are removed, as the owner asked. FEEDBACK and BACKDRAFT do picture loops, and TUBESET's Decay does phosphor trails.</li>
+<li>TUBESET's switched-off feedback pass never runs (it stays only as a name the tube passes read). TUBESET's Regen and Regen Delay stay: they ring the resonator along a line, which isn't a picture loop.</li>
+</ul>
+
+<h2>Mix and output trims</h2>
+<p>At Mix 0 the output is the input exactly, alpha included. Bright, Contrast, Fine Grain, Crush on the picture, and Mirror all act on the wet picture only. That differs from TUBESET, which trims after the mix, and the difference is deliberate in a new module.</p>
+
+<h2>Face, version 1</h2>
+<p>Built from the existing shell: tabbed pages, one cell per control, no new shell features.</p>
+<table>
+<thead><tr><th>Page</th><th>Holds</th></tr></thead>
+<tbody>
+<tr><td>LIVE</td><td>Preset, Output, Lite, Mix, the six playing controls (Tear, Wobble, Hue, Solarize, Fold, Crush), Mirror X and Y</td></tr>
+<tr><td>CIRCUIT</td><td>Sync Gain, Bias, AC/DC, Enhance, Starve, Lock, Comb, Bleed, Solar Gain, then TUBESET's resonator (BEND group)</td></tr>
+<tr><td>SYNC</td><td>Drift X, Drift Y, Shimmer, Swim, then TUBESET's receiver controls</td></tr>
+<tr><td>COLOR, TAPE, NOISE, WAVES</td><td>TUBESET's groups. TAPE is TUBESET's DAMAGE minus the receiver controls. Fine Grain joins NOISE.</td></tr>
+<tr><td>OUTPUT</td><td>Quality, Bright, Contrast, Lines, Scanlines</td></tr>
+<tr><td>SCREEN, CAPTURE, CONVERGE, GLASS</td><td>TUBESET's tube groups</td></tr>
+<tr><td>MOD</td><td>Eight assignable slots</td></tr>
+</tbody>
+</table>
+<p>The lane tile leads with Mix, then Tear, then Fold. The dock body keeps the live picture and SCREEN on/off, and gains BENTBOX's fullscreen, full-frame, second display and resize.</p>
+<p class="note">Left for a follow-up PR: TUBEBEND's pinned Preset, Output and Mix strip, and hiding the tube pages while LINE or LITE is on. Both need new shared-shell features. Until then, tube-only controls stay visible, and the docs say when they have no effect.</p>
+
+<h2>Jacks</h2>
+<p>Video IN and OUT. TUBESET's 12 direct CV jacks (Mix, nine macros, Bend amount, Curve). Ten new direct jacks: Tear, Wobble, Hue, Solarize, Fold, Crush, Comb, Bleed, Sync Gain and Bias. Eight MOD jacks. Two mirror gates, <code>mirror_x_gate</code> and <code>mirror_y_gate</code>, where each rising edge toggles once and a held gate toggles once. The MOD target list is TUBESET's, in its order, with every new continuous control added at the end.</p>
+
+<h2>Presets</h2>
+<p>TUBESET's 12 presets, in order, plus two added at the end. BENTBOX turns LITE on with a mild BENTBOX look. B3NTB0X is TUBE with the circuit, a curved grille and bloom. Recall writes every control in one undoable edit and leaves the MOD routing alone.</p>
+
+<h2>Deprecated menu section</h2>
+<div class="menu" role="img" aria-label="Right-click module menu with a new Deprecated group at the bottom holding B3NTB0X, BENTBOX and TUBESET">
+<div class="top">Video modules</div>
+<div class="dep">Sources, Processors (VIRTUAL CRT is here), Utilities</div>
+<div class="top">Games · Moog · livecode · MIDI · Hybrid</div>
+<div class="top">Deprecated</div>
+<div class="dep">B3NTB0X · BENTBOX · TUBESET</div>
+</div>
+<p class="note">Deprecated is a flat group after Hybrid. The three modules still load and play exactly as before.</p>
+
+<h2>How it's checked</h2>
+<ul>
+<li>Neutral parity: with every new control at its default, Virtual CRT's TUBE output must match TUBESET's on the same input, frame for frame, on a real GPU.</li>
+<li>Each new control moves the picture at OUT in every mode it claims, with a reference held still. The negative control: a control in a mode that doesn't honour it must leave the picture unchanged.</li>
+<li>Mix 0 equals the input byte for byte, with trims, mirror and bends all raised.</li>
+<li>Mirror gates: one toggle per rising edge, none while held.</li>
+<li>Output and LITE switches: no stale or black frames at OUT, and the receiver keeps running.</li>
+<li>Gates: face lint, docs lint, unit tests, typecheck, and REPEAT=3 on new specs. The real-GPU attest covers the new video code. Linux CI writes any new screenshots.</li>
+</ul>
+</main>
+</body>
+</html>

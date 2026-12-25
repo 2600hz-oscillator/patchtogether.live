@@ -521,4 +521,7 @@ export const STRICT_DOCS: ReadonlySet<string> = new Set<string>([
   // TUBESET — authored complete with its def: every port, every param
   // (help text from tubeset/params.ts) and the explanation.
   'tubeset',
+  // VIRTUAL CRT — authored complete with its def: every port, every control
+  // (help text from virtualcrt/params.ts) and the explanation.
+  'virtualcrt',
 ]);

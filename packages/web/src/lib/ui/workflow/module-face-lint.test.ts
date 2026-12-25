@@ -509,6 +509,13 @@ describe('module-face lint — MOMENTARY pads (face.momentary)', () => {
     // as plain levels every frame by the signal / display passes
     // (tubeset/signal-math.ts resolveSignal, display-math.ts) — no edge detector.
     'tubeset:modDir', 'tubeset:extendEdges',
+    // VIRTUAL CRT, 2026-12-25. TUBESET's two modes, plus `output` (TUBE/LINE),
+    // `lite` and `liteLines` (240/FULL): modes read as plain levels every frame
+    // (virtualcrt/graph.ts isTube, modules/virtualcrt.ts draw). `mirrorX` /
+    // `mirrorY` latch for BENTBOX's reason: a state you leave on, which the
+    // mirror_*_gate jacks TOGGLE on a rising edge rather than hold.
+    'virtualcrt:modDir', 'virtualcrt:extendEdges', 'virtualcrt:output', 'virtualcrt:lite',
+    'virtualcrt:liteLines', 'virtualcrt:mirrorX', 'virtualcrt:mirrorY',
     // Persistent envelope modes, including edge-toggled Loop and Reverse.
     'phases:loop', 'phases:polarity', 'phases:reverse',
     // native/beads/bridge.cc reads both as levels on every processing block.

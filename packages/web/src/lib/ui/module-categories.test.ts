@@ -165,6 +165,23 @@ describe('groupDefs()', () => {
     expect(out.map((g) => g.top)).toEqual(['Audio modules', 'MIDI']);
   });
 
+  // Owner ruling (2026-12-25): the three modules VIRTUAL CRT replaces stay
+  // loadable but move to a "deprecated" section of the module menu.
+  it('puts TUBESET, BENTBOX and B3NTB0X in a flat Deprecated group after Hybrid', () => {
+    for (const type of ['tubeset', 'bentbox', 'b3ntb0x']) {
+      const def = allRegisteredDefs().find((d) => d.type === type);
+      expect(def, `${type} registered`).toBeDefined();
+      expect(categorizeDef(def!), type).toEqual({ top: 'Deprecated', sub: 'Deprecated' });
+    }
+    expect(SUB_ORDER.Deprecated).toEqual(['Deprecated']);
+    expect(TOP_ORDER.indexOf('Deprecated')).toBe(TOP_ORDER.indexOf('Hybrid') + 1);
+    const grouped = groupDefs(allRegisteredDefs());
+    const dep = grouped.find((g) => g.top === 'Deprecated');
+    expect(dep?.subs.map((s) => s.name)).toEqual(['Deprecated']);
+    // Nothing else lands there by accident.
+    expect(dep!.subs[0]!.defs.map((d) => d.type).sort()).toEqual(['b3ntb0x', 'bentbox', 'tubeset']);
+  });
+
   it('places QBRT under Effects (per its registered def palette)', () => {
     const qbrt = allRegisteredDefs().find((d) => d.type === 'qbrt');
     expect(qbrt, 'qbrt registered').toBeDefined();

@@ -574,6 +574,11 @@ const TRANSFORM_CASES: TransformCase[] = [
   { type: 'colorizer',  label: 'COLORIZER',  inPort: 'in',  targetType: 'mono-video' },
   { type: 'monoglitch', label: 'MONOGLITCH', inPort: 'in',  targetType: 'video',      params: { hRamp: 0, vRamp: 0, intensity: 0 } },
   { type: 'tubeset',    label: 'TUBESET',    inPort: 'in',  targetType: 'video',      params: { signalClean: 0, geoCurve: 0, geoZoom: 0, phosphor: 0, phosphorBloom: 0, glow: 0, fringe: 0, tube: 0 } },
+  // VIRTUAL CRT in each of its three pictures: the tube (TUBESET's neutral
+  // settings), LINE (no tube at all) and Lite (BENTBOX's one pass, scanlines off).
+  { type: 'virtualcrt', label: 'VIRTUAL CRT (TUBE)', inPort: 'in', targetType: 'video', params: { signalClean: 0, geoCurve: 0, geoZoom: 0, phosphor: 0, phosphorBloom: 0, glow: 0, fringe: 0, tube: 0 } },
+  { type: 'virtualcrt', label: 'VIRTUAL CRT (LINE)', inPort: 'in', targetType: 'video', params: { signalClean: 0, output: 1 } },
+  { type: 'virtualcrt', label: 'VIRTUAL CRT (LITE)', inPort: 'in', targetType: 'video', params: { lite: 1, scanDepth: 0, phosphorBloom: 0 } },
   { type: 'feedback',   label: 'FEEDBACK',   inPort: 'in',  targetType: 'video',      params: { wet: 1, decay: 0, zoom: 1, rotate: 0, offsetX: 0, offsetY: 0 } },
   { type: 'vdelay',     label: 'VDELAY',     inPort: 'in',  targetType: 'video',      params: { feedback: 0, mix: 0 } },
   { type: 'lumakey',    label: 'LUMAKEY',    inPort: 'fg',  targetType: 'video',      params: { threshold: 0.05, softness: 0.05, invert: 0 } },

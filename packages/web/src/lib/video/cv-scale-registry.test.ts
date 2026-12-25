@@ -86,6 +86,10 @@ const VIDEO_PASSTHROUGH_BY_DESIGN: Record<string, string[]> = {
   // carry cvScale. The real chain (joystick → mod1 → modIn1) is proved in
   // tubeset-render-smoke.spec.ts. See the header of tubeset/mod-slots.ts.
   tubeset: TUBESET_MOD_SLOTS.map(modPortId),
+  // VIRTUAL CRT: TUBESET's eight MOD jacks for the same reason, and the two
+  // mirror gates, edge-detected in setParam (declared `edge: 'trigger'`), as
+  // BENTBOX's are. Scaling would distort the rise/fall the detector keys off.
+  virtualcrt: [...TUBESET_MOD_SLOTS.map(modPortId), 'mirror_x_gate', 'mirror_y_gate'],
 };
 
 // DOOM declares its per-slot fire gates programmatically (p1_up … p4_use), so

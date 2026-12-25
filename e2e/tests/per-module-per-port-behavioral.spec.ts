@@ -397,6 +397,13 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   // port reads INCONCLUSIVE (control var ±900–1700 from the animated driver vs
   // Δμvar 5–490), the b3ntb0x animated-video class.
   tubeset: 'virtual-CRT NTSC chain (18 signal + 5 display passes): SwiftShader blows the sweep budget, and on a real GPU every CV port is INCONCLUSIVE against the animated-video variance floor (b3ntb0x class); param→pixels covered by tubeset-render-smoke.spec.ts (frozen clock, INIT vs curved/masked tube, every tier, every preset) + tubeset.test.ts. The 8 MOD 1..8 slot jacks are inert by construction until a Mod Dest + Depth is set (default OFF), so a default-params sweep reads them as no-ops; their cable→pixels proof is the MOD-slot leg of tubeset-render-smoke.spec.ts (depth 1 vs depth 0 vs unpatched) + mod-slots.test.ts',
+  // VIRTUAL CRT (2026-12-25): TUBESET's pass graph plus two spliced passes, so
+  // TUBESET's measurement above applies by construction; it was not re-measured
+  // separately. Its jack→pixels proof is deterministic instead: the frozen-frame
+  // legs of virtualcrt-render-smoke.spec.ts (each control moves OUT where it is
+  // honoured and is bit-identical where it is not, the MOD 1 and mirror-gate
+  // cables) + virtualcrt.test.ts.
+  virtualcrt: 'TUBESET\'s NTSC pass graph plus a bend circuit and a lock (same SwiftShader budget and animated-video INCONCLUSIVE class as tubeset, by construction); jack→pixels covered by virtualcrt-render-smoke.spec.ts (frozen-frame per-control legs in TUBE / LINE / Lite, a real cable into MOD 1 and into mirror_x_gate) + virtualcrt.test.ts',
   b3ntb0x: 'animated NTSC composite with a ±580 per-frame variance floor that swamps every input in the 5-snapshot window (bend_a swings Δμvar 63→2.8 run-to-run); whole-module exempt (bentbox/mandelbulb animated-video class); covered by b3ntb0x.test.ts (35 unit, incl. encode→demod round-trip + burst-starve) + b3ntb0x.spec.ts real-GL bend proof',
 
   // ── quadralogical — animated 4-input video MIXER. Its per-edge inputs are

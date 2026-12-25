@@ -732,7 +732,9 @@ const DEFAULTS: B3ntb0xParams = {
 
 export const b3ntb0xDef: VideoModuleDef = {
   type: 'b3ntb0x',
-  palette: { top: 'Video modules', sub: 'Processors' },
+  // DEPRECATED (2026-12-25): VIRTUAL CRT replaces this module. It stays loadable
+  // so old racks still open, and sits in the menu's Deprecated group.
+  palette: { top: 'Deprecated', sub: 'Deprecated' },
   domain: 'video',
   label: 'b3ntb0x',
   category: 'output',
