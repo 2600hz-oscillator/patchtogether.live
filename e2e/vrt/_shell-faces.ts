@@ -1982,6 +1982,7 @@ export const FACES = [
     type: 'sampleHold',
     pages: 1,
   },
+  { type: 'holidayCheer', pages: 1 },
   { type: 'scaler', pages: 1 },
   // Utilities whose whole control surface is one knob or nothing at all. These
   // are the NARROWEST plates in the fleet and that is the correct result, not a

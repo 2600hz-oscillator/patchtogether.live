@@ -2,7 +2,7 @@
 
 Multiplayer browser-native modular synthesizer. Audio + video domains. Patches are CRDT-shared (Yjs); rendering is local (Web Audio + WebGL2).
 
-> Status: Stage B (multi-user). 126 audio modules · 69 video modules · cross-domain CV bridge.
+> Status: Stage B (multi-user). 127 audio modules · 69 video modules · cross-domain CV bridge.
 
 In-app docs: <https://patchtogether.live/docs>.
 
@@ -78,7 +78,7 @@ spin up, and patches make sound.
 
 Works offline (single-machine, single-user):
 
-- Spawning any of the 126 audio / 69 video modules from the palette
+- Spawning any of the 127 audio / 69 video modules from the palette
 - Patching cables, including the cross-domain CV bridge
 - Keeping your rack across reloads (the browser saves every change to
   IndexedDB), and File → Save performance / Load performance (a `.ptperf.zip`
@@ -129,7 +129,7 @@ Doesn't work offline (visible but harmlessly inert):
 
 ## Modules
 
-201 modules total (126 audio · 69 video · 6 meta), registered across three per-domain catalogs (`packages/web/src/lib/audio/module-registry.ts`, `.../video/module-registry.ts` and `.../meta/module-registry.ts`). Registration is glob-driven, so these counts are asserted against the live registries by `packages/web/src/lib/docs/docs-facts.test.ts` rather than maintained by hand. The full I/O + param tables are auto-generated from the registries and published at <https://patchtogether.live/docs/modules>; right-clicking any module on the canvas opens its per-module docs page in a new tab.
+202 modules total (127 audio · 69 video · 6 meta), registered across three per-domain catalogs (`packages/web/src/lib/audio/module-registry.ts`, `.../video/module-registry.ts` and `.../meta/module-registry.ts`). Registration is glob-driven, so these counts are asserted against the live registries by `packages/web/src/lib/docs/docs-facts.test.ts` rather than maintained by hand. The full I/O + param tables are auto-generated from the registries and published at <https://patchtogether.live/docs/modules>; right-clicking any module on the canvas opens its per-module docs page in a new tab.
 
 ### Audio (30)
 

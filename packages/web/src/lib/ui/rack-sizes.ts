@@ -127,6 +127,7 @@ export const RACK_SIZE_DEFAULTS: Record<string, { size: RackSize; hp: number }> 
   reverb: { size: '1u', hp: 1 }, // 152×200px
   ringback: { size: '1u', hp: 2 }, // 123×240px
   rings: { size: '1u', hp: 2 }, // 199×360px
+  holidayCheer: { size: '1u', hp: 2 },
   sampleHold: { size: '1u', hp: 2 }, // 149×260px
   samsloop: { size: '3u', hp: 2 }, // 420×360px
   scaler: { size: '1u', hp: 1 }, // 160×150px (tiny 1-in/1-out 1-knob multiplier)

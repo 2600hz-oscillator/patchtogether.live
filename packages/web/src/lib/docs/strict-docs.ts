@@ -77,6 +77,7 @@ export const STRICT_DOCS: ReadonlySet<string> = new Set<string>([
   'attenumix',
   'unityscalemathematik',
   'sampleHold',
+  'holidayCheer',
   'slewSwitch',
   // Batch 4 — effects (2026-06-26): the wet-FX cluster — the basic reverb &
   // delay, the granular CLOUDS, the SHIMMERSHINE reverb-resonator,
