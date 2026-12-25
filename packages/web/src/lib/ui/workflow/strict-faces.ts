@@ -2601,6 +2601,9 @@ export const STRICT_FACES: ReadonlySet<string> = new Set<string>([
   'moog903a',
   'moog962',
   'sampleHold',
+  // holidayCheer: a carol player whose SONG roster is real names (the song
+  // book titles), so it resolves a named picker like sampleHold's scales.
+  'holidayCheer',
   // ⚠ SAMSLOOP WAS RECORDED AS UNPROMOTABLE, and the record was two claims of
   // which only one survived re-measurement. `module-faceplates.md` said the
   // shell had no cell for the file import (FIXED by #2010) and none for the

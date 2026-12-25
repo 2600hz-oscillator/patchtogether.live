@@ -1524,6 +1524,15 @@ graphicEq param gain 0.5..4 linear default=1.6
 graphicEq param hue 0..1 linear default=0
 graphicEq param peak 0.5..0.99 linear default=0.92
 graphicEq param style 0..1 discrete default=1
+holidayCheer meta domain=audio
+holidayCheer in clock gate edge=trigger
+holidayCheer in reset gate edge=trigger
+holidayCheer out gate gate edge=gate
+holidayCheer out pitch pitch
+holidayCheer param length 0.05..1 linear default=0.8
+holidayCheer param song 0..6 discrete default=0
+holidayCheer param tempo 40..240 linear default=120 unit=bpm
+holidayCheer param transpose -24..24 discrete default=0 unit=st
 illogic meta domain=audio
 illogic in in1 cv
 illogic in in2 cv
