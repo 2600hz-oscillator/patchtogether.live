@@ -30,6 +30,8 @@ describe('SHELL_PARAM_WRITES — the macro-write registry', () => {
     // param either way) so all three surfaces commit through one function.
     expect(typeof shellParamWrite('mappy', 'surfaceCount')).toBe('function');
     expect(typeof shellParamWrite('mappy', 'showGrid')).toBe('function');
+    // TUBESET's whole-look recall: cloudseed's shape (one number → every param).
+    expect(typeof shellParamWrite('tubeset', 'preset')).toBe('function');
   });
 
   it('nothing else is overridden — an override is not the default', () => {
@@ -42,6 +44,7 @@ describe('SHELL_PARAM_WRITES — the macro-write registry', () => {
       'mappy.surfaceCount',
       'phases.loop',
       'phases.reverse',
+      'tubeset.preset',
     ]);
   });
 

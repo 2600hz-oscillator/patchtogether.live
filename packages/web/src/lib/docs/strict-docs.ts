@@ -517,4 +517,7 @@ export const STRICT_DOCS: ReadonlySet<string> = new Set<string>([
   // was paid alongside its face rather than re-noticed a fourth time. The prose
   // is written from this def's own header and factory, not from its plan doc.
   'tempest',
+  // TUBESET — authored complete with its def: every port, every param
+  // (help text from tubeset/params.ts) and the explanation.
+  'tubeset',
 ]);

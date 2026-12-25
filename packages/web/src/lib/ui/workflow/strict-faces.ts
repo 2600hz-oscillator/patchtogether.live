@@ -6901,6 +6901,13 @@ export const STRICT_FACES: ReadonlySet<string> = new Set<string>([
   // these creates one), and no param, port or factory code moves, so
   // contract-lock does not move either.
   'toybox',
+  // TUBESET — the virtual CRT television (composite encode → tape/RF transport →
+  // receiver → phosphor raster → glass). Ten pages that follow the signal from
+  // input to glass, so the face renders a TAB RAIL (10 ≥ DOCK_TAB_MIN_BANDS).
+  // Lane tier is `preset` then `dryWet`. An ACCUMULATOR like `feedback`:
+  // phosphor persistence and the receiver's sync / colour-lock / AGC state are
+  // carried frame to frame, so SCREEN OFF keeping the watch mark is load-bearing.
+  'tubeset',
 ]);
 
 /**

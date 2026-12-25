@@ -220,6 +220,7 @@ const SUBJECTS: readonly Subject[] = [
 
   // ── the earlier video faces ───────────────────────────────────────────────
   { type: '4plexvid', prefix: 'fourplexvid', domain: 'video', why: 'the four-input switcher\'s output preview. Its prefix is `fourplexvid` because a testid cannot usefully start with a digit — the second entry proving prefixes must be declared.' },
+  { type: 'tubeset', prefix: 'tubeset', domain: 'video', why: 'the virtual CRT television\'s tube picture — an ACCUMULATOR (phosphor persistence + persistent receiver lock state) on a ten-page tabbed face, so SCREEN OFF must keep the watch mark or the receiver history stalls.' },
   { type: 'b3ntb0x', prefix: 'b3ntb0x', domain: 'video', why: 'the feedback-bender\'s preview; an animated-video class module whose per-frame churn is exactly what the render freeze below exists for.' },
   { type: 'bentbox', prefix: 'bentbox', domain: 'video', why: 'the pixel-bender\'s preview; argues its watch mark from ACCUMULATED state that empties if the node stops being pulled.' },
   { type: 'colourofmagic', prefix: 'colourofmagic', domain: 'video', why: 'the multi-colorspace processor\'s preview (#2015 — OFF stops the preview copy, never the engine).' },
