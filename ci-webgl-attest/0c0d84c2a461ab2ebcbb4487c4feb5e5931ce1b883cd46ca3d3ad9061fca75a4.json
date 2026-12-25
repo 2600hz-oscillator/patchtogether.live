@@ -1,32 +1,32 @@
 {
   "schemaVersion": 1,
-  "webglContentHash": "a78eaa44da2c202fbcbc782e0a81d1fd08a8fbaa91d6c05982fd66d874497a19",
-  "attestedAt": "2026-12-22T10:35:33.832Z",
+  "webglContentHash": "0c0d84c2a461ab2ebcbb4487c4feb5e5931ce1b883cd46ca3d3ad9061fca75a4",
+  "attestedAt": "2026-12-25T04:42:52.538Z",
   "attestedBy": "patchtogether-maintainer",
-  "gitHeadAtAttest": "27133da5e67e6db4768b567d962d95c5b2814771",
+  "gitHeadAtAttest": "388a141f8aaa5395f78f251acbb2ccca90fe645a",
   "playwrightVersion": "1.66.1",
   "os": "darwin 25.4.0 (arm64)",
   "machineClass": "local-trusted-gpu-workstation",
   "preflight": {
     "samples": 7,
     "windowMs": 10204,
-    "maxForeignCpu": 0,
+    "maxForeignCpu": 0.1,
     "thresholdCpu": 25,
-    "load1": 4.462890625,
+    "load1": 2.00634765625,
     "cores": 10
   },
   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
   "appServer": {
-    "url": "http://127.0.0.1:64115",
+    "url": "http://127.0.0.1:52072",
     "mode": "dev",
-    "root": "/Users/2600hz/Documents/workspace/patchtogether.live-toybox-textures",
-    "commit": "27133da5e67e6db4768b567d962d95c5b2814771"
+    "root": "/Users/2600hz/Documents/workspace/patchtogether.live-tubeset",
+    "commit": "388a141f8aaa5395f78f251acbb2ccca90fe645a"
   },
   "repeatEach": 1,
   "suites": {
     "A-heavy": {
-      "specFiles": 62,
-      "passed": 215,
+      "specFiles": 63,
+      "passed": 220,
       "failed": 0,
       "flaky": 0,
       "skipped": 2,
@@ -34,7 +34,7 @@
     },
     "A-serial": {
       "specFiles": 6,
-      "passed": 36,
+      "passed": 37,
       "failed": 0,
       "flaky": 0,
       "skipped": 1,
@@ -57,5 +57,5 @@
       "flakyDetails": []
     }
   },
-  "durationSec": 238
+  "durationSec": 220
 }
