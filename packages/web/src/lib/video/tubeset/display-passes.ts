@@ -18,6 +18,7 @@ import {
   PERSIST_EPS,
   TUBE_SEED,
   blurLod,
+  blurScale,
   clamp,
   clamp01,
   convergeShiftPx,
@@ -476,22 +477,24 @@ void main() {
 `;
 
 // ---------------------------------------------------------------------------
-// Phosphor emission bloom (padded, mipmapped)
+// Phosphor emission bloom: the blur (padded, stored at blurScale) and the
+// full-resolution emission it is mixed into (padded, mipmapped)
 // ---------------------------------------------------------------------------
 
-const BLOOM_FRAG =
+// The 12 taps read disp.lit at mip u_lod, so when that is >= 1 the blur holds
+// nothing a half-size store loses (blurScale). v_uv is the normalised padded
+// field, whatever the storage size; tap offsets stay in full-size texels.
+const BLOOM_BLUR_FRAG =
   HEADER +
   /* glsl */ `
 uniform sampler2D u_disp_lit;
 uniform vec2 u_disp_lit_size;
 uniform float u_sigma;
 uniform float u_lod;
-uniform float u_frac;
 const vec3 BLOOM_TAPS[12] = vec3[12](vec3(0.2569192, -0.0996495, 0.9770833), vec3(-0.4447153, -0.1733228, 0.9312500), vec3(0.2721950, 0.5528086, 0.8854167), vec3(0.2043518, -0.6998592, 0.8395833), vec3(-0.7069040, 0.4286307, 0.7937500), vec3(0.8963564, 0.1784873, 0.7479167), vec3(-0.5874537, -0.8013024, 0.7020833), vec3(-0.1161201, 1.0609329, 0.6562500), vec3(0.8540851, -0.7493172, 0.6104167), vec3(-1.2008942, -0.0257986, 0.5645833), vec3(0.9126206, 0.8728179, 0.5187500), vec3(-0.0872371, -1.3186934, 0.4729167));
 void main() {
   vec2 S = u_disp_lit_size;
-  vec2 suv = gl_FragCoord.xy / S;
-  vec4 base = textureLod(u_disp_lit, suv, 0.0);
+  vec2 suv = v_uv;
   vec3 acc = vec3(0.0);
   float ws = 0.0;
   for (int i = 0; i < 12; i++) {
@@ -501,7 +504,21 @@ void main() {
     acc += w * lin3(zeroOut(u_disp_lit, suv + off / S, u_lod).rgb);
     ws += w;
   }
-  vec3 b = acc / ws;
+  o_color = vec4(acc / ws, 1.0); // linear light
+}
+`;
+
+const BLOOM_FRAG =
+  HEADER +
+  /* glsl */ `
+uniform sampler2D u_disp_lit;
+uniform vec2 u_disp_lit_size;
+uniform sampler2D u_disp_bloomBlur;
+uniform float u_frac;
+void main() {
+  vec2 suv = gl_FragCoord.xy / u_disp_lit_size;
+  vec4 base = textureLod(u_disp_lit, suv, 0.0);
+  vec3 b = textureLod(u_disp_bloomBlur, suv, 0.0).rgb;
   o_color = vec4(delin3(lin3(base.rgb) * (1.0 - u_frac) + b * u_frac), base.a);
 }
 `;
@@ -523,7 +540,7 @@ uniform float u_tailMix;
 const vec3 GLOW_TAPS[16] = vec3[16](vec3(0.2343539, -0.0450709, 0.9828125), vec3(-0.3520397, -0.2166274, 0.9484375), vec3(0.1462095, 0.5132138, 0.9140625), vec3(0.2826237, -0.5646200, 0.8796875), vec3(-0.6687627, 0.2556064, 0.8453125), vec3(0.7360524, 0.2910520, 0.8109375), vec3(-0.3762931, -0.7738179, 0.7765625), vec3(-0.2634297, 0.8859468, 0.7421875), vec3(0.8438864, -0.5060225, 0.7078125), vec3(-1.0192023, -0.2081729, 0.6734375), vec3(0.6422581, 0.8851667, 0.6390625), vec3(0.1301267, -1.1370967, 0.6046875), vec3(-0.9008335, 0.7825133, 0.5703125), vec3(1.2396219, 0.0327393, 0.5359375), vec3(-0.9243884, -0.8928307, 0.5015625), vec3(0.0811791, 1.3262567, 0.4671875));
 void main() {
   vec2 S = u_disp_emission_size;
-  vec2 suv = gl_FragCoord.xy / S;
+  vec2 suv = v_uv; // normalised padded field: the store may be glowScale of S
   vec3 ca = vec3(0.0);
   vec3 ta = vec3(0.0);
   float ws = 0.0;
@@ -551,7 +568,6 @@ uniform vec2 u_disp_lit_size;
 uniform sampler2D u_disp_emission;
 uniform vec2 u_disp_emission_size;
 uniform sampler2D u_disp_glow;
-uniform vec2 u_disp_glow_size;
 uniform float u_camActive;
 uniform float u_camRoll;
 uniform vec2 u_camTan;
@@ -665,7 +681,9 @@ vec3 spectralBloom(vec3 rgb, vec2 uv) {
 
 vec4 glassPoint(vec3 rgb, bool isInside, vec2 uv) {
   if (u_scatter > 0.0) {
-    vec3 g = zeroOut(u_disp_glow, padUV(glassUV(uv), u_disp_glow_size), 0.0).rgb;
+    // Same padded field as the emission, possibly stored smaller: map with the
+    // emission's full size so the glow's storage size never matters here.
+    vec3 g = zeroOut(u_disp_glow, padUV(glassUV(uv), u_disp_emission_size), 0.0).rgb;
     rgb = delin3(lin3(rgb) * (1.0 - u_scatter) + g * u_scatter);
     vec3 kn = 0.82 + 0.18 * (1.0 - exp(-(rgb - 0.82) / 0.18));
     rgb = mix(rgb, kn, step(vec3(0.82), rgb));
@@ -872,15 +890,35 @@ export function crtUniforms(ctx: PassCtx): Record<string, number | readonly numb
   };
 }
 
-export function bloomUniforms(ctx: PassCtx): Record<string, number | readonly number[]> {
+export function bloomBlurUniforms(ctx: PassCtx): Record<string, number | readonly number[]> {
   const u = U(ctx);
   const sigma = phosphorBloomSigma(pitchOf(u), u.phosphorBloom, u.phosphorBloomRadius);
   return {
     u_res: [ctx.outW, ctx.outH],
     u_sigma: sigma,
     u_lod: blurLod(sigma),
+  };
+}
+
+export function bloomUniforms(ctx: PassCtx): Record<string, number | readonly number[]> {
+  const u = U(ctx);
+  return {
+    u_res: [ctx.outW, ctx.outH],
     u_frac: phosphorBloomFrac(u.phosphorBloom),
   };
+}
+
+/** Storage scale of the bloom blur (its taps read disp.lit at u_lod). */
+export function bloomBlurScale(ctx: PassCtx): number {
+  const u = U(ctx);
+  return blurScale(blurLod(phosphorBloomSigma(pitchOf(u), u.phosphorBloom, u.phosphorBloomRadius)));
+}
+
+/** Storage scale of the glow field (the finer of its two tap sets decides). */
+export function glowScale(ctx: PassCtx): number {
+  const u = U(ctx);
+  const g = glowSigmas(ctx.outH, u.crtBloom, u.type, u.glowCore, u.glowTail);
+  return blurScale(Math.min(blurLod(g.core), blurLod(g.tail)));
 }
 
 export function glowUniforms(ctx: PassCtx): Record<string, number | readonly number[]> {
@@ -991,6 +1029,7 @@ export function masterUniforms(ctx: PassCtx): Record<string, number | readonly n
 
 export const DISPLAY_FRAGS = {
   crt: CRT_FRAG,
+  bloomBlur: BLOOM_BLUR_FRAG,
   bloom: BLOOM_FRAG,
   glow: GLOW_FRAG,
   glass: GLASS_FRAG,
@@ -1009,9 +1048,20 @@ export function buildDisplayPasses(): TubesetPass[] {
       uniforms: crtUniforms,
     },
     {
+      id: 'disp.bloomBlur',
+      out: 'disp.bloomBlur',
+      inputs: ['disp.lit'],
+      target: { size: { ...padded, scale: bloomBlurScale }, format: 'rgba16f' },
+      frag: BLOOM_BLUR_FRAG,
+      uniforms: bloomBlurUniforms,
+      enabled: (ctx) => U(ctx).phosphorBloom > 0,
+      bypass: 'disp.lit',
+      mipInputs: ['disp.lit'],
+    },
+    {
       id: 'disp.bloom',
       out: 'disp.emission',
-      inputs: ['disp.lit'],
+      inputs: ['disp.lit', 'disp.bloomBlur'],
       target: { size: padded, format: 'rgba16f', mips: true },
       frag: BLOOM_FRAG,
       uniforms: bloomUniforms,
@@ -1022,9 +1072,11 @@ export function buildDisplayPasses(): TubesetPass[] {
       id: 'disp.glow',
       out: 'disp.glow',
       inputs: ['disp.emission'],
-      target: { size: padded, format: 'rgba16f' },
+      target: { size: { ...padded, scale: glowScale }, format: 'rgba16f' },
       frag: GLOW_FRAG,
       uniforms: glowUniforms,
+      // Reads disp.emission (or disp.lit, when bloom is off) at u_coreLod / u_tailLod.
+      mipInputs: ['disp.emission'],
       // The glass pass reads the glow field only when crtBloom > 0.
       enabled: (ctx) => U(ctx).crtBloom > 0,
       bypass: 'disp.emission',

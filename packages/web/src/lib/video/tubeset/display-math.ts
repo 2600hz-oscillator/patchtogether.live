@@ -455,6 +455,12 @@ export const phosphorBloomSigma = (pitch: number, a: number, radius = 1): number
   Math.max(0.55, pitch * mix(0.18, 0.7, clamp01(a)) * radius);
 export const phosphorBloomFrac = (a: number): number => (a > 1e-5 ? 0.62 * Math.pow(clamp01(a), 1.1) : 0);
 export const blurLod = (sigma: number, maxMip = 16): number => clamp(Math.log2(Math.max(1, 2.35 * sigma)), 0, maxMip);
+/**
+ * Storage scale for a padded blur whose taps read mip `lod`. From mip 1 up the
+ * taps see nothing finer than a half-size store keeps, so the blur is rendered
+ * at half size (a quarter of the fragments) and read back bilinear.
+ */
+export const blurScale = (lod: number): number => (lod >= 1 ? 0.5 : 1);
 
 /** Glow dial → crtBloom uniform (host curve). */
 export const crtBloomFromGlow = (glow: number): number => Math.min(Math.pow(Math.max(glow, 0), 0.72), 1);

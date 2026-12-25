@@ -367,6 +367,16 @@ export function bendDelaySamples(us: number, fsMHz: number): number {
   return clampR(Math.round(us * fsMHz), 0, 255);
 }
 
+/**
+ * Chunks the bend scan re-runs before a chunk boundary so a feedback delay of
+ * D samples is primed again (taps older than the restart read 0; within D − 2
+ * samples of it they are exact). Also the number of consecutive chunk columns,
+ * minus one, that one scan draw can fill: column c only reads column c − back − 1.
+ */
+export function bendLookback(D: number, K: number): number {
+  return Math.ceil(Math.max(D - 2, 0) / Math.max(K, 1));
+}
+
 /** Linear drive from dB; scaled tiers normalise by min(1, 1440/outW). */
 export function bendDrive(boostDB: number, outW: number, scaled: boolean): number {
   const g = Math.pow(10, clampR(boostDB, 0, 48) / 20);

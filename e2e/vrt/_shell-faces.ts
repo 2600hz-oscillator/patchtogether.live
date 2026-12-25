@@ -2946,22 +2946,28 @@ export const FACES = [
   {
     type: 'tubeset',
     pages: 11,
-    // MEASURED on two capture runs. The first timed the compact scene at 54.2 s,
-    // and its dock scene hit the 90 s base bound while it waited for frames
-    // after unfolding. With a floor declared, the second run captured the dock
-    // in 2.8 min. Locally under SwiftShader the same dock scene takes 15.4 s,
-    // so the cost is the narrower CI runner, not a stuck frame.
-    sceneWeight: measuredSceneWeight({
-      compactMs: 54_200,
-      dockMs: 168_000,
-      measuredOn: 'vrt-update capture runs 51813679417 (compact) and 51819273592 (dock, 2.8 min), ubuntu-latest, SwiftShader',
-      why:
-        'a whole signal chain per frame: the composite encode, the tape / RF transport and the '
-        + 'receiver decode at the SD raster (910 samples a line), then the beam, phosphor, mask, '
-        + 'bloom and glass passes on RGBA16F targets, all on a software rasteriser. The compact '
-        + 'scene, which draws no dock body, already costs 54.2 s against 13-21 s for the plain '
-        + 'video faces, so the weight belongs to the module rather than the faceplate.',
-    }),
+    // ⚠ NO CI SCENES: BOTH TIERS MOVED TO THE REAL-GPU ATTEST. Owner, 2026-12-25,
+    // about these two scenes: "for 6 can we make these tests part of the
+    // real-GPU attest set instead?". Under SwiftShader they cost 54.2 s
+    // (compact) and 2.8 min (dock) a run (vrt-update capture runs 51813679417
+    // and 51819273592), nearly all of it TUBESET's pass graph on a software
+    // rasteriser. That is a scope decision, not an unbaselinable renderer:
+    // `freeze` IS a determinism seam here, which is why this is not a
+    // `FACES_WITHOUT_SCENES` exemption. The two PNGs were deleted with this
+    // line. `vrt-meta.test.ts` holds `replacedBy` to a spec that exists and
+    // runs in the attest's heavy set. To bring the scenes back, delete
+    // `scenes` and `replacedBy` and dispatch `GREP=face-tubeset task vrt:commit`
+    // (the last measured weight was compactMs 54_200, dockMs 168_000).
+    scenes: [],
+    replacedBy: {
+      specs: ['e2e/tests/tubeset-face-render-smoke.spec.ts'],
+      what:
+        'the compact tile and the dock, booted with these same helpers on the real GPU: the '
+        + 'well and the preview paint, freeze holds them (still, and no frames drawn), a second '
+        + 'boot paints the same picture within a measured tolerance, nothing in the dock is '
+        + 'clipped, and there is one tab chip per page with one band shown. It has no pixel '
+        + 'baseline, so a pure layout change that keeps those checks true is no longer seen.',
+    },
     videoFaceWhy:
       'a VIDEO module — same video-zone boot requirement. An ACCUMULATOR (phosphor persistence '
       + 'reads its own previous lit frame; the receiver carries sync / colour-lock / AGC state '

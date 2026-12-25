@@ -12,7 +12,9 @@
 //   3. Every raster tier (SD / HI / SOURCE) renders — the tier switch rebuilds
 //      the pass graph and its raster-sized targets.
 //   4. Every built-in preset renders a non-black, structured frame.
-//   5. MOD slots reach pixels through a REAL cable: a joystick's X cv into MOD 1,
+//   5. Lazy mips (built only when a declared reader binds them) give the same
+//      pixels as building every chain after its pass, on every preset and tier.
+//   6. MOD slots reach pixels through a REAL cable: a joystick's X cv into MOD 1,
 //      Mod 1 Dest = Curve, moves the frame at Depth 1 and not at Depth 0; parking
 //      the stick at 0 (cable still patched, Depth still 1) returns the frame —
 //      so it is the cable's value, not the routing alone, that moves it.
@@ -162,6 +164,75 @@ test.describe('TUBESET — deterministic render smoke', () => {
       // Same floors as everywhere; a NaN in any pass presents as black (the
       // present pass zeroes non-finite texels), so this is also the NaN gate.
       assertRenderStats(s, FIXED_STEPS);
+    }
+  });
+
+  test('lazy mips render exactly what eager mips render, on every preset at every tier', async ({ page, errorWatch }) => {
+    // The pipeline rebuilds a mip chain only when a pass that declares it in
+    // `mipInputs` binds it. A pass that reads through mips without declaring it
+    // would sample stale or never-built levels: that shows up here as a pixel
+    // difference against the eager build-after-every-write behaviour. The
+    // frozen frame is canonical (fresh history, clocks at 0), so the two
+    // renders of a preset differ only in when the mips were built.
+    test.setTimeout(240_000);
+    await installRenderSmokeHooks(page);
+    await spawnLinesTubeset(page);
+    const rows: string[] = [];
+    for (const tier of [0, 1, 2]) {
+      for (const preset of TUBESET_PRESETS) {
+        await setVideoParams(page, 'v-tube', { ...TUBESET_DEFAULTS, ...preset.values, rasterTier: tier, freeze: 1 });
+        const r = await page.evaluate(() => {
+          type Vid = {
+            gl: WebGL2RenderingContext;
+            step: () => void;
+            res: { width: number; height: number };
+            setParam: (n: string, k: string, v: number) => void;
+            markWatched: (id: string) => void;
+            outputTexture: (id: string) => WebGLTexture | null;
+            currentFrameCount: () => number;
+            getNodeHandle: (n: string) => { read?: (k: string) => unknown } | null;
+          };
+          const vid = (globalThis as unknown as { __engine: () => { getDomain: (d: string) => Vid } }).__engine().getDomain('video');
+          const gl = vid.gl;
+          const pipe = vid.getNodeHandle('v-tube')?.read?.('pipeline') as { eagerMips: boolean };
+          const frames = () => Number(vid.getNodeHandle('v-tube')?.read?.('framesElapsed') ?? -1);
+          const render = (eager: boolean): { px: Uint8Array; drew: number } => {
+            pipe.eagerMips = eager;
+            const before = frames();
+            // One live frame, then the canonical frozen frame (fresh history,
+            // clocks at 0: independent of the live frame, see the test above).
+            vid.setParam('v-tube', 'freeze', 0);
+            vid.markWatched('v-tube');
+            vid.step();
+            vid.setParam('v-tube', 'freeze', 1);
+            vid.markWatched('v-tube');
+            vid.step();
+            const { width: W, height: H } = vid.res;
+            const fb = gl.createFramebuffer()!;
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, vid.outputTexture('v-tube'), 0);
+            const px = new Uint8Array(W * H * 4);
+            gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.deleteFramebuffer(fb);
+            return { px, drew: frames() - before };
+          };
+          const lazy = render(false);
+          const eager = render(true);
+          pipe.eagerMips = false;
+          let diff = 0;
+          let lit = 0;
+          for (let i = 0; i < lazy.px.length; i++) {
+            if (lazy.px[i] !== eager.px[i]) diff++;
+            if ((i & 3) !== 3 && lazy.px[i]! > 8) lit++;
+          }
+          return { diff, lit, drew: [lazy.drew, eager.drew], bytes: lazy.px.length };
+        });
+        rows.push(`T${tier} ${preset.name}: ${r.diff} of ${r.bytes} bytes differ, lit ${r.lit}, drew ${r.drew.join('+')}`);
+        expect(r.drew, `T${tier} ${preset.name}: each render drew one live and one frozen frame`).toEqual([2, 2]);
+        expect(r.lit, `T${tier} ${preset.name}: the frame is not black (so equality means something)`).toBeGreaterThan(1000);
+        expect(r.diff, `T${tier} ${preset.name}: lazy vs eager mips\n${rows.join('\n')}`).toBe(0);
+      }
     }
   });
 

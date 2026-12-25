@@ -9,7 +9,7 @@ import { TUBESET_DEFAULTS, TUBESET_GROUPS, TUBESET_PARAM_BY_KEY } from './params
 import { resolveParams } from './macros';
 import { TUBESET_PRESETS } from './presets';
 import { buildSignalPasses, rasterGeometry } from './signal-passes';
-import { buildDisplayPasses, bloomUniforms, crtUniforms, glassUniforms, glowUniforms } from './display-passes';
+import { buildDisplayPasses, bloomBlurUniforms, crtUniforms, glassUniforms, glowUniforms } from './display-passes';
 import {
   DEG,
   beamStepPx,
@@ -258,7 +258,7 @@ describe('every sub-control is wired (moving it moves its uniform)', () => {
     ['rainbowStripes', 6, 'disp.crt', 'u_rainbowK', {}],
     ['rainbowSpeed', -1, 'disp.crt', 'u_rainbowK', {}],
     ['screenPulseSoft', 2, 'disp.crt', 'u_spEps', { screenPulse: 0.5 }],
-    ['phosphorBloomRadius', 2, 'disp.bloom', 'u_sigma', { phosphorBloom: 0.5 }],
+    ['phosphorBloomRadius', 2, 'disp.bloomBlur', 'u_sigma', { phosphorBloom: 0.5 }],
     ['glowCore', 2, 'disp.glow', 'u_core', { glow: 0.5 }],
     ['glowTail', 2, 'disp.glow', 'u_tail', { glow: 0.5 }],
     ['spectralSpread', 2, 'disp.glass', 'u_specSpread', {}],
@@ -283,7 +283,7 @@ describe('every sub-control is wired (moving it moves its uniform)', () => {
 
   it('bloom and glow uniforms keep their stock shape at defaults', () => {
     const c = ctxFor(0, { phosphorBloom: 0.5, glow: 0.5 });
-    expect((bloomUniforms(c) as Uni).u_sigma).toBeGreaterThan(0);
+    expect((bloomBlurUniforms(c) as Uni).u_sigma).toBeGreaterThan(0);
     expect((glowUniforms(c) as Uni).u_core).toBeGreaterThan(0);
   });
 });

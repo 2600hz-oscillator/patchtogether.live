@@ -9,13 +9,13 @@ compile of every frag for all 3 tiers).
 | id | out | inputs | target | enabled |
 |---|---|---|---|---|
 | sig.glowExtract | sig.glowHalo | source | source rgba16f mips | postGlow>0 or halation>0 (bypass source) |
-| sig.glow | sig.glowOut | source, sig.glowHalo | source rgba16f mips | glow/halation >0, or tier≠SD and outW>1440 (mip proxy) |
-| sig.snow | sig.snow | source, prev:sig.snow | active rgba16f persistent | always (writes 0 when amount 0) |
-| sig.encode | sig.wave | sig.glowOut, sig.snow | raster rgba32f nearest | always |
-| sig.transportPre | sig.pre | sig.wave | raster rgba32f | always (R=b, G=dropout run) |
-| sig.bendState | sig.bendSt | sig.pre, self | lines×(24/47/128) rgba32f, `iterations` = NC−1 | circuitBend>0 |
-| sig.bend | sig.bent | sig.pre, sig.bendSt | raster rgba32f | circuitBend>0 (bypass sig.pre) |
-| sig.fm | sig.rx | sig.bent, sig.wave | raster rgba32f (signal, conf) | always |
+| sig.glow | sig.glowOut | source, sig.glowHalo (mips) | source rgba16f mips | glow/halation >0, or tier≠SD and outW>1440 (mip proxy) |
+| sig.snow | sig.snow | source, prev:sig.snow | active rgba16f persistent | analogSnow>0 (bypass source; the encoder reads it only when on) |
+| sig.encode | sig.wave | sig.glowOut (mips when its lod>0), sig.snow | raster r32f nearest | always |
+| sig.transportPre | sig.pre | sig.wave | raster rg32f | always (R=b, G=dropout run) |
+| sig.bendState | sig.bendSt | sig.pre, self | lines×(24/47/128) rgba32f, `iterations` = ⌈max(1, NC−1) / (lookback+1)⌉ | circuitBend>0 |
+| sig.bend | sig.bent | sig.pre, sig.bendSt | raster rg32f | circuitBend>0 (bypass sig.pre) |
+| sig.fm | sig.rx | sig.bent, sig.wave | raster rg32f (signal, conf) | always |
 | sig.measure | sig.meas | sig.rx | 1×lines rgba32f | always |
 | sig.analyze | sig.rxState | sig.meas, prev:sig.rxState | fixed 2×1 rgba32f persistent | always |
 | sig.lineState | sig.lines | sig.meas, prev:sig.rxState | 1×lines rgba32f | always |
@@ -27,6 +27,14 @@ compile of every frag for all 3 tiers).
 
 Aliases chain: at defaults `decoded → sig.mod → sig.sharp → sig.dec`; the pipeline must resolve
 bypass aliases transitively.
+
+**Perf notes (2026-12-25).** The raster signals keep full 32-bit precision but only the channels
+they use (r32f / rg32f): every write puts 0 in B and 1 in A, which is what a one- or two-channel
+float texture reads back, so the change is bit-identical. The bend scan fills `lookback + 1`
+chunk columns per draw (`bendLookback()` is the one copy of the lookback, passed as
+`u_bend3.w`): column c reads only column c − lookback − 1, so a group never depends on itself.
+Same runs from the same states, bit-identical, about half the draws. A one-draw variant that
+walks each chain per fragment was also bit-identical but measured slower at HI, so it was dropped.
 
 ## Integrator contract notes
 - **`u_iter` is declared `float`**; the iterated pass lists `'self'` explicitly in `inputs` and

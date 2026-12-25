@@ -61,6 +61,8 @@ import {
   faceTiers,
 } from '../../../../../../e2e/vrt/_shell-faces';
 import { STRICT_FACES } from '$lib/ui/workflow/strict-faces';
+// The specs the real-GPU attest runs, resolved the way playwright.config does.
+import { resolveEffectiveHeavySpecGlobs } from '../../../../../../e2e/webgl-heavy-globs';
 
 function repoRoot(): string {
   // This file lives at packages/web/src/lib/audio/modules/. Six `..`
@@ -477,6 +479,70 @@ describe('face VRT scenes — every promoted face is rostered AND captured', () 
         'commit actually landed on the branch you are pushing — a merge of main onto a ' +
         `STALE local branch drops it silently: ${missing.join(', ')}`,
     ).toEqual([]);
+  });
+
+  // A face can drop CI scenes for SCOPE, not because its renderer cannot be
+  // baselined (that is `FACES_WITHOUT_SCENES`): TUBESET moved both tiers to the
+  // real-GPU attest on the owner's word (2026-12-25). Nothing else would notice
+  // a `scenes: []` that replaced its coverage with nothing, so such an entry
+  // must name the spec that replaced it, that spec must exist, and it must be
+  // in the attest's heavy set, or it runs nowhere that sees a real GPU. The
+  // inverse keeps a stale `replacedBy` from outliving the narrowing.
+  type ScenelessEntry = { type: string; tiers: readonly string[]; replacedBy?: { specs: readonly string[]; what: string } };
+  const scenelessProblems = (entries: readonly ScenelessEntry[], heavy: ReadonlySet<string>, exists: (rel: string) => boolean): string[] => {
+    const out: string[] = [];
+    for (const e of entries) {
+      if (e.tiers.length > 0) {
+        if (e.replacedBy) out.push(`${e.type}: declares replacedBy but still captures ${e.tiers.join('+')}`);
+        continue;
+      }
+      if (!e.replacedBy || e.replacedBy.specs.length === 0) {
+        out.push(`${e.type}: captures no CI scene and names no replacement spec`);
+        continue;
+      }
+      if (e.replacedBy.what.trim().length < 120) out.push(`${e.type}: replacedBy.what does not say what the spec checks`);
+      for (const spec of e.replacedBy.specs) {
+        if (!exists(spec)) out.push(`${e.type}: ${spec} does not exist`);
+        else if (!heavy.has(`**/${spec.split('/').pop()}`)) out.push(`${e.type}: ${spec} is not in the real-GPU attest's heavy set`);
+      }
+    }
+    return out;
+  };
+  const heavySpecs = new Set(resolveEffectiveHeavySpecGlobs());
+  const onDisk = (rel: string): boolean => existsSync(resolve(repoRoot(), rel));
+
+  it('a face that captures NO CI scene names the real-GPU spec that replaced it', () => {
+    const entries = FACES.map((f) => ({
+      type: f.type,
+      tiers: faceTiers(f.type),
+      replacedBy: (f as { replacedBy?: ScenelessEntry['replacedBy'] }).replacedBy,
+    }));
+    expect(heavySpecs.size, 'the heavy set resolved empty, so this check would be vacuous').toBeGreaterThan(0);
+    expect(scenelessProblems(entries, heavySpecs, onDisk)).toEqual([]);
+  });
+
+  it('NEGATIVE CONTROL: the sceneless-face check can FAIL', () => {
+    const what = 'x'.repeat(120);
+    expect(
+      scenelessProblems(
+        [
+          { type: 'bare', tiers: [] },
+          { type: 'missing', tiers: [], replacedBy: { specs: ['e2e/tests/no-such.spec.ts'], what } },
+          { type: 'good', tiers: [], replacedBy: { specs: ['e2e/tests/tubeset-face-render-smoke.spec.ts'], what } },
+          { type: 'thin', tiers: [], replacedBy: { specs: ['e2e/tests/tubeset-face-render-smoke.spec.ts'], what: 'tested' } },
+          { type: 'offlane', tiers: [], replacedBy: { specs: ['e2e/tests/phases.spec.ts'], what } },
+          { type: 'stale', tiers: ['dock'], replacedBy: { specs: [], what } },
+        ],
+        heavySpecs,
+        onDisk,
+      ),
+    ).toEqual([
+      'bare: captures no CI scene and names no replacement spec',
+      'missing: e2e/tests/no-such.spec.ts does not exist',
+      'thin: replacedBy.what does not say what the spec checks',
+      "offlane: e2e/tests/phases.spec.ts is not in the real-GPU attest's heavy set",
+      'stale: declares replacedBy but still captures dock',
+    ]);
   });
 
   it('NEGATIVE CONTROL: the checks can FAIL — on a fabricated roster and a fabricated name', () => {
