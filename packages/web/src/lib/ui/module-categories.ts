@@ -18,6 +18,7 @@
 //   Moog System 35/55 Clones    — (flat)           MOOG 921, MOOG 904A …
 //   livecode                    — (flat)           LIVECODE, CLOCKED
 //   Hybrid                      — (flat)           SCOPE, viz-VCOs, STICKY …
+//   Deprecated                  — (flat)           TUBESET, BENTBOX, B3NTB0X
 //
 // WHERE A MODULE'S CATEGORY LIVES: on the module's OWN def, as a `palette:
 // { top, sub }` field (AudioModuleDef / VideoModuleDef / MetaModuleDef).
@@ -41,6 +42,7 @@ export type TopCategory =
   | 'livecode'
   | 'MIDI'
   | 'Hybrid'
+  | 'Deprecated'
   | 'Uncategorized';
 
 export interface CategoryEntry {
@@ -99,6 +101,12 @@ export const SUB_ORDER: Record<TopCategory, readonly string[]> = {
   livecode: ['livecode'],
   MIDI: ['MIDI'],
   Hybrid: ['Hybrid'],
+  // Deprecated = modules a newer module replaces, kept loadable so old racks
+  // still open and play. Owner ruling (2026-12-25), verbatim: "keep the old ones
+  // for now but also add a new section to the right click module menu called
+  // "deprecated" and move them there." A module moves here by setting its own
+  // `palette` to { top: 'Deprecated', sub: 'Deprecated' }. Flat, like Hybrid.
+  Deprecated: ['Deprecated'],
   Uncategorized: ['Uncategorized'],
 };
 
@@ -111,6 +119,7 @@ export const TOP_ORDER: readonly TopCategory[] = [
   'livecode',
   'MIDI',
   'Hybrid',
+  'Deprecated',
   'Uncategorized',
 ];
 
@@ -177,6 +186,7 @@ export function groupDefs<D extends DefLike>(defs: readonly D[]): GroupedTop<D>[
     livecode: {},
     MIDI: {},
     Hybrid: {},
+    Deprecated: {},
     Uncategorized: {},
   };
   for (const def of defs) {

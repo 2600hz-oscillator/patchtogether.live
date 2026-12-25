@@ -142,7 +142,9 @@ export const tubesetDef: VideoModuleDef = {
   domain: 'video',
   label: 'tubeset',
   category: 'effects',
-  palette: { top: 'Video modules', sub: 'Processors' },
+  // DEPRECATED (2026-12-25): VIRTUAL CRT replaces this module. It stays loadable
+  // so old racks still open, and sits in the menu's Deprecated group.
+  palette: { top: 'Deprecated', sub: 'Deprecated' },
   inputs: [{ id: 'in', type: 'video' }, ...CV_INPUTS, ...TUBESET_MOD_INPUTS],
   outputs: [{ id: 'out', type: 'video' }],
   params: [...TUBESET_PARAM_DEFS, ...TUBESET_MOD_PARAM_DEFS],

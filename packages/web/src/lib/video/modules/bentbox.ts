@@ -437,7 +437,9 @@ const DEFAULTS: BentboxParams = {
 
 export const bentboxDef: VideoModuleDef = {
   type: 'bentbox',
-  palette: { top: 'Video modules', sub: 'Utilities' },
+  // DEPRECATED (2026-12-25): VIRTUAL CRT replaces this module. It stays loadable
+  // so old racks still open, and sits in the menu's Deprecated group.
+  palette: { top: 'Deprecated', sub: 'Deprecated' },
   domain: 'video',
   label: 'bentbox',
   category: 'output',
