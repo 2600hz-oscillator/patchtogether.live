@@ -6918,6 +6918,14 @@ export const STRICT_FACES: ReadonlySet<string> = new Set<string>([
   // phosphor persistence and the receiver's sync / colour-lock / AGC state are
   // carried frame to frame, so SCREEN OFF keeping the watch mark is load-bearing.
   'tubeset',
+  // VIRTUAL CRT — TUBESET, BENTBOX and B3NTB0X in one module (owner rulings
+  // 2026-12-25). Thirteen pages (LIVE, then the circuit and receiver, the
+  // signal groups, OUTPUT, the tube groups, MOD), so the face renders a TAB
+  // RAIL. Lane tier is Mix, Tear, Fold. The same ACCUMULATOR argument as
+  // TUBESET: receiver lock, tape dropouts and phosphor are carried frame to
+  // frame, so SCREEN OFF keeping the watch mark is load-bearing. The screen
+  // body is BENTBOX's (fullscreen, full-frame, present, resize).
+  'virtualcrt',
 ]);
 
 /**

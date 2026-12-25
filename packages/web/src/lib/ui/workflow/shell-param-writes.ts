@@ -26,6 +26,7 @@
 
 import { applyCloudseedPreset } from '$lib/ui/modules/cloudseed-preset-actions';
 import { applyTubesetPreset } from '$lib/ui/modules/tubeset-preset-actions';
+import { applyVirtualcrtPreset } from '$lib/ui/modules/virtualcrt-preset-actions';
 import { setShowGrid, setSurfaceCountTo } from '$lib/ui/modules/mappy-edit';
 import { setPhasesMode } from '$lib/ui/modules/phases/phases-actions';
 import { patch } from '$lib/graph/store';
@@ -82,6 +83,12 @@ const tubesetPresetCommit = createSettleCommit<number>(
   { readCurrent: (nodeId) => readNodeParam(nodeId, 'preset') },
 );
 
+/** VIRTUAL CRT preset recall: TUBESET's shape exactly. */
+const virtualcrtPresetCommit = createSettleCommit<number>(
+  (nodeId, slot) => applyVirtualcrtPreset(nodeId, slot),
+  { readCurrent: (nodeId) => readNodeParam(nodeId, 'preset') },
+);
+
 /**
  * `moduleType → paramId → writer`. Deliberately tiny and explicit: an override
  * makes a param's write path stop being the one every other param uses, so
@@ -103,6 +110,10 @@ export const SHELL_PARAM_WRITES: Readonly<Record<string, Readonly<Record<string,
   tubeset: {
     // The whole-look recall: one undoable stamp over every TUBESET param.
     preset: (nodeId, v) => tubesetPresetCommit.write(nodeId, Math.round(v)),
+  },
+  virtualcrt: {
+    // The whole-look recall: one undoable stamp over every VIRTUAL CRT control.
+    preset: (nodeId, v) => virtualcrtPresetCommit.write(nodeId, Math.round(v)),
   },
 
   // ── MAPPY — the registry's SECOND entry, and a different KIND of macro ─────
@@ -155,4 +166,5 @@ export function shellParamWrite(moduleType: string, paramId: string): ShellParam
 export function flushShellParamWrites(): void {
   cloudseedPresetCommit.flush();
   tubesetPresetCommit.flush();
+  virtualcrtPresetCommit.flush();
 }
