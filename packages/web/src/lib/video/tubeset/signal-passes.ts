@@ -26,6 +26,7 @@ import {
   bendChunks,
   bendDelaySamples,
   bendDrive,
+  bendLookback,
   bendRcBandwidth,
   bendStateWidth,
   decodeTaps,
@@ -523,7 +524,7 @@ const BEND_COMMON = `
 uniform sampler2D u_sig_pre;
 uniform vec4 u_bend;  // wet, drive G, feedback, delay D (samples, 0..255)
 uniform vec4 u_bend2; // freq MHz, Q, Fs MHz, chunk K
-uniform vec4 u_bend3; // lo IRE, hi IRE, RC bandwidth Hz, 0
+uniform vec4 u_bend3; // lo IRE, hi IRE, RC bandwidth Hz, lookback chunks
 struct BQ { float b0; float b2; float a1; float a2; };
 float dS(int k) { return 2.0 * Hn(k, 0, 92, SEED ^ 0xB37Du) - 1.0; }
 BQ lineBiquad(int n) {
@@ -545,11 +546,9 @@ BQ lineBiquad(int n) {
   BQ q; q.b0 = al / a0; q.b2 = -al / a0; q.a1 = -2.0 * cos(w) / a0; q.a2 = (1.0 - al) / a0;
   return q;
 }
+// Re-run from u_bend3.w chunks earlier so the delay line is primed (bendLookback()).
 int chunkStart(int i) {
-  int D = int(u_bend.w + 0.5);
-  int K = int(u_bend2.w + 0.5);
-  int back = (max(D - 2, 0) + K - 1) / K;
-  return max(0, i - back);
+  return max(0, i - int(u_bend3.w + 0.5));
 }
 // Runs samples t0..t1 (inclusive) from DF-I state st = (x1, x2, y1, y2).
 // Feedback taps older than t0-2 are approximated as 0 (exact at the line start).
@@ -589,11 +588,19 @@ function bendStateFrag(tier: RasterTier): string {
     `
 uniform sampler2D u_self;
 uniform float u_iter;
+uniform float u_bendLast; // last chunk column holding a state: max(1, NC - 1)
+// Column c needs only the state at chunkStart(c - 1) = c - step (or 0), with
+// step = back + 1, so iteration it computes the whole group of step columns
+// 1 + it*step .. (it+1)*step from the previous iteration's states: the same
+// runs from the same states as one column per draw, in 1/step of the draws.
 void main() {
   int c = int(gl_FragCoord.x), n = int(gl_FragCoord.y);
   int it = int(u_iter + 0.5);
-  if (c == 0 || c > it + 1) { o_color = vec4(0.0); return; }
-  if (c <= it) { o_color = texelFetch(u_self, ivec2(c, n), 0); return; }
+  int step = int(u_bend3.w + 0.5) + 1;
+  int first = 1 + it * step;
+  int last = min(first + step - 1, int(u_bendLast + 0.5));
+  if (c == 0 || c > last) { o_color = vec4(0.0); return; }
+  if (c < first) { o_color = texelFetch(u_self, ivec2(c, n), 0); return; }
   int X0 = int(u_geo.z), X1 = X0 + int(u_geo2.x);
   int K = int(u_bend2.w + 0.5);
   int s = chunkStart(c - 1);
@@ -1113,23 +1120,35 @@ void main() {
 // Pass graph
 // ---------------------------------------------------------------------------
 
+/** Last chunk column the state scan fills (column 1 even when NC is 1). */
+const bendLastColumn = (NC: number): number => Math.max(1, NC - 1);
+
 function bendSetup(tier: RasterTier, ctx: PassCtx, sp: SignalParams) {
   const d = rasterDerived(ctx.raster);
   const fs = FS_SD_MHZ * d.sx;
   const { K, NC } = bendChunks(d.activeW, bendStateWidth(tier));
+  const D = bendDelaySamples(sp.bendDelayUs, fs);
   return {
     K,
     NC,
+    // Columns per scan draw: column c reads the state `lookback + 1` columns
+    // back, so that many consecutive columns never depend on each other.
+    step: bendLookback(D, K) + 1,
     u: {
-      u_bend: [sp.bendWet, bendDrive(sp.bendBoost, ctx.outW, tier !== 0), sp.bendFb, bendDelaySamples(sp.bendDelayUs, fs)],
+      u_bend: [sp.bendWet, bendDrive(sp.bendBoost, ctx.outW, tier !== 0), sp.bendFb, D],
       u_bend2: [sp.bendFreq, sp.bendQ, fs, K],
-      u_bend3: [sp.bendLo, sp.bendHi, bendRcBandwidth(sp.bendMotion), 0],
+      u_bend3: [sp.bendLo, sp.bendHi, bendRcBandwidth(sp.bendMotion), bendLookback(D, K)],
     } as U,
   };
 }
 
 function numMips(w: number, h: number): number {
   return Math.floor(Math.log2(Math.max(1, w, h))) + 1;
+}
+
+/** Mip level the encoder reads the (glow-out) source at: 0 except for a wide output off SD. */
+function encodeSourceLod(tier: RasterTier, ctx: PassCtx): number {
+  return tier === 0 ? 0 : Math.log2(Math.max(ctx.outW / 1440, 1));
 }
 
 /** True when the encoder needs the mipmapped glow-out copy of the source. */
@@ -1168,6 +1187,8 @@ export function buildSignalPasses(tier: RasterTier): TubesetPass[] {
       },
       enabled: (ctx) => glowActive(tier, ctx, S(ctx)),
       bypass: 'source',
+      // Glow and halation read the extracted halo at their spread / radius lod.
+      mipInputs: ['sig.glowHalo'],
     },
     {
       id: 'sig.snow',
@@ -1175,6 +1196,10 @@ export function buildSignalPasses(tier: RasterTier): TubesetPass[] {
       inputs: ['source', 'prev:sig.snow'],
       target: { size: { kind: 'active' }, format: 'rgba16f', persistent: true },
       frag: snowFrag(tier),
+      // The encoder reads snow only when it is on (u_enc2.y); off, the field
+      // would be all zeros, and re-enabling reads black history either way.
+      enabled: (ctx) => S(ctx).snowAmt > 0,
+      bypass: 'source',
       uniforms: (ctx) => {
         const sp = S(ctx);
         const c = signalClock(ctx);
@@ -1191,12 +1216,12 @@ export function buildSignalPasses(tier: RasterTier): TubesetPass[] {
       id: 'sig.encode',
       out: 'sig.wave',
       inputs: ['sig.glowOut', 'sig.snow'],
-      target: { size: { kind: 'raster' }, format: 'rgba32f', filter: 'nearest' },
+      target: { size: { kind: 'raster' }, format: 'r32f', filter: 'nearest' },
       frag: encodeFrag(tier),
       uniforms: (ctx) => {
         const sp = S(ctx);
         const d = rasterDerived(ctx.raster);
-        const lod = tier === 0 ? 0 : Math.log2(Math.max(ctx.outW / 1440, 1));
+        const lod = encodeSourceLod(tier, ctx);
         return {
           ...common(ctx),
           ...damageUniforms(sp, ctx),
@@ -1205,12 +1230,15 @@ export function buildSignalPasses(tier: RasterTier): TubesetPass[] {
           u_gritCell: 104 * sp.gritSize,
         };
       },
+      // The source is read at mip `lod`, which is above 0 only for a wide
+      // output at HI / SOURCE (the reason glowActive() runs sig.glow there).
+      mipInputs: (ctx) => (encodeSourceLod(tier, ctx) > 0 ? ['sig.glowOut'] : []),
     },
     {
       id: 'sig.transportPre',
       out: 'sig.pre',
       inputs: ['sig.wave'],
-      target: { size: { kind: 'raster' }, format: 'rgba32f', filter: 'nearest' },
+      target: { size: { kind: 'raster' }, format: 'rg32f', filter: 'nearest' },
       frag: transportPreFrag(tier),
       uniforms: (ctx) => ({ ...common(ctx), ...damageUniforms(S(ctx), ctx) }),
     },
@@ -1220,16 +1248,22 @@ export function buildSignalPasses(tier: RasterTier): TubesetPass[] {
       inputs: ['sig.pre', 'self'],
       target: { size: { kind: 'lines', w: bendStateWidth(tier) }, format: 'rgba32f', filter: 'nearest' },
       frag: bendStateFrag(tier),
-      uniforms: (ctx) => ({ ...common(ctx), ...bendSetup(tier, ctx, S(ctx)).u }),
+      uniforms: (ctx) => {
+        const b = bendSetup(tier, ctx, S(ctx));
+        return { ...common(ctx), ...b.u, u_bendLast: bendLastColumn(b.NC) };
+      },
       enabled: (ctx) => S(ctx).bendWet > 0,
       bypass: 'sig.pre',
-      iterations: (ctx) => Math.max(1, bendSetup(tier, ctx, S(ctx)).NC - 1),
+      iterations: (ctx) => {
+        const b = bendSetup(tier, ctx, S(ctx));
+        return Math.ceil(bendLastColumn(b.NC) / b.step);
+      },
     },
     {
       id: 'sig.bend',
       out: 'sig.bent',
       inputs: ['sig.pre', 'sig.bendSt'],
-      target: { size: { kind: 'raster' }, format: 'rgba32f', filter: 'nearest' },
+      target: { size: { kind: 'raster' }, format: 'rg32f', filter: 'nearest' },
       frag: bendFrag(tier),
       uniforms: (ctx) => ({ ...common(ctx), ...bendSetup(tier, ctx, S(ctx)).u }),
       enabled: (ctx) => S(ctx).bendWet > 0,
@@ -1239,7 +1273,7 @@ export function buildSignalPasses(tier: RasterTier): TubesetPass[] {
       id: 'sig.fm',
       out: 'sig.rx',
       inputs: ['sig.bent', 'sig.wave'],
-      target: { size: { kind: 'raster' }, format: 'rgba32f', filter: 'nearest' },
+      target: { size: { kind: 'raster' }, format: 'rg32f', filter: 'nearest' },
       frag: fmFrag(tier),
       uniforms: (ctx) => {
         const d = rasterDerived(ctx.raster);

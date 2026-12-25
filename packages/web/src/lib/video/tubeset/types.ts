@@ -53,16 +53,27 @@ export type TargetSize =
   | { kind: 'source' } // srcW×srcH
   | { kind: 'raster' } // raster.width × raster.lines
   | { kind: 'active' } // (activeX1-activeX0) × (activeY1-activeY0)
-  | { kind: 'padded'; pad: number } // output size grown by pad×outH on every side
+  // Output size grown by pad×outH on every side. `scale` stores the same padded
+  // field at a lower resolution (a blur whose taps already read mip ≥ 1 loses
+  // nothing at half size); readers sample it in normalised field UV, so they
+  // never depend on the storage size.
+  | { kind: 'padded'; pad: number; scale?: number | ((ctx: PassCtx) => number) }
   | { kind: 'fixed'; w: number; h: number } // e.g. per-line state 1×525
   | { kind: 'lines'; w: number }; // w × raster.lines
 
-export type TargetFormat = 'rgba8' | 'rgba16f' | 'rgba32f';
+// r32f / rg32f hold the raster signals that only use one or two channels: a
+// read returns (r, 0, 0, 1) / (r, g, 0, 1), exactly what those passes write in
+// the unused channels, at a quarter / half of the RGBA32F bandwidth.
+export type TargetFormat = 'rgba8' | 'rgba16f' | 'rgba32f' | 'rg32f' | 'r32f';
 
 export interface PassTarget {
   size: TargetSize;
   format: TargetFormat;
-  /** Generate a full mip chain after the pass (sample with textureLod). */
+  /**
+   * Allocate a full mip chain. The chain is rebuilt lazily: only when a later
+   * pass that lists this output in its `mipInputs` binds it, so a frame whose
+   * mip readers are all switched off builds no mips at all.
+   */
   mips?: boolean;
   /** Keep this output alive across frames so later frames can read `prev:<out>`. */
   persistent?: boolean;
@@ -87,6 +98,15 @@ export interface TubesetPass {
   /** When false the pass is skipped and its `out` aliases `bypass` (an input name). */
   enabled?(ctx: PassCtx): boolean;
   bypass?: string;
+  /**
+   * Inputs this pass samples above mip level 0 (textureLod with a non-zero lod,
+   * or an implicit-LOD texture() that minifies). Binding one rebuilds its mip
+   * chain if it was rewritten since. An input sampled through mips but missing
+   * here reads stale levels: `display.test.ts` / `signal.test.ts` scan every
+   * fragment for that, and the real-GPU render smoke compares lazy mips with
+   * eager ones on every preset.
+   */
+  mipInputs?: readonly string[] | ((ctx: PassCtx) => readonly string[]);
   /**
    * Optional repeated dispatch for chunked sequential scans: the pass runs
    * `iterations(ctx)` times, ping-ponging its own output, with `u_iter` set to

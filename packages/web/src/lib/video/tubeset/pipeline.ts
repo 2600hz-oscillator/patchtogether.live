@@ -16,6 +16,11 @@
 //     reads `prev:x` after `x` was rewritten still sees last frame) and for
 //     iterated passes (`self` = the previous iteration);
 //   - `enabled()`/`bypass` aliasing, resolved transitively in pass order;
+//   - mip chains rebuilt lazily: a pass writing a `mips` target only marks it
+//     dirty, and the chain is regenerated when a pass that lists that input in
+//     `mipInputs` binds it — so a frame whose mip readers are all off builds
+//     none (`eagerMips` restores build-after-every-write, for the equivalence
+//     check in the real-GPU render smoke);
 //   - static textures (the phosphor mask) uploaded as RGBA16F with mips;
 //   - float fallback: without EXT_color_buffer_float every float target is
 //     allocated RGBA8 and a loud console warning is printed once.
@@ -102,8 +107,9 @@ export function targetSize(pass: TubesetPass, ctx: PassCtx): [number, number] {
       break;
     case 'padded': {
       const p = Math.round(s.pad * ctx.outH);
-      w = ctx.outW + 2 * p;
-      h = ctx.outH + 2 * p;
+      const k = typeof s.scale === 'function' ? s.scale(ctx) : (s.scale ?? 1);
+      w = (ctx.outW + 2 * p) * k;
+      h = (ctx.outH + 2 * p) * k;
       break;
     }
     case 'fixed':
@@ -139,6 +145,12 @@ export class TubesetPipeline {
    *  time accumulated into `passMs` (never enabled in normal rendering). */
   profile = false;
   readonly passMs = new Map<string, number>();
+  /** Diagnostics: rebuild every mip chain right after its pass writes it (the
+   *  pre-lazy behaviour). The real-GPU render smoke renders each preset both
+   *  ways and requires identical pixels. */
+  eagerMips = false;
+  /** Mip-chained textures written since their chain was last rebuilt. */
+  private readonly mipsDirty = new Set<WebGLTexture>();
 
   constructor(gl: WebGL2RenderingContext, drawQuad: () => void, statics: readonly StaticTexture[] = []) {
     this.gl = gl;
@@ -219,19 +231,24 @@ export class TubesetPipeline {
       }
       const t0 = this.profile ? performance.now() : 0;
       const uniforms = pass.uniforms(ctx);
+      const mipIn = typeof pass.mipInputs === 'function' ? pass.mipInputs(ctx) : pass.mipInputs;
       const iters = pass.iterations ? Math.max(1, Math.floor(pass.iterations(ctx))) : 1;
       // History pairs write the non-front texture; iterated passes alternate.
       let dst = t.tex.length > 1 ? 1 - t.front : 0;
       for (let it = 0; it < iters; it++) {
         const self: Bound = it > 0 && t.tex.length > 1 ? { tex: t.tex[1 - dst]!, w, h } : { tex: this.black, w: 1, h: 1 };
-        this.drawPass(pass, ctx, uniforms, t, dst, it, bound, prevBound, self);
+        this.drawPass(pass, ctx, uniforms, mipIn, t, dst, it, bound, prevBound, self);
         if (t.tex.length > 1 && it < iters - 1) dst = 1 - dst;
       }
       t.front = dst;
       t.written = true;
       if (t.levels > 1) {
-        gl.bindTexture(gl.TEXTURE_2D, t.tex[dst]!);
-        gl.generateMipmap(gl.TEXTURE_2D);
+        if (this.eagerMips) {
+          gl.bindTexture(gl.TEXTURE_2D, t.tex[dst]!);
+          gl.generateMipmap(gl.TEXTURE_2D);
+        } else {
+          this.mipsDirty.add(t.tex[dst]!);
+        }
       }
       bound.set(pass.out, { tex: t.tex[dst]!, w, h });
       if (this.profile) {
@@ -325,6 +342,7 @@ export class TubesetPipeline {
     pass: TubesetPass,
     ctx: PassCtx,
     uniforms: Record<string, number | readonly number[]>,
+    mipIn: readonly string[] | undefined,
     t: Target,
     dst: number,
     iter: number,
@@ -352,6 +370,10 @@ export class TubesetPipeline {
       if (s) {
         gl.activeTexture(gl.TEXTURE0 + unit);
         gl.bindTexture(gl.TEXTURE_2D, tex);
+        if (mipIn && this.mipsDirty.has(tex) && mipIn.includes(input)) {
+          gl.generateMipmap(gl.TEXTURE_2D);
+          this.mipsDirty.delete(tex);
+        }
         gl.uniform1i(s.loc, unit);
         unit++;
       }
@@ -441,7 +463,10 @@ export class TubesetPipeline {
 
   private freeTarget(t: Target): void {
     for (const f of t.fbo) this.gl.deleteFramebuffer(f);
-    for (const x of t.tex) this.gl.deleteTexture(x);
+    for (const x of t.tex) {
+      this.mipsDirty.delete(x);
+      this.gl.deleteTexture(x);
+    }
   }
 
   private makeTexture(
@@ -458,10 +483,10 @@ export class TubesetPipeline {
     let internal: number = gl.RGBA8;
     let linearOk = true;
     if (format !== 'rgba8' && this.caps.floatRender) {
-      internal = format === 'rgba32f' ? gl.RGBA32F : gl.RGBA16F;
-      if (format === 'rgba32f' && !this.caps.floatLinear) linearOk = false;
+      internal = { rgba16f: gl.RGBA16F, rgba32f: gl.RGBA32F, rg32f: gl.RG32F, r32f: gl.R32F }[format];
+      if (format !== 'rgba16f' && !this.caps.floatLinear) linearOk = false;
     }
-    // RGBA32F mips need a filterable format; without the linear extension skip them.
+    // 32-bit float mips need a filterable format; without the linear extension skip them.
     const lv = linearOk ? levels : 1;
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texStorage2D(gl.TEXTURE_2D, lv, internal, w, h);

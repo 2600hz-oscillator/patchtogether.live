@@ -8,12 +8,22 @@ Specs: 10-crt-core.md, 20-glass-bloom-post.md P4–P7, 50-host-params.md §1 / �
 | id | out | inputs | target | enabled |
 |---|---|---|---|---|
 | `disp.crt` | `disp.lit` | `decoded`, `mask`, `prev:disp.lit` | padded 0.07, rgba16f, **mips, persistent** | always |
-| `disp.bloom` | `disp.emission` | `disp.lit` | padded 0.07, rgba16f, mips | `phosphorBloom > 0` (bypass `disp.lit`) |
-| `disp.glow` | `disp.glow` | `disp.emission` | padded 0.07, rgba16f (linear light) | `crtBloom > 0` (bypass `disp.emission`) |
+| `disp.bloomBlur` | `disp.bloomBlur` | `disp.lit` (mips) | padded 0.07 × `bloomBlurScale`, rgba16f (linear light) | `phosphorBloom > 0` (bypass `disp.lit`) |
+| `disp.bloom` | `disp.emission` | `disp.lit`, `disp.bloomBlur` | padded 0.07, rgba16f, mips | `phosphorBloom > 0` (bypass `disp.lit`) |
+| `disp.glow` | `disp.glow` | `disp.emission` (mips) | padded 0.07 × `glowScale`, rgba16f (linear light) | `crtBloom > 0` (bypass `disp.emission`) |
 | `disp.glass` | `disp.glass` | `disp.lit`, `disp.emission`, `disp.glow` | output, rgba16f, premultiplied | always |
 | `disp.master` | `final` | `source`, `disp.glass` | output, rgba16f, premultiplied | not neutral (bypass `disp.glass`) |
 
 `mask` = `defaultMaskTexture()` from `mask.ts` (384×96 RGBA float, repeat, mips).
+
+**Blur stores and lazy mips (perf, 2026-12-25).** `disp.bloomBlur` and `disp.glow` sample
+mip ≥ 1 of their input, so `blurScale(lod)` stores them at half size from LOD 1 up (a quarter
+of the fragments; readers sample normalised field UV, and the glass pass maps the glow with
+the emission's full size). The bloom is split so only the 12-tap blur moves to the small store;
+`disp.bloom` mixes it into the full-size emission. "(mips)" marks an input in the pass's
+`mipInputs`: the pipeline rebuilds a chain only when such a reader binds it, so with bloom and
+glow off no chain is built. Measured on an Apple M5 (Metal, 1024×768): INIT 4.5 → 3.4 ms,
+the glow presets 17–26 → 8–12 ms at SD.
 
 ## Integrator contract assumptions (please honour or tell me)
 
@@ -75,22 +85,27 @@ Display-side transforms: deg→rad, `crtBloom = min(glow^0.72, 1)`, refresh/shut
 | pass | fetches | notes |
 |---|---|---|
 | crt | 1–3 base; +30 with soften; mask slot 2 (fast) / 9 (per-gun, common); procedural 0; +1 persistence | + 5 warps (coverage) when geometry on; Screen Pulse ≤ 2×9 loop iters × vec3 exp ALU |
-| mip gen lit | ~1.33 writes | |
-| bloom | 13 | skipped at 0 |
-| mip gen emission | ~1.33 | only when bloom runs |
-| glow | 32 (mip-sampled) | skipped at glow 0 |
+| mip gen lit | ~1.33 writes | only when bloom (or glow, with bloom off) reads it |
+| bloom blur | 12 at ¼ of the pixels from LOD 1 | skipped at 0 |
+| bloom mix | 2 | skipped at 0 |
+| mip gen emission | ~1.33 | only when glow runs |
+| glow | 32 (mip-sampled) at ¼ of the pixels from LOD 1 | skipped at glow 0 |
 | glass (2.07 Mpx) | 2 (+1 glow, +13 spectral) ; DoF ×17 | |
 | master | 2 | skipped at neutral |
 
 Rough total at heavy settings ≈ 45–60 fetches/px over ~2.5 Mpx plus mips: est. 2.5–4 ms on a
-laptop iGPU-class part; typical presets (no soften/spectral) ≈ 1.5–2.5 ms. Not measured on GPU.
+laptop iGPU-class part; typical presets (no soften/spectral) ≈ 1.5–2.5 ms. (Estimate written
+before the half-size blurs; the measured whole-module numbers are in the pass-graph section.)
 
 ## Validation
 
 `display.test.ts`: maths mirrors, mask tile (size, periods, stagger, duty, mean/normalisation),
 graph integrity (ids, inputs, prev: of persistent, sampler↔input binding, every set uniform is
-declared, finite values), gating, and glslangValidator (`-S frag`) on all 5 frags (skips if
-the tool is absent; negative-controlled by hand).
+declared, finite values), gating, and glslangValidator (`-S frag`) on all the frags (skips if
+the tool is absent; negative-controlled by hand). `pipeline.test.ts`: scaled padded targets and
+the mip-read scan (every pass that samples a chain above mip 0 declares it). The real-GPU
+render smoke renders every preset at every tier with lazy and with eager mips and requires
+identical bytes.
 
 ## Sub-controls
 
