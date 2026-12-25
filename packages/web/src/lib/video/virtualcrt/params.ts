@@ -167,9 +167,18 @@ const PRESET_PARAM: VcParamSpec = {
 
 // ── the whole table ─────────────────────────────────────────────────────────
 
+/**
+ * Labels VIRTUAL CRT changes. TUBESET calls both its Bend macro and the
+ * resonator's wet amount "Bend", so its BEND page shows two faders with one
+ * name. Here the amount is named for what it is, beside Res Freq and Res Q.
+ */
+const RELABEL: Readonly<Record<string, string>> = { circuitBend: 'Res Mix' };
+
 /** TUBESET's controls (preset swapped for the longer bank) followed by the new ones. */
 export const VC_PARAMS: readonly VcParamSpec[] = [
-  ...TUBESET_PARAMS.map((p): VcParamSpec => (p.key === 'preset' ? PRESET_PARAM : p)),
+  ...TUBESET_PARAMS.map((p): VcParamSpec =>
+    p.key === 'preset' ? PRESET_PARAM : RELABEL[p.key] ? { ...p, label: RELABEL[p.key]! } : p,
+  ),
   ...VC_NEW_PARAMS,
 ];
 
@@ -322,7 +331,7 @@ export const VC_PAGES: readonly VcPage[] = [
     clusters: [
       { label: 'driver', controls: ['drive', 'bias', 'ac', 'enhance', 'starve', 'lock'] },
       { label: 'taps', controls: ['comb', 'ripple', 'solarGain'] },
-      { label: 'resonator', controls: ['bendFrequencyMHz', 'bendQ', 'bendBoostDB', 'bendMotion'] },
+      { label: 'resonator', controls: ['circuitBend', 'bendFrequencyMHz', 'bendQ', 'bendBoostDB', 'bendMotion'] },
       { label: 'gate', controls: ['bendThresholdLowIRE', 'bendThresholdHighIRE'] },
       { label: 'regen', controls: ['bendFeedback', 'bendFeedbackDelay'] },
     ],
