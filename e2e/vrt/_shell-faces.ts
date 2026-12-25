@@ -2946,16 +2946,15 @@ export const FACES = [
   {
     type: 'tubeset',
     pages: 11,
-    // ⚠ THE DOCK NUMBER IS A FLOOR, NOT A FINISH. On the capture run the compact
-    // scene passed in 54.2 s. The dock scene hit the 90 s base bound while it
-    // waited for frames after unfolding, so 90 s is the least it costs there.
-    // Run locally under SwiftShader, the same scene finishes in 15.4 s and draws
-    // the rail with all eleven tabs, so the scene is slow, not stuck. Replace the
-    // dock figure with the next capture run's measurement.
+    // MEASURED on two capture runs. The first timed the compact scene at 54.2 s,
+    // and its dock scene hit the 90 s base bound while it waited for frames
+    // after unfolding. With a floor declared, the second run captured the dock
+    // in 2.8 min. Locally under SwiftShader the same dock scene takes 15.4 s,
+    // so the cost is the narrower CI runner, not a stuck frame.
     sceneWeight: measuredSceneWeight({
       compactMs: 54_200,
-      dockMs: 90_000,
-      measuredOn: 'vrt-update capture run 51813679417 (ubuntu-latest, SwiftShader); dock = timed out at the 90 s bound',
+      dockMs: 168_000,
+      measuredOn: 'vrt-update capture runs 51813679417 (compact) and 51819273592 (dock, 2.8 min), ubuntu-latest, SwiftShader',
       why:
         'a whole signal chain per frame: the composite encode, the tape / RF transport and the '
         + 'receiver decode at the SD raster (910 samples a line), then the beam, phosphor, mask, '
