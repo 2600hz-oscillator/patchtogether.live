@@ -193,7 +193,7 @@ describe('virtualcrt factory', () => {
 
   it('a picture bend adds exactly the pre pass; a circuit control adds exactly the circuit pass', () => {
     const base = pipelineQuads();
-    for (const raw of [{ tint: 45 }, { lineTear: 0.5 }, { solarGain: 1.2 }, { swim: 0.3 }]) {
+    for (const raw of [{ tint: 45 }, { lineTear: 0.5 }, { solarGain: 1.2 }, { swim: 0.3 }] as Record<string, number>[]) {
       const r = drawOnce(raw);
       expect(r.quads, JSON.stringify(raw)).toBe(base + 2);
       r.h.dispose();

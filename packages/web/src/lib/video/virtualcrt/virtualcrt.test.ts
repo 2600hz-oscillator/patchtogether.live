@@ -98,14 +98,26 @@ describe('VIRTUAL CRT controls', () => {
     for (const [k, v] of Object.entries(ts)) expect(vc[k], k).toBe(v);
   });
 
-  it('LINE resolves Character as 0, so its jitter nudge cannot move a picture with no tube', () => {
+  it('LINE and Lite resolve Character as 0, so its jitter and bloom nudges cannot move a picture with no tube', () => {
     const raw = { ...VC_DEFAULTS, tube: 1 };
     const tube = resolveVirtualCrt({ ...raw, output: 0 });
     const line = resolveVirtualCrt({ ...raw, output: 1 });
+    const lite = resolveVirtualCrt({ ...raw, lite: 1 });
     expect(tube.tube).toBe(1);
-    expect(line.tube).toBe(0);
+    expect([line.tube, lite.tube]).toEqual([0, 0]);
     expect(line.jitter).toBeLessThan(tube.jitter!);
     expect(line.jitter).toBe(resolveParams({ ...TUBESET_DEFAULTS, tube: 0 }).jitter);
+    expect(lite.phosphorBloom, 'Lite reads Cell Bloom as set').toBe(resolveParams({ ...TUBESET_DEFAULTS, tube: 0 }).phosphorBloom);
+    expect(tube.phosphorBloom, 'positive control: on TUBE Character adds bloom').toBeGreaterThan(lite.phosphorBloom!);
+  });
+
+  it('Bias at full travel lifts the signal by the sync depth, no more', () => {
+    const c1 = (bias: number) => {
+      const pass = virtualcrtPasses(0).find((p) => p.id === 'vc.circuit')!;
+      return pass.uniforms(vcCtx(0, { bias })).u_c1 as number[];
+    };
+    expect(c1(1)[1]).toBeCloseTo(0.4, 9);
+    expect(c1(-0.5)[1]).toBeCloseTo(-0.2, 9);
   });
 
   it('every visible control is on exactly one page; the hidden ones on none', () => {

@@ -21,7 +21,7 @@
 import type { PassCtx, RasterTier, TubesetPass } from '../tubeset/types';
 import { buildSignalPasses } from '../tubeset/signal-passes';
 import { buildDisplayPasses } from '../tubeset/display-passes';
-import { rasterDerived } from '../tubeset/signal-math';
+import { LEVEL, rasterDerived } from '../tubeset/signal-math';
 import { CIRCUIT_FRAG, LOCK_FRAG } from './shaders';
 import { VC_OUTPUT_TUBE } from './params';
 
@@ -30,6 +30,15 @@ export const VC_WET = 'disp.glass';
 
 /** B3NTB0X's AC-coupling leak per frame (b3ntb0x-dsp.ts AC_LEAK_ALPHA). */
 export const VC_AC_LEAK = 0.08;
+
+/**
+ * Bias at full travel, in TUBESET's composite volts: the sync depth
+ * (blank − sync tip, `LEVEL` in tubeset/signal-math.ts), so the top of the knob
+ * lifts the sync tip to the blanking level and the receiver loses lock.
+ * B3NTB0X added its ±1 as raw volts; on TUBESET's levels that whited the
+ * picture out by 0.4 of the travel (measured on the real GPU, 2026-12-25).
+ */
+export const VC_BIAS_VOLTS = LEVEL.blank - LEVEL.syncTip;
 
 const num = (p: PassCtx['p'], k: string, d: number): number => {
   const v = p[k];
@@ -78,7 +87,7 @@ function circuitPass(raw: TubesetPass): TubesetPass {
       const p = ctx.p;
       const d = rasterDerived(ctx.raster);
       return {
-        u_c1: [num(p, 'drive', 1), num(p, 'bias', 0), num(p, 'ac', 0), num(p, 'enhance', 0)],
+        u_c1: [num(p, 'drive', 1), num(p, 'bias', 0) * VC_BIAS_VOLTS, num(p, 'ac', 0), num(p, 'enhance', 0)],
         u_c2: [num(p, 'fold', 0), num(p, 'comb', 0), num(p, 'crush', 0), num(p, 'ripple', 0)],
         u_c3: [num(p, 'starve', 0), circuitEngage(circuitActivity(p)), combDelaySamples(d.spc), VC_AC_LEAK],
         u_burst: [d.burst0, d.burst1],

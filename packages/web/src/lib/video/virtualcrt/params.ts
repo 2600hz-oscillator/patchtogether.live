@@ -125,7 +125,7 @@ export const VC_NEW_PARAMS: readonly VcParamSpec[] = [
     'Gain into the circuit\'s clipper. High gain clips the highlights and squashes the sync pulse, so the receiver starts to lose lock. B3NTB0X\'s Sync Crush.',
     { units: '×' }),
   knob('bias', 'Bias', -1, 1, 0,
-    'Shifts the whole signal up or down before the clipper, sync included, so a big shift loses lock. B3NTB0X\'s Bias.',
+    'Shifts the whole signal up or down before the clipper, sync included. Near the top the sync tip reaches the blanking level and the receiver loses lock. B3NTB0X\'s Bias.',
     { landmarks: CENTRE }),
   knob('ac', 'AC/DC', 0, 1, 0,
     'At 1 the input is AC-coupled: big bright or dark areas sag back toward grey over a few frames. B3NTB0X\'s AC/DC.'),

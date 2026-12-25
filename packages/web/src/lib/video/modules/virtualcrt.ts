@@ -84,13 +84,13 @@ const n = (r: Readonly<Record<string, number>>, k: string): number => {
 
 /**
  * The record the pass graph reads: TUBESET's resolved controls (macros
- * applied) plus VIRTUAL CRT's own keys. On LINE, Character is resolved as 0:
- * it also nudges the receiver's jitter, and a tube knob nobody can see must
- * not move the LINE picture.
+ * applied) plus VIRTUAL CRT's own keys. On LINE and in Lite, Character is
+ * resolved as 0: it also nudges the receiver's jitter and Cell Bloom, and a
+ * tube knob that picture does not have must not move it.
  */
 export function resolveVirtualCrt(raw: Readonly<Record<string, number>>): Readonly<Record<string, number>> {
-  const line = Math.round(n(raw, 'output')) === VC_OUTPUT_LINE;
-  const tubesetRaw = line ? { ...raw, tube: 0 } : raw;
+  const noTube = Math.round(n(raw, 'output')) === VC_OUTPUT_LINE || n(raw, 'lite') >= 0.5;
+  const tubesetRaw = noTube ? { ...raw, tube: 0 } : raw;
   const own: Record<string, number> = {};
   for (const k of VC_NEW_KEYS) {
     const spec = VC_PARAM_BY_KEY.get(k)!;

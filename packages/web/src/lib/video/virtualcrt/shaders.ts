@@ -252,7 +252,7 @@ in vec2 v_uv;
 out vec4 o_color;
 uniform sampler2D u_vc_preRaw;     // TUBESET's sig.transportPre: (voltage, dropout envelope)
 uniform sampler2D u_prev_sig_pre;  // last frame's circuit output (AC baseline in .b)
-uniform vec4 u_c1;   // drive, bias, ac, enhance
+uniform vec4 u_c1;   // drive, bias (volts), ac, enhance
 uniform vec4 u_c2;   // fold, comb, crush, bleed
 uniform vec4 u_c3;   // starve, nonlinearity engage, comb delay (samples), AC leak
 uniform vec2 u_burst; // burst window start, end (raster samples)
