@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "webglContentHash": "c231def836b82643fb7abc930971daa3f9fb7c9a732d6dabf3fa427b1d843de9",
+  "attestedAt": "2026-12-25T16:27:55.266Z",
+  "attestedBy": "patchtogether-maintainer",
+  "gitHeadAtAttest": "5afe184e383e6ec4f9ffec2714e55b05ed343292",
+  "playwrightVersion": "1.66.1",
+  "os": "darwin 25.4.0 (arm64)",
+  "machineClass": "local-trusted-gpu-workstation",
+  "preflight": {
+    "samples": 7,
+    "windowMs": 10204,
+    "maxForeignCpu": 6.9,
+    "thresholdCpu": 25,
+    "load1": 2.10595703125,
+    "cores": 10
+  },
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+  "appServer": {
+    "url": "http://127.0.0.1:57224",
+    "mode": "dev",
+    "root": "/Users/2600hz/Documents/workspace/patchtogether.live-perfvideo",
+    "commit": "5afe184e383e6ec4f9ffec2714e55b05ed343292"
+  },
+  "repeatEach": 1,
+  "suites": {
+    "A-heavy": {
+      "specFiles": 63,
+      "passed": 220,
+      "failed": 0,
+      "flaky": 0,
+      "skipped": 2,
+      "flakyDetails": []
+    },
+    "A-serial": {
+      "specFiles": 6,
+      "passed": 37,
+      "failed": 0,
+      "flaky": 0,
+      "skipped": 1,
+      "flakyDetails": []
+    },
+    "B-leakers": {
+      "specFiles": 6,
+      "passed": 14,
+      "failed": 0,
+      "flaky": 0,
+      "skipped": 0,
+      "flakyDetails": []
+    },
+    "C-camera": {
+      "specFiles": 1,
+      "passed": 1,
+      "failed": 0,
+      "flaky": 0,
+      "skipped": 0,
+      "flakyDetails": []
+    }
+  },
+  "durationSec": 217
+}
