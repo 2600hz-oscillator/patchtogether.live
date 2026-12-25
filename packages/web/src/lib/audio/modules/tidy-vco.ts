@@ -81,6 +81,9 @@ export const tidyVcoDef: AudioModuleDef = {
     // Mono pair (the fallback path when no poly lane is gated).
     { id: 'pitch', type: 'cv' },
     { id: 'gate', type: 'gate', edge: 'gate' },
+    // Note velocity (owner, 2026-12-23): each note's loudness, fixed when the
+    // note starts. A clip lane patches its vel output here on its own.
+    { id: 'vel', type: 'cv' },
     // Per-knob CV jacks, consumed DIRECTLY by the worklet (octave/full-swing
     // laws applied inside the core — kickdrum/clap convention). Pattern B: a
     // plain cv port per knob, NO paramTarget/cvScale — the core does the
@@ -388,7 +391,7 @@ export const tidyVcoDef: AudioModuleDef = {
         // LABEL carries the word. Giving it id `play` would append it AFTER the
         // page bands instead — and none of the five page ids is `voice`, so
         // there is no double-render here (the dx7 `patch`/`voice` scar).
-        { id: 'voice', label: 'play', ports: ['poly', 'pitch', 'gate'] },
+        { id: 'voice', label: 'play', ports: ['poly', 'pitch', 'gate', 'vel'] },
         {
           id: 'oscillator',
           label: 'oscillator',
@@ -398,6 +401,7 @@ export const tidyVcoDef: AudioModuleDef = {
       clusters: [
         { group: 'voice', label: 'poly bus', ports: ['poly'] },
         { group: 'voice', label: 'mono (fallback)', ports: ['pitch', 'gate'] },
+        { group: 'voice', label: 'velocity', ports: ['vel'] },
         { group: 'envelopes', label: 'filter eg', ports: ['fatk_cv', 'fdec_cv', 'fsus_cv', 'frel_cv'] },
         { group: 'envelopes', label: 'amp eg', ports: ['atk_cv', 'dec_cv', 'sus_cv', 'rel_cv'] },
       ],
@@ -412,6 +416,7 @@ export const tidyVcoDef: AudioModuleDef = {
       poly: 'The 5-lane poly pitch/gate chord bus: lane i drives voice i (fixed mapping, no allocator). Patch a real poly source — MIDI LANE, POLYSEQZ, or a SEQUENCER with chords — and each gated lane opens that voice’s own filter + amp envelopes; a releasing voice keeps sounding at its held pitch. While ANY lane is gated this bus wins over the mono pitch/gate pair.',
       pitch: 'Mono pitch CV, 1 V/oct with 0 V = C4. When no poly lane is gated, this drives the 2-voice unison pair (both voices track it, split by WIDTH’s detune drift).',
       gate: 'Mono gate (level-sensitive, not edge-only): high opens the unison pair’s envelopes, low releases them — note-off matters, an ADSR sustain lives while this is held. The panel HOLD pad ORs into this gate, and poly lanes take precedence the moment any lane goes high.',
+      vel: 'Note velocity: how loud each note is, set when the note starts, so a ringing note keeps its level when the next one comes in. 0 to 1 V is velocity 0 to 127, and velocity 100 is the level with nothing patched. A clip lane patches its velocity output here on its own; with nothing patched every note plays at full level.',
       cutoff_cv: 'Filter cutoff CV at 4 octaves per volt — a ±1 V full swing covers ±4 octaves around the CUTOFF knob. Audio-rate (per-sample) for filter FM growl.',
       res_cv: 'Resonance CV: ±1 V spans the whole RES range on top of the knob — sequence the squelch, or push a moderate knob setting over the self-osc threshold.',
       pwm_cv: 'Pulse-width modulation CV: ±0.45 duty per volt on the shared PW, audio-rate. The effective width is clamped 0.05–0.95, so CV reaches wide duties past the knob’s 0.5 (square) ceiling. Classic PWM strings come from an LFO here with SHAPE at pulse.',
@@ -476,13 +481,14 @@ export const tidyVcoDef: AudioModuleDef = {
       loadedContexts.add(ctx);
     }
 
-    // 27 audio-rate node inputs: poly (0, 10-ch), pitch (1), gate (2),
+    // 28 audio-rate node inputs: poly (0, 10-ch), pitch (1), gate (2),
     // cutoff_cv (3), res_cv (4), pwm_cv (5), drive_cv (6), fold_cv (7),
     // sym_cv (8), then a per-knob CV for the remaining controls (9..26):
     // shape1, shape2, detune, oct2, mix, sub, env, track, fatk, fdec, fsus,
-    // frel, atk, dec, sus, rel, width, level. TWO mono outputs (out_l, out_r).
+    // frel, atk, dec, sus, rel, width, level; and note velocity (27). TWO mono
+    // outputs (out_l, out_r).
     const worklet = createWorkletNode(node, ctx, PROCESSOR_NAME, {
-      numberOfInputs: 27,
+      numberOfInputs: 28,
       numberOfOutputs: 2,
       outputChannelCount: [1, 1],
     });
@@ -492,6 +498,8 @@ export const tidyVcoDef: AudioModuleDef = {
     // even when nothing is patched yet. The 0-offset fan is ALSO what makes an
     // unpatched CV a no-op (cv = 0 → the core's scaling laws are identities),
     // keeping the ART render byte-identical. One ConstantSource, 27 connections.
+    // NOT input 27 (vel): an unpatched velocity must read as ABSENT, not as
+    // velocity 0, so it plays at full level (dsp lib/note-velocity.ts).
     // The poly input relies on channelCountMode 'max' — a real 10-channel
     // cable fans it out when patched.
     const silence = ctx.createConstantSource();
@@ -535,6 +543,7 @@ export const tidyVcoDef: AudioModuleDef = {
     inputsMap.set('rel_cv', { node: worklet, input: 24 });
     inputsMap.set('width_cv', { node: worklet, input: 25 });
     inputsMap.set('level_cv', { node: worklet, input: 26 });
+    inputsMap.set('vel', { node: worklet, input: 27 });
 
     return {
       domain: 'audio',

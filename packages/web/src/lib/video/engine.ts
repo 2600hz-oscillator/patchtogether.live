@@ -464,6 +464,12 @@ function previewPortKey(nodeId: string, portId: string): string {
 // VideoEngine
 // ----------------------------------------------------------------------
 
+/** Options for {@link VideoEngine.acquireRenderLease}. */
+export interface RenderLeaseOptions {
+  /** Keep the node rendering but leave the engine on its frame cap. */
+  keepFrameCap?: boolean;
+}
+
 export class VideoEngine implements DomainEngine {
   domain = 'video' as const;
   /** Underlying drawing surface. We use OffscreenCanvas where available
@@ -699,6 +705,11 @@ export class VideoEngine implements DomainEngine {
    *  Used by presentation surfaces that outlive the card's viewport rect
    *  (true fullscreen, present-on-second-display). */
   private renderLeases = new Map<string, number>();
+  /** Leases that keep a node a pull root WITHOUT taking the engine off its
+   *  frame cap (`acquireRenderLease(id, { keepFrameCap: true })`). For a
+   *  consumer that needs the picture kept current but samples it far below the
+   *  cap — the MASCHINE CONTROL screen pump reads at most 15 fps a screen. */
+  private cappedLeases = new Map<string, number>();
   /** Cards previewing a SPECIFIC non-primary OUTPUT port inline (VIDEOCUBE's
    *  on-card SLICE viz) register a short-lived request here so the module's
    *  per-port render gate keeps that port rendering even while it is UNPATCHED.
@@ -899,6 +910,7 @@ export class VideoEngine implements DomainEngine {
     this.previewPorts.delete(nodeId);
     this.cardVisible.delete(nodeId);
     this.renderLeases.delete(nodeId);
+    this.cappedLeases.delete(nodeId);
     this.framesDrawn.delete(nodeId);
     // Preview bookkeeping is keyed by nodeId for the primary surface and by
     // `previewPortKey(nodeId, portId)` for an inline per-port preview, so a
@@ -1133,16 +1145,25 @@ export class VideoEngine implements DomainEngine {
    * viewport rect: VideoOutCard's true-fullscreen / present-on-second-display
    * modes. NOT for preview loops — those use the soft blit/read marks so an
    * offscreen card decays naturally.
+   *
+   * An ordinary lease ALSO takes the engine off its frame cap (frame-cap.ts:
+   * "a lease holder gets every frame"), because a presentation surface shows
+   * every frame. `{ keepFrameCap: true }` is the other kind: the node stays a
+   * pull root, but the engine keeps its cap, and the lease does not count as
+   * one for preview pacing either. It is for a consumer that only samples the
+   * picture — the MASCHINE CONTROL screen pump, at most 15 fps a screen —
+   * which would otherwise make the whole engine render every display frame.
    */
-  acquireRenderLease(nodeId: string): () => void {
-    this.renderLeases.set(nodeId, (this.renderLeases.get(nodeId) ?? 0) + 1);
+  acquireRenderLease(nodeId: string, opts?: RenderLeaseOptions): () => void {
+    const leases = opts?.keepFrameCap === true ? this.cappedLeases : this.renderLeases;
+    leases.set(nodeId, (leases.get(nodeId) ?? 0) + 1);
     let released = false;
     return () => {
       if (released) return;
       released = true;
-      const n = (this.renderLeases.get(nodeId) ?? 0) - 1;
-      if (n <= 0) this.renderLeases.delete(nodeId);
-      else this.renderLeases.set(nodeId, n);
+      const n = (leases.get(nodeId) ?? 0) - 1;
+      if (n <= 0) leases.delete(nodeId);
+      else leases.set(nodeId, n);
     };
   }
 
@@ -1211,6 +1232,7 @@ export class VideoEngine implements DomainEngine {
    *  known-offscreen. */
   private isPullRoot(nodeId: string, handle: VideoNodeHandle, now: number): boolean {
     if (this.renderLeases.has(nodeId)) return true;
+    if (this.cappedLeases.has(nodeId)) return true;
     if (this.isPullExempt(nodeId, handle)) return true;
     const at = this.watchedAt.get(nodeId);
     if (at === undefined || now - at > VideoEngine.WATCH_TTL_MS) return false;
@@ -1480,6 +1502,7 @@ export class VideoEngine implements DomainEngine {
     this.previewPorts.clear();
     this.cardVisible.clear();
     this.renderLeases.clear();
+    this.cappedLeases.clear();
     this.framesDrawn.clear();
     this.lastEvaluated = [];
     this.lastSkipped = [];

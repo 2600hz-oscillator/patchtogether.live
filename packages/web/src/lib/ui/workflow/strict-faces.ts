@@ -4916,6 +4916,13 @@ export const STRICT_FACES: ReadonlySet<string> = new Set<string>([
   // the definitional reason this module needs a `control-grid` body.
   'electraControl',
 
+  // MASCHINE CONTROL — electraControl's sibling for a Maschine+ running our
+  // firmware: eight encoder pointers and two screen pointers. ONE ranked cell
+  // (CONNECT) for electraControl's addressability reason — every other control
+  // proxies a param on a DIFFERENT node, which no face key can address — so the
+  // board is a `control-grid` body.
+  'maschineControl',
+
   // OUT TO LAUNCH — the fourth device BINDER in this block, and the first that
   // is also a VIDEO module. Its lane render was `'placeholder'` today: a uniform
   // rackline tile with ZERO ranked controls, on a module whose card only ever

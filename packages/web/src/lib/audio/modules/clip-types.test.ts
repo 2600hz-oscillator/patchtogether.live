@@ -72,6 +72,7 @@ import {
   STEPS_PER_PAGE,
   MAX_EDIT_PAGES,
   doubleNoteClip,
+  halveNoteClip,
   reverseClipSteps,
   copyClip,
   lengthEndBlock,
@@ -1853,6 +1854,40 @@ describe('notesFiringAt (per-trigger dice-roll)', () => {
   it('lanesForStep with default rng fires all prob-free notes (existing behaviour)', () => {
     const c = chord([undefined, undefined]);
     expect(lanesForStep(c, 0).lanes.length).toBe(2);
+  });
+});
+
+describe('halveNoteClip (the Maschine x2 encoder, the other way)', () => {
+  const base = (): NoteClipRecord => ({
+    kind: 'note',
+    lengthSteps: 16,
+    root: 48,
+    loop: true,
+    steps: [
+      { step: 0, midi: 60 },
+      { step: 6, midi: 62, lengthSteps: 4 },
+      { step: 8, midi: 64 },
+    ],
+  });
+
+  it('keeps the first half: later notes go, a held note is cut at the new end', () => {
+    const h = halveNoteClip(base());
+    expect(h.lengthSteps).toBe(8);
+    expect(h.steps).toEqual([
+      { step: 0, midi: 60 },
+      { step: 6, midi: 62, lengthSteps: 2 },
+    ]);
+  });
+
+  it('is the way back from doubleNoteClip', () => {
+    const c = base();
+    expect(halveNoteClip(doubleNoteClip(c)).steps).toEqual(c.steps);
+  });
+
+  it('an odd length rounds down; one step cannot halve (same reference)', () => {
+    expect(halveNoteClip({ ...base(), lengthSteps: 7, steps: [] }).lengthSteps).toBe(3);
+    const one = { ...base(), lengthSteps: 1, steps: [] };
+    expect(halveNoteClip(one)).toBe(one);
   });
 });
 

@@ -130,14 +130,17 @@ describe('rear-card derivation — the six P1 prototypes (spec §4)', () => {
     expect(play.id, 'the leading-slot claim key is still `voice`').toBe('voice');
     expect(play.label).toBe('play');
     expect(play.holes, 'both sources are clustered — nothing loose').toEqual([]);
-    expect(play.clusters.map((c) => c.label)).toEqual(['poly bus', 'mono (fallback)']);
+    // …and note velocity (owner, 2026-12-23) beside them, which both sources
+    // share: a lane patches its velocity output in on its own.
+    expect(play.clusters.map((c) => c.label)).toEqual(['poly bus', 'mono (fallback)', 'velocity']);
     expect(
       play.clusters.flatMap((c) => c.holes.map((h) => [h.portId, h.domain])),
-      'poly · pitch · gate (▬), domains poly/cv/gate',
+      'poly · pitch · gate (▬) · vel, domains poly/cv/gate/cv',
     ).toEqual([
       ['poly', 'poly'],
       ['pitch', 'cv'],
       ['gate', 'gate'],
+      ['vel', 'cv'],
     ]);
     expect(play.clusters[1].holes[1].edge).toBe('gate');
 

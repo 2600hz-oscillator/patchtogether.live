@@ -432,7 +432,7 @@ const CELL_KINDS: Readonly<Record<string, CellKindRule>> = {
   },
   action: {
     role: 'control-caption',
-    why: 'A <Button>. Its text is the button\'s own name (STRIKE, REC, Save table) — a control caption. Its observable is the audition ledger or a node.data key, never a printed result.',
+    why: 'A <Button>. Its text is the button\'s own name (STRIKE, REC, Save table) — a control caption. Its observable is the audition ledger or a node.data key, never a printed result. ⚠ A cell with `words` (MASCHINE CONTROL\'s CONNECT, owner ruling 2026-12-22 "Yes, wording as shown") swaps its caption for an outcome once pressed — "Connecting…", "Connected", "No Maschine found". Like the file cell\'s status line that is a RESULT that exists only after the player acts; at rest the words ARE the caption, which shell-cells.test.ts pins.',
   },
   file: {
     role: 'control-caption',

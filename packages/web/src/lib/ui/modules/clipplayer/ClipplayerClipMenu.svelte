@@ -27,27 +27,13 @@
   import { nodeVersion } from '$lib/graph/node-versions.svelte';
   import {
     PLAY_EVERY_MAX,
-    copyClip,
     readClip,
-    defaultNoteClip,
     noteCovering,
-    pasteApplies,
-    plainCloneAutoClip,
     playEveryEff,
     probLevelToValue,
-    readAutoClip,
-    readClipAudio,
     setNotePlayEvery,
     type NoteClipRecord,
   } from '$lib/audio/modules/clip-types';
-  import {
-    clipboardClip,
-    clipboardClipAuto,
-    clipboardClipAudio,
-    clipboardKind,
-    setClipboardBuffer,
-  } from '$lib/audio/modules/clip-clipboard';
-  import { reconcileClipRemoval } from '$lib/audio/modules/clip-reconcile';
   import {
     applyClipPitchProbPick,
     applyClipPlayEveryPick,
@@ -65,10 +51,12 @@
   } from '../clipplayer-prob-menu';
   import { pitchProbLabel, pitchProbLevelToValue } from '$lib/audio/pitch-probability';
   import {
+    clipplayerCanPasteClip,
     clipplayerClipAt,
     clipplayerData,
+    copyClipplayerClipToClipboard,
     deleteClipplayerClip,
-    pasteClipplayerClip,
+    pasteClipboardIntoClipplayer,
     writeClipplayerClip,
   } from './clipplayer-face-actions';
   import type { ClipplayerMenuAt } from './clipplayer-face-model';
@@ -229,33 +217,16 @@
    *  clipboard — the same buffer the Launchpad and Push 2 use. */
   function copyEditClip() {
     if (!at) return;
-    const clip = readClip(clipplayerData(nodeId), at.idx);
-    if (!clip) return;
-    setClipboardBuffer(
-      { kind: 'clip', clip: copyClip(clip), auto: clip.kind === 'note' ? readAutoClip(clipplayerData(nodeId), at.idx) : null, audio: readClipAudio(clipplayerData(nodeId), at.idx) },
-      at.idx,
-    );
+    copyClipplayerClipToClipboard(nodeId, at.idx);
     closeMenu();
   }
   /** True when the clipboard holds something this menu can paste. A SCENE
    *  buffer leaves PASTE disabled rather than offering a silent no-op. */
   function canPasteClip(): boolean {
-    const kind = clipboardKind();
-    return kind !== null && pasteApplies(kind, 'clip') && clipboardClip() !== null;
+    return clipplayerCanPasteClip();
   }
   function pasteEditClip() {
-    const bc = clipboardClip();
-    if (!at || !bc || !canPasteClip()) {
-      closeMenu();
-      return;
-    }
-    const idx = at.idx;
-    const before = clipplayerClipAt(nodeId, idx);
-    const next = copyClip(bc);
-    pasteClipplayerClip(nodeId, idx, next, plainCloneAutoClip(clipboardClipAuto()), clipboardClipAudio());
-    // A paste REPLACES every note, so it is a note REMOVAL for anything the old
-    // clip left sounding — cut those voices NOW rather than next loop.
-    if (before) reconcileClipRemoval(nodeId, before, next.kind === 'note' ? next : defaultNoteClip(), idx, clipplayerData(nodeId));
+    if (at) pasteClipboardIntoClipplayer(nodeId, at.idx);
     closeMenu();
   }
   /** CLEAR — the owner's word: it DELETES the clip, not the note and not merely

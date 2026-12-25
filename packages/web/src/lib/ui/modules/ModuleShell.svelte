@@ -1322,10 +1322,14 @@
              face.momentary press-pad path — so a HELD audition needs a
              declaration, not a new control. Button dispatches exactly one of
              the two handlers per `momentary`, so passing both is safe. -->
-        <div class="kcol ms-cell-act" data-cell-kind={ctl.kind} data-cell-control="action" data-cell-key={ctl.key} style:--ka={ka}>
+        <!-- `words` (ShellActionCell) is a button that is also its own status:
+             the live wording replaces the caption and title, and `tone`
+             colours it. At rest it equals the caption. -->
+        {@const words = cell.words?.()}
+        <div class="kcol ms-cell-act" data-cell-kind={ctl.kind} data-cell-control="action" data-cell-key={ctl.key} data-tone={words?.tone} style:--ka={ka}>
           <Button
-            label={faceplateView ? cell.label : '▸'}
-            title={cell.title ?? cell.label}
+            label={faceplateView ? (words?.label ?? cell.label) : '▸'}
+            title={words?.title ?? cell.title ?? cell.label}
             variant={faceplateView ? 'default' : 'sm'}
             momentary={cell.mode === 'gate'}
             onTrigger={() => cell.onFire?.(id, cellEnv())}
@@ -2053,6 +2057,15 @@
   .ms-cell-act {
     justify-content: center;
     min-width: 0;
+  }
+  /* An action cell whose words follow a live outcome (ShellActionCell.words). */
+  .ms-cell-act[data-tone='ok'] :global(.btn) {
+    border-color: #2f7d55;
+    color: #bff0d4;
+  }
+  .ms-cell-act[data-tone='warn'] :global(.btn) {
+    border-color: #8a6a1f;
+    color: #ffe3a3;
   }
 
   /* LIVE-OVERRIDE state (param-override-badges.ts): the engine is ignoring

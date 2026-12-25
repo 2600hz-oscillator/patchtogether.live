@@ -30,6 +30,11 @@ export const MODULE_GUIDES: Record<string, ModuleGuide> = {
     blurb:
       'One or two Launchpad Mini Mk3 units: setup, pad maps, note tools, keys, audio recording, automation arms and LED feedback.',
   },
+  maschineControl: {
+    href: '/docs/modules/maschineControl',
+    title: 'Maschine+ control',
+    blurb: 'Play the rack from a Maschine+: set up, the panel in every view, clips from the pads, recording, IDEAS and the lights.',
+  },
   push2Control: {
     href: '/docs/modules/push2Control',
     title: 'Push 2 control (clip launcher)',
@@ -73,6 +78,11 @@ export const GUIDE_PAGES: GuidePage[] = [
     title: 'Launchpad control (clip launcher)',
     blurb:
       'One or two Launchpad Mini Mk3 units: connection, mode maps, note and audio recording, automation, modifiers and LEDs.',
+  },
+  {
+    slug: 'maschineControl',
+    title: 'Maschine+ control',
+    blurb: 'Play the rack from a Maschine+: set up, the panel in every view, clips from the pads, recording, IDEAS and the lights.',
   },
   {
     slug: 'push2Control',
