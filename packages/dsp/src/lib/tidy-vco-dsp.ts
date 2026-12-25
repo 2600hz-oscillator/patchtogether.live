@@ -153,6 +153,7 @@
 // Math.random / Date.now — deterministic by construction.
 
 import { clamp, dcBlockStep, makeDcBlockState, type DcBlockState } from './dsp-utils';
+import { noteVelocityGain } from './note-velocity';
 import { createOversampler, type Oversampler } from './oversample';
 
 const FLUSH = 1e-20;
@@ -689,6 +690,7 @@ interface TidyVoiceState {
   phSub: number; // sub square phase (f1/2)
   heldVoct: number; // last gated pitch (release-tail hold, #669 rule)
   gatePrev: number; // per-voice gate edge memory
+  velG: number; // this note's velocity gain, fixed when its gate rose (note-velocity.ts)
   unisonSign: number; // mono-unison drift/pan sign (−1 voice 0, +1 voice 1)
   feg: RcAdsrState;
   aeg: RcAdsrState;
@@ -737,6 +739,7 @@ export function makeTidyVcoState(): TidyVcoState {
       phSub: 0,
       heldVoct: 0,
       gatePrev: 0,
+      velG: 1,
       unisonSign: v === 0 ? -1 : 1,
       feg: makeRcAdsrState(),
       aeg: makeRcAdsrState(),
@@ -828,6 +831,9 @@ export interface TidyVcoBus {
   relCv?: number;
   widthCv?: number;
   levelCv?: number;
+  /** Note velocity CV (block-rate), latched per voice when its gate rises;
+   *  undefined = nothing patched (note-velocity.ts). */
+  vel?: number;
 }
 
 function busCv(src: ArrayLike<number> | number | undefined, i: number): number {
@@ -897,6 +903,8 @@ export function renderTidyVco(
     if (gateNow !== vs.gatePrev) {
       rcAdsrGate(vs.feg, gated);
       rcAdsrGate(vs.aeg, gated);
+      // A new note takes the velocity it was struck with; the release keeps it.
+      if (gateNow) vs.velG = noteVelocityGain(bus.vel);
       vs.gatePrev = gateNow;
     }
     vGate[v] = gateNow;
@@ -1002,8 +1010,8 @@ export function renderTidyVco(
       // left-pan leg, R→right-pan leg). ──
       const panPos = clamp(vPan[v]!, -1, 1);
       const ang = ((panPos + 1) * Math.PI) / 4;
-      sumL += voiceL * Math.cos(ang);
-      sumR += voiceR * Math.sin(ang);
+      sumL += voiceL * Math.cos(ang) * vs.velG;
+      sumR += voiceR * Math.sin(ang) * vs.velG;
     }
 
     // 1/√n voice normalization → trim → level → DC block → true-peak bound.

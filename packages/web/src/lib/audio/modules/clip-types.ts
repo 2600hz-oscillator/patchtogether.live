@@ -2854,6 +2854,20 @@ export function doubleNoteClip(clip: NoteClipRecord): NoteClipRecord {
   return { ...clip, lengthSteps: newLen, steps };
 }
 
+/**
+ * HALVE a clip's length: DOUBLE's way back. newLen = floor(lengthSteps / 2),
+ * never below 1. Notes that start in the second half are DROPPED and a held
+ * note's span is clamped to the new end. A one-step clip cannot halve: the
+ * SAME reference is returned so the caller can skip the write.
+ */
+export function halveNoteClip(clip: NoteClipRecord): NoteClipRecord {
+  const len = clip.lengthSteps;
+  if (len <= 1) return clip;
+  const newLen = Math.max(1, Math.floor(len / 2));
+  const steps = clip.steps.filter((e) => e.step < newLen).map((e) => clampEventSpan({ ...e }, newLen));
+  return { ...clip, lengthSteps: newLen, steps };
+}
+
 /** Clamp an event so step + lengthSteps ≤ maxLen (and lengthSteps ≥ 1). */
 function clampEventSpan(e: NoteEvent, maxLen: number): NoteEvent {
   const len = e.lengthSteps ?? 1;

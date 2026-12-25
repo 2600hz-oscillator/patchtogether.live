@@ -33,6 +33,7 @@ export const DOCKABLE_TYPES: ReadonlySet<string> = new Set([
   // Control surfaces / patch-control meta modules.
   'controlSurface',
   'electraControl',
+  'maschineControl',
   'clipplayer',
   'matrixMix',
   // Envelopes / modulation workhorses.

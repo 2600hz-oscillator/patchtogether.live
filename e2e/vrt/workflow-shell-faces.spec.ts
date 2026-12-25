@@ -324,6 +324,30 @@ const FACE_WIDTH_EXEMPTIONS: Readonly<Record<string, string>> = {
   livecode:
     'the CODE BUFFER (`CODE_BUFFER_FACE_MIN_W` = 336 CSS px) is the plate, for the reason its child\'s entry above gives in full — and one step further, because the only ranked cell here is a 58 px `action` rather than a 168 px selector. MEASURED on this branch, dock full view, CSS px: content 121, face body 402 — the same 402 px plate as the runner (same buffer, same padding) against 80 px LESS ink, which is exactly the cell-width difference. Remove the floor and the script buffer renders narrower than the module\'s own name row. The buffer is DRAWN edge to edge and invisible to `contentW` (no box for a div tree, no text nodes in an empty document). The output log WOULD be ink, but it does not exist at rest: `node.data.lastRun` is unset until a run happens, which is also what keeps the dock baseline deterministic. Not reclaimable: the buffer IS the module. See the block comment above.',
 
+  // ── MASCHINE CONTROL — THE TWO SCREEN COPIES ARE THE PLATE, AND A COPY IS
+  //    DARK AND EMPTY UNTIL A DEVICE CONNECTS ──────────────────────────────
+  //
+  // MEASURED on this branch (dock full view, CSS px, walking `.faceplate-body`):
+  //
+  //   .faceplate-body          504   ← the face's own max-content box
+  //     .editor                504   = .module-shell 460 + 22 + 22 padding
+  //       .module-shell        460
+  //         .dock-ext-body     458   = .mc-board 438 + 10 + 10 padding
+  //           .mc-board        438   ← THE DRIVER: two 216 px screen copies + 6 gap
+  //   contentW                 200   ← the CONNECT cell (CI run 51268190958)
+  //
+  // The copies are owner ruling A (2026-12-22): a small copy of each Maschine
+  // screen, dark and empty while not connected. At rest a copy is a bordered
+  // black box with no <img> and no text, so the ink measure (boxes only for
+  // cells/glyph/canvas/svg/img, ranges over text) sees nothing in it. Before the
+  // 2026-12-23 modes the eight encoder names spanned the same width, so the
+  // slack was under the ceiling; the owner then removed the encoder places and
+  // screen pickers (modes ruling 8), and what is left is the CONNECT cell and
+  // the two copies. Not reclaimable: shrinking a copy shrinks the picture it
+  // exists to show once connected.
+  maschineControl:
+    'the TWO SCREEN COPIES (owner ruling A, 2026-12-22): .mc-board is 438 CSS px = two 216 px copies + a 6 px gap, the driver of .faceplate-body 504 (editor 22+22, ext body 10+10). MEASURED on this branch; contentW 200 is the CONNECT cell (CI run 51268190958). At rest each copy is a dark box with no <img> and no text — dark and empty until a device connects, as ruled — so the ink measure counts none of it. Not reclaimable: the copy is the picture of the screen.',
+
   // ── JOYSTICK — THE XY PAD IS THE PLATE, AND THE PAD IS NOT "INK" BY THIS
   //    GATE'S DEFINITION — the code-buffer pair's blind spot, third member ────
   //
