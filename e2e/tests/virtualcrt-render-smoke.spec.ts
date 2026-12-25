@@ -399,28 +399,28 @@ test.describe('VIRTUAL CRT — real-GPU render checks', () => {
       extraNodes: [{ id: 'jo', type: 'joystick', position: { x: 40, y: 520 }, domain: 'audio', params: { pos_x: 0 } }],
       extraEdges: [{ id: 'e-jo-mx', from: { nodeId: 'jo', portId: 'x' }, to: { nodeId: 'vc', portId: 'mirror_x_gate' }, sourceType: 'cv', targetType: 'cv' }],
     });
-    const setStick = (x: number) =>
-      page.evaluate((x) => {
+    /**
+     * In the page: note Mirror X, move the stick to `x`, then take one engine
+     * step per animation frame until the gate level reaches its new side and
+     * `hold` frames more, counting how often Mirror X flips. The cable's value
+     * reaches the module on the bridge clock, outside step(), so the baseline
+     * and the stick move share one page task: read after a separate
+     * `page.evaluate`, the baseline can already be flipped (seen once in the
+     * attest, 2026-12-25, and reproduced by waiting 10 frames in between).
+     */
+    const moveAndWatch = (x: 0 | 1, hold: number) =>
+      page.evaluate(async ({ x, hold, cap }) => {
         const w = globalThis as unknown as {
+          __engine: () => { getDomain: (d: string) => { step: () => void; getNodeHandle: (n: string) => { readParam: (k: string) => number | undefined } | null } };
           __patch: { nodes: Record<string, { params: Record<string, number> }> };
           __ydoc: { transact: (fn: () => void) => void };
         };
-        w.__ydoc.transact(() => { w.__patch.nodes.jo!.params.pos_x = x; });
-      }, x);
-    /**
-     * In the page, one engine step per animation frame (the cable is real, so
-     * its value arrives on the audio clock): run until the gate level reaches
-     * `target`, then `hold` more frames, counting how often Mirror X flips.
-     */
-    const watch = (target: 'high' | 'low', hold: number) =>
-      page.evaluate(async ({ target, hold, cap }) => {
-        const w = globalThis as unknown as {
-          __engine: () => { getDomain: (d: string) => { step: () => void; getNodeHandle: (n: string) => { readParam: (k: string) => number | undefined } | null } };
-        };
         const vid = w.__engine().getDomain('video');
         const h = () => vid.getNodeHandle('vc')!;
+        const target = x === 1 ? 'high' : 'low';
         const t0 = performance.now();
         let last = h().readParam('mirrorX') ?? 0;
+        w.__ydoc.transact(() => { w.__patch.nodes.jo!.params.pos_x = x; });
         let flips = 0, samples = 0, after = -1;
         while (samples < cap) {
           await new Promise((r) => requestAnimationFrame(() => r(null)));
@@ -434,22 +434,19 @@ test.describe('VIRTUAL CRT — real-GPU render checks', () => {
         }
         if (samples === 0) throw new Error('watch took no samples');
         return { flips, final: last, reached: after >= 0, samples, ms: Math.round(performance.now() - t0) };
-      }, { target, hold, cap: 600 });
+      }, { x, hold, cap: 600 });
 
     await keepOne(page, 'plain', 'vc', 2);
-    await setStick(1);
-    const up = await watch('high', 30);
+    const up = await moveAndWatch(1, 30);
     expect(up.reached, `the gate went high (${up.samples} frames, ${up.ms} ms)`).toBe(true);
     expect([up.flips, up.final], `one rising edge, one flip, then held (${up.samples} frames)`).toEqual([1, 1]);
     await keepOne(page, 'mirrored', 'vc', 2);
     expect(ratio(await compare(page, 'plain', 'mirrored'), 'over8'), 'the gate mirrored the picture').toBeGreaterThan(MOVED_RATIO);
 
-    await setStick(0);
-    const down = await watch('low', 30);
+    const down = await moveAndWatch(0, 30);
     expect([down.reached, down.flips, down.final], `falling does nothing (${down.samples} frames)`).toEqual([true, 0, 1]);
 
-    await setStick(1);
-    const again = await watch('high', 30);
+    const again = await moveAndWatch(1, 30);
     expect([again.reached, again.flips, again.final], `the second edge flips it back (${again.samples} frames)`).toEqual([true, 1, 0]);
     await keepOne(page, 'plain2', 'vc', 2);
     expect((await compare(page, 'plain', 'plain2')).maxLevel, 'back to the unmirrored picture, exactly').toBe(0);
