@@ -495,10 +495,38 @@ function makeCfrRecorder() {
   internal.state = 'recording';
   internal.t0 = 0;
   internal.chunkStartElapsed = 0;
+  let delayTicks = 0;
   internal.canvasSource = {
-    add: async (ts: number, dur?: number) => { adds.push({ ts, dur: dur ?? 0 }); },
+    add: async (ts: number, dur?: number) => {
+      adds.push({ ts, dur: dur ?? 0 });
+      // Simulated encoder latency, in flushTick() rounds (see setAddDelayTicks).
+      for (let i = 0; i < delayTicks; i++) await new Promise<void>((r) => pendingTicks.push(r));
+    },
   };
-  return { rec, adds };
+  return { rec, adds, setAddDelayTicks: (n: number) => { delayTicks = n; } };
+}
+
+/** Encoder-latency simulation: each flushTick() releases one pending wait per
+ *  in-flight add(), so an add() with delay N drains after N rAF ticks. */
+let pendingTicks: Array<() => void> = [];
+async function flushTick(): Promise<void> {
+  const wake = pendingTicks;
+  pendingTicks = [];
+  for (const w of wake) w();
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+}
+
+/** On-grid (every PTS and duration a whole number of 1/fps slots), gap-free
+ *  (each frame ends exactly where the next starts), strictly increasing. */
+function expectOnGridGapFree(adds: Array<{ ts: number; dur: number }>, fps: number): void {
+  let next = 0;
+  for (const a of adds) {
+    expect(a.ts * fps).toBeCloseTo(Math.round(a.ts * fps), 6);
+    expect(a.dur * fps).toBeCloseTo(Math.round(a.dur * fps), 6);
+    expect(Math.round(a.dur * fps)).toBeGreaterThanOrEqual(1);
+    expect(a.ts, 'no gap / overlap between frames').toBeCloseTo(next, 9);
+    next = a.ts + a.dur;
+  }
 }
 
 describe('CFR frame() — even-grid PTS (the OSX slow-mo fix)', () => {
@@ -521,15 +549,37 @@ describe('CFR frame() — even-grid PTS (the OSX slow-mo fix)', () => {
       nowMs = ms;
       rec.frame();
       // Let the per-frame add() promise chain settle (frame() is non-blocking).
-      await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+      await flushTick();
     }
     expect(adds.length).toBeGreaterThan(0);
-    // Every duration is exactly 1/fps (constant — no variable timing).
-    for (const a of adds) expect(a.dur).toBeCloseTo(1 / FPS, 9);
-    // PTS strictly increasing (no duplicate / 0-duration collisions).
-    for (let i = 1; i < adds.length; i++) expect(adds[i].ts).toBeGreaterThan(adds[i - 1].ts);
-    // Even grid: each PTS is exactly i/fps (a dense grid, no sparse slow-mo gap).
-    adds.forEach((a, i) => expect(a.ts).toBeCloseTo(i / FPS, 9));
+    expectOnGridGapFree(adds, FPS);
+    // Total video duration equals the grid due at the last tick (1 s → 30 slots).
+    const end = adds[adds.length - 1].ts + adds[adds.length - 1].dur;
+    expect(end).toBeCloseTo(1, 9);
+  });
+
+  // REGRESSION (encoder-backpressure A/V desync): a heavy video chain + other GPU
+  // load slowed the hardware encoder below 30 fps. frame() skips ticks while an
+  // encode is in flight, and the old catch-up re-encoded one duplicate per missed
+  // slot, so it could never outrun the encoder — measured 2.9 s of video for 10 s
+  // of audio (picture ran ~3.5x fast). Video duration must track wall clock
+  // however slow add() is, with ONE encode per tick.
+  it('video duration tracks wall clock when the ENCODER is slow (backpressure)', async () => {
+    const { rec, adds, setAddDelayTicks } = makeCfrRecorder();
+    setAddDelayTicks(7); // each encode takes ~7 rAF ticks to drain (~8.5 fps at 60 Hz)
+    const TICK = 1000 / 60;
+    for (let ms = 0; ms <= 10_000 + 1e-6; ms += TICK) {
+      nowMs = ms;
+      rec.frame();
+      await flushTick();
+    }
+    expectOnGridGapFree(adds, FPS);
+    const end = adds[adds.length - 1].ts + adds[adds.length - 1].dur;
+    // Within one encode's worth of the 10 s wall clock (never the old ~2.9 s).
+    expect(end).toBeGreaterThan(10 - 8 * (1 / 60) - 1 / FPS);
+    expect(end).toBeLessThanOrEqual(10 + 1e-9);
+    // One encode per drained tick — never a duplicate burst.
+    expect(adds.length).toBeLessThanOrEqual(Math.ceil(10_000 / TICK / 7) + 2);
   });
 
   it('does NOT collide (no two frames in one slot) on a sustained FAST machine', async () => {
@@ -538,7 +588,7 @@ describe('CFR frame() — even-grid PTS (the OSX slow-mo fix)', () => {
     for (let ms = 0; ms <= 500; ms += 8.333) {
       nowMs = ms;
       rec.frame();
-      await Promise.resolve(); await Promise.resolve();
+      await flushTick();
     }
     expect(adds.length).toBeGreaterThanOrEqual(14);
     expect(adds.length).toBeLessThanOrEqual(16);

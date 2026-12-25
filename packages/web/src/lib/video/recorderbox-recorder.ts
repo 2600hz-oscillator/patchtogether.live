@@ -58,7 +58,7 @@ import {
   type CaptureChunk,
   type CaptureSampleInit,
 } from './recorderbox-capture-drain';
-import { CfrClock, planCfrEmit, DEFICIT_SLACK_FRAMES } from './recorderbox-cfr';
+import { CfrClock, planCfrSpan } from './recorderbox-cfr';
 import { AudioRingBuffer } from './recorderbox-audio-ring';
 import { chunkFileName } from './recorderbox-chunk-name';
 
@@ -466,13 +466,6 @@ export class RecorderboxRecorder {
   private cfr = new CfrClock(DEFAULT_FPS);
   /** 1-based index of the chunk currently recording (001, 002, …). */
   private chunkIndex = 1;
-  /** Consecutive rAF ticks the CFR grid has been BEHIND wall-clock (i.e. we
-   *  emitted while still behind). Drives planCfrEmit's sustained-deficit ramp:
-   *  once it crosses SUSTAINED_DEFICIT_TICKS the per-tick catch-up cap relaxes so
-   *  video DURATION tracks real time under persistently slow rendering (the
-   *  A/V-desync fix). Reset to 0 the moment we're on pace / ahead, and on a roll
-   *  (the new chunk's grid restarts at 0). */
-  private deficitStreak = 0;
   /** Wall-clock elapsed (s) at which the current chunk started — the roll timer
    *  measures (elapsed - chunkStartElapsed) against maxChunkSeconds. */
   private chunkStartElapsed = 0;
@@ -863,16 +856,17 @@ export class RecorderboxRecorder {
    * (variable under render load → an irregular PTS stream a player reads as
    * slow-motion), we drive PTS off a MONOTONIC FRAME INDEX on a fixed grid
    * (index/fps). Per rAF we ask the CFR clock how many grid frames "should" exist
-   * by now and emit to catch the grid up: skip when ahead (no collision), emit one
-   * on pace, or duplicate the current canvas (bounded) when behind — so the
-   * encoded stream is true CONSTANT frame rate regardless of rAF jitter, and the
-   * muxer's frameRate:30 is a truthful declaration, not a lossy repair.
+   * by now and covers them with ONE frame: skip when ahead (no collision), a
+   * 1/fps frame on pace, or a single HELD frame spanning every missed slot when
+   * behind — so every PTS is on the index/fps grid with no holes regardless of
+   * rAF jitter or encoder backpressure, and the muxer's frameRate:30 timescale is
+   * exact.
    *
    * Also drives GoPro CHUNKING: once the current chunk reaches the roll threshold
    * it rolls to a new file (internal — the rAF call site is unchanged).
    *
    * Non-blocking: skips this tick if the previous encode hasn't drained
-   * (backpressure) — honored per emitted grid frame.
+   * (backpressure); the next tick's span absorbs the skipped slots.
    */
   frame(): void {
     if (this.state !== 'recording' || !this.canvasSource) return;
@@ -887,41 +881,27 @@ export class RecorderboxRecorder {
 
     if (this.addInFlight) return; // previous grid frame still draining → skip tick.
 
-    // How many grid frames to emit this tick (drop/dup to the CFR grid). The grid
-    // is CHUNK-RELATIVE: frameCount resets to 0 on a roll, so compare against the
-    // elapsed time SINCE this chunk started (else a rolled chunk thinks it's
-    // 10 min behind + floods catch-up frames). PTS is therefore index/fps from 0
-    // for each chunk file. Usually [] (ahead) or one index (on pace); a hitch
-    // duplicates up to a bounded few.
+    // ONE encode per tick, covering every grid slot due since the last frame (see
+    // planCfrSpan). The grid is CHUNK-RELATIVE: frameCount resets to 0 on a roll,
+    // so compare against the elapsed time SINCE this chunk started (else a rolled
+    // chunk thinks it's 10 min behind). On pace the span is 1 slot (a plain
+    // 1/fps frame); after a hitch or while the encoder is backpressured (ticks
+    // skipped above), the span grows so the frame is HELD for the missed slots —
+    // video duration keeps tracking wall clock however slow the encoder is, which
+    // is what keeps it locked to the sample-accurate audio.
     const chunkElapsed = elapsed - this.chunkStartElapsed;
-    // Deficit-aware: track how long we've been MEANINGFULLY behind the grid and
-    // pass that streak to planCfrEmit so it relaxes the per-tick catch-up cap once
-    // the deficit is SUSTAINED — otherwise a render persistently below ~10 fps lets
-    // the video frameCount lag the grid forever and the video track ends shorter
-    // than the sample-accurate audio (growing A/V desync). A perfectly on-pace
-    // render is ALWAYS ~1 frame behind (the frame is emitted the tick its slot
-    // becomes due), so we only count a deficit LARGER than DEFICIT_SLACK_FRAMES —
-    // that's what keeps an on-pace / transiently-hitched render from ever tripping
-    // the sustained ramp. Update the streak BEFORE emitting.
-    const due = this.cfr.framesDue(chunkElapsed);
-    this.deficitStreak =
-      due - this.frameCount > DEFICIT_SLACK_FRAMES ? this.deficitStreak + 1 : 0;
-    const plan = planCfrEmit(this.cfr, this.frameCount, chunkElapsed, 2, this.deficitStreak);
-    if (plan.length === 0) return;
+    const span = planCfrSpan(this.cfr, this.frameCount, chunkElapsed);
+    if (!span) return;
 
-    // Emit the first grid frame now (honoring backpressure via addInFlight); any
-    // bounded catch-up duplicates ride the same canvas content + chain after it so
-    // each lands on its own grid slot without colliding.
     const src = this.canvasSource;
-    const dur = this.cfr.frameDuration;
+    const ts = this.cfr.ptsForFrame(span.index); // on-grid PTS: index/fps
+    const dur = span.frames * this.cfr.frameDuration; // ends exactly at the next slot
+    this.frameCount += span.frames;
     this.addInFlight = true;
-    let p: Promise<void> = Promise.resolve();
-    for (const index of plan) {
-      const ts = this.cfr.ptsForFrame(index); // EVEN grid PTS: 0, 1/fps, 2/fps …
-      this.frameCount++;
-      p = p.then(() => src.add(ts, dur)).catch(() => { /* backpressure/closed — drop */ });
-    }
-    void p.finally(() => { this.addInFlight = false; });
+    void src
+      .add(ts, dur)
+      .catch(() => { /* backpressure/closed — drop */ })
+      .finally(() => { this.addInFlight = false; });
   }
 
   /**
@@ -968,7 +948,6 @@ export class RecorderboxRecorder {
       this.chunkIndex = rolledIndex + 1;
       const newSrc = await this.buildChunkSession(this.chunkIndex, new Date(), false);
       this.frameCount = 0;
-      this.deficitStreak = 0; // new chunk's grid restarts at 0 — no carried deficit.
       this.chunkStartElapsed = (performance.now() - this.t0) / 1000;
       this.chunkAudioFrames = 0;
       try {
