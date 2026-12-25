@@ -2944,7 +2944,7 @@ export const FACES = [
   },
   {
     type: 'tubeset',
-    pages: 10,
+    pages: 11,
     videoFaceWhy:
       'a VIDEO module — same video-zone boot requirement. An ACCUMULATOR (phosphor persistence '
       + 'reads its own previous lit frame; the receiver carries sync / colour-lock / AGC state '
@@ -2952,8 +2952,8 @@ export const FACES = [
       + 'colour sequence), so a clock pin alone would NOT hold it. What holds it is the module\'s '
       + 'own `freeze` param: once a frozen frame is drawn the factory stops re-running its pass '
       + 'graph and keeps the last output, so the picture is bit-still. Nothing is patched into '
-      + '`in`, so the tube shows its raster of a black signal — deliberately dark. Ten pages, so '
-      + 'the dock renders a TAB RAIL.',
+      + '`in`, so the tube shows its raster of a black signal — deliberately dark. Eleven pages '
+      + '(MASTER, nine groups, MOD), so the dock renders a TAB RAIL.',
   },
   {
     type: 'feedback',
