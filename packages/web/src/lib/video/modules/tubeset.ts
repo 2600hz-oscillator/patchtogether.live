@@ -12,9 +12,10 @@
 //
 // Clocks (lead decision): `field = frame mod 4`, advanced once per rendered
 // frame, so the colour phase and interlace parity alternate frame to frame.
-// `time`, `frame` and `field` all hold while `freeze` is set (the VRT harness),
-// and once a frozen frame is drawn the graph is not re-run at all (the last
-// output is held; a param edit draws one more frame). `dt` is the clamped
+// While `freeze` is set (the VRT harness), `time`, `frame` and `field` are 0
+// and every frozen draw starts from cleared history. Once a frozen frame is
+// drawn the graph is not re-run at all (the last output is held; a param edit
+// draws one more frame). `dt` is the clamped
 // frame.time delta (0 while frozen) — so every visible motion derives from the
 // engine clock, never wall time.
 //
@@ -277,10 +278,10 @@ export const tubesetDef: VideoModuleDef = {
         const g = f.gl;
         const frozen = (params.freeze ?? 0) >= 0.5;
         // FREEZE holds the last frame outright once a frozen frame has been
-        // drawn: clocks are pinned, and NOT re-running the graph also pins the
-        // receiver / phosphor history, so the picture is bit-still (the VRT
-        // harness asserts exactly that). A param edit while frozen draws ONE
-        // more frame (with the clocks still pinned) so the edit is visible.
+        // drawn: NOT re-running the graph pins the receiver / phosphor history,
+        // so the picture is bit-still (the VRT harness asserts exactly that). A
+        // param edit while frozen draws ONE more frame so the edit is visible.
+        // Every frozen draw starts from the same state (see below).
         if (
           frozen && heldFrozen && !dirty &&
           ctx.res.width === lastW && ctx.res.height === lastH &&
@@ -309,6 +310,16 @@ export const tubesetDef: VideoModuleDef = {
         if (!frozen) {
           time = f.time;
           if (frames > 0) frame++;
+        } else {
+          // A FROZEN FRAME IS CANONICAL: fresh history with the clocks at zero,
+          // so it depends only on the params, the input and the size. Holding
+          // the running clocks made it depend on how many live frames ran
+          // before the freeze landed. That count varies with runner speed, and
+          // so did the noise, phosphor and receiver state baked into the held
+          // picture. Two VRT runs differed by the whole preview.
+          pipe.dropTargets();
+          time = 0;
+          frame = 0;
         }
         lastEngineT = f.time;
 

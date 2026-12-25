@@ -98,6 +98,26 @@ test.describe('TUBESET — deterministic render smoke', () => {
     expect(b.variance, 'frozen output identical (variance)').toBe(held.variance);
   });
 
+  test('a frozen frame is the same however many live frames ran first', async ({ page, errorWatch }) => {
+    // The VRT harness sets freeze after the face has been drawing for a while,
+    // and how long depends on the runner. The held picture must not.
+    test.setTimeout(120_000);
+    await installRenderSmokeHooks(page);
+    await spawnLinesTubeset(page);
+    const frozenAfter = async (liveSteps: number): Promise<RenderStats> => {
+      await setVideoParams(page, 'v-tube', { freeze: 0 });
+      assertRenderStats(await stepAndReadStats(page, { nodeId: 'v-tube', steps: liveSteps }), liveSteps);
+      await setVideoParams(page, 'v-tube', { freeze: 1 });
+      return stepAndReadStats(page, { nodeId: 'v-tube', steps: 1, grid: 16 });
+    };
+    const a = await frozenAfter(FIXED_STEPS);
+    const b = await frozenAfter(FIXED_STEPS + 5);
+    assertRenderStats(a, 1);
+    expect(b.mean, 'same frozen frame (mean)').toBe(a.mean);
+    expect(b.variance, 'same frozen frame (variance)').toBe(a.variance);
+    expect(b.gridRgb, 'same frozen frame (16-column colour grid)').toEqual(a.gridRgb);
+  });
+
   test('params reach pixels: a curved, masked, glowing tube differs from INIT', async ({ page, errorWatch }) => {
     test.setTimeout(90_000);
     await installRenderSmokeHooks(page);
