@@ -38,6 +38,22 @@ import { buildSignalPasses, rasterGeometry } from '../tubeset/signal-passes';
 import { buildDisplayPasses } from '../tubeset/display-passes';
 import { defaultMaskTexture } from '../tubeset/mask';
 import { TubesetPipeline } from '../tubeset/pipeline';
+import {
+  ModSlew,
+  TUBESET_MOD_DEFAULTS,
+  TUBESET_MOD_FACE_KEYS,
+  TUBESET_MOD_INPUTS,
+  TUBESET_MOD_NO_USER_CONTROL,
+  TUBESET_MOD_PARAM_DEFS,
+  TUBESET_MOD_SLOTS,
+  applyModSlots,
+  modDepthKey,
+  modDestKey,
+  modInKey,
+  modPortId,
+  modSlotsActive,
+  modSmoothKey,
+} from '../tubeset/mod-slots';
 import type { PassCtx, RasterTier, TubesetPass } from '../tubeset/types';
 
 /** Present pass: premultiplied RGBA16F 'final' → the engine's straight-alpha RGBA8. */
@@ -106,7 +122,19 @@ const FACE_CLUSTERS: Partial<Record<string, readonly { label: string; controls: 
   ],
 };
 
-const FACE_ORDER = TUBESET_GROUPS.flatMap((g) => g.keys);
+const FACE_ORDER = [...TUBESET_GROUPS.flatMap((g) => g.keys), ...TUBESET_MOD_FACE_KEYS];
+
+/** The MOD page: one cluster per slot (destination, depth, slew). */
+const MOD_PAGE = {
+  id: 'mod',
+  label: 'MOD',
+  controls: TUBESET_MOD_FACE_KEYS,
+  clusters: TUBESET_MOD_SLOTS.map((n) => ({
+    label: `mod ${n}`,
+    controls: [modDestKey(n), modDepthKey(n), modSmoothKey(n)],
+  })),
+  clusterFlow: 'row' as const,
+};
 
 export const tubesetDef: VideoModuleDef = {
   type: 'tubeset',
@@ -114,16 +142,18 @@ export const tubesetDef: VideoModuleDef = {
   label: 'tubeset',
   category: 'effects',
   palette: { top: 'Video modules', sub: 'Processors' },
-  inputs: [{ id: 'in', type: 'video' }, ...CV_INPUTS],
+  inputs: [{ id: 'in', type: 'video' }, ...CV_INPUTS, ...TUBESET_MOD_INPUTS],
   outputs: [{ id: 'out', type: 'video' }],
-  params: [...TUBESET_PARAM_DEFS],
-  noUserControl: TUBESET_NO_USER_CONTROL,
+  params: [...TUBESET_PARAM_DEFS, ...TUBESET_MOD_PARAM_DEFS],
+  noUserControl: [...TUBESET_NO_USER_CONTROL, ...TUBESET_MOD_NO_USER_CONTROL],
 
   // TUBESET is a whole television in one module, so its face is ten pages that
   // follow the signal from the input to the glass: MASTER (preset, mix, quality,
   // trims), then COLOR → BEND → DAMAGE → NOISE → WAVES (what happens to the
   // signal on its way in), then SCREEN → CAPTURE → CONVERGE → GLASS (what the
-  // tube and the camera filming it do to the picture).
+  // tube and the camera filming it do to the picture). A last MOD page holds
+  // the eight assignable mod slots (`../tubeset/mod-slots.ts`): each routes one
+  // MOD jack to any continuous control at a bipolar depth.
   //
   // THE LANE TIER IS `preset` THEN `dryWet`: a look is the first gesture and the
   // mix is the second — at Mix 0 the module is a wire.
@@ -132,15 +162,18 @@ export const tubesetDef: VideoModuleDef = {
   // centre = as set) and then the group's headline control.
   face: {
     order: FACE_ORDER,
-    pages: TUBESET_GROUPS.map((g) => {
-      const clusters = FACE_CLUSTERS[g.id];
-      return {
-        id: g.id,
-        label: g.label,
-        controls: g.keys,
-        ...(clusters ? { clusters } : {}),
-      };
-    }),
+    pages: [
+      ...TUBESET_GROUPS.map((g) => {
+        const clusters = FACE_CLUSTERS[g.id];
+        return {
+          id: g.id,
+          label: g.label,
+          controls: g.keys,
+          ...(clusters ? { clusters } : {}),
+        };
+      }),
+      MOD_PAGE,
+    ],
     paramCells: {
       dryWet: 'fader',
       macroColor: 'fader',
@@ -172,20 +205,48 @@ export const tubesetDef: VideoModuleDef = {
       ...Object.fromEntries(
         TUBESET_CV_PARAMS.map((id) => [id, `CV that sweeps the ${LABEL.get(id) ?? id} control across its range, centred on its current setting.`]),
       ),
+      ...Object.fromEntries(
+        TUBESET_MOD_SLOTS.map((n) => [
+          modPortId(n),
+          `Assignable modulation input ${n}. Mod ${n} Dest picks which control it moves and Mod ${n} Depth how far: at depth ±1 a full-scale ±1 CV sweeps the whole knob travel. Unpatched, the slot does nothing.`,
+        ]),
+      ),
     },
     outputs: {
       out: 'Video output — the finished tube picture (straight alpha; Outside = Clear leaves the area beyond the glass transparent).',
     },
-    controls: Object.fromEntries(TUBESET_PARAMS.map((p) => [p.key, `${p.label} — ${p.help}`])),
+    controls: {
+      ...Object.fromEntries(TUBESET_PARAMS.map((p) => [p.key, `${p.label} — ${p.help}`])),
+      ...Object.fromEntries(
+        TUBESET_MOD_SLOTS.flatMap((n) => [
+          [modInKey(n), `Mod ${n} In — the raw value arriving on the MOD ${n} jack (written by the cable, no control).`],
+          [modDestKey(n), `Mod ${n} Dest — which control the MOD ${n} jack moves. OFF disconnects the slot. Several slots on one control add together. Preset recall leaves the routing alone.`],
+          [modDepthKey(n), `Mod ${n} Depth — how far, and which way, MOD ${n} moves its destination. ±1 lets a full-scale CV sweep the whole knob travel; 0 is off.`],
+          [modSmoothKey(n), `Mod ${n} Slew — smooths the MOD ${n} signal before it is applied (time constant, ms). 0 follows the cable exactly.`],
+        ]),
+      ),
+    },
   },
 
   factory(ctx, node): VideoNodeHandle {
     const gl = ctx.gl;
-    const params: Record<string, number> = { ...TUBESET_DEFAULTS };
+    const params: Record<string, number> = { ...TUBESET_DEFAULTS, ...TUBESET_MOD_DEFAULTS };
     for (const [k, v] of Object.entries(node.params ?? {})) {
       if (k in params && typeof v === 'number') params[k] = v;
     }
+    // Mod slots: the slewed per-slot CV, applied to the raw params before
+    // resolveParams (macros etc. then see an ordinary record).
+    const slew = new ModSlew();
+    let modLive = false;
+    let effective: Readonly<Record<string, number>> = params;
+    const resolveNow = (dt: number): void => {
+      const moving = slew.step(params, dt);
+      modLive = moving;
+      effective = modSlotsActive(params) ? applyModSlots(params, slew.values) : params;
+      resolved = resolveParams(effective);
+    };
     let resolved = resolveParams(params);
+    resolveNow(0);
     let dirty = false;
 
     const pipe = new TubesetPipeline(gl, () => ctx.drawFullscreenQuad(), [defaultMaskTexture()]);
@@ -225,8 +286,12 @@ export const tubesetDef: VideoModuleDef = {
           ctx.res.width === lastW && ctx.res.height === lastH &&
           f.getInputTexture(node.id, 'in') === lastSrc
         ) return;
-        if (dirty) {
-          resolved = resolveParams(params);
+        let dt = 0;
+        if (!frozen) {
+          dt = lastEngineT === null ? 0 : Math.min(0.1, Math.max(0, f.time - lastEngineT));
+        }
+        if (dirty || modLive) {
+          resolveNow(dt);
           dirty = false;
           const t = toTier(resolved.rasterTier);
           if (t !== tier) {
@@ -241,9 +306,7 @@ export const tubesetDef: VideoModuleDef = {
           lastW = W;
           lastH = H;
         }
-        let dt = 0;
         if (!frozen) {
-          dt = lastEngineT === null ? 0 : Math.min(0.1, Math.max(0, f.time - lastEngineT));
           time = f.time;
           if (frames > 0) frame++;
         }
@@ -307,6 +370,7 @@ export const tubesetDef: VideoModuleDef = {
         // `preset` is store-only: recall is a graph edit (tubeset-preset-actions),
         // so writing the index here changes nothing the engine renders.
         if (!(id in params) || typeof v !== 'number') return;
+        if (params[id] === v) return;
         params[id] = v;
         if (id !== 'preset' && id !== 'freeze') dirty = true;
       },
@@ -317,6 +381,8 @@ export const tubesetDef: VideoModuleDef = {
         if (key === 'isFloat') return pipe.caps.floatRender;
         if (key === 'framesElapsed') return frames;
         if (key === 'tier') return tier;
+        // Test probe: the raw params after the mod slots (before macros).
+        if (key === 'effective') return effective;
         // Test probe: the texture an internal pass name resolved to last frame.
         if (key === 'pipeline') return pipe;
         if (key.startsWith('texture:')) return pipe.lastTexture(key.slice(8));

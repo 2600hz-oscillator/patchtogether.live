@@ -202,24 +202,28 @@ export function convergenceOffset(
   H: number,
   cv: number,
   theta: number,
+  shift = 0,
 ): [number, number] {
-  if (cv <= 0) return [0, 0];
+  if (cv <= 0 && shift <= 0) return [0, 0];
   const aspect = W / H;
   const fx = (2 * guv[0] - 1) * aspect;
   const fy = 2 * guv[1] - 1;
   const r = clamp01(Math.hypot(fx, fy) / Math.SQRT2);
-  const m = 0.0075 * W * cv * r * r;
+  const m = (cv > 0 ? 0.0075 * W * cv * r * r : 0) + convergeShiftPx(shift, W);
   const L = 1.118034;
   return [(m * L * Math.cos(theta)) / W, (m * L * Math.sin(theta)) / H];
 }
 
+/** Static Shift: a uniform beam offset in px, same scale as a full edge misconvergence. */
+export const convergeShiftPx = (shift: number, W: number): number => 0.0075 * W * clamp01(shift);
+
 /** Convergence magnitude in px (the 0.75%-of-width curve). */
 export const convergencePx = (r: number, W: number, cv: number): number => 0.0075 * W * cv * clamp01(r) ** 2;
 
-/** Creative RGB split offset (UV). Quirk: y is divided by W, not H. */
-export function rgbSplitOffset(a: number, W: number): [number, number] {
+/** Creative RGB split offset (UV). Quirk: y is divided by W, not H. `angleDeg` turns it (Skew Dir). */
+export function rgbSplitOffset(a: number, W: number, angleDeg = 0): [number, number] {
   if (a <= 0) return [0, 0];
-  const phi = 0.35 + 2.4 * a;
+  const phi = 0.35 + 2.4 * a + angleDeg * DEG;
   const mag = (2 + 44 * a) / W;
   return [Math.cos(phi) * mag, Math.sin(phi) * mag];
 }
@@ -232,17 +236,20 @@ export function rgbSplitOffset(a: number, W: number): [number, number] {
 export const BEAM_WEIGHTS = { c: 0.24, x1: 0.17, x2: 0.085, y1: 0.1, y2: 0.03 } as const;
 export const beamWeightSum = (): number =>
   BEAM_WEIGHTS.c + 2 * (BEAM_WEIGHTS.x1 + BEAM_WEIGHTS.x2 + BEAM_WEIGHTS.y1 + BEAM_WEIGHTS.y2);
-/** Softness step in px per axis. */
-export const beamStepPx = (s: number): [number, number] => [1.8 * (1 + 1.8 * clamp01(s)), 1.0 * (1 + 1.8 * clamp01(s))];
+/** Softness step in px per axis (× the Soft Size sub-control). */
+export const beamStepPx = (s: number, radius = 1): [number, number] => [
+  1.8 * (1 + 1.8 * clamp01(s)) * radius,
+  1.0 * (1 + 1.8 * clamp01(s)) * radius,
+];
 
 // ---------------------------------------------------------------------------
 // Hum display band (§4.5)
 // ---------------------------------------------------------------------------
 
-export function humGain(uvY: number, mt: number, amt: number): number {
+export function humGain(uvY: number, mt: number, amt: number, speed = 1, bands = 1): number {
   if (amt <= 0) return 1;
   const resp = Math.pow(clamp01(amt), 1.8);
-  const band = fract(uvY - mt / 6);
+  const band = fract(uvY * bands - (mt / 6) * speed);
   const T = Math.exp(-(((band - 0.5) * 3.6) ** 2));
   const Cp = fract(band + 0.38);
   const C = Math.exp(-(((Cp - 0.5) * 6.0) ** 2));
@@ -303,8 +310,8 @@ export const mainsFor = (refresh: number): number =>
 export const screenPulseN = (refreshSnapped: number, shutterSnapped: number): number =>
   clamp(refreshSnapped / shutterSnapped, 0.02, 8);
 /** Window edge half-width in fields. */
-export const screenPulseEps = (soft: number, N: number, lines: number): number =>
-  (1.5 + 2.5 * clamp01(soft)) / lines + mix(0.02, 0.05, clamp01(soft)) * N;
+export const screenPulseEps = (soft: number, N: number, lines: number, scale = 1): number =>
+  ((1.5 + 2.5 * clamp01(soft)) / lines + mix(0.02, 0.05, clamp01(soft)) * N) * scale;
 
 /** Analytic mean of the exposure integral for one channel (exposure neutrality). */
 export function screenPulseMean(N: number, tau: number): number {
@@ -423,12 +430,13 @@ export function flashBand(B: number, sA: number, sigma: number): FlashBand {
 
 const FLASH_AGE = [1.0, 0.86, 0.63] as const;
 
-export function flashState(mt: number, vfps: number, amt: number): FlashState {
+/** `rate` scales the 25 Hz event clock (Flash Rate; 1 = stock). */
+export function flashState(mt: number, vfps: number, amt: number, rate = 1): FlashState {
   const off: FlashState = { active: false, E: 0, band1: { lo: 0, hi: 0, wlo: 1, whi: 1, inten: 0 }, band2: null };
   if (!(amt > 0)) return off;
   const fps = Math.max(vfps, 1);
   const ts = Math.floor(Math.max(mt, 0) * fps + 1e-4) / fps;
-  const q = Math.floor(25 * ts + 1e-4);
+  const q = Math.floor(25 * clamp(rate, 0.1, 4) * ts + 1e-4);
   const B = Math.floor(q / 3);
   const l = q - 3 * B;
   const hold = 1 + Math.min(2, Math.floor(3 * sinHash(29.17 * B + 8.31)));
@@ -443,19 +451,26 @@ export function flashState(mt: number, vfps: number, amt: number): FlashState {
 // Phosphor bloom / faceplate glow / glass scatter
 // ---------------------------------------------------------------------------
 
-export const phosphorBloomSigma = (pitch: number, a: number): number => Math.max(0.55, pitch * mix(0.18, 0.7, clamp01(a)));
+export const phosphorBloomSigma = (pitch: number, a: number, radius = 1): number =>
+  Math.max(0.55, pitch * mix(0.18, 0.7, clamp01(a)) * radius);
 export const phosphorBloomFrac = (a: number): number => (a > 1e-5 ? 0.62 * Math.pow(clamp01(a), 1.1) : 0);
 export const blurLod = (sigma: number, maxMip = 16): number => clamp(Math.log2(Math.max(1, 2.35 * sigma)), 0, maxMip);
 
 /** Glow dial → crtBloom uniform (host curve). */
 export const crtBloomFromGlow = (glow: number): number => Math.min(Math.pow(Math.max(glow, 0), 0.72), 1);
 
-export function glowSigmas(H: number, a: number, type: number): { core: number; tail: number; tailMix: number } {
+export function glowSigmas(
+  H: number,
+  a: number,
+  type: number,
+  coreK = 1,
+  tailK = 1,
+): { core: number; tail: number; tailMix: number } {
   const A = clamp01(a);
   const F = at(GLOW_FAMILY, screenType(type));
   return {
-    core: Math.max(0.75, H * (0.004 + 0.007 * A) * F),
-    tail: Math.max(1.25, H * (0.018 + 0.032 * A) * F),
+    core: Math.max(0.75, H * (0.004 + 0.007 * A) * F * coreK),
+    tail: Math.max(1.25, H * (0.018 + 0.032 * A) * F * tailK),
     tailMix: mix(0.2, 0.28, A),
   };
 }
@@ -477,14 +492,14 @@ export function goldenDisc(n: number, angle0: number): { x: number; y: number; w
 }
 
 /** Per-frame tube flicker gain (mean-preserving). */
-export function flickerGain(vframe: number, time: number, flicker: number, seed = TUBE_SEED): number {
+export function flickerGain(vframe: number, time: number, flicker: number, seed = TUBE_SEED, speed = 1): number {
   const k = clamp01(flicker);
   if (k <= 0) return 1;
   const kc = k * k;
   const r2 = Math.round(2 * vframe);
   const ph = ((((r2 % 4) + 4) % 4) >> 1) & 1;
   const fn = hashU32(Math.floor(vframe), 3, 17, seed);
-  const fRad = mix(8.0, 94.25, kc);
+  const fRad = mix(8.0, 94.25, kc) * speed;
   const sag = 0.5 + 0.5 * Math.sin(Math.max(time, 0) * fRad);
   const A1 = 0.035 + 0.16 * kc;
   const A2 = 0.02 + 0.05 * kc;
@@ -494,7 +509,10 @@ export function flickerGain(vframe: number, time: number, flicker: number, seed 
   return clamp(1 - (dip - mean), 0, 2);
 }
 
-export const vignetteGain = (cx: number, cy: number, v: number): number => clamp01(1 - v * (cx * cx + cy * cy) * 0.45);
+/** Vignette falloff constant: 0.45 / size² (size 1 = stock 0.45). */
+export const vignetteK = (size: number): number => 0.45 / (clamp(size, 0.5, 2) * clamp(size, 0.5, 2));
+export const vignetteGain = (cx: number, cy: number, v: number, size = 1): number =>
+  clamp01(1 - v * (cx * cx + cy * cy) * vignetteK(size));
 
 // ---------------------------------------------------------------------------
 // Glass camera / lens
@@ -602,6 +620,24 @@ export interface DisplayUniforms {
   outputBrightness: number;
   outputContrast: number;
   camRoll: number;
+  // Sub-controls (NOTES-subcontrols.md); defaults reproduce the stock constants.
+  rgbShiftAngle: number; // deg
+  softenRadius: number;
+  phosphorBloomRadius: number;
+  flickerSpeed: number;
+  humSpeed: number;
+  humBands: number;
+  flashRate: number;
+  spSoft: number;
+  moireBeat: number; // stock 0.06 (sensor/mask pitch ratio − 1)
+  moireSpeed: number; // rad/s, stock 1.5
+  rainbowStripes: number; // stock 3.2
+  rainbowSpeed: number; // Hz, stock 1.25
+  convergeShift: number;
+  glowCore: number;
+  glowTail: number;
+  spectralSpread: number;
+  vignetteSize: number;
 }
 
 export function resolveDisplayUniforms(p: TubesetResolved): DisplayUniforms {
@@ -647,6 +683,23 @@ export function resolveDisplayUniforms(p: TubesetResolved): DisplayUniforms {
     outputBrightness: clamp(pv(p, 'outputBrightness', 0), -0.25, 0.25),
     outputContrast: clamp(pv(p, 'outputContrast', 1), 0.5, 2.5),
     camRoll: pv(p, 'camRoll', 0),
+    rgbShiftAngle: clamp(pv(p, 'rgbShiftAngle', 0), -180, 180),
+    softenRadius: clamp(pv(p, 'softenRadius', 1), 0.25, 4),
+    phosphorBloomRadius: clamp(pv(p, 'phosphorBloomRadius', 1), 0.25, 4),
+    flickerSpeed: clamp(pv(p, 'flickerSpeed', 1), 0.1, 4),
+    humSpeed: clamp(pv(p, 'humSpeed', 1), -3, 3),
+    humBands: clamp(pv(p, 'humBands', 1), 1, 8),
+    flashRate: clamp(pv(p, 'flashRate', 1), 0.1, 4),
+    spSoft: clamp(pv(p, 'screenPulseSoft', 1), 0.25, 4),
+    moireBeat: clamp(pv(p, 'moireBeat', 0.06), 0, 0.3),
+    moireSpeed: clamp(pv(p, 'moireSpeed', 1.5), -6, 6),
+    rainbowStripes: clamp(pv(p, 'rainbowStripes', 3.2), 0.5, 12),
+    rainbowSpeed: clamp(pv(p, 'rainbowSpeed', 1.25), -5, 5),
+    convergeShift: clamp01(pv(p, 'convergeShift', 0)),
+    glowCore: clamp(pv(p, 'glowCore', 1), 0.25, 4),
+    glowTail: clamp(pv(p, 'glowTail', 1), 0.25, 4),
+    spectralSpread: clamp(pv(p, 'spectralSpread', 1), 0.25, 3),
+    vignetteSize: clamp(pv(p, 'vignetteSize', 1), 0.5, 2),
   };
 }
 
@@ -688,6 +741,24 @@ export const DISPLAY_PARAM_KEYS = [
   'dryWet',
   'outputBrightness',
   'outputContrast',
+  // sub-controls
+  'rgbShiftAngle',
+  'softenRadius',
+  'phosphorBloomRadius',
+  'flickerSpeed',
+  'humSpeed',
+  'humBands',
+  'flashRate',
+  'screenPulseSoft',
+  'moireBeat',
+  'moireSpeed',
+  'rainbowStripes',
+  'rainbowSpeed',
+  'convergeShift',
+  'glowCore',
+  'glowTail',
+  'spectralSpread',
+  'vignetteSize',
 ] as const;
 
 /** Optional keys read with neutral defaults (not in §1; nothing breaks if absent). */

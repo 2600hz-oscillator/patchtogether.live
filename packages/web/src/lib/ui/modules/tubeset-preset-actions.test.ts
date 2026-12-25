@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { tubesetDef } from '$lib/video/modules/tubeset';
 import { TUBESET_PRESETS } from '$lib/video/tubeset/presets';
+import { isModParamKey, TUBESET_MOD_PARAM_DEFS } from '$lib/video/tubeset/mod-slots';
 import { tubesetPresetStamp } from './tubeset-preset-actions';
 
 describe('tubesetPresetStamp', () => {
-  const userParams = tubesetDef.params.filter((p) => p.id !== 'freeze');
+  // Mod-slot params are ROUTING, not look: a recall never touches them.
+  const userParams = tubesetDef.params.filter((p) => p.id !== 'freeze' && !isModParamKey(p.id));
 
-  it('is total: every slot writes every user param, within its def range', () => {
+  it('is total: every slot writes every user (non-mod) param, within its def range', () => {
     for (let slot = 0; slot < TUBESET_PRESETS.length; slot++) {
       const stamp = tubesetPresetStamp(slot)!;
       expect(stamp, `slot ${slot}`).not.toBeNull();
@@ -23,6 +25,14 @@ describe('tubesetPresetStamp', () => {
 
   it('never stamps the harness freeze toggle', () => {
     expect('freeze' in tubesetPresetStamp(0)!).toBe(false);
+  });
+
+  it('never stamps a mod-slot param, so mod routing survives preset recall', () => {
+    expect(TUBESET_MOD_PARAM_DEFS.length).toBeGreaterThan(0);
+    for (let slot = 0; slot < TUBESET_PRESETS.length; slot++) {
+      const stamp = tubesetPresetStamp(slot)!;
+      for (const p of TUBESET_MOD_PARAM_DEFS) expect(p.id in stamp, `${slot}:${p.id}`).toBe(false);
+    }
   });
 
   it('returns null for slots outside the bank', () => {

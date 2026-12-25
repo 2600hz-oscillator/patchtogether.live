@@ -421,6 +421,7 @@ export function analyzeLine(
   r: RxState,
   meas: [number, number, number, number],
   sx = 1,
+  agcSpeed = 1,
 ): [number, number, number, number] {
   const [edge, depth, ph, bl] = meas;
   let syncLock = smoothstep(0.1, 0.34, depth);
@@ -440,15 +441,42 @@ export function analyzeLine(
   r.bL = 0.985 * r.bL + (bl - 0.985 * r.bL) * 0.24;
   r.cL = r.cL + (bl - r.cL) * 0.08;
   const target = clampR(0.4 / Math.max(depth, 0.08), 0.55, 2.8);
-  r.agc += (target - r.agc) * (0.025 + 0.08 * syncLock);
+  r.agc += (target - r.agc) * ((0.025 + 0.08 * syncLock) * agcSpeed);
   return [r.hP, r.agc, r.bP, Math.min(syncLock, r.bL, r.cL)];
 }
 
-/** V-roll target velocity (lines/frame). */
-export function rollTarget(R: number, nu: number, sdFrozen: boolean, sy = 1): number {
-  if (sdFrozen) return 1 + 21 * Math.pow(R, 1.3) + 1.5 * nu;
-  return (1 + 38 * Math.pow(R, 1.2) + nu * (1 + 1.5 * R)) * sy;
+/** V-roll target velocity (lines/frame), times the Roll Speed sub-control. */
+export function rollTarget(R: number, nu: number, sdFrozen: boolean, sy = 1, speed = 1): number {
+  if (sdFrozen) return (1 + 21 * Math.pow(R, 1.3) + 1.5 * nu) * speed;
+  return (1 + 38 * Math.pow(R, 1.2) + nu * (1 + 1.5 * R)) * sy * speed;
 }
+
+/**
+ * Hash epoch for a damage pattern that refreshes at `rate` of the frame rate:
+ * floor(tf · rate). rate 1 is exactly tf (a new pattern every frame, the stock
+ * behaviour); lower rates hold each pattern for ~1/rate frames.
+ */
+export function rateEpoch(tf: number, rate: number): number {
+  const r = clampR(rate, 0.02, 1);
+  return Math.floor(Math.max(tf, 0) * r);
+}
+
+/** Halation tint, stock warm red at 1, neutral (same luma) at 0, extrapolated above 1. */
+export const HALATION_TINT: Vec3 = [1.3, 0.62, 0.4];
+export function halationTint(t: number): Vec3 {
+  const k = clampR(t, 0, 2);
+  const g = 0.299 * HALATION_TINT[0] + 0.587 * HALATION_TINT[1] + 0.114 * HALATION_TINT[2];
+  return HALATION_TINT.map((c) => Math.max(g * (1 - k) + c * k, 0)) as Vec3;
+}
+
+/** Highest halation mip LOD: min(mips − 1, 3.5 · radius). */
+export function halationMaxLod(numMips: number, radius: number): number {
+  return Math.min(numMips - 1, 3.5 * clampR(radius, 0.25, 2));
+}
+
+/** RF link noise floor σ (stock 0.004) plus the RF Hiss sub-control. */
+export const FM_NOISE_FLOOR = 0.004;
+export const fmNoiseFloor = (rf: number): number => FM_NOISE_FLOOR + 0.05 * clamp01(rf);
 
 // ---------------------------------------------------------------------------
 // Snow / post / mod / feedback transforms
@@ -544,12 +572,31 @@ export const SIGNAL_PARAM_DEFAULTS = {
   modDir: 0,
   modBlend: 2,
   soften: 0,
+  // Sub-controls (NOTES-subcontrols.md): each default reproduces the stock constant.
+  postGlowSpread: 1,
+  glowThreshold: 0.22,
+  halationRadius: 1,
+  halationTint: 1,
+  tearRate: 1,
+  jitterRate: 1,
+  rollSpeed: 1,
+  agcSpeed: 1,
+  dropoutLength: 1,
+  dropoutRate: 1,
+  headSwitchHeight: 1,
+  humSpeed: 1,
+  humBands: 1,
+  ghostDelay: 1,
+  gritSize: 1,
+  rfNoise: 0,
+  modSpeed: 1,
+  scanBlend: 1,
   feedbackMix: 0,
   fbZoom: 1,
   fbRotate: 0,
   fbHue: 0,
   fbTrails: 0.94,
-  // Not defined by HOST (legacy / no-UI keys) — read if ever present, else inert.
+  // Snow (dormant until the user raises Snow) and start-of-line instability.
   analogSnow: 0,
   analogSnowSize: 1,
   analogSnowPool: 0,
@@ -614,6 +661,24 @@ export interface SignalParams {
   snowPool: number;
   snowFloor: number;
   leftEdge: number;
+  postGlowSpread: number;
+  glowThreshold: number;
+  halationRadius: number;
+  halationTint: number;
+  tearRate: number;
+  jitterRate: number;
+  rollSpeed: number;
+  agcSpeed: number;
+  dropoutLength: number;
+  dropoutRate: number;
+  headSwitchHeight: number;
+  humSpeed: number;
+  humBands: number;
+  ghostDelay: number;
+  gritSize: number;
+  rfNoise: number;
+  modSpeed: number;
+  scanBlend: number;
 }
 
 /**
@@ -676,6 +741,24 @@ export function resolveSignal(p: TubesetResolved): SignalParams {
     snowPool: clamp01(r('analogSnowPool')),
     snowFloor: clamp01(r('snowFloor')),
     leftEdge: clamp01(r('leftEdge')),
+    postGlowSpread: clampR(r('postGlowSpread'), 0.25, 4),
+    glowThreshold: clampR(r('glowThreshold'), 0, 0.9),
+    halationRadius: clampR(r('halationRadius'), 0.25, 2),
+    halationTint: clampR(r('halationTint'), 0, 2),
+    tearRate: clampR(r('tearRate'), 0.02, 1),
+    jitterRate: clampR(r('jitterRate'), 0.02, 1),
+    rollSpeed: clampR(r('rollSpeed'), -3, 3),
+    agcSpeed: clampR(r('agcSpeed'), 0.1, 4),
+    dropoutLength: clampR(r('dropoutLength'), 0.1, 4),
+    dropoutRate: clampR(r('dropoutRate'), 0.02, 1),
+    headSwitchHeight: clampR(r('headSwitchHeight'), 0.25, 4),
+    humSpeed: clampR(r('humSpeed'), -3, 3),
+    humBands: clampR(r('humBands'), 1, 8),
+    ghostDelay: clampR(r('ghostDelay'), 0.25, 4),
+    gritSize: clampR(r('gritSize'), 0.25, 4),
+    rfNoise: clamp01(r('rfNoise')),
+    modSpeed: clampR(r('modSpeed'), 0, 8),
+    scanBlend: clampR(r('scanBlend'), 0.25, 3),
   };
 }
 

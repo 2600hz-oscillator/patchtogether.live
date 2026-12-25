@@ -91,3 +91,11 @@ laptop iGPU-class part; typical presets (no soften/spectral) ≈ 1.5–2.5 ms. N
 graph integrity (ids, inputs, prev: of persistent, sampler↔input binding, every set uniform is
 declared, finite values), gating, and glslangValidator (`-S frag`) on all 5 frags (skips if
 the tool is absent; negative-controlled by hand).
+
+## Sub-controls
+
+Display-side sub-controls (skew direction, soft size, bloom size, flicker rate, hum speed/bands,
+flash rate, capture band softness, moire beat/drift, rainbow stripes/speed, static convergence
+shift, glow core/tail size, prism spread, vignette size) are listed in `NOTES-subcontrols.md`.
+Every default reproduces the former constant (`u_moireK = [1.06, 1.5]`, `u_rainbowK = [3.2, 1.25]`,
+`u_vigK = 0.45`, all multipliers 1).

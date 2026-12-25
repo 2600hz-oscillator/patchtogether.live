@@ -96,11 +96,12 @@ export const TUBESET_MACRO_GROUPS: Readonly<Record<MacroGroup, MacroGroupDef>> =
       ax('humBar', 0.5),
       ax('ghosting', 0.25),
       ax('headSwitch', 1),
+      ax('leftEdge', 0),
     ],
     support: [sup('dropoutStyle', 0)],
   },
   noise: {
-    primary: [ax('sparkle', 1), ax('grit', 0.6)],
+    primary: [ax('sparkle', 1), ax('grit', 0.6), ax('analogSnow', 0), ax('rfNoise', 0)],
     support: [sup('sparkleBand', 0.5)],
   },
   waves: {
@@ -139,7 +140,7 @@ export const TUBESET_MACRO_GROUPS: Readonly<Record<MacroGroup, MacroGroupDef>> =
     ],
   },
   converge: {
-    primary: [ax('fringe', 1), ax('phosphorConverge', 0.6)],
+    primary: [ax('fringe', 1), ax('phosphorConverge', 0.6), ax('convergeShift', 0)],
     support: [sup('beamConvergeAngle', 333.4349)],
   },
   glass: {
@@ -149,6 +150,7 @@ export const TUBESET_MACRO_GROUPS: Readonly<Record<MacroGroup, MacroGroupDef>> =
       ax('geoCurve', 1),
       ax('geoStretch', 0, 0, -1, 1),
       ax('lensFisheye', 0, 0, -1, 2),
+      ax('vignette', 0),
     ],
     support: [sup('transparentOutside', 1), sup('extendEdges', 0)],
   },
@@ -164,7 +166,7 @@ export const TUBE_COUPLING: Readonly<Record<string, number>> = {
   flicker: 0.2,
   phosphorBloom: 0.32,
 };
-/** crtVignette = TUBE_VIGNETTE · tubeT (the only source of vignette). */
+/** crtVignette = min(TUBE_VIGNETTE · tubeT + vignette, 1): Character's share plus the GLASS knob. */
 export const TUBE_VIGNETTE = 0.7;
 
 /** Fixed values appended to every resolved set. Not user params. */
@@ -235,7 +237,7 @@ function sanitise(key: string, v: number): number {
  * Raw graph params → resolved values for `ctx.p`.
  *
  * Output keys: every TUBESET_PARAMS key (macro keys reported as 0.5 = applied),
- * `crtVignette`, and TUBESET_INTERNAL. The seven TUBE_COUPLING keys already
+ * `crtVignette` (tube share + the user `vignette`), and TUBESET_INTERNAL. The seven TUBE_COUPLING keys already
  * contain their tube terms — pass builders must not add them again.
  */
 export function resolveParams(raw: Readonly<Record<string, number>>): TubesetResolved {
@@ -259,7 +261,7 @@ export function resolveParams(raw: Readonly<Record<string, number>>): TubesetRes
   for (const [k, coef] of Object.entries(TUBE_COUPLING)) {
     vals[k] = Math.min(vals[k] + coef * tubeT, 1);
   }
-  vals.crtVignette = TUBE_VIGNETTE * tubeT;
+  vals.crtVignette = Math.min(TUBE_VIGNETTE * tubeT + vals.vignette, 1);
 
   return Object.freeze({ ...vals, ...TUBESET_INTERNAL });
 }

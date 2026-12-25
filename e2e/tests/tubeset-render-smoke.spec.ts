@@ -12,6 +12,10 @@
 //   3. Every raster tier (SD / HI / SOURCE) renders — the tier switch rebuilds
 //      the pass graph and its raster-sized targets.
 //   4. Every built-in preset renders a non-black, structured frame.
+//   5. MOD slots reach pixels through a REAL cable: a joystick's X cv into MOD 1,
+//      Mod 1 Dest = Curve, moves the frame at Depth 1 and not at Depth 0; parking
+//      the stick at 0 (cable still patched, Depth still 1) returns the frame —
+//      so it is the cable's value, not the routing alone, that moves it.
 //
 // Frame counts only — no millisecond waits (AGENTS boundary 2).
 
@@ -21,6 +25,7 @@ import { spawnPatch } from './_helpers';
 import { installRenderSmokeHooks, stepAndReadStats, assertRenderStats, type RenderStats } from './_render-smoke';
 import { TUBESET_PRESETS } from '../../packages/web/src/lib/video/tubeset/presets';
 import { TUBESET_DEFAULTS } from '../../packages/web/src/lib/video/tubeset/params';
+import { TUBESET_MOD_DESTINATIONS } from '../../packages/web/src/lib/video/tubeset/mod-slots';
 
 // The receiver's sync / colour lock settles over a few frames from a cleared
 // state; 8 steps is past it at every tier.
@@ -138,5 +143,96 @@ test.describe('TUBESET — deterministic render smoke', () => {
       // present pass zeroes non-finite texels), so this is also the NaN gate.
       assertRenderStats(s, FIXED_STEPS);
     }
+  });
+
+  test('MOD slot: a real cv cable into MOD 1 moves its destination’s pixels at depth 1, not at depth 0', async ({ page, errorWatch }) => {
+    test.setTimeout(120_000);
+    await installRenderSmokeHooks(page);
+    await page.goto('/rack?seed=none');
+    await page.waitForLoadState('networkidle');
+    const curve = TUBESET_MOD_DESTINATIONS.indexOf('geoCurve') + 1;
+    expect(curve, 'geoCurve is a destination').toBeGreaterThan(0);
+    await spawnPatch(
+      page,
+      [
+        { id: 'jo', type: 'joystick', position: { x: 40, y: 520 }, domain: 'audio', params: { pos_x: 1 } },
+        { id: 'v-lines', type: 'lines', position: { x: 40, y: 40 }, domain: 'video' },
+        { id: 'v-tube', type: 'tubeset', position: { x: 360, y: 40 }, domain: 'video', params: { modDest1: curve, modDepth1: 0 } },
+        { id: 'v-out', type: 'videoOut', position: { x: 700, y: 40 }, domain: 'video' },
+      ],
+      [
+        { id: 'e-lines-tube', from: { nodeId: 'v-lines', portId: 'out' }, to: { nodeId: 'v-tube', portId: 'in' }, sourceType: 'mono-video', targetType: 'video' },
+        { id: 'e-tube-out', from: { nodeId: 'v-tube', portId: 'out' }, to: { nodeId: 'v-out', portId: 'in' }, sourceType: 'video', targetType: 'video' },
+        { id: 'e-jo-mod1', from: { nodeId: 'jo', portId: 'x' }, to: { nodeId: 'v-tube', portId: 'mod1' }, sourceType: 'cv', targetType: 'cv' },
+      ],
+    );
+
+    /** Step ONE engine frame (ticks the cv bridge) and read the slot's raw input. */
+    const stepAndReadModIn = (): Promise<number> =>
+      page.evaluate(() => {
+        const w = globalThis as unknown as {
+          __engine: () => { getDomain: (d: string) => { step: () => void; getNodeHandle: (n: string) => { readParam: (k: string) => number | undefined } | null } };
+        };
+        const vid = w.__engine().getDomain('video');
+        vid.step();
+        return Number(vid.getNodeHandle('v-tube')?.readParam('modIn1') ?? Number.NaN);
+      });
+    const setStick = (x: number) =>
+      page.evaluate((x) => {
+        const w = globalThis as unknown as {
+          __patch: { nodes: Record<string, { params: Record<string, number> }> };
+          __ydoc: { transact: (fn: () => void) => void };
+        };
+        w.__ydoc.transact(() => { w.__patch.nodes.jo!.params.pos_x = x; });
+      }, x);
+
+    // The module's field clock (frame mod 4: colour phase + interlace parity)
+    // moves the frame by itself, and each poll below steps a VARIABLE number of
+    // frames — so re-align every leg to the same field before reading it.
+    const alignField = () =>
+      page.evaluate(() => {
+        const w = globalThis as unknown as {
+          __engine: () => { getDomain: (d: string) => { step: () => void; getNodeHandle: (n: string) => { read?: (k: string) => unknown } | null } };
+        };
+        const vid = w.__engine().getDomain('video');
+        const frames = () => Number(vid.getNodeHandle('v-tube')?.read?.('framesElapsed') ?? 0);
+        for (let i = 0; i < 4 && frames() % 4 !== 0; i++) vid.step();
+      });
+
+    // Observable state, not a delay: the bridge has delivered the stick's +1.
+    await expect.poll(stepAndReadModIn, { message: 'MOD 1 carries the joystick cv' }).toBeGreaterThan(0.95);
+    await alignField();
+
+    const depth0 = await stepAndReadStats(page, { nodeId: 'v-tube', steps: FIXED_STEPS });
+    assertRenderStats(depth0, FIXED_STEPS);
+
+    await setVideoParams(page, 'v-tube', { modDepth1: 1 });
+    const depth1 = await stepAndReadStats(page, { nodeId: 'v-tube', steps: FIXED_STEPS });
+    assertRenderStats(depth1, FIXED_STEPS);
+    const eff = await page.evaluate(() => {
+      const w = globalThis as unknown as {
+        __engine: () => { getDomain: (d: string) => { getNodeHandle: (n: string) => { read?: (k: string) => unknown } | null } };
+      };
+      return (w.__engine().getDomain('video').getNodeHandle('v-tube')?.read?.('effective') as Record<string, number>).geoCurve;
+    });
+    expect(eff, 'Curve is driven to the top of its travel').toBeCloseTo(1, 2);
+    const moved = relDelta(depth0, depth1);
+    expect(moved.moved, `depth 1 moves the frame: ${moved.msg}`).toBeGreaterThan(0.02);
+
+    // Negative control 1: depth back to 0 with the cable still at +1 → the INIT frame.
+    await setVideoParams(page, 'v-tube', { modDepth1: 0 });
+    const back = await stepAndReadStats(page, { nodeId: 'v-tube', steps: FIXED_STEPS });
+    const same = relDelta(depth0, back);
+    expect(same.moved, `depth 0 is a no-op: ${same.msg}`).toBeLessThan(0.005);
+
+    // Negative control 2: depth 1, but the stick parked at 0 → no move either.
+    await setVideoParams(page, 'v-tube', { modDepth1: 1 });
+    await setStick(0);
+    // The stick output glides to 0, so wait for the bridge to deliver (near) zero itself.
+    await expect.poll(async () => Math.abs(await stepAndReadModIn()), { message: 'MOD 1 follows the stick to 0' }).toBeLessThan(1e-3);
+    await alignField();
+    const parked = await stepAndReadStats(page, { nodeId: 'v-tube', steps: FIXED_STEPS });
+    const parkedD = relDelta(depth0, parked);
+    expect(parkedD.moved, `a parked cable does not move the frame: ${parkedD.msg}`).toBeLessThan(0.005);
   });
 });

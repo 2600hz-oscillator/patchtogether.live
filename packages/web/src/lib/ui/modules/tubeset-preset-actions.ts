@@ -1,6 +1,8 @@
 // TUBESET preset recall — the graph-macro preset pattern (cloudseed precedent).
 //
-// A preset is a FULL stamp over every user param (see `tubeset/presets.ts`), so
+// A preset is a FULL stamp over every user param (see `tubeset/presets.ts`) —
+// except the mod-slot params (`tubeset/mod-slots.ts`): routing is not part of a
+// look, so a cable's destination and depth survive a recall. A
 // recall is ONE undoable `mutateNode` that writes every value plus the `preset`
 // index itself: one undo step, one collab update. The engine's `setParam`
 // ignores `preset`; the reconciler replays each changed key as an ordinary

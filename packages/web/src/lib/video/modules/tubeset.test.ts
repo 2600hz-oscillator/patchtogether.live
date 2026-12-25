@@ -4,6 +4,7 @@ import type { ModuleNode } from '$lib/graph/types';
 import { tubesetDef, tubesetPasses, TUBESET_CV_PARAMS } from './tubeset';
 import { TUBESET_GROUPS } from '../tubeset/params';
 import { TUBESET_PRESETS } from '../tubeset/presets';
+import { TUBESET_MOD_DESTINATIONS, TUBESET_MOD_FACE_KEYS, TUBESET_MOD_INPUTS, TUBESET_MOD_SLOTS } from '../tubeset/mod-slots';
 import { resolveParams } from '../tubeset/macros';
 import { rasterGeometry } from '../tubeset/signal-passes';
 import { samplerName, targetSize } from '../tubeset/pipeline';
@@ -21,7 +22,10 @@ describe('tubesetDef shape', () => {
     for (const port of tubesetDef.inputs.filter((p) => p.type === 'cv')) {
       expect(ids.has(port.paramTarget!), `${port.id} → ${port.paramTarget}`).toBe(true);
     }
-    expect(tubesetDef.inputs.filter((p) => p.type === 'cv').map((p) => p.id)).toEqual([...TUBESET_CV_PARAMS]);
+    expect(tubesetDef.inputs.filter((p) => p.type === 'cv').map((p) => p.id)).toEqual([
+      ...TUBESET_CV_PARAMS,
+      ...TUBESET_MOD_INPUTS.map((p) => p.id),
+    ]);
     // No CV on the preset: CV would bypass the graph-macro recall.
     expect(tubesetDef.inputs.some((p) => p.paramTarget === 'preset')).toBe(false);
   });
@@ -38,16 +42,18 @@ describe('tubesetDef shape', () => {
     }
   });
 
-  it('face ranks every param except freeze exactly once, pages = the 10 groups', () => {
+  it('face ranks every param except freeze / modIn exactly once, pages = the 10 groups + MOD', () => {
     const face = tubesetDef.face!;
+    const hidden = ['freeze', ...TUBESET_MOD_SLOTS.map((n) => `modIn${n}`)];
     const ranked = [...face.order].sort();
-    const expected = tubesetDef.params.map((p) => p.id).filter((id) => id !== 'freeze').sort();
+    const expected = tubesetDef.params.map((p) => p.id).filter((id) => !hidden.includes(id)).sort();
     expect(ranked).toEqual(expected);
     expect(face.order.slice(0, 2)).toEqual(['preset', 'dryWet']);
-    expect(face.pages!.map((p) => p.id)).toEqual(TUBESET_GROUPS.map((g) => g.id));
+    expect(face.pages!.map((p) => p.id)).toEqual([...TUBESET_GROUPS.map((g) => g.id), 'mod']);
+    expect(face.pages!.at(-1)!.controls).toEqual(TUBESET_MOD_FACE_KEYS);
     expect(face.glyph).toBe('none');
     expect(face.extension).toBe('tubeset');
-    expect(tubesetDef.noUserControl!.map((n) => n.param)).toEqual(['freeze']);
+    expect(tubesetDef.noUserControl!.map((n) => n.param)).toEqual(hidden);
   });
 
   it('docs cover every port and every param', () => {
@@ -201,6 +207,29 @@ describe('tubeset factory', () => {
     h.surface.resize?.(1366, 768);
     h.dispose();
     expect(() => h.dispose()).not.toThrow();
+  });
+
+  it('mod slots: a MOD jack value reaches its destination per frame; readParam keeps the base', () => {
+    const { gl } = makeFakeGl();
+    const h = tubesetDef.factory(makeCtx(gl), node());
+    const eff = () => h.read?.('effective') as Record<string, number>;
+    try {
+      const geo = TUBESET_MOD_DESTINATIONS.indexOf('geoCurve') + 1;
+      h.setParam('modDest1', geo);
+      h.setParam('modDepth1', 0.5);
+      h.surface.draw(frame(gl, 1, 0));
+      expect(eff().geoCurve, 'no cable → no move').toBe(0);
+      h.setParam('modIn1', 1); // what the cv bridge writes
+      h.surface.draw(frame(gl, 1.016, 1));
+      expect(eff().geoCurve).toBeCloseTo(0.5, 9);
+      expect(h.readParam('geoCurve'), 'the stored knob is untouched').toBe(0);
+      expect(h.readParam('modIn1')).toBe(1);
+      h.setParam('modDepth1', 0);
+      h.surface.draw(frame(gl, 1.032, 2));
+      expect(eff().geoCurve, 'depth 0 = negative control').toBe(0);
+    } finally {
+      h.dispose();
+    }
   });
 
   it('freeze holds the last frame (no redraw) until a param changes', () => {

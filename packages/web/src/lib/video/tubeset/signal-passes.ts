@@ -29,11 +29,15 @@ import {
   bendRcBandwidth,
   bendStateWidth,
   decodeTaps,
+  fmNoiseFloor,
+  halationMaxLod,
+  halationTint,
   hannWindow,
   modWarmup,
   postSharpenGain,
   rasterDerived,
   rasterGeometry as rasterGeometryImpl,
+  rateEpoch,
   resolveSignal,
   signalClock,
   snowCell,
@@ -129,7 +133,10 @@ function common(ctx: PassCtx): U {
 const LINE_PARAMS = `
 uniform vec4 u_dmg;   // jitter, headSwitch, dropouts, dropoutStyle
 uniform vec4 u_dmg2;  // ghosting, hum, tearDrive (T^3), vroll
-uniform vec4 u_dmg3;  // sparkleDrive (s^3), sparkleShift, grit, 0
+uniform vec4 u_dmg3;  // sparkleDrive (s^3), sparkleShift, grit, FM noise floor
+uniform vec4 u_dmg4;  // dropout length ×, head-switch height ×, echo delay ×, hum bands
+uniform vec4 u_dmg5;  // hum speed ×, 0, 0, 0
+uniform vec4 u_ep;    // hash epochs: tear, jitter, dropout, 0 (each = tf at rate 1)
 uniform vec4 u_struct; // syncW, eqW, half, syncScan
 uniform vec4 u_struct2; // eqEnd, broadEnd, vbiEnd, 0
 struct LineP {
@@ -139,30 +146,35 @@ struct LineP {
 LineP lineParams(int n) {
   LineP lp;
   uint un = uint(n); uint ut = uint(tfI());
+  uint uT = uint(u_ep.x), uJ = uint(u_ep.y), uD = uint(u_ep.z);
   float sx = u_geo2.w;
   float J = u_dmg.x, h = u_dmg.y, D = u_dmg.z;
-  lp.e = (hashF(un, ut, 47u, SEED) - 0.5) * 42.0 * J * sx;
-  lp.bot = smoothstep(450.0 * u_sy, 505.0 * u_sy, float(n));
+  lp.e = (hashF(un, uJ, 47u, SEED) - 0.5) * 42.0 * J * sx;
+  lp.bot = smoothstep((505.0 - 55.0 * u_dmg4.y) * u_sy, 505.0 * u_sy, float(n));
   lp.e += (hashF(un, ut, 49u, SEED) - 0.5) * 52.0 * h * lp.bot * sx;
   lp.hs = lp.bot * clamp(h, 0.0, 1.0);
   lp.slip = (hashF(un, ut, 50u, SEED) - 0.5) * 12.0 * lp.hs * sx;
-  lp.drop = (D > 0.0 && hashF(un, ut, 53u, SEED) < 0.24 * D * D) ? 1.0 : 0.0;
-  lp.start = (110.0 + 720.0 * hashF(un, ut, 59u, SEED)) * sx;
-  lp.len = (8.0 + 230.0 * hashF(un, ut, 61u, SEED)) * sx;
-  lp.tbc = (hashF(un, ut, 67u, SEED) < 0.5 ? 1.0 : -1.0) * (24.0 + 170.0 * hashF(un, ut, 71u, SEED)) * sx;
+  lp.drop = (D > 0.0 && hashF(un, uD, 53u, SEED) < 0.24 * D * D) ? 1.0 : 0.0;
+  lp.start = (110.0 + 720.0 * hashF(un, uD, 59u, SEED)) * sx;
+  lp.len = (8.0 + 230.0 * hashF(un, uD, 61u, SEED)) * sx * u_dmg4.x;
+  lp.tbc = (hashF(un, uD, 67u, SEED) < 0.5 ? 1.0 : -1.0) * (24.0 + 170.0 * hashF(un, uD, 71u, SEED)) * sx;
   float td = u_dmg2.z;
   float lo = 1.0 - 0.55 * td, hi = 1.0 - 0.10 * td;
-  lp.syncFault = hi > lo ? smoothstep(lo, hi, hashF(un, ut, 43u, SEED)) : 0.0;
+  lp.syncFault = hi > lo ? smoothstep(lo, hi, hashF(un, uT, 43u, SEED)) : 0.0;
   return lp;
 }
 `;
 
 function damageUniforms(sp: SignalParams, ctx: PassCtx): U {
   const d = rasterDerived(ctx.raster);
+  const c = signalClock(ctx);
   return {
     u_dmg: [sp.jitter, sp.headSwitch, sp.dropouts, sp.dropoutStyle],
     u_dmg2: [sp.ghosting, sp.hum, sp.tearDrive, sp.vroll],
-    u_dmg3: [sp.sparkleDrive, sp.sparkleShift, sp.grit, 0],
+    u_dmg3: [sp.sparkleDrive, sp.sparkleShift, sp.grit, fmNoiseFloor(sp.rfNoise)],
+    u_dmg4: [sp.dropoutLength, sp.headSwitchHeight, sp.ghostDelay, sp.humBands],
+    u_dmg5: [sp.humSpeed, 0, 0, 0],
+    u_ep: [rateEpoch(c.tf, sp.tearRate), rateEpoch(c.tf, sp.jitterRate), rateEpoch(c.tf, sp.dropoutRate), 0],
     u_struct: [d.syncW, d.eqW, d.half, d.syncScan],
     u_struct2: [d.eqEnd, d.broadEnd, d.vbiEnd, 0],
   };
@@ -177,10 +189,11 @@ function glowExtractFrag(tier: RasterTier): string {
     prelude(tier) +
     `
 uniform sampler2D u_source;
+uniform float u_glowKnee; // extract threshold (stock 0.22)
 void main() {
   vec3 c = texture(u_source, v_uv).rgb;
   vec3 L = pow(max(c, vec3(0.0)), vec3(2.2));
-  float w = smoothstep(0.22, 0.95, max(L.r, max(L.g, L.b)));
+  float w = smoothstep(u_glowKnee, 0.95, max(L.r, max(L.g, L.b)));
   o_color = vec4(L * w, 1.0);
 }
 `
@@ -193,7 +206,8 @@ function glowFrag(tier: RasterTier): string {
     `
 uniform sampler2D u_source;
 uniform sampler2D u_sig_glowHalo;
-uniform vec4 u_glow; // postGlow, halation, hMax, 0
+uniform vec4 u_glow; // postGlow, halation, hMax, trail spread ×
+uniform vec3 u_haloTint; // stock (1.30, 0.62, 0.40)
 void main() {
   vec4 src = texture(u_source, v_uv);
   if (u_glow.x <= 0.0 && u_glow.y <= 0.0) { o_color = vec4(clamp(src.rgb, 0.0, 1.0), src.a); return; }
@@ -201,7 +215,7 @@ void main() {
   vec2 res = vec2(textureSize(u_source, 0));
   vec3 add = vec3(0.0);
   if (u_glow.x > 0.0) {
-    float spreadPx = mix(0.0022, 0.0110, u_glow.x) * res.x;
+    float spreadPx = mix(0.0022, 0.0110, u_glow.x) * res.x * u_glow.w;
     vec3 acc = vec3(0.0); float ws = 0.0;
     for (int i = 1; i <= 20; i++) {
       float d = float(i) / 20.0;
@@ -232,7 +246,7 @@ void main() {
       acc.b += w * textureLod(u_sig_glowHalo, v_uv, lod.b).b;
       ws += w;
     }
-    add += (acc / ws) * vec3(1.30, 0.62, 0.40) * (0.85 * u_glow.y);
+    add += (acc / ws) * u_haloTint * (0.85 * u_glow.y);
   }
   o_color = vec4(clamp(pow(lin + add, vec3(1.0 / 2.2)), 0.0, 1.0), src.a);
 }
@@ -357,6 +371,7 @@ uniform sampler2D u_sig_glowOut;
 uniform sampler2D u_sig_snow;
 uniform vec4 u_enc;   // leftEdge, topSpectral, chromaBleed, grit
 uniform vec4 u_enc2;  // source lod, snow on, burst b0, burst b1
+uniform float u_gritCell; // grain blotch cell in samples (stock 104 = 26·4)
 uniform vec4 u_struct; // syncW, eqW, half, syncScan
 uniform vec4 u_struct2; // eqEnd, broadEnd, vbiEnd, 0
 float srcY(vec2 suv, float lod) { return luma(textureLod(u_sig_glowOut, suv, lod).rgb); }
@@ -423,7 +438,7 @@ void main() {
   float ct = cos(th), st = sin(th);
   v = 0.075 + 0.75 * yiq.x + 0.35 * (yiq.y * ct + yiq.z * st) + cross;
   if (g > 0.0) {
-    vec2 p = vec2(float(x), float(n)) / (26.0 * 4.0);
+    vec2 p = vec2(float(x), float(n)) / u_gritCell;
     float nI = vnoise(p, tf, SEED ^ 0x00AC1DEDu) - 0.5;
     float nQ = vnoise(p + 3.7, tf, SEED ^ 0x00C0FFEEu) - 0.5;
     v += 0.012 * g * (nI * ct + nQ * st);
@@ -483,17 +498,17 @@ void main() {
   float gh = u_dmg2.x;
 #if SD_FROZEN
   if (gh > 0.0) {
-    int delay = 8 + int(rnd(48.0 * gh));
+    int delay = int(rnd(float(8 + int(rnd(48.0 * gh))) * u_dmg4.z));
     b = (b + 0.34 * gh * Wv(src - delay, n)) / (1.0 + 0.34 * gh);
   }
 #else
   if (gh != 0.0) {
-    int delay = int(rnd((8.0 + 48.0 * abs(gh)) * sx));
+    int delay = int(rnd((8.0 + 48.0 * abs(gh)) * sx * u_dmg4.z));
     float echo = Wv(src - int(sign(gh)) * delay, n);
     b = (b + 0.34 * abs(gh) * echo) / (1.0 + 0.34 * abs(gh));
   }
 #endif
-  b += 0.055 * u_dmg2.y * sin(TAU * (float(n) / u_geo.y - 0.06 * u_clk.z));
+  b += 0.055 * u_dmg2.y * sin(TAU * (u_dmg4.w * float(n) / u_geo.y - 0.06 * u_dmg5.x * u_clk.z));
   o_color = vec4(b, run, 0.0, 1.0);
 }
 `
@@ -642,7 +657,7 @@ void postStep(int x, int n, LineP lp, out float b, out float A, out float na) {
   float td = u_dmg2.z;
   if (float(x) < u_struct.w && lp.syncFault > 0.0) {
     b = mix(b, 0.0, lp.syncFault);
-    if (hashF(uint(x), uint(n), uint(tf), SEED ^ 0x51A9u) > 0.995 - 0.08 * td) b = -0.40;
+    if (hashF(uint(x), uint(n), uint(u_ep.x), SEED ^ 0x51A9u) > 0.995 - 0.08 * td) b = -0.40;
   }
   if (float(n) < u_struct2.z && u_dmg2.w > 0.0) b = mix(b, 0.0, clamp(1.8 * u_dmg2.w, 0.0, 1.0));
   A = 1.0;
@@ -656,7 +671,7 @@ void postStep(int x, int n, LineP lp, out float b, out float A, out float na) {
     float m = smoothstep(0.25, 0.9, hashF(xs >> uint(u_dmg3.y), uint(n), uint(tf), SEED ^ 0xA701u) + 0.7 * hf);
     A *= 1.0 - 0.88 * m * sd;
   }
-  na = 0.004 + 0.010 * u_dmg3.z + (1.0 - A) * (0.12 + 0.32 * sd);
+  na = u_dmg3.w + 0.010 * u_dmg3.z + (1.0 - A) * (0.12 + 0.32 * sd);
 }
 void main() {
   int x = int(gl_FragCoord.x), n = int(gl_FragCoord.y);
@@ -738,7 +753,8 @@ void main() {
 const ANALYZE_COMMON = `
 uniform sampler2D u_sig_meas;
 uniform sampler2D u_prev_sig_rxState;
-uniform vec4 u_an; // hClamp (90·sx), vroll, vband, 0
+uniform vec4 u_an; // hClamp (90·sx), vroll, vband, AGC speed ×
+uniform vec4 u_an2; // roll speed ×, 0, 0, 0
 struct RX { float hP; float hV; float bP; float bL; float agc; float vP; float vV; float cL; };
 float wrapPi(float a) { return a - TAU * floor((a + PI) / TAU); }
 bool bad(vec4 v) { return any(isnan(v)) || any(isinf(v)); }
@@ -768,7 +784,7 @@ vec4 stepLine(inout RX r, vec4 m) {
   r.bL = mix(0.985 * r.bL, m.w, 0.24);
   r.cL = mix(r.cL, m.w, 0.08);
   float target = clamp(0.40 / max(depth, 0.08), 0.55, 2.8);
-  r.agc += (target - r.agc) * (0.025 + 0.08 * syncLock);
+  r.agc += (target - r.agc) * ((0.025 + 0.08 * syncLock) * u_an.w);
   return vec4(r.hP, r.agc, r.bP, min(syncLock, min(r.bL, r.cL)));
 }
 `;
@@ -797,9 +813,9 @@ void main() {
   if (R > 0.0 && vLock < 0.9) {
     float nu = Hn(tfI(), 9, 71, SEED) - 0.5;
 #if SD_FROZEN
-    float target = 1.0 + 21.0 * pow(R, 1.3) + 1.5 * nu;
+    float target = (1.0 + 21.0 * pow(R, 1.3) + 1.5 * nu) * u_an2.x;
 #else
-    float target = (1.0 + 38.0 * pow(R, 1.2) + nu * (1.0 + 1.5 * R)) * u_sy;
+    float target = (1.0 + 38.0 * pow(R, 1.2) + nu * (1.0 + 1.5 * R)) * u_sy * u_an2.x;
 #endif
     r.vV += (target - r.vV) * 0.10;
     r.vP += r.vV;
@@ -882,7 +898,7 @@ uniform sampler2D u_sig_rx;
 uniform sampler2D u_sig_rxState;
 uniform sampler2D u_source;
 uniform vec4 u_dec; // taps N, burn, chromaGain, signalClean
-uniform vec4 u_dec2; // soften, 0, 0, 0
+uniform vec4 u_dec2; // soften, line blend ×, 0, 0
 vec3 decodeLine(int line) {
   int X0 = int(u_geo.z), Y0 = int(u_geo.w);
   float Wa = u_geo2.x;
@@ -916,7 +932,7 @@ void main() {
   } else {
     rgb = decodeLine(li);
 #if !PROGRESSIVE
-    float sigma = 0.95 + 0.85 * u_dec2.x;
+    float sigma = (0.95 + 0.85 * u_dec2.x) * u_dec2.y;
     float cellc = 2.0 * floor(aL / 2.0) + 1.0;
     float d = aL - cellc;
     float wUp = exp(-2.0 * (1.0 - d) / (sigma * sigma));
@@ -1130,7 +1146,7 @@ export function buildSignalPasses(tier: RasterTier): TubesetPass[] {
       inputs: ['source'],
       target: { size: { kind: 'source' }, format: 'rgba16f', mips: true },
       frag: glowExtractFrag(tier),
-      uniforms: () => ({}),
+      uniforms: (ctx) => ({ u_glowKnee: S(ctx).glowThreshold }),
       enabled: (ctx) => {
         const sp = S(ctx);
         return sp.postGlow > 0 || sp.halation > 0;
@@ -1145,7 +1161,10 @@ export function buildSignalPasses(tier: RasterTier): TubesetPass[] {
       frag: glowFrag(tier),
       uniforms: (ctx) => {
         const sp = S(ctx);
-        return { u_glow: [sp.postGlow, sp.halation, Math.min(numMips(ctx.srcW, ctx.srcH) - 1, 3.5), 0] };
+        return {
+          u_glow: [sp.postGlow, sp.halation, halationMaxLod(numMips(ctx.srcW, ctx.srcH), sp.halationRadius), sp.postGlowSpread],
+          u_haloTint: halationTint(sp.halationTint),
+        };
       },
       enabled: (ctx) => glowActive(tier, ctx, S(ctx)),
       bypass: 'source',
@@ -1183,6 +1202,7 @@ export function buildSignalPasses(tier: RasterTier): TubesetPass[] {
           ...damageUniforms(sp, ctx),
           u_enc: [sp.leftEdge, sp.topSpectral, sp.chromaBleed, sp.grit],
           u_enc2: [lod, sp.snowAmt > 0 ? 1 : 0, d.burst0, d.burst1],
+          u_gritCell: 104 * sp.gritSize,
         };
       },
     },
@@ -1282,7 +1302,7 @@ export function buildSignalPasses(tier: RasterTier): TubesetPass[] {
         return {
           ...common(ctx),
           u_dec: [decodeTaps(tier, ctx.raster), sp.burn, sp.chromaGain, sp.signalClean],
-          u_dec2: [sp.soften, 0, 0, 0],
+          u_dec2: [sp.soften, sp.scanBlend, 0, 0],
         };
       },
     },
@@ -1348,13 +1368,14 @@ export function buildSignalPasses(tier: RasterTier): TubesetPass[] {
 
 function analyzeUniforms(ctx: PassCtx): U {
   const d = rasterDerived(ctx.raster);
-  return { ...common(ctx), u_an: [90 * d.sx, resolveSignal(ctx.p).vroll, d.vbiEnd, 0] };
+  const sp = resolveSignal(ctx.p);
+  return { ...common(ctx), u_an: [90 * d.sx, sp.vroll, d.vbiEnd, sp.agcSpeed], u_an2: [sp.rollSpeed, 0, 0, 0] };
 }
 
 function modUniforms(ctx: PassCtx, sp: SignalParams): U {
   return {
     ...common(ctx),
-    u_mod: [sp.modWaves * Math.max(MOD_FINE, 0.1), sp.modReact, sp.modAlpha, 0.04 * ctx.time],
+    u_mod: [sp.modWaves * Math.max(MOD_FINE, 0.1), sp.modReact, sp.modAlpha, 0.04 * ctx.time * sp.modSpeed],
     u_mod2: [sp.modVertical ? 1 : 0, sp.modRgb ? 1 : 0, sp.modBack ? 1 : 0, sp.modBlend],
     u_mod3: [sp.modMix, modWarmup(sp.modAlpha), 0, 0],
   };

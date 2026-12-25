@@ -20,6 +20,7 @@ import {
   blurLod,
   clamp,
   clamp01,
+  convergeShiftPx,
   flashState,
   flickerGain,
   geometryActive,
@@ -47,6 +48,7 @@ import {
   snapRefresh,
   snapShutter,
   tubeClocks,
+  vignetteK,
   CURVE_K,
   type DisplayUniforms,
 } from './display-math';
@@ -133,9 +135,12 @@ uniform float u_resolve;
 uniform float u_mMean;
 uniform float u_conv;
 uniform vec2 u_convDir;   // 1.118*(cos th, sin th), spec space
+uniform float u_convFlat; // Static Shift in px (0 = stock)
 uniform vec2 u_split;     // RGB split offset, uv (y/W quirk applied host-side)
 uniform float u_soften;
+uniform float u_softR;    // Soft Size (stock 1)
 uniform float u_hum;
+uniform vec2 u_humRate;   // hum speed ×, hum bands (stock 1, 1)
 uniform float u_mt;
 uniform float u_phosConv;
 uniform float u_tbeAmp;
@@ -145,7 +150,9 @@ uniform float u_smearK;
 uniform float u_tubeField;
 uniform float u_seed;
 uniform float u_moire;
+uniform vec2 u_moireK;    // sensor pitch ratio (stock 1.06), drift rad/s (stock 1.5)
 uniform float u_rainbow;
+uniform vec2 u_rainbowK;  // stripes (stock 3.2), speed Hz (stock 1.25)
 uniform float u_flashOn;
 uniform float u_flashE;
 uniform vec4 u_flash1;
@@ -364,6 +371,7 @@ void main() {
     float m = 0.0075 * u_res.x * u_conv * r * r;
     dC = m * u_convDir / u_res;
   }
+  if (u_convFlat > 0.0) dC += u_convFlat * u_convDir / u_res;
   vec2 dR = dC + u_split;
   vec2 dB = -(dC + u_split);
   bool conv = any(notEqual(dR, vec2(0.0)));
@@ -372,7 +380,7 @@ void main() {
 
   // Beam softness: 11 converged taps, gamma space, weights sum 1.01.
   if (u_soften > 0.0) {
-    vec2 e = vec2(1.8 / u_res.x, 1.0 / u_res.y) * (1.0 + 1.8 * u_soften);
+    vec2 e = vec2(1.8 / u_res.x, 1.0 / u_res.y) * (1.0 + 1.8 * u_soften) * u_softR;
     vec2 ex = vec2(e.x, 0.0);
     vec2 ey = vec2(0.0, e.y);
     vec3 blur = 0.24 * rgb
@@ -386,7 +394,7 @@ void main() {
   // Exposure roll (hum) in gamma space, screen space.
   if (u_hum > 0.0) {
     float resp = pow(u_hum, 1.8);
-    float band = fract(uv.y - u_mt / 6.0);
+    float band = fract(uv.y * u_humRate.y - u_mt / 6.0 * u_humRate.x);
     float T = exp(-pow((band - 0.5) * 3.6, 2.0));
     float Cp = fract(band + 0.38);
     float C = exp(-pow((Cp - 0.5) * 6.0, 2.0));
@@ -427,15 +435,15 @@ void main() {
   }
 
   if (u_moire > 0.0) {
-    float g1 = sin(3.14159265 * u_res.y * guv.y + 1.5 * u_mt);
-    float g2 = sin(3.14159265 * u_res.y * (1.06 * guv.y + 0.10 * guv.x));
+    float g1 = sin(3.14159265 * u_res.y * guv.y + u_moireK.y * u_mt);
+    float g2 = sin(3.14159265 * u_res.y * (u_moireK.x * guv.y + 0.10 * guv.x));
     L = max(L * (1.0 + 0.20 * u_moire * g1 * g2), 0.0);
   }
 
   if (u_rainbow > 0.0) {
     vec2 rc = guv - 0.5;
     float axis = rc.x * 0.30901699 + rc.y * 0.95105652 + 0.5;
-    float w = TAU * (3.2 * axis - 1.25 * u_mt);
+    float w = TAU * (u_rainbowK.x * axis - u_rainbowK.y * u_mt);
     float k = 0.20 * u_rainbow;
     L = max(L * vec3(1.0 + k * sin(w), 1.0 + k * sin(w + 2.0943951), 1.0 + k * sin(w + 4.1887902)), 0.0);
   }
@@ -559,7 +567,9 @@ uniform float u_transparent;
 uniform float u_bloomFrac;
 uniform float u_scatter;
 uniform float u_spectral;
+uniform float u_specSpread; // Prism Spread (stock 1)
 uniform float u_vignette;
+uniform float u_vigK;       // vignette falloff (stock 0.45)
 uniform float u_flicker;
 uniform float u_mt;
 
@@ -625,7 +635,7 @@ vec3 spectralBloom(vec3 rgb, vec2 uv) {
   float amt = u_spectral;
   float r = amt * amt * (3.0 - 2.0 * amt);
   float AR = u_res.x / u_res.y;
-  float rad = (5.0 + 34.0 * r) / u_res.x;
+  float rad = (5.0 + 34.0 * r) * u_specSpread / u_res.x;
   vec2 e1 = vec2(rad, 0.0);
   vec2 e2 = vec2(0.0, rad * AR);
   vec2 ed = vec2(rad, rad * AR) * 0.7071;
@@ -640,7 +650,7 @@ vec3 spectralBloom(vec3 rgb, vec2 uv) {
   float faceR = clamp(lf / 0.86, 0.0, 1.0);
   vec2 axis = lf > 1e-6 ? face / lf : normalize(vec2(1.0, -0.42));
   axis.x /= AR;
-  vec2 disp = axis * (1.5 + 15.0 * r) * faceR / u_res.y;
+  vec2 disp = axis * (1.5 + 15.0 * r) * u_specSpread * faceR / u_res.y;
   vec3 nearC = vec3(emS(uv + disp).r, c0.g, emS(uv - disp).b);
   vec3 wideC = vec3(emS(uv + 2.15 * disp).r, blur.g, emS(uv - 2.15 * disp).b);
   vec3 dispersed = mix(nearC, wideC, 0.42 + 0.28 * r);
@@ -663,7 +673,7 @@ vec4 glassPoint(vec3 rgb, bool isInside, vec2 uv) {
   if (u_spectral > 0.0) rgb = spectralBloom(rgb, uv);
   if (u_vignette > 0.0) {
     vec2 cc = 2.0 * uv - 1.0;
-    float v = clamp(1.0 - u_vignette * dot(cc, cc) * 0.45, 0.0, 1.0);
+    float v = clamp(1.0 - u_vignette * dot(cc, cc) * u_vigK, 0.0, 1.0);
     rgb = delin3(lin3(rgb) * v);
   }
   if (u_flicker != 1.0) rgb = delin3(lin3(rgb) * u_flicker);
@@ -792,7 +802,7 @@ export function crtUniforms(ctx: PassCtx): Record<string, number | readonly numb
   const mains = mainsFor(refresh);
 
   // Exposure flashes.
-  const fl = flashState(clk.mt, clk.vfps, u.exposureFlash);
+  const fl = flashState(clk.mt, clk.vfps, u.exposureFlash, u.flashRate);
   const b2 = fl.band2;
 
   const theta = u.beamConvergeAngle;
@@ -814,9 +824,12 @@ export function crtUniforms(ctx: PassCtx): Record<string, number | readonly numb
     u_mMean: mMean,
     u_conv: u.tubeConverge,
     u_convDir: [1.118034 * Math.cos(theta), 1.118034 * Math.sin(theta)],
-    u_split: rgbSplitOffset(u.rgbShift, W),
+    u_convFlat: convergeShiftPx(u.convergeShift, W),
+    u_split: rgbSplitOffset(u.rgbShift, W, u.rgbShiftAngle),
     u_soften: u.crtSoften,
+    u_softR: u.softenRadius,
     u_hum: u.sigHum,
+    u_humRate: [u.humSpeed, u.humBands],
     u_mt: clk.mt,
     u_phosConv: u.phosphorConverge,
     u_tbeAmp: 2.6 * u.spJitter + 0.55 * u.sigJitter,
@@ -826,7 +839,9 @@ export function crtUniforms(ctx: PassCtx): Record<string, number | readonly numb
     u_tubeField: Math.floor(Math.max(clk.vshimmer, 0) * 2),
     u_seed: TUBE_SEED,
     u_moire: u.crtMoire,
+    u_moireK: [1 + u.moireBeat, u.moireSpeed],
     u_rainbow: u.rainbow,
+    u_rainbowK: [u.rainbowStripes, u.rainbowSpeed],
     u_flashOn: fl.active ? 1 : 0,
     u_flashE: fl.E,
     u_flash1: [fl.band1.lo, fl.band1.hi, fl.band1.wlo, fl.band1.whi],
@@ -841,7 +856,7 @@ export function crtUniforms(ctx: PassCtx): Record<string, number | readonly numb
     u_spTheta: u.camRoll + u.spAngle,
     u_spLines: lines,
     u_spN: N,
-    u_spEps: screenPulseEps(u.crtSoften, N, lines),
+    u_spEps: screenPulseEps(u.crtSoften, N, lines, u.spSoft),
     u_spTau: tau,
     u_spMean: tau.map((t) => screenPulseMean(N, t)),
     u_spBeam: spf ? spf.beam : 0,
@@ -859,7 +874,7 @@ export function crtUniforms(ctx: PassCtx): Record<string, number | readonly numb
 
 export function bloomUniforms(ctx: PassCtx): Record<string, number | readonly number[]> {
   const u = U(ctx);
-  const sigma = phosphorBloomSigma(pitchOf(u), u.phosphorBloom);
+  const sigma = phosphorBloomSigma(pitchOf(u), u.phosphorBloom, u.phosphorBloomRadius);
   return {
     u_res: [ctx.outW, ctx.outH],
     u_sigma: sigma,
@@ -870,7 +885,7 @@ export function bloomUniforms(ctx: PassCtx): Record<string, number | readonly nu
 
 export function glowUniforms(ctx: PassCtx): Record<string, number | readonly number[]> {
   const u = U(ctx);
-  const g = glowSigmas(ctx.outH, u.crtBloom, u.type);
+  const g = glowSigmas(ctx.outH, u.crtBloom, u.type, u.glowCore, u.glowTail);
   return {
     u_res: [ctx.outW, ctx.outH],
     u_core: g.core,
@@ -952,8 +967,10 @@ export function glassUniforms(ctx: PassCtx): Record<string, number | readonly nu
     u_bloomFrac: phosphorBloomFrac(u.phosphorBloom),
     u_scatter: u.crtBloom > 0 ? glassScatterFrac(u.crtBloom, u.type) : 0,
     u_spectral: u.spectral,
+    u_specSpread: u.spectralSpread,
     u_vignette: u.crtVignette,
-    u_flicker: flickerGain(clk.vframe, clk.mt, u.tubeFlicker),
+    u_vigK: vignetteK(u.vignetteSize),
+    u_flicker: flickerGain(clk.vframe, clk.mt, u.tubeFlicker, TUBE_SEED, u.flickerSpeed),
     u_mt: clk.mt,
   };
 }

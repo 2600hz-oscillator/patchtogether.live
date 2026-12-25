@@ -105,3 +105,10 @@ main perf risk (no cap applied).
    window is biased ~3σ low by the FM noise floor (0.004 always on), which drove AGC to ≈0.90 at
    SD and ≈0.81 at HI on a clean signal (picture 10–20 % dark). `sig.measure` now averages the
    samples below −0.20 (≥ 4 of them) and keeps the raw minimum otherwise.
+
+## Sub-controls
+
+Signal-side sub-controls (glow knee/spread, halation size/tint, tear/jitter/dropout rates via hash
+epochs `u_ep = floor(tf·rate)`, dropout length, head-switch height, echo delay, hum speed/bands, RF
+hiss floor `u_dmg3.w`, grain size, roll speed, AGC speed, line blend, wave speed) and the snow /
+left-edge keys are listed in `NOTES-subcontrols.md`. Every default reproduces the former constant.

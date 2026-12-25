@@ -7,7 +7,7 @@ Files: `params.ts`, `macros.ts`, `presets.ts`, `params.test.ts`.
 `ctx.p = resolveParams(node.params)`. It contains:
 - every key in the list below, clamped to range, discrete keys rounded;
 - macro keys always reported as `0.5` (already applied, do not use them);
-- `crtVignette = 0.7 · min(tube, 1)` (the only vignette source);
+- `crtVignette = min(0.7 · min(tube, 1) + vignette, 1)` (Character's share plus the GLASS Vignette knob);
 - fixed internals: `feedbackMix 0`, `fbZoom 1`, `fbRotate 0`, `fbHue 0`, `fbTrails 0.94`, `screenPulseSpeed 0.35`.
 
 **Tube terms are already added** (do NOT add them again): `phosphor +1·t`, `geoCurve +0.55·t`,
@@ -17,6 +17,10 @@ Files: `params.ts`, `macros.ts`, `presets.ts`, `params.test.ts`.
 pass builder's job. Values stay in user units.
 
 ## Full key list (83 params: 72 spec keys + 9 macros + preset + freeze)
+
+Plus 39 sub-controls (granular sizes / rates / tints, and the formerly dormant snow and
+left-edge keys), listed with ranges and defaults in `NOTES-subcontrols.md`; each page's table
+below shows only the original keys — `TUBESET_GROUPS` is authoritative for order.
 
 | group | keys (face priority order) |
 |---|---|
@@ -55,7 +59,7 @@ modWaves, screenPulseShutter.
    is the only route to `crtVignette`, and it is a SCREEN macro primary axis anyway.
 5. **rasterTier default = 0 (SD)**, not the reference reset value 2: cheapest on SwiftShader and
    period-correct. INIT therefore uses SD.
-6. Excluded: chaos, retired v1 macros, legacy snow keys, cameraAngle/Sway, group-master aliases,
+6. Excluded: chaos, retired v1 macros (legacy snow keys were later exposed as sub-controls), cameraAngle/Sway, group-master aliases,
    feedback fb* (emitted as fixed internals only), screenPulseSpeed (internal constant).
    `rasterSource` is honoured on input only when `rasterTier` is absent (→ 2 or 0).
 7. outputContrast UI range 0.5..1.5 (reference load clamp was wider; not mirrored).
