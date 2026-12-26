@@ -5,7 +5,7 @@
 // play mode; VID and VID2 sit in the video area, so video mode shows them in
 // that order.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '$lib/audio/modules';
 import '$lib/video/modules';
 import { patch } from '$lib/graph/store';
@@ -17,6 +17,10 @@ import { columnPitch, videoAreaBand } from '$lib/graph/channel-columns';
 import { resolvePushCardControls, type PushCardDefLike } from '$lib/control/push2/push-card-schema';
 import {
   MASCHINE_FRAME_HEADER_BYTES,
+  MASCHINE_HELLO_EVERY_MS,
+  MASCHINE_HELLO_QUICK_MS,
+  MASCHINE_HELLO_SLOW_EVERY_MS,
+  MASCHINE_HELLO_TIMEOUT_MS,
   MASCHINE_PORT_NAMES,
   MASCHINE_PROTOCOL_VERSION,
   MASCHINE_VIDEO,
@@ -45,7 +49,11 @@ import {
   isMaschinePortName,
   maschineConnect,
   maschineDisconnect,
-  maschineHelloExpired,
+  maschineCanDisconnect,
+  maschineFrameRate,
+  maschineResumeAfterReload,
+  maschineSessionTick,
+  maschineTileStatus,
   maschineLinkStatus,
   maschineRefresh,
   maschineScreenSources,
@@ -57,12 +65,18 @@ import {
   maschineModeLine,
   maschineScreenView,
   selectMaschinePorts,
+  type MaschineLink,
   type MaschineLinkSeam,
   type MaschineTabChannel,
   type MaschineTabMessage,
   type MaschineVideoSeam,
 } from './maschine-cell-actions';
-import { MASCHINE_CONNECT_LABEL, MASCHINE_CONNECT_TITLE } from './maschineControl/maschine-board-model';
+import {
+  MASCHINE_CONNECT_LABEL,
+  MASCHINE_CONNECT_TITLE,
+  maschineBrowser,
+  maschineConnectWords,
+} from './maschineControl/maschine-board-model';
 
 const MID = 'maschine-action-test';
 const SRC = 'maschine-action-src';
@@ -81,6 +95,8 @@ const dec = new TextDecoder();
  *  start and end markers — so the device can say WHICH source a frame shows. */
 function fakeVideo(sim: SimulatedMaschine) {
   let clock = 0;
+  let wall = 1_000_000;
+  let quiet = true;
   let drawn: string | null = null;
   const leases = new Map<string, number>();
   const engine: MaschinePumpEngine = {
@@ -103,14 +119,32 @@ function fakeVideo(sim: SimulatedMaschine) {
     WebSocket: () => sim.WebSocket,
     everyFrame: () => () => {},
     now: () => clock,
+    wallNow: () => wall,
+    socketNeedsNoPrompt: async () => quiet,
   };
   return {
     seam,
     leases,
+    /** The browser would ask before opening the socket (or would not). */
+    wouldPrompt(on: boolean) {
+      quiet = !on;
+    },
+    /** The laptop sleeps for `ms`: only wall time moves. */
+    sleep(ms: number) {
+      wall += ms;
+    },
+    /** `ms` later, one tick of the session. */
+    async tick(ms = 33) {
+      clock += ms;
+      wall += ms;
+      maschineSessionTick();
+      await flush();
+    },
     /** One display frame later: advance the clock, run the pump, let the
      *  encode settle. */
     async frame(ms = maschineCaptureIntervalMs('websocket') + 1) {
       clock += ms;
+      wall += ms;
       maschineVideoTick();
       await flush();
     },
@@ -145,6 +179,8 @@ function inLane(on: boolean): void {
 function videoMode(sim: SimulatedMaschine): void {
   sim.press(MaschineButton.CHANNEL);
 }
+
+const NO_MIDI: MaschineLinkSeam = { midiAvailable: () => false, open: async () => 'unsupported' };
 
 const flush = () => new Promise<void>((r) => { setTimeout(r, 0); });
 
@@ -199,10 +235,9 @@ describe('maschine port selection', () => {
 });
 
 describe('maschineConnect — outcomes', () => {
-  it('reports no MIDI access and records an undelivered press', () => {
-    const seam: MaschineLinkSeam = { midiAvailable: () => false, open: async () => 'no-device' };
-    expect(maschineConnect(MID, seam)).toBe(false);
-    expect(maschineLinkStatus()).toBe('no-midi-access');
+  it('reports a browser with no Web MIDI and records an undelivered press', () => {
+    expect(maschineConnect(MID, NO_MIDI)).toBe(false);
+    expect(maschineLinkStatus()).toBe('unsupported');
     expect(auditionLog().at(-1)).toMatchObject({ nodeId: MID, delivered: false });
   });
 
@@ -228,7 +263,7 @@ describe('maschineConnect — outcomes', () => {
     const sim = createSimulatedMaschine({ answersHello: false });
     const video = await connect(sim);
     expect(maschineLinkStatus()).toBe('connecting');
-    maschineHelloExpired();
+    await video.tick(MASCHINE_HELLO_TIMEOUT_MS);
     expect(maschineLinkStatus()).toBe('no-answer');
     videoMode(sim);
     await video.frame();
@@ -727,27 +762,42 @@ describe('maschineConnect — screens', () => {
 });
 
 describe('maschineConnect — what the face shows (owner rulings 2026-12-22)', () => {
-  it('the CONNECT button says its caption at rest', () => {
-    expect(maschineConnectButtonWords()).toEqual({ label: MASCHINE_CONNECT_LABEL, title: MASCHINE_CONNECT_TITLE });
+  it('the CONNECT button says its caption at rest, and the line under it names both prompts', () => {
+    const w = maschineConnectButtonWords();
+    expect(w).toMatchObject({ label: MASCHINE_CONNECT_LABEL, title: MASCHINE_CONNECT_TITLE });
+    expect(w.tone).toBeUndefined();
+    expect(w.note).toMatch(/MIDI/);
+    expect(w.note).toMatch(/local network/);
+    expect(maschineTileStatus()).toBeNull();
+    expect(maschineCanDisconnect()).toBe(false);
   });
 
-  it('the CONNECT button follows each outcome in the approved words', async () => {
+  it('the CONNECT button follows each outcome in the approved words, and every warning has a line and the guide', async () => {
     const words = () => maschineConnectButtonWords();
-    expect(maschineConnect(MID, { midiAvailable: () => false, open: async () => 'no-device' })).toBe(false);
-    expect(words()).toMatchObject({ label: 'MIDI not allowed', tone: 'warn' });
+    const warns = (label: string) => {
+      expect(words()).toMatchObject({ label, tone: 'warn', note: expect.any(String), guide: expect.stringMatching(/^\/docs\/modules\/maschineControl/) });
+      expect(maschineTileStatus()).toEqual({ text: label, tone: 'warn' });
+    };
+    expect(maschineConnect(MID, NO_MIDI)).toBe(false);
+    warns('Use Chrome or Edge');
 
     await connect(createSimulatedMaschine({ portName: 'Some Other Controller' }));
-    expect(words()).toMatchObject({ label: 'No Maschine found', tone: 'warn' });
+    warns('No Maschine found');
+    expect(words().note).toMatch(/USB link is off/);
 
     await connect(createSimulatedMaschine({ version: MASCHINE_PROTOCOL_VERSION + 1 }));
-    expect(words()).toMatchObject({ label: 'Update needed', tone: 'warn' });
+    warns('Update needed');
+    expect(words().note).toContain(`version ${MASCHINE_PROTOCOL_VERSION} `);
+    expect(words().note).toContain(`version ${MASCHINE_PROTOCOL_VERSION + 1}.`);
 
-    await connect(createSimulatedMaschine({ answersHello: false }));
+    maschineDisconnect(); // a session keeps the clock it started with
+    const video = await connect(createSimulatedMaschine({ answersHello: false }));
     expect(words()).toEqual({ label: 'Connecting…', title: 'Waiting for the Maschine+ to answer.' });
-    maschineHelloExpired();
-    expect(words()).toMatchObject({ label: 'Maschine not ready', tone: 'warn' });
+    await video.tick(MASCHINE_HELLO_TIMEOUT_MS);
+    warns('Maschine not ready');
     expect(words().title).toMatch(/isn't running the patchtogether app/);
 
+    maschineDisconnect();
     await connect(createSimulatedMaschine());
     expect(words()).toEqual({
       label: 'Connected',
@@ -756,13 +806,12 @@ describe('maschineConnect — what the face shows (owner rulings 2026-12-22)', (
     });
 
     maschineDisconnect();
-    expect(words()).toEqual({ label: MASCHINE_CONNECT_LABEL, title: MASCHINE_CONNECT_TITLE });
+    expect(words()).toMatchObject({ label: MASCHINE_CONNECT_LABEL, title: MASCHINE_CONNECT_TITLE });
   });
 
-  it('says frames go over MIDI when the video socket will not open', async () => {
+  it('slow screens do not look like fast ones', async () => {
     await connect(createSimulatedMaschine({ socketOpens: false }));
-    expect(maschineConnectButtonWords()).toMatchObject({ label: 'Connected', tone: 'ok' });
-    expect(maschineConnectButtonWords().title).toMatch(/over MIDI, which is slower/);
+    expect(maschineConnectButtonWords()).toMatchObject({ label: 'Connected · slow screens', tone: 'warn' });
   });
 
   it('each screen copy is dark until connected', async () => {
@@ -871,5 +920,316 @@ describe('maschineConnect — one tab at a time (owner, 2026-12-23)', () => {
     __test_setMaschineTabChannel(ch);
     ch.onmessage!({ data: { kind: 'connect', tab: 'another' } });
     expect(maschineLinkStatus()).toBe('idle');
+  });
+});
+
+describe('staying connected (usability item 21)', () => {
+  /** Keyboard view on lane 2: somewhere that is not where a new session starts. */
+  const goElsewhere = (sim: SimulatedMaschine) => {
+    sim.press(MaschineButton.BUTTON_2);
+    sim.press(MaschineButton.KEYBOARD);
+  };
+  const ELSEWHERE = 'Play · Keyboard · Lane 2';
+
+  it('says so when the cable is pulled, and comes back in the same place without a press', async () => {
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    goElsewhere(sim);
+    expect(maschineModeLine()).toBe(ELSEWHERE);
+    sim.unplug();
+    expect(maschineLinkStatus()).toBe('unplugged');
+    expect(maschineConnectButtonWords()).toMatchObject({ label: 'Maschine unplugged', tone: 'warn' });
+    expect(maschineScreenView(0).kind).toBe('dark');
+    const sent = sim.midiBytes();
+    await video.tick();
+    await video.frame();
+    expect(sim.midiBytes()).toBe(sent);
+    expect(maschineVideoTransport()).not.toBe('websocket');
+
+    sim.slots.clear();
+    sim.leds.fill(0);
+    sim.plugIn();
+    await video.tick();
+    expect(maschineLinkStatus()).toBe('ready');
+    expect(maschineModeLine()).toBe(ELSEWHERE);
+    expect(sim.leds[MaschineLed.BUTTON_2]).not.toBe(0);
+    expect(sim.screens.get(1)?.title).toBeTruthy();
+    expect(maschineVideoTransport()).toBe('websocket');
+    // And the panel is really back on the rack.
+    sim.press(MaschineButton.BUTTON_1);
+    const before = sourceParam();
+    sim.turn(KNOB, 4);
+    expect(sourceParam()).not.toBe(before);
+  });
+
+  it('a take in progress goes on through a pulled cable', async () => {
+    const CP = 'maschine-take-clips';
+    makeNode(CP, 'clipplayer', 'audio', { x: 0, y: 0 }, { clips: {} });
+    try {
+      const sim = createSimulatedMaschine();
+      const video = await connect(sim);
+      sim.press(MaschineButton.REC);
+      const take = () => (patch.nodes[CP]!.data as ClipPlayerData).noteRec;
+      expect(take()).toMatchObject({ armed: true });
+      sim.unplug();
+      await video.tick();
+      sim.plugIn();
+      await video.tick();
+      expect(take()).toMatchObject({ armed: true });
+      // Disconnect does end it (the control for the lines above).
+      maschineDisconnect();
+      expect(take()).toBeNull();
+    } finally {
+      delete patch.nodes[CP];
+    }
+  });
+
+  it('pressing Connect again keeps the place; Disconnect starts over', async () => {
+    const sim = createSimulatedMaschine();
+    await connect(sim);
+    goElsewhere(sim);
+    await connect(sim);
+    expect(maschineModeLine()).toBe(ELSEWHERE);
+    sim.unplug();
+    await connect(sim);
+    expect(maschineLinkStatus()).toBe('no-device');
+    sim.plugIn();
+    await flush();
+    expect(maschineModeLine()).toBe(ELSEWHERE);
+    maschineDisconnect();
+    expect(maschineCanDisconnect()).toBe(false);
+    await connect(sim);
+    expect(maschineModeLine()).toBe('Play · Pad · Lane 1');
+  });
+
+  it('plugged in after the press, it connects by itself', async () => {
+    const sim = createSimulatedMaschine();
+    sim.unplug();
+    await connect(sim);
+    expect(maschineLinkStatus()).toBe('no-device');
+    sim.plugIn();
+    await flush();
+    expect(maschineLinkStatus()).toBe('ready');
+  });
+
+  it('goes on saying HELLO, so a daemon that starts late connects', async () => {
+    const sim = createSimulatedMaschine({ answersHello: false });
+    const video = await connect(sim);
+    expect(sim.hellos()).toBe(1);
+    await video.tick(MASCHINE_HELLO_EVERY_MS);
+    expect(sim.hellos()).toBe(2);
+    await video.tick(MASCHINE_HELLO_TIMEOUT_MS);
+    expect(maschineLinkStatus()).toBe('no-answer');
+    // In steps: one long gap would read as the laptop having slept.
+    for (let t = 0; t < MASCHINE_HELLO_QUICK_MS; t += MASCHINE_HELLO_EVERY_MS) await video.tick(MASCHINE_HELLO_EVERY_MS);
+    const slow = sim.hellos();
+    for (let t = 0; t < MASCHINE_HELLO_SLOW_EVERY_MS; t += MASCHINE_HELLO_EVERY_MS) await video.tick(MASCHINE_HELLO_EVERY_MS);
+    expect(sim.hellos()).toBe(slow + 1); // one in five now
+    sim.startDaemon();
+    await video.tick(MASCHINE_HELLO_SLOW_EVERY_MS);
+    expect(maschineLinkStatus()).toBe('ready');
+    const done = sim.hellos();
+    await video.tick(MASCHINE_HELLO_SLOW_EVERY_MS);
+    expect(sim.hellos()).toBe(done);
+  });
+
+  it('a daemon that restarts is found by its socket coming back, and the place is kept', async () => {
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    goElsewhere(sim);
+    sim.stopDaemon();
+    await flush();
+    expect(maschineVideoTransport()).toBe('sysex');
+    await video.tick(2000); // tries, refused
+    sim.startDaemon();
+    expect(sim.slots.size + sim.screens.size).toBe(0);
+    await video.tick(5000);
+    expect(maschineLinkStatus()).toBe('ready');
+    expect(maschineVideoTransport()).toBe('websocket');
+    expect(sim.screens.size).toBe(2);
+    expect(maschineModeLine()).toBe(ELSEWHERE);
+  });
+
+  it('with no socket, frames nothing answers bring a HELLO', async () => {
+    const sim = createSimulatedMaschine({ socketOpens: false });
+    const video = await connect(sim);
+    videoMode(sim);
+    await video.frame(1000);
+    sim.stopDaemon();
+    for (let i = 0; i < 14; i++) await video.frame(MASCHINE_VIDEO.ackTimeoutMs);
+    await video.tick();
+    expect(maschineLinkStatus()).toBe('connecting');
+    sim.startDaemon();
+    await video.tick(MASCHINE_HELLO_EVERY_MS);
+    expect(maschineLinkStatus()).toBe('ready');
+    expect(maschineModeLine()).toMatch(/^Video/);
+  });
+
+  it('after a sleep it opens a new socket and says HELLO; a short gap does neither', async () => {
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    goElsewhere(sim);
+    await video.tick();
+    const [hellos, sockets] = [sim.hellos(), sim.socketsOpened()];
+    video.sleep(2000);
+    await video.tick();
+    expect([sim.hellos(), sim.socketsOpened()]).toEqual([hellos, sockets]);
+    video.sleep(3_600_000);
+    await video.tick();
+    await video.tick();
+    expect([sim.hellos(), sim.socketsOpened()]).toEqual([hellos + 1, sockets + 1]);
+    expect(sim.openSockets()).toBe(1);
+    expect(maschineModeLine()).toBe(ELSEWHERE);
+  });
+});
+
+describe('slow screens (usability item 24)', () => {
+  it('tries the socket again by itself, waiting longer each time, and upgrades when it opens', async () => {
+    const sim = createSimulatedMaschine({ socketOpens: false });
+    const video = await connect(sim);
+    expect(sim.socketsOpened()).toBe(1);
+    await video.tick(1000);
+    expect(sim.socketsOpened()).toBe(1);
+    await video.tick(1000);
+    expect(sim.socketsOpened()).toBe(2);
+    await video.tick(2000);
+    expect(sim.socketsOpened()).toBe(2);
+    sim.setSocketOpens(true);
+    await video.tick(2000);
+    expect(maschineVideoTransport()).toBe('websocket');
+    expect(maschineConnectButtonWords()).toMatchObject({ label: 'Connected', tone: 'ok' });
+  });
+
+  it('never opens it in the background when the browser would ask; a press does', async () => {
+    const sim = createSimulatedMaschine({ socketOpens: false });
+    const video = await connect(sim);
+    video.wouldPrompt(true);
+    sim.setSocketOpens(true);
+    await video.tick(60_000 - 1);
+    await video.tick(60_000);
+    expect(sim.socketsOpened()).toBe(1);
+    maschineConnect(MID, undefined, { tick: false });
+    await flush();
+    expect(sim.socketsOpened()).toBe(2);
+    expect(maschineVideoTransport()).toBe('websocket');
+    // It has opened once, so there is nothing left to ask: a replug gets it back.
+    sim.unplug();
+    sim.plugIn();
+    await video.tick();
+    expect(maschineVideoTransport()).toBe('websocket');
+  });
+
+  it('gives up on a socket that takes nothing and opens another', async () => {
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    sim.jamSockets();
+    await video.tick();
+    await video.tick(3000);
+    expect(maschineVideoTransport()).toBe('sysex');
+    await video.tick(2000);
+    expect(maschineVideoTransport()).toBe('websocket');
+  });
+
+  it('counts the frames the device showed, and says nothing without video', async () => {
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    await video.tick(1000);
+    expect(maschineFrameRate()).toBeNull();
+    videoMode(sim);
+    await video.tick(1000);
+    for (let i = 0; i < 10; i++) await video.frame(100);
+    await video.tick(0);
+    expect(maschineFrameRate()).toBe(10);
+    sim.unplug();
+    expect(maschineFrameRate()).toBeNull();
+  });
+
+  it('gives the reason that fits the browser', () => {
+    const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36';
+    expect(maschineBrowser(UA)).toBe('chrome');
+    expect(maschineBrowser(`${UA} Edg/147.0.0.0`)).toBe('edge-mac');
+    expect(maschineBrowser(`${UA.replace('Macintosh; Intel Mac OS X 10_15_7', 'Windows NT 10.0')} Edg/147.0.0.0`)).toBe('other');
+    expect(maschineBrowser(`${UA} OPR/120.0.0.0`)).toBe('other');
+    const note = (browser: 'chrome' | 'edge-mac' | 'other') =>
+      maschineConnectWords('ready', 'sysex', { browser, deviceVersion: 2 }).note!;
+    expect(note('chrome')).toMatch(/local network access/);
+    expect(note('edge-mac')).toMatch(/Edge on a Mac/);
+    expect(note('other')).not.toMatch(/Chrome|Edge/);
+  });
+});
+
+describe('connecting says what went wrong (usability item 25)', () => {
+  it('a prompt the browser held back ends in words, a press starts again, and a late yes still connects', async () => {
+    const sim = createSimulatedMaschine();
+    const asks: Array<(l: MaschineLink) => void> = [];
+    let answer: Awaited<ReturnType<MaschineLinkSeam['open']>> = 'no-prompt';
+    const seam: MaschineLinkSeam = {
+      midiAvailable: () => true,
+      open: async (late) => {
+        asks.push(late);
+        return answer;
+      },
+    };
+    const video = fakeVideo(sim);
+    const opts = { tick: false, video: video.seam };
+    maschineConnect(MID, seam, opts);
+    await flush();
+    expect(maschineConnectButtonWords()).toMatchObject({ label: 'Allow MIDI first', tone: 'warn' });
+    answer = 'no-midi-access';
+    maschineConnect(MID, seam, opts);
+    expect(maschineLinkStatus()).toBe('connecting');
+    // A second press while the first is still waiting is not ignored.
+    maschineConnect(MID, seam, opts);
+    expect(asks).toHaveLength(3);
+    await flush();
+    expect(maschineConnectButtonWords()).toMatchObject({ label: 'MIDI not allowed', tone: 'warn' });
+
+    // The answer to an attempt since replaced is dropped; the last one counts.
+    const plugged = { value: true, closed: 0, sent: 0 };
+    const link: MaschineLink = {
+      plugged: () => plugged.value,
+      send: () => plugged.sent++,
+      listen: () => {},
+      onPlug: () => {},
+      close: () => plugged.closed++,
+    };
+    asks[0]!(link);
+    expect(plugged).toMatchObject({ closed: 1, sent: 0 });
+    asks[2]!(link);
+    expect(maschineLinkStatus()).toBe('connecting');
+    expect(plugged.sent).toBe(1);
+  });
+
+  it('does not connect by itself in a tab that never was connected', async () => {
+    const sim = createSimulatedMaschine();
+    __test_setMaschineAccess(sim.access);
+    const store = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+    let state = 'granted';
+    vi.stubGlobal('navigator', { permissions: { query: async () => ({ state }) } });
+    try {
+      const resume = () => maschineResumeAfterReload({ tick: false, video: fakeVideo(sim).seam });
+      expect(await resume()).toBe(false);
+      await connect(sim);
+      const kept = new Map(store);
+      expect(kept.size).toBe(1);
+      maschineDisconnect(); // a press: not to come back
+      expect(await resume()).toBe(false);
+
+      // A reload: the page starts over and the tab's storage is still there.
+      kept.forEach((v, k) => store.set(k, v));
+      state = 'prompt';
+      expect(await resume()).toBe(false);
+      state = 'granted';
+      expect(await resume()).toBe(true);
+      await flush();
+      expect(maschineLinkStatus()).toBe('ready');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
