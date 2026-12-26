@@ -164,11 +164,16 @@
   } from '$lib/midi/midi-learn.svelte';
   import { getMidiClockSource } from '$lib/midi/midi-clock-source';
   import { encodeTapeBytes, decodeTapeBytes } from '$lib/audio/modules/twotracks';
-  // P4: destructive-import confirm (persistence hardening).
+  // Ask before a rack is replaced (New, Clear, Load, Quickload, Import).
+  import RackDialog from '$lib/ui/RackDialog.svelte';
   import {
-    confirmDestructiveImport,
-    IMPORT_REPLACE_CONFIRM_MESSAGE,
-  } from '$lib/ui/canvas/import-confirm';
+    clearRackQuestion,
+    loadRackQuestion,
+    newRackFromRoomQuestion,
+    newRackQuestion,
+    rackHasContent,
+    type RackQuestion,
+  } from '$lib/ui/canvas/replace-rack';
 
   function persistenceLoad(env: unknown, ydocArg: typeof ydoc, patchArg: typeof patch) {
     // Validate via parseEnvelope when a raw object is passed; if already typed,
@@ -268,6 +273,7 @@
   } from '$lib/ui/modules/present-bindings';
   import { nativeAvailable, subscribeNativeLoadPatch } from '$lib/platform/native';
   import { getElectraAutoReconnect } from '$lib/ui/modules/electra-auto-reconnect';
+  import { maschineResumeAfterReload } from '$lib/ui/modules/maschine-cell-actions';
   import { ELECTRA_CONTROL_TYPE } from '$lib/graph/electra-control';
   import { nodeRecorder } from '$lib/ui/modules/node-recorder-registry.svelte';
   import { nodeSamsloop } from '$lib/ui/modules/node-samsloop-registry.svelte';
@@ -471,6 +477,8 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { resetLocalScratchId } from '$lib/storage/local-scratch';
+  import { shareLinkReport } from '$lib/ui/canvas/share-link-report';
+  import type { ToastAction, ToastOptions } from '$lib/ui/canvas/dock-toast';
   import type { CollabProvider } from '$lib/multiplayer/provider';
   import type { CursorPos, PresenceUser } from '$lib/multiplayer/presence';
   import { createLatestThrottle, CURSOR_PUBLISH_INTERVAL_MS } from '$lib/multiplayer/presence';
@@ -539,6 +547,11 @@
     // wrong answer. (The tutorial's open-once-on-your-own-rack rule asked
     // exactly that, and opened for guests. workflow-help-overlays.spec.ts.)
     sharedRoom?: boolean;
+    /** Why THIS person may not clear the rack, or null when they may. The room
+     *  page sets it for everyone but the first person in (owner ruling
+     *  2026-12-26). A guard in the interface, not security: every tab holds the
+     *  whole document. */
+    clearBlocked?: string | null;
     // /r/[id] only: false until this tab's saved copy of the room has loaded
     // AND the provider holds the room's rack, then true. Undefined elsewhere.
     // The seeding effects wait on it (rack-load-gate.ts): before it, a
@@ -553,6 +566,7 @@
     rackspaceId = undefined,
     scratchSeeded = undefined,
     sharedRoom = false,
+    clearBlocked = null,
     roomRackLoaded = undefined,
   }: Props = $props();
 
@@ -1042,7 +1056,7 @@
       (globalThis as any).__perfZip = {
         export: async (): Promise<Uint8Array> => buildPerformanceZipBytes(),
         exportStateOnly: async (): Promise<Uint8Array> => buildPerformanceZipBytes(true),
-        load: async (bytes: Uint8Array): Promise<void> => loadPerformanceZipBytes(bytes),
+        load: async (bytes: Uint8Array): Promise<void> => void (await loadPerformanceZipBytes(bytes)),
       };
       // Preset-slot bar + `.set` round-trip hook (e2e): store/read/clear slots
       // + build/load a `.set` WITHOUT a file dialog. Mirrors the real handlers.
@@ -1608,6 +1622,16 @@
     if (!snapshot.nodes.some((n) => n.type === ELECTRA_CONTROL_TYPE)) return;
     electraReconnectArmed = true;
     getElectraAutoReconnect().notifyPatchLoaded();
+  });
+
+  // The Maschine+ comes back by itself after a reload of the tab that had it.
+  let maschineResumeArmed = false;
+  $effect(() => {
+    const settled = provider != null ? providerHasSynced : scratchSeeded !== false;
+    if (maschineResumeArmed || !settled) return;
+    if (!snapshot.nodes.some((n) => n.type === 'maschineControl')) return;
+    maschineResumeArmed = true;
+    void maschineResumeAfterReload();
   });
 
   $effect(() => {
@@ -2491,17 +2515,26 @@
   // (DockRail → DockCardHost, outside the SvelteFlow provider — PatchPanel
   // self-gates).
 
-  /** Transient dock toast (auto-evict / delete notices). LOCAL chrome. */
+  /** Transient toast (dock notices, "Saved to slot 2", "Rack cleared"). LOCAL
+   *  chrome. With an `action` it carries one button and stays up longer. */
   let dockToast = $state<string | null>(null);
+  let dockToastAction = $state.raw<ToastAction | null>(null);
   /** Screen point the toast belongs to, or null for its usual bottom-centre
    *  spot. A refused patch passes the drop point. */
   let dockToastAt = $state<{ x: number; y: number } | null>(null);
   let dockToastTimer: ReturnType<typeof setTimeout> | null = null;
-  function showDockToast(msg: string, at: { x: number; y: number } | null = null): void {
+  function hideDockToast(): void {
+    if (dockToastTimer) clearTimeout(dockToastTimer);
+    dockToast = null;
+    dockToastAction = null;
+    dockToastAt = null;
+  }
+  function showDockToast(msg: string, { at = null, action = null }: ToastOptions = {}): void {
     dockToast = msg;
     dockToastAt = at;
+    dockToastAction = action;
     if (dockToastTimer) clearTimeout(dockToastTimer);
-    dockToastTimer = setTimeout(() => (dockToast = null), 4000);
+    dockToastTimer = setTimeout(hideDockToast, action ? 12_000 : 4000);
   }
 
   /** Display name for dock chrome (rail headers, toasts). */
@@ -3774,6 +3807,99 @@
 
   // (ensureEngine moved below the palette section so its types are colocated)
 
+  // ---------------- Asking before the rack is replaced ----------------
+
+  /** The question on screen, if any. One at a time. */
+  let rackAsk = $state.raw<{
+    q: RackQuestion;
+    answer: (yes: boolean) => void;
+    onExtra?: () => void;
+  } | null>(null);
+
+  /** Anything done to the rack here is done to it for everyone in the room. */
+  const inSharedRoom = (): boolean => sharedRoom || !!provider;
+
+  /** Put a question up and wait for the answer. A second question while one is
+   *  up is answered "no" (the desktop menu can ask from outside the page). */
+  function askRack(q: RackQuestion, onExtra?: () => void): Promise<boolean> {
+    if (rackAsk) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      rackAsk = {
+        q,
+        onExtra,
+        answer: (yes) => {
+          rackAsk = null;
+          resolve(yes);
+        },
+      };
+    });
+  }
+
+  const rackIsEmpty = (): boolean =>
+    !rackHasContent(Object.values(patch.nodes), Object.values(patch.edges));
+
+  /** May this load replace the rack on screen? An empty rack never asks. */
+  const mayReplaceRack = (title: string): Promise<boolean> =>
+    rackIsEmpty() ? Promise.resolve(true) : askRack(loadRackQuestion(title, inSharedRoom()));
+
+  /** Clear leaves this module where it is: a pinned one or a device slot. */
+  const survivesClear = (id: string): boolean => isPinnedNode(patch.nodes[id]) || isDeviceSlotId(id);
+
+  /** What Clear would destroy that undo cannot bring back, or ''. Undo restores
+   *  every module and cable with all their settings; what it cannot restore is
+   *  sound held outside the document. A TWOTRACKS reel lives in the module's
+   *  worklet, and the takes of a clip player that Clear removes are freed once
+   *  nothing names them. (The pinned clip player stays, and so do its takes.) */
+  function clearLosesForGood(): string {
+    const removed = Object.values(patch.nodes).filter((n) => n && !survivesClear(n.id));
+    return [
+      patchHasTwotracksTape() ? 'TWOTRACKS tape' : '',
+      referencedClipMediaIds(removed as never).size > 0 ? 'recorded clip takes' : '',
+    ].filter(Boolean).join(' or the ');
+  }
+
+  /** File → Clear rack. On your own rack undo is the safety net, so it acts at
+   *  once and offers Undo; it asks only when undo would not bring everything
+   *  back. In a shared room it always asks. */
+  async function clearRack(): Promise<void> {
+    if (clearBlocked) return;
+    const lost = clearLosesForGood();
+    if ((inSharedRoom() && !rackIsEmpty()) || lost) {
+      if (!(await askRack(clearRackQuestion(inSharedRoom(), lost)))) return;
+      if (clearBlocked) return; // lost the seat while the question was up
+    }
+    const um = undoManager;
+    // Its own undo step: without this an edit made in the last half second would
+    // be undone along with it.
+    um.stopCapturing();
+    const before = um.undoStack.at(-1);
+    clearPatch();
+    const step = um.undoStack.at(-1);
+    if (step === before) {
+      showDockToast('Rack cleared'); // there was nothing to remove, or to undo
+      return;
+    }
+    showDockToast('Rack cleared', {
+      action: {
+        label: 'Undo',
+        run: () => {
+          hideDockToast();
+          if (um === undoManager && um.undoStack.at(-1) === step) um.undo();
+        },
+      },
+    });
+    // The button undoes the clear and nothing else, so it goes away as soon as
+    // the clear is no longer the last thing done.
+    const onStack = () => {
+      if (um.undoStack.at(-1) === step) return;
+      um.off('stack-item-added', onStack);
+      um.off('stack-item-popped', onStack);
+      if (dockToast === 'Rack cleared') hideDockToast();
+    };
+    um.on('stack-item-added', onStack);
+    um.on('stack-item-popped', onStack);
+  }
+
   function clearPatch() {
     ydoc.transact(() => {
       for (const id of Object.keys(patch.edges)) delete patch.edges[id];
@@ -3807,11 +3933,15 @@
   // rehydrates an EMPTY doc. The workflow shell's pinned singletons re-spawn on
   // mount. (There used to be a second path for a signed-in user, which created
   // a saved rackspace on the server; it went with the login service in v1.5.2.)
+  //
+  // The old rack is NOT kept anywhere a person can reach: its saved copy stays
+  // in IndexedDB under an id nothing remembers. So this asks first.
   let newRackBusy = $state(false);
   async function newRack() {
     if (newRackBusy) return;
     newRackBusy = true;
     try {
+      if (!(await mayStartNewRack())) return;
       // A new rack starts with NO MIDI mappings and a blank Electra (owner
       // ruling 2026-09-07). Bindings live in a module singleton that a same-tab
       // `goto` to a fresh doc would otherwise leave stale; clear them here so the
@@ -3834,21 +3964,59 @@
     }
   }
 
+  async function mayStartNewRack(): Promise<boolean> {
+    if (!inSharedRoom()) {
+      return rackIsEmpty() || askRack(newRackQuestion(), () => void exportPerformanceZip());
+    }
+    // In a room the shared rack is safe; the private one this browser holds is
+    // what a new rack replaces.
+    const own = await import('$lib/storage/scratch-content')
+      .then((m) => m.scratchRackHasContent())
+      .catch(() => true); // could not look: ask
+    if (!own && rackIsEmpty()) return true;
+    return askRack(newRackFromRoomQuestion(own), () => {
+      rackAsk?.answer(false);
+      void goto('/rack');
+    });
+  }
+
   // ---------------- File → Share rack ----------------
   //
   // On a private rack: mint a room + link key in this browser, copy the rack
   // into that room's local replica, and move there. On a rack that is already
   // shared: the link is the address bar, so just copy it.
+  //
+  // Either way it says how the copy went. A browser may refuse the clipboard;
+  // then the link is shown in a box to copy by hand.
+  let linkToCopy = $state<string | null>(null);
+  function reportShareLink(copied: boolean): void {
+    if (copied) showDockToast('Link copied');
+    else linkToCopy = window.location.href;
+  }
+  async function copyText(text: string): Promise<boolean> {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   async function shareThisRack() {
     if (provider) {
-      try { await navigator.clipboard.writeText(window.location.href); } catch { /* no clipboard permission */ }
+      reportShareLink(await copyText(window.location.href));
       return;
     }
     const { shareRack } = await import('$lib/multiplayer/share');
     const link = await shareRack(ydoc);
-    try { await navigator.clipboard.writeText(`${window.location.origin}${link.path}`); } catch { /* no clipboard permission */ }
+    // The room is another page with its own Canvas, and this one is gone by the
+    // time anyone could read a message on it. That one says it.
+    shareLinkReport.set(await copyText(`${window.location.origin}${link.path}`));
     await goto(link.path);
   }
+  onMount(() => {
+    const copied = shareLinkReport.take();
+    if (copied !== null && inSharedRoom()) reportShareLink(copied);
+  });
 
   // ---------------- Raw JSON export / import ----------------
   //
@@ -3915,6 +4083,8 @@
       if (lost) {
         error = `Exported, but ${lost} cannot ride .imp.json — use Export performance (.zip) to carry recorded audio`;
         trace(`export JSON: ${lost} not carried (envelope-only format)`);
+      } else {
+        showDockToast('Rack exported');
       }
     } catch (e) {
       error = `Export JSON failed: ${e instanceof Error ? e.message : String(e)}`;
@@ -3938,17 +4108,10 @@
         return;
       }
       const env = parseEnvelope(await file.text());
-      // P4: DESTRUCTIVE-WIPE confirm. loadEnvelopeIntoStore clears-then-re-adds
-      // the whole graph; in a shared rack that clear tombstones every peer's
-      // copy + the relay snapshot + the journal — a durable, multi-user wipe.
-      // When the current rack is NON-EMPTY, confirm first. The parse above is
-      // non-destructive, so cancelling leaves the live graph untouched. An
-      // empty rack skips the prompt and proceeds.
-      if (
-        !confirmDestructiveImport(Object.keys(patch.nodes).length, () =>
-          window.confirm(IMPORT_REPLACE_CONFIRM_MESSAGE),
-        )
-      ) {
+      // DESTRUCTIVE: the load clears the whole graph and adds the file's back.
+      // In a shared rack that clear reaches every peer's copy. The parse above
+      // changes nothing, so cancelling here leaves the live graph untouched.
+      if (!(await mayReplaceRack('Import this file?'))) {
         trace('import JSON cancelled (kept current rack)');
         return;
       }
@@ -4313,6 +4476,7 @@
         trace('export performance cancelled by user');
         return;
       }
+      showDockToast(stateOnly ? 'Patch exported' : 'Performance saved');
       trace(`exported performance .zip (${(written / 1024).toFixed(0)} KB${stateOnly ? ', state-only' : ''})`);
     } catch (e) {
       error = `Export performance failed: ${e instanceof Error ? e.message : String(e)}`;
@@ -4323,11 +4487,14 @@
   }
 
   /** Restore a parsed performance .zip into the live rack. Shared by the file
-   *  picker + the e2e hook (which passes captured bytes). */
-  async function loadPerformanceZipBytes(zipBytes: Uint8Array): Promise<void> {
-    beginPatchLoad();
+   *  picker + the e2e hook (which passes captured bytes). `askTitle` asks
+   *  before replacing a rack with something in it, after the file has proved
+   *  readable and before anything changes. False: the person said no. */
+  async function loadPerformanceZipBytes(zipBytes: Uint8Array, askTitle?: string): Promise<boolean> {
     const parsed = parsePerformanceZip(zipBytes);
     const bundle = validateBundle(parsed.bundle);
+    if (askTitle && !(await mayReplaceRack(askTitle))) return false;
+    beginPatchLoad();
 
     // ⚠ AN ASSET THAT COULD NOT BE RESTORED IS SAID OUT LOUD, NOT SWALLOWED.
     // `parsePerformanceZip` used to THROW on a single over-cap entry, which took
@@ -4403,6 +4570,7 @@
     // has no electraControl, so the "no MIDI mappings → no prompt" contract of
     // autoBindMidiDevices above is preserved for electra-free racks.
     getElectraAutoReconnect().notifyPatchLoaded();
+    return true;
   }
 
   /** Restore each TWOTRACKS reel tape from the perf-zip's out-of-band 'audio'
@@ -4601,7 +4769,9 @@
       const file = picked ?? await pickPerformanceZipFile();
       if (!file) { trace('load performance .zip cancelled'); return; }
       const ab = await file.arrayBuffer();
-      await loadPerformanceZipBytes(new Uint8Array(ab));
+      if (!(await loadPerformanceZipBytes(new Uint8Array(ab), 'Load this performance?'))) {
+        trace('load performance .zip cancelled (kept current rack)');
+      }
     } catch (e) {
       const msg = e instanceof BundleParseError || e instanceof EnvelopeParseError ? e.message : (e instanceof Error ? e.message : String(e));
       error = `Load performance failed: ${msg}`;
@@ -4653,7 +4823,7 @@
   // Five numbered quick-switch slots: EMPTY = red, OCCUPIED = green.
   //   * right-click an EMPTY slot → Load… → pick a performance .zip → store in
   //     IndexedDB → slot turns green;
-  //   * LEFT-click a GREEN slot → instantly load its stored zip (no dialog);
+  //   * LEFT-click a GREEN slot → load its stored zip (no file dialog);
   //   * right-click a GREEN slot → Replace with… / Clear slot.
   // A `.set` bundles all five slots + the MIDI map into one zip-of-zips
   // (preset-set.ts) — Save Set downloads it, Load Set repopulates the bar.
@@ -4684,6 +4854,7 @@
       parsePerformanceZip(bytes);
       await putSlot(index, bytes, file.name);
       slotOccupied[index] = true;
+      showDockToast(`File stored in slot ${index + 1}`);
       trace(`slot ${index + 1}: stored "${file.name}" (${(bytes.length / 1024).toFixed(0)} KB)`);
     } catch (e) {
       error = `Slot ${index + 1} load failed: ${e instanceof Error ? e.message : String(e)}`;
@@ -4693,7 +4864,8 @@
     }
   }
 
-  /** Instantly switch to a green slot's stored performance (no file dialog). */
+  /** Switch to a green slot's stored performance (no file dialog). Asks first
+   *  when the rack on screen has something in it. */
   async function loadSlot(index: number): Promise<void> {
     error = null;
     if (slotBusy) return;
@@ -4701,7 +4873,10 @@
     try {
       const rec = await getSlot(index);
       if (!rec) { slotOccupied[index] = false; trace(`slot ${index + 1}: empty`); return; }
-      await loadPerformanceZipBytes(rec.zipBytes);
+      if (!(await loadPerformanceZipBytes(rec.zipBytes, `Load slot ${index + 1}?`))) {
+        trace(`slot ${index + 1}: load cancelled (kept current rack)`);
+        return;
+      }
       trace(`slot ${index + 1}: loaded "${rec.label ?? 'preset'}"`);
     } catch (e) {
       const msg = e instanceof BundleParseError || e instanceof EnvelopeParseError ? e.message : (e instanceof Error ? e.message : String(e));
@@ -4728,6 +4903,7 @@
       const bytes = await buildPerformanceZipBytes();
       await putSlot(index, bytes, `quicksave-${index + 1}`);
       slotOccupied[index] = true;
+      showDockToast(`Saved to slot ${index + 1}`);
       trace(`slot ${index + 1}: quicksaved current rack (${(bytes.length / 1024).toFixed(0)} KB)`);
     } catch (e) {
       error = `Quicksave ${index + 1} failed: ${e instanceof Error ? e.message : String(e)}`;
@@ -4744,6 +4920,7 @@
     try {
       await clearSlotStore(index);
       slotOccupied[index] = false;
+      showDockToast(`Slot ${index + 1} cleared`);
       trace(`slot ${index + 1}: cleared`);
     } finally {
       slotBusy = false;
@@ -4767,6 +4944,7 @@
       a.click();
       a.remove();
       setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* */ } }, 60_000);
+      showDockToast('Set saved');
       trace(`saved .set (${(bytes.length / 1024).toFixed(0)} KB)`);
     } catch (e) {
       error = `Save Set failed: ${e instanceof Error ? e.message : String(e)}`;
@@ -4797,6 +4975,7 @@
       if (!file) { trace('load set cancelled'); return; }
       const bytes = new Uint8Array(await file.arrayBuffer());
       await loadSetBytes(bytes);
+      showDockToast('Set loaded into the slots');
     } catch (e) {
       error = `Load Set failed: ${e instanceof Error ? e.message : String(e)}`;
       trace(`load set failed: ${String(e)}`);
@@ -4922,7 +5101,7 @@
 
   /** Say why a patch was refused, where it was dropped. */
   function showPatchRefusal(a: RefusedEnd, b: RefusedEnd): void {
-    showDockToast(patchRefusalText(a, b), { x: lastPointer.x, y: lastPointer.y });
+    showDockToast(patchRefusalText(a, b), { at: { x: lastPointer.x, y: lastPointer.y } });
   }
 
   /** THE ONE audio commit writer. Every hand-made cable — drag, carry, picker —
@@ -9415,7 +9594,8 @@
     onLoadPerformance={loadPerformanceZip}
     onExportJson={exportPatchJson}
     onImportJson={importPatchJson}
-    onClear={clearPatch}
+    onClear={clearRack}
+    {clearBlocked}
     onLoadIntoSlot={loadIntoSlot}
     onClearSlot={clearSlot}
     onSaveSet={saveSet}
@@ -9432,6 +9612,34 @@
     cameraNodes={workflowCameraNodes}
     cameraAtCap={workflowCameraAtCapNow}
   />
+
+  {#if rackAsk}
+    <RackDialog
+      {...rackAsk.q}
+      onConfirm={() => rackAsk?.answer(true)}
+      onCancel={() => rackAsk?.answer(false)}
+      onExtra={rackAsk.onExtra}
+    />
+  {/if}
+  {#if linkToCopy}
+    <RackDialog
+      title="Copy this link"
+      lines={['Your browser did not let us copy it for you. Anyone with this link can join.']}
+      cancel="Done"
+      onCancel={() => (linkToCopy = null)}
+    >
+      <!-- svelte-ignore a11y_autofocus -- opened by the person, to copy this very field -->
+      <input
+        class="link-to-copy"
+        data-testid="share-link-text"
+        aria-label="Share link"
+        readonly
+        autofocus
+        value={linkToCopy}
+        onfocus={(e) => e.currentTarget.select()}
+      />
+    </RackDialog>
+  {/if}
 
   {#if error}
     <pre class="error" data-testid="load-error">{error}</pre>
@@ -9707,6 +9915,13 @@
         tick={dockPanTick}
       />
     {/if}
+    {#snippet toastBody()}
+      {dockToast}{#if dockToastAction}<button
+          type="button"
+          data-testid="dock-toast-action"
+          onclick={dockToastAction.run}>{dockToastAction.label}</button
+        >{/if}
+    {/snippet}
     {#if dockToast && dockToastAt}
       <!-- The same notice beside a drop. Body-portaled so it also shows over
            the dock, which sits outside this pane. -->
@@ -9716,10 +9931,12 @@
         role="status"
         use:portal
         use:clampMenu={{ x: dockToastAt.x + 12, y: dockToastAt.y + 12 }}
-      >{dockToast}</div>
+      >{@render toastBody()}</div>
     {:else if dockToast}
       <!-- DOCKING P2.5a: transient local notice (auto-evict / delete). -->
-      <div class="dock-toast" data-testid="dock-toast" role="status">{dockToast}</div>
+      <div class="dock-toast" data-testid="dock-toast" role="status">
+        {@render toastBody()}
+      </div>
     {/if}
   </div>
   </div>
@@ -10058,7 +10275,9 @@
     bottom: 14px;
     left: 50%;
     transform: translateX(-50%);
-    z-index: 40;
+    /* Above the "click to enable audio" sheet (1000): "Link copied" is said on
+       arriving in a new room, while that sheet is still up. */
+    z-index: 1001;
     background: rgba(14, 17, 22, 0.95);
     color: var(--text);
     border: 1px solid var(--accent-dim, #1d5f66);
@@ -10067,6 +10286,28 @@
     font-size: 0.75rem;
     font-family: ui-monospace, monospace;
     pointer-events: none;
+  }
+  .link-to-copy {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid #404652;
+    border-radius: 3px;
+    background: #0e1116;
+    color: #eef1f5;
+    font-family: ui-monospace, monospace;
+    font-size: 0.75rem;
+  }
+  .dock-toast button {
+    margin-left: 12px;
+    padding: 2px 10px;
+    border: 1px solid #404652;
+    border-radius: 3px;
+    background: #2a2f3a;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    pointer-events: auto;
   }
   .dock-toast.at-point {
     position: fixed;

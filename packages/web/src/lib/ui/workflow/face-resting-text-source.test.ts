@@ -436,7 +436,7 @@ const CELL_KINDS: Readonly<Record<string, CellKindRule>> = {
   },
   action: {
     role: 'control-caption',
-    why: 'A <Button>. Its text is the button\'s own name (STRIKE, REC, Save table) — a control caption. Its observable is the audition ledger or a node.data key, never a printed result. ⚠ A cell with `words` (MASCHINE CONTROL\'s CONNECT, owner ruling 2026-12-22 "Yes, wording as shown") swaps its caption for an outcome once pressed — "Connecting…", "Connected", "No Maschine found". Like the file cell\'s status line that is a RESULT that exists only after the player acts; at rest the words ARE the caption, which shell-cells.test.ts pins.',
+    why: 'A <Button>. Its text is the button\'s own name (STRIKE, REC, Save table) — a control caption. Its observable is the audition ledger or a node.data key, never a printed result. ⚠ A cell with `words` (MASCHINE CONTROL\'s CONNECT, owner ruling 2026-12-22 "Yes, wording as shown") swaps its caption for an outcome once pressed — "Connecting…", "Connected", "No Maschine found". Like the file cell\'s status line that is a RESULT that exists only after the player acts; at rest the words ARE the caption, which shell-cells.test.ts pins. ⚠ ITS `note` IS A RESTING SENTENCE, the one exception: MASCHINE CONTROL names under its idle button the two things the browser is about to ask, because after the press is too late (a usability change the owner accepted, relayed 2026-12-26). It says what a press will do and carries no state or value.',
   },
   file: {
     role: 'control-caption',

@@ -1346,6 +1346,14 @@
             onGate={(high) => cell.onGate?.(id, high, cellEnv())}
             testid={cellTestId(ctl)}
           />
+          {#if faceplateView && words?.note}
+            <span class="cell-note" data-testid={`${cellTestId(ctl)}-note`}>
+              {words.note}
+              {#if words.guide}
+                <a class="nodrag" href={words.guide} target="_blank" rel="noopener">Setup guide</a>
+              {/if}
+            </span>
+          {/if}
         </div>
       {:else if cell?.kind === 'file'}
         <div class="kcol ms-cell-act" data-cell-kind={ctl.kind} data-cell-control="file" data-cell-key={ctl.key} style:--ka={ka}>
@@ -2069,6 +2077,18 @@
     min-width: 0;
   }
   /* An action cell whose words follow a live outcome (ShellActionCell.words). */
+  .ms-cell-act .cell-note {
+    max-width: 260px;
+    font-size: 0.62rem;
+    line-height: 1.35;
+    color: #9aa3b2;
+    white-space: normal;
+  }
+  .ms-cell-act .cell-note a {
+    color: inherit;
+    text-decoration: underline;
+    white-space: nowrap;
+  }
   .ms-cell-act[data-tone='ok'] :global(.btn) {
     border-color: #2f7d55;
     color: #bff0d4;

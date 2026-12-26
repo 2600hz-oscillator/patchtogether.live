@@ -93,7 +93,10 @@
     onImportJson: () => void | Promise<void>;
     /** File → Clear rack: unpatch everything (Canvas.clearPatch). PINNED
      *  workflow singletons survive by design; their edges do not. */
-    onClear: () => void;
+    onClear: () => void | Promise<void>;
+    /** Why this person may not clear the rack; the row is then disabled and
+     *  says so. Null when they may. */
+    clearBlocked?: string | null;
     /** File → Load into slot N: file-pick a performance and store it in slot N
      *  WITHOUT loading it (the old per-slot right-click "Load…"). */
     onLoadIntoSlot: (index: number) => void | Promise<void>;
@@ -154,6 +157,7 @@
     onExportJson,
     onImportJson,
     onClear,
+    clearBlocked = null,
     onLoadIntoSlot,
     onClearSlot,
     onSaveSet,
@@ -292,15 +296,14 @@
 
     {#if fileOpen}
       <div class="file-menu" data-testid="workflow-file-menu" role="menu">
-        <!-- New rack: a FRESH empty rack of the current (workflow) kind —
-             signed-in a new saved rack, logged-out a clean scratch canvas. -->
+        <!-- New rack: a FRESH empty private rack in place of the old one. -->
         <button
           class="row"
           role="menuitem"
           data-testid="workflow-file-new-rack"
           disabled={newRackBusy}
           onclick={() => fire(onNewRack)}
-          title="New rack — a fresh empty workflow rack (signed in: a new saved rack; logged out: a clean scratch canvas)"
+          title="Start a new, empty rack in place of the one you have"
         >New rack</button>
         {#if onShare}
           <button
@@ -534,18 +537,20 @@
         <!-- DANGER ZONE, visually separated. Clear is the one
              DESTRUCTIVE action in this menu, so it deliberately does NOT sit
              next to Quicksave/Quickload where a slip costs you the rack.
-             Behaviour is byte-for-byte the old `Clear` button
-             (Canvas.clearPatch): same handler, same `nodeCount === 0`
-             disable. PLACEMENT is the reviewable question — see the PR body. -->
+             In a shared room only the first person in may use it (owner
+             ruling 2026-12-26); everyone else sees why not. -->
         <div class="divider danger-divider"></div>
         <button
           class="row danger"
           role="menuitem"
           data-testid="workflow-file-clear"
-          disabled={!hasNodes}
+          disabled={!hasNodes || !!clearBlocked}
           onclick={() => fire(onClear)}
           title="Clear the rack — deletes every module and cable. Pinned workflow singletons (clock / audio I/O) survive; their cables do not."
         >Clear rack</button>
+        {#if clearBlocked}
+          <p class="row-reason" data-testid="workflow-file-clear-reason">{clearBlocked}</p>
+        {/if}
         {#if desktop}
           <div class="divider"></div>
           <button class="row" role="menuitem" data-testid="workflow-file-exit"
@@ -846,6 +851,12 @@
   .row.danger:hover:not(:disabled) {
     background: #3a1c20;
     color: #ffc4c4;
+  }
+  .row-reason {
+    margin: 0;
+    padding: 0 10px 7px;
+    color: var(--text-dim);
+    font-size: 0.7rem;
   }
   .placeholders {
     display: flex;
