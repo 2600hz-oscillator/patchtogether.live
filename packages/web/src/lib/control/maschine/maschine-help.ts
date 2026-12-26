@@ -233,7 +233,7 @@ function everywhereLines(c: MaschineHelpContext): MaschineHelpLine[] {
   return [
     ...shiftPadLines(c),
     line('MUTE + lane button', 'Mute that lane, or hear it again', ...laneChords(B.MUTE)),
-    line('SOLO + lane button', 'Hear only that lane; again: every lane', ...laneChords(B.SOLO)),
+    line('SOLO + lane button', 'Hear only that lane; again: as it was', ...laneChords(B.SOLO)),
     line('FIXED VEL', `Pads play at one level (now ${c.fixedVelocity ? 'on' : 'off'})`, [B.FIXED_VEL]),
     line('Touch a knob', 'See its name and value, big'),
     line('SHIFT + knob', 'Turn it finely'),
@@ -283,7 +283,7 @@ function rightLines(c: MaschineHelpContext): MaschineHelpLine[] {
       return [
         line('Pad', 'Launch its clip at the loop end', [HELP_PAD]),
         line('Pad twice quickly', 'Launch it now'),
-        line('Dark pad', 'Stop the lane at the loop end'),
+        line('Dark or playing pad', 'Stop the lane at the loop end'),
         ...clipLines(c),
         ...everywhereLines(c),
         views,

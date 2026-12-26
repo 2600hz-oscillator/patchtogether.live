@@ -211,10 +211,23 @@ describe('PAD view: the lane clips', () => {
     ]);
   });
 
-  it('an unlit pad stops the lane at the end of its clip; the playing pad does nothing', () => {
+  it('an unlit pad stops the lane at the end of its clip, and so does the playing pad (owner, 2026-12-26)', () => {
     const m = new MaschineModes();
     expect(m.handle(hit(9), w, 0)).toEqual([{ kind: 'queueLane', lane: 0, slot: 'stop', immediate: false }]);
-    expect(m.handle(hit(0), w, 5000)).toEqual([]);
+    expect(m.handle(hit(0), w, 5000)).toEqual([{ kind: 'queueLane', lane: 0, slot: 'stop', immediate: false }]);
+    // with all sixteen pads holding clips there is no dark pad to hit
+    const full = world();
+    (full.lanes as MaschineLaneWorld[])[0] = lane({ clips: ['playing', ...new Array<ClipPadState>(15).fill('loaded')], playing: 0 });
+    expect(new MaschineModes().handle(hit(0), full, 0)).toEqual([{ kind: 'queueLane', lane: 0, slot: 'stop', immediate: false }]);
+  });
+
+  it('a double tap on the playing pad still launches it now; a later tap takes a waiting stop back', () => {
+    const m = new MaschineModes();
+    m.handle(hit(0), w, 0);
+    const stopping = world();
+    (stopping.lanes as MaschineLaneWorld[])[0] = lane({ clips: ['queued', ...new Array<ClipPadState>(15).fill('empty')], playing: 0, queued: 'stop' });
+    expect(m.handle(hit(0), stopping, 100)).toEqual([{ kind: 'queueLane', lane: 0, slot: 0, immediate: true }]);
+    expect(new MaschineModes().handle(hit(0), stopping, 5000)).toEqual([{ kind: 'queueLane', lane: 0, slot: 0, immediate: false }]);
   });
 
   it('lights only pads with clips, in the lane colour; playing is steady bright, waiting flashes (review, 2026-12-24)', () => {
@@ -1352,6 +1365,23 @@ describe('MUTE and SOLO + a lane button', () => {
     const solo = w([true, false, true, true, true, true, true, true]);
     expect(m.handle(press(MaschineButton.BUTTON_2), solo, 0)).toEqual([{ kind: 'setMutes', muted: new Array(8).fill(false) }]);
     expect(m.view(solo, 0).screens[0].overlay?.text).toBe('Every lane on');
+  });
+
+  it('leaving solo gives back the mutes from before it, through a change of lane too (owner, 2026-12-26)', () => {
+    const only = (n: number) => Array.from({ length: 8 }, (_, i) => i !== n);
+    const before = [false, false, false, true, false, false, false, true];
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.SOLO), w(before), 0);
+    expect(m.handle(press(MaschineButton.BUTTON_2), w(before), 0)).toEqual([{ kind: 'setMutes', muted: only(1) }]);
+    expect(m.handle(press(MaschineButton.BUTTON_5), w(only(1)), 0)).toEqual([{ kind: 'setMutes', muted: only(4) }]);
+    expect(m.handle(press(MaschineButton.BUTTON_5), w(only(4)), 0)).toEqual([{ kind: 'setMutes', muted: before }]);
+    expect(m.view(w(before), 0).screens[0].overlay?.text).toBe('Solo off, mutes back');
+    // a mute changed during the solo ends it: those mutes are the ones to keep
+    m.handle(press(MaschineButton.BUTTON_2), w(before), 0);
+    const changed = only(1);
+    changed[2] = false;
+    expect(m.handle(press(MaschineButton.BUTTON_2), w(changed), 0)).toEqual([{ kind: 'setMutes', muted: only(1) }]);
+    expect(m.handle(press(MaschineButton.BUTTON_2), w(only(1)), 0)).toEqual([{ kind: 'setMutes', muted: changed }]);
   });
 });
 

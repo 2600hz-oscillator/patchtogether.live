@@ -598,6 +598,9 @@ export class MaschineModes {
   private helpFocus: HelpFocus | null = null;
   /** TAP: when the taps came. */
   private taps: number[] = [];
+  /** SOLO: the mutes from before it, and the mutes it set. Someone changing a
+   *  mute since then ends the solo: those are the mutes to keep. */
+  private soloed: { before: boolean[]; set: boolean[] } | null = null;
   /** The knob being touched (0..7), or null. */
   private touched: number | null = null;
   /** STEP: the note the encoder just played, until it lets go. */
@@ -1006,12 +1009,23 @@ export class MaschineModes {
     this.stepPage = 0;
   }
 
-  /** SOLO + a lane button: hear only that lane; again, every lane. */
+  /** SOLO + a lane button: hear only that lane; again, the mutes come back as
+   *  they were before the solo (owner, 2026-12-26). A lane that is alone
+   *  without a solo from here brings every lane back. */
   private solo(lane: number, world: MaschineWorld, now: number): MaschineAction[] {
     const muted = Array.from({ length: MASCHINE_LANES }, (_, i) => !!world.lanes[i]?.muted);
+    const mine = this.soloed && this.soloed.set.every((m, i) => m === muted[i]) ? this.soloed : null;
     const alone = !muted[lane] && muted.every((m, i) => i === lane || m);
-    this.show([alone ? 'Every lane on' : `Lane ${lane + 1} solo`, null], this.modeColour(world), now);
-    return [{ kind: 'setMutes', muted: muted.map((_, i) => !alone && i !== lane) }];
+    if (alone) {
+      const back = mine?.before ?? muted.map(() => false);
+      this.soloed = null;
+      this.show([back.some(Boolean) ? 'Solo off, mutes back' : 'Every lane on', null], this.modeColour(world), now);
+      return [{ kind: 'setMutes', muted: back }];
+    }
+    const set = muted.map((_, i) => i !== lane);
+    this.soloed = { before: mine?.before ?? muted, set };
+    this.show([`Lane ${lane + 1} solo`, null], this.modeColour(world), now);
+    return [{ kind: 'setMutes', muted: set }];
   }
 
   private button(id: number, world: MaschineWorld, now: number): MaschineAction[] {
@@ -1320,8 +1334,11 @@ export class MaschineModes {
       case 'pad': {
         const state = lane.clips[pad] ?? 'empty';
         if (state === 'empty') return lane.playing === null && lane.queued === null ? [] : [{ kind: 'queueLane', lane: this.lane, slot: 'stop', immediate: false }];
-        if (lane.playing === pad && lane.queued === null) return [];
-        return [{ kind: 'queueLane', lane: this.lane, slot: pad, immediate: double }];
+        // The playing pad stops its lane at the loop end, as the clip player's
+        // own pad and the Launchpad do. Hit again it plays on: a double tap is
+        // a launch now, and a later tap takes the waiting stop back.
+        const stops = lane.playing === pad && lane.queued !== 'stop' && !double;
+        return [{ kind: 'queueLane', lane: this.lane, slot: stops ? 'stop' : pad, immediate: double }];
       }
       case 'keyboard':
       case 'chord': {

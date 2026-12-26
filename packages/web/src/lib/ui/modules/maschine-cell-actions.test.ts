@@ -466,7 +466,8 @@ describe('maschineConnect — clips, record and help (owner, 2026-12-24)', () =>
     expect(data().muted).toEqual([true, false, true, true, true, true, true, true]);
     sim.press(MaschineButton.BUTTON_2);
     sim.letGo(MaschineButton.SOLO);
-    expect(data().muted).toEqual(new Array(8).fill(false));
+    // the mute from before the solo is back
+    expect(data().muted).toEqual([false, false, true, false, false, false, false, false]);
   });
 
   it('TEMPO + turn and TAP set the clock’s tempo; RESTART takes the lanes to their start', async () => {
