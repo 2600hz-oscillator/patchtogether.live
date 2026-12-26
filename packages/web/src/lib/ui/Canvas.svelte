@@ -3852,6 +3852,8 @@
   }
 
   const rackIsEmpty = (): boolean =>
+    // Still loading: it looks empty and may not be, so ask.
+    (provider != null ? providerHasSynced : scratchSeeded !== false) &&
     !rackHasContent(Object.values(patch.nodes), Object.values(patch.edges));
 
   /** May this load replace the rack on screen? An empty rack never asks. */
