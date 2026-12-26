@@ -3,7 +3,8 @@
   // conic-gradient VALUE ARC driven by a single normalized `--v` (0..1) + a
   // steel `.cap` + a `.ptr` pointer, tinted by the faceplate's `--domain`
   // (falls back to `--accent`). Behaviour is identical to Knob.svelte — vertical
-  // drag (Shift = fine, Cmd/Ctrl = finer), wheel, double-click reset, motorized
+  // drag (Shift = fine, Cmd/Ctrl = finer), wheel and keys while focused, Enter to
+  // type a value, double-click reset, motorized
   // readLive, MIDI-Learn + ControlContextMenu, clip-automation touch-suspend —
   // so a card swaps Knob → KnobConic with no plumbing change. The existing
   // Knob.svelte is untouched (its ~79 importers keep the flat dial).
@@ -12,10 +13,11 @@
   import { createDragCommit } from './drag-commit';
   import ControlContextMenu from './ControlContextMenu.svelte';
   import { makeMidiAssignable } from './midi-assignable.svelte';
+  import { makeSliderInput } from './slider-input.svelte';
+  import ValueEntry from './ValueEntry.svelte';
   import { notifyAutomationTouch, notifyAutomationRelease } from '$lib/audio/automation-touch';
   import { knobValueToFrac, knobFracToValue, knobPointerAngle } from './knob-conic-model';
   import { knobMarks, knobNameReadout, knobValueReadout } from './knob-vocabulary-model';
-  import { formatParamNumber } from './param-format';
 
   interface Props {
     value: number;
@@ -108,6 +110,7 @@
   let ctxOpen = $state(false);
   let ctxX = $state(0);
   let ctxY = $state(0);
+  let sliderEl = $state<HTMLElement | null>(null);
 
   function openContextMenu(e: MouseEvent) {
     if (!moduleId || !paramId) return;
@@ -183,9 +186,9 @@
   /** The PAINTED readout — a declared state NAME, or `null` ⇒ nothing renders.
    *  Never a number: see knob-vocabulary-model's header. */
   let readout = $derived(knobNameReadout(liveValue, vocab));
-  /** What the dial is WORTH, for `aria-valuetext` only. Not painted — this is
-   *  the leg that keeps the value speakable and assertable after the printed
-   *  decimal went away. */
+  /** What the dial is WORTH, in the module's own words: `aria-valuetext`, and
+   *  the tag that shows while the dial is dragged, hovered or used from the
+   *  keyboard. Never painted at rest. */
   let spokenValue = $derived(knobValueReadout(liveValue, vocab, units));
   /** Detent ticks around the arc. Empty unless options/landmarks were declared. */
   let marks = $derived(knobMarks(vocab, min, max, curve));
@@ -197,6 +200,7 @@
   function pointerdown(e: PointerEvent) {
     if (e.button !== 0) return;
     touchAutomation();
+    input.grab(e.currentTarget as HTMLElement);
     dragging = true;
     startY = e.clientY;
     startFrac = knobValueToFrac(value, min, max, curve);
@@ -233,18 +237,17 @@
     onchange(defaultValue);
   }
 
-  function wheel(e: WheelEvent) {
-    e.preventDefault();
-    wheelTouch();
-    const step = e.shiftKey ? 0.001 : e.ctrlKey || e.metaKey ? 0.0001 : 0.005;
-    const direction = e.deltaY < 0 ? 1 : -1;
-    const newFrac = knobValueToFrac(value, min, max, curve) + direction * step;
-    const newValue = knobFracToValue(newFrac, min, max, curve);
-    if (newValue !== value) onchange(newValue);
-  }
-
-  // The readout ladder lives in ONE place (param-format.ts) — see Knob.svelte.
-  const format = formatParamNumber;
+  // Wheel, keys, focus and the typed value: slider-input.svelte.ts. A wheel or
+  // key step has no release event, so it holds automation the way a wheel does.
+  const input = makeSliderInput({
+    get value() { return value; },
+    get min() { return min; },
+    get max() { return max; },
+    get curve() { return curve; },
+    wheelStep: 0.005,
+    set(v) { liveValue = v; onchange(v); },
+    touch: () => wheelTouch(),
+  });
 </script>
 
 <div
@@ -256,10 +259,11 @@
   onpointerleave={() => (hovering = false)}
   role="presentation"
 >
-  {#if dragging || hovering}
-    <div class="value">{format(liveValue, units)}</div>
+  {#if dragging || hovering || input.keyFocused}
+    <div class="value">{spokenValue}</div>
   {/if}
   <div
+    bind:this={sliderEl}
     class="knob {size}"
     role="slider"
     tabindex="0"
@@ -277,7 +281,10 @@
     onpointerup={pointerup}
     onlostpointercapture={lostcapture}
     ondblclick={dblclick}
-    onwheel={wheel}
+    onwheel={input.onwheel}
+    onkeydown={input.onkeydown}
+    onfocus={input.onfocus}
+    onblur={input.onblur}
   >
     <span class="cap"></span>
     <span class="ptr" style:transform="translate(-50%, -100%) rotate({ptrAngle}deg)"></span>
@@ -319,7 +326,8 @@
     open={ctxOpen}
     x={ctxX}
     y={ctxY}
-    title={`${moduleId} · ${label}`}
+    title={`${midi.moduleName} · ${label}`}
+    onsetvalue={() => input.openEntry(ctxX, ctxY, sliderEl)}
     hasBinding={!!midi.binding}
     bindingLabel={midi.bindingLabel}
     onlearn={midi.learn}
@@ -333,6 +341,17 @@
     onclearelectra={midi.clearElectra}
     automationRecorded={midi.automationRecorded}
     onclearautomation={midi.clearAutomation}
+  />
+{/if}
+
+{#if input.entryOpen}
+  <ValueEntry
+    spec={{ value, min, max, curve, units, label, options, landmarks, format: formatValue }}
+    {label}
+    x={input.entryX}
+    y={input.entryY}
+    oncommit={input.commitEntry}
+    onclose={input.closeEntry}
   />
 {/if}
 

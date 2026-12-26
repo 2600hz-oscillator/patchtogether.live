@@ -373,10 +373,10 @@ describe('dock zoom — the wheel gesture and the DOOM exclusion', () => {
     expect(zoomWheelStep(wheel({ deltaY: 100 }), false)).toBe(0);
   });
 
-  it('THE CONTROL GUARD: over a knob/fader the gesture is the control\'s, never a zoom', () => {
+  it('THE CONTROL GUARD: an event a focused control took is the control\'s, never a zoom', () => {
     expect(zoomWheelStep(wheel({ ctrlKey: true }), true)).toBe(0);
     expect(zoomWheelStep(wheel({ metaKey: true, deltaY: 100 }), true)).toBe(0);
-    // NEGATIVE CONTROL: the same event off the control IS a zoom.
+    // NEGATIVE CONTROL: the same event, not taken, IS a zoom.
     expect(zoomWheelStep(wheel({ ctrlKey: true }), false)).toBe(1);
   });
 

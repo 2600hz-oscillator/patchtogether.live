@@ -81,7 +81,18 @@ function readPrimitive(name: string): string {
 }
 
 describe('the readout ladder has exactly ONE implementation', () => {
-  it.each(PRIMITIVES)('%s imports formatParamNumber instead of re-declaring it', (name) => {
+  it('KnobConic prints through the vocabulary, which ends in the shared ladder', () => {
+    // It no longer formats a number itself: its tag says what the module says
+    // (`knobValueReadout`), and that falls back to formatParamNumber.
+    expect(readPrimitive('KnobConic.svelte')).toMatch(
+      /import \{[^}]*\bknobValueReadout\b[^}]*\} from '\.\/knob-vocabulary-model'/,
+    );
+    expect(readPrimitive('knob-vocabulary-model.ts')).toMatch(
+      /import \{[^}]*\bformatParamNumber\b[^}]*\} from '\.\/param-format'/,
+    );
+  });
+
+  it.each(PRIMITIVES.filter((p) => p !== 'KnobConic.svelte'))('%s imports formatParamNumber instead of re-declaring it', (name) => {
     const src = readPrimitive(name);
     expect(src, `${name} must import the shared formatter`).toContain(
       "from './param-format'",
