@@ -127,6 +127,53 @@ describe('scratchRackHasContent', () => {
       }
     });
 
+    it('an edit whose save was thrown out, as on a full disk, stays kept', async () => {
+      const id = useScratch();
+      const doc = new Y.Doc();
+      const w = watch(id);
+      const replica = attachLocalReplica(id, doc, { keepUnsaved: true });
+      const add = IDBObjectStore.prototype.add;
+      let aborted = 0;
+      try {
+        await replica.whenSeeded;
+        await vi.waitFor(() => expect(w.keptAsSaved).toHaveLength(1)); // the first save of all
+        // The browser takes the edit, then cannot commit it.
+        const full = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (
+          this: IDBObjectStore,
+          ...args: Parameters<IDBObjectStore['add']>
+        ) {
+          const request = add.apply(this, args);
+          request.addEventListener('success', () => this.transaction.abort());
+          this.transaction.addEventListener('abort', () => void aborted++);
+          return request;
+        });
+        doc.getMap('nodes').set('lost', new Y.Map([['type', 'noise']]));
+        await vi.waitFor(() => expect(aborted).toBe(1));
+        full.mockRestore();
+        // The next edit saves. That must not be taken to cover the lost one.
+        doc.getMap('nodes').set('later', new Y.Map());
+        await vi.waitFor(() => expect(w.keptAsSaved).toHaveLength(2));
+        await new Promise<void>((done) => {
+          const open = indexedDB.open(scratchReplicaDbName(id));
+          open.onsuccess = () => {
+            const tx = open.result.transaction('updates', 'readonly'); // after every check so far
+            tx.objectStore('updates').count();
+            tx.oncomplete = () => {
+              open.result.close();
+              done();
+            };
+          };
+        });
+        w.page.dispatchEvent(new Event('pagehide'));
+        const next = new Y.Doc();
+        Y.applyUpdate(next, readUnsavedEdits(id)!);
+        expect(next.getMap('nodes').has('lost')).toBe(true);
+      } finally {
+        await replica.destroy();
+        w.spy.mockRestore();
+      }
+    });
+
     it('edits put back from an earlier page', async () => {
       const id = useScratch();
       const w = watch(id);
