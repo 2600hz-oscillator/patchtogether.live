@@ -254,5 +254,6 @@ No new program is needed on the Maschine. Open the PR preview, connect, then:
 ## Still open
 
 - Whether the help's 13-pixel text reads well on the device.
-- Every "my choice" above.
+- Every "my choice" above. The owner ruled on them on 2026-12-26: see "Rulings of
+  2026-12-26" in [maschine-modes.md](../maschine-modes.md).
 - How the new flashing and steady lights look on the panel.

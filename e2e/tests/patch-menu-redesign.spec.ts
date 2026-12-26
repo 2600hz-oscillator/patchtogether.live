@@ -11,7 +11,7 @@
 //   4. With a cable carried: click "patch to" → click a target module →
 //      click a VALID port → the edge materialises in the patch graph.
 //   5. An INVALID carry-commit (output→output) makes no edge and closes
-//      everything SILENTLY.
+//      everything, with a short message saying why.
 //   6. Esc mid-carry discards the cable + closes the menu.
 //
 // The chrome is body-portaled, so the open panel lives at
@@ -193,9 +193,9 @@ test('carry → patch to → target module → valid port commits the edge', asy
   expect(edges[0]!.target).toEqual({ nodeId: 'adsr', portId: 'gate' });
 });
 
-// ── (5) invalid carry-commit (output→output) → no edge, silent close ─────
+// ── (5) invalid carry-commit (output→output) → no edge, and a reason ─────
 
-test('invalid carry-commit (output→output) makes no edge + closes silently', async ({ page, rack }) => {
+test('invalid carry-commit (output→output) makes no edge, closes + says why', async ({ page, rack }) => {
   await spawnPatch(page, [
     { id: 'lfo', type: 'lfo', position: { x: 80, y: 120 } },
     { id: 'osc', type: 'analogVco', position: { x: 760, y: 120 } },
@@ -225,7 +225,8 @@ test('invalid carry-commit (output→output) makes no edge + closes silently', a
     .first()
     .click();
 
-  // Cable + menus vanish; NO edge; silent (no toast surfaced).
+  // Cable + menus vanish; NO edge; the message names the mistake.
+  await expect(page.getByTestId('dock-toast')).toHaveText("An output can't go into another output");
   await expect(page.locator('[data-testid="pickup-cable"]')).toHaveCount(0);
   await expect(chrome(page, 'osc')).toHaveCount(0);
   await expect(page.locator('[data-testid="port-context-menu"]')).toHaveCount(0);

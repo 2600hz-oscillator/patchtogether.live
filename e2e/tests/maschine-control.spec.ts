@@ -670,7 +670,7 @@ test("simulated device: lane 1's module is on the knobs, a turn moves its param,
   });
   const painted = await readSim(page);
   expect(painted.hellos).toBe(1);
-  expect(painted.titles[0]).toBe('ADSR');
+  expect(painted.titles[0]).toBe('LANE 1 ADSR');
   expect(painted.modes).toEqual({ 0: 0, 1: 0 });
   expect(new Set([0, 1, 2, 3].map((i) => painted.legends[i])).size).toBe(4);
   expect(painted.legends[4]).toBeUndefined();
@@ -699,7 +699,7 @@ test("simulated device: lane 1's module is on the knobs, a turn moves its param,
   );
   const copy = (await readFace(page)).thumbs[0];
   expect(copy.kind).toBe('legends');
-  expect(copy.name).toBe('Left screen on the Maschine: showing ADSR');
+  expect(copy.name).toBe('Left screen on the Maschine: showing LANE 1 ADSR');
   expect(copy.text).toContain(told.legends[0]);
   expect(copy.text).toContain(told.values[0]);
   expect(told.errors).toEqual([]);
@@ -783,9 +783,9 @@ test('simulated device: a keyboard pad held down is heard, and goes quiet when l
   );
   await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 1');
   await expect(page.getByTestId('maschine-control-screen-overlay-0')).toHaveText('Keyboard');
-  // C4, the root, is the bottom-left pad (12), lit red; the transport is stopped.
+  // C4, the root, is the bottom-left pad (12), lit cyan (owner, 2026-12-26); the transport is stopped.
   const keys = await readSim(page);
-  expect(keys.leds[MASCHINE_LED_PAD + 12] >> 2, 'the root pad is red').toBe(1);
+  expect(keys.leds[MASCHINE_LED_PAD + 12] >> 2, 'the root pad is cyan').toBe(9);
   expect(await readParam(page, 'tl-1', 'running')).toBe(0);
 
   const quiet = await readScopePeakOverWindow(page, 'scp-1', 500);
@@ -1118,7 +1118,7 @@ test('simulated device: REC records a new clip from the keyboard: the first note
   await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 1 · Armed');
   expect(await readNoteRec(page)).toEqual({ lane: 0, slot: 0, armed: true, recording: false, overdub: false });
   expect((await readClipSteps(page, 0))?.lengthSteps).toBe(16);
-  await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.titles[1] === 'ARMED - PLAY A NOTE');
+  await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.titles[1] === 'ARMED LANE 1 PLAY A NOTE');
   const armed = await readSim(page);
   expect([4, 5, 6, 7].map((k) => armed.legends[k])).toEqual(['Division', 'Length', 'Key', 'x2']);
   expect(ledState(armed.leds[MaschineLed.REC])).toBe(MaschineLedState.DimFlash);
@@ -1144,6 +1144,63 @@ test('simulated device: REC records a new clip from the keyboard: the first note
   expect((await readSim(page)).errors).toEqual([]);
 });
 
+test('simulated device: with a clip playing, REC leaves it sounding; the first note brings in the new clip, which plays back (owner, 2026-12-26)', async ({ page }) => {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack?seed=none');
+  await page.waitForLoadState('networkidle');
+  // lane 1's first clip has a note on every step, so it is never quiet for long
+  await spawnVoice(page, {
+    '0': { kind: 'note', lengthSteps: 4, root: 48, loop: true, steps: [0, 1, 2, 3].map((step) => ({ step, midi: 72, velocity: 127, lengthSteps: 1 })) },
+  });
+  await pressConnect(page);
+  const line = page.getByTestId('maschine-control-mode-line');
+  const playing = () =>
+    page.evaluate(() => {
+      const w = globalThis as unknown as { __patch: { nodes: Record<string, PatchNode> } };
+      const d = w.__patch.nodes['cp-1']?.data as { playing?: Array<number | null>; queued?: Array<number | string | null> } | undefined;
+      return [d?.playing?.[0] ?? null, d?.queued?.[0] ?? null];
+    });
+  await panel(page, { hit: [0, 100] });
+  await panel(page, { release: 0 });
+  await panel(page, { press: MaschineButton.PLAY });
+  await waitForParam(page, 'tl-1', 'running', 'eq', 1);
+  await expect.poll(playing).toEqual([0, null]);
+
+  // Armed: a new clip waits in slot 2, and the lane goes on with its own.
+  await panel(page, { press: MaschineButton.REC });
+  await expect(line).toHaveText('Play · Keyboard · Lane 1 · Armed');
+  expect((await readClipSteps(page, clipIndex(1, 0)))?.steps).toEqual([]);
+  expect(await playing()).toEqual([0, null]);
+  const stillHeard = await readScopePeakOverWindow(page, 'scp-1', 1500, { untilRms: 0.05, minMs: 300 });
+  expect(stillHeard.rms, `the old clip is still heard while armed (${stillHeard.polls} polls)`).toBeGreaterThan(0.03);
+  expect(await readNoteRec(page)).toMatchObject({ armed: true, recording: false });
+
+  // The first note: the lane is on the new clip, with the note on step 1.
+  await panel(page, { hit: [12, 110] });
+  await expect(line).toHaveText('Play · Keyboard · Lane 1 · Rec');
+  expect(await playing()).toEqual([1, null]);
+  await panel(page, { release: 12 });
+  expect((await readClipSteps(page, clipIndex(1, 0)))?.steps).toMatchObject([{ step: 0, midi: 60, velocity: 110 }]);
+
+  // One pass, then it plays back: one note in 16 steps, so the lane goes quiet
+  // and the note comes round again, which the first clip never does.
+  await expect(line).toHaveText('Play · Keyboard · Lane 1', { timeout: 15_000 });
+  expect(await playing()).toEqual([1, null]);
+  const back = await countReturns(page, 'scp-1', 8000, 1);
+  expect(back.returns, `the recorded note comes round (${back.polls} polls, ${back.elapsedMs.toFixed(0)} ms)`).toBeGreaterThanOrEqual(1);
+
+  // REC, then REC with nothing played: the lane never left its clip, and no
+  // empty clip is left behind.
+  await panel(page, { press: MaschineButton.REC });
+  await expect(line).toHaveText('Play · Keyboard · Lane 1 · Armed');
+  expect(await readClipSteps(page, clipIndex(2, 0))).not.toBeNull();
+  await panel(page, { press: MaschineButton.REC });
+  await expect(line).toHaveText('Play · Keyboard · Lane 1');
+  expect(await readClipSteps(page, clipIndex(2, 0))).toBeNull();
+  expect(await playing()).toEqual([1, null]);
+  expect((await readSim(page)).errors).toEqual([]);
+});
+
 test('simulated device: SHIFT+REC from the pad view arms lane 1 at once as an overdub, and a lane button moves the take', async ({ page }) => {
   await installSimulatedMaschine(page, 'open');
   await page.goto('/rack?seed=none');
@@ -1158,7 +1215,7 @@ test('simulated device: SHIFT+REC from the pad view arms lane 1 at once as an ov
   await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 1 · Armed');
   expect(await readNoteRec(page)).toEqual({ lane: 0, slot: 0, armed: true, recording: false, overdub: true });
   expect((await readClipSteps(page, 0))?.steps).toEqual([]);
-  await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.titles[1] === 'OVERDUB - PLAY A NOTE');
+  await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.titles[1] === 'OVERDUB LANE 1 PLAY NOTE');
   // the lane buttons flash: one of them moves the take
   await waitForLedState(page, MaschineLed.BUTTON_1 + 2, MaschineLedState.DimFlash);
 
@@ -1173,6 +1230,7 @@ test('simulated device: SHIFT+REC from the pad view arms lane 1 at once as an ov
   await panel(page, { press: MaschineButton.REC });
   await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 3');
   expect(await readNoteRec(page)).toBeNull();
+  expect(await readClipSteps(page, clipIndex(0, 2)), 'nothing was played: no empty clip is left').toBeNull();
   expect((await readSim(page)).errors).toEqual([]);
 });
 
