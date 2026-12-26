@@ -45,7 +45,6 @@ import {
   slotOf,
   type ClipPadState,
   type ClipPlayerData,
-  type ClipRecord,
 } from '$lib/audio/modules/clip-types';
 import { RATE_LABELS, laneRateIndex } from '$lib/audio/modules/clip-clock';
 import { sceneRepeatCount, sceneRepeatFlair } from '$lib/audio/modules/clip-scene-repeats';
