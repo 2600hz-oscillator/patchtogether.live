@@ -6,7 +6,8 @@
 //   lanes        the eight workflow lanes, their modules bottom tile first
 //                (laneMembers, the order the Push uses), each module's controls
 //                in face order (the Push card ranking, not cut at eight).
-//   clips        the first 16 slots of each lane of the first clip player.
+//   clips        the first 16 slots of each lane of the clip player the lanes are
+//                wired to (canonicalClipPlayerId).
 //   scenes/looks the first 16 scenes and video looks of that clip player.
 //   video        the main output (output 1), then the video area's modules by position
 //                (DOOM too: the owner said yes to it, 2026-12-23).

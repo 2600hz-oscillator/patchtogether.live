@@ -11,6 +11,7 @@ import { clipIndex, defaultNoteClip, type ClipPlayerData } from '$lib/audio/modu
 import { DEVICE_SLOTS, deviceSlotForName, outputSlotPosition } from '$lib/graph/device-slots';
 import { timelordeDef } from '$lib/audio/modules/timelorde';
 import { drainAudition } from '$lib/audio/modules/clip-audition';
+import { PINNED_CLIP_ID } from '$lib/graph/column-reconcile';
 import { PUSH_CARD_CONTROLS } from '$lib/control/push2/push-card-config';
 import { __test_resetClipboard } from '$lib/audio/modules/clip-clipboard';
 import { __test_resetClipUndo } from '$lib/control/clip-undo';
@@ -206,6 +207,29 @@ describe('video mode: the main output is output 1', () => {
     expect(outputs()).toEqual(['a-video-out']);
     makeNode(OUT1, 'videoOut', 'video');
     expect(outputs()).toEqual([OUT1]);
+  });
+});
+
+describe('a rack with two clip players', () => {
+  // The rack's own clip player drives the lanes; the other was added first and
+  // sorts first, so any "first one found" rule picks the wrong one.
+  afterEach(() => {
+    if (patch.nodes[PINNED_CLIP_ID]) delete patch.nodes[PINNED_CLIP_ID];
+    drainAudition(PINNED_CLIP_ID);
+  });
+
+  it('reads and drives the pinned one, which the lanes are wired to', () => {
+    makeNode(PINNED_CLIP_ID, 'clipplayer', 'audio', {
+      data: { clips: { [String(clipIndex(7, 0))]: defaultNoteClip() }, pinned: true },
+    });
+    expect(maschineWorld().lanes[0]!.clips[7]).toBe('loaded');
+    expect(maschineWorld().lanes[0]!.clips[3], "the other player's clip").toBe('empty');
+    maschineAct({ kind: 'queueLane', lane: 0, slot: 7, immediate: false });
+    expect((patch.nodes[PINNED_CLIP_ID]!.data as ClipPlayerData).queued?.[0]).toBe(7);
+    expect(clipData().queued?.[0] ?? null).toBeNull();
+    maschineAct({ kind: 'note', lane: 0, midi: 60, velocity: 90, on: true });
+    expect(drainAudition(PINNED_CLIP_ID)).toHaveLength(1);
+    expect(drainAudition(CLIP)).toHaveLength(0);
   });
 });
 
