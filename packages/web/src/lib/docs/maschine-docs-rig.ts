@@ -316,7 +316,11 @@ export class MaschineDocsRig {
 /** The line the last press lit, or the note across the top. */
 function lookedUp(help: [MaschineHelpScreen, MaschineHelpScreen]): MaschineDocsLookUp | null {
   for (const s of help) {
-    if (s.note) return { keys: '', does: s.note };
+    if (s.note) {
+      // "SHIFT + pad 9: Clear" is a control and what it does.
+      const [keys, does] = s.note.split(': ');
+      return does ? { keys: keys!, does } : { keys: '', does: s.note };
+    }
     if (s.focus !== undefined) {
       const l = s.lines[s.focus];
       if (l) return { keys: l.keys, does: l.does };

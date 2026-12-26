@@ -174,6 +174,17 @@ describe('maschineAct', () => {
     expect(clipData().queued).toEqual(new Array(8).fill('stop'));
   });
 
+  it('says a stop-all is waiting while every playing lane waits to stop, and not once it is over', () => {
+    clipData().playing = [3, 3, null, null, null, null, null, null];
+    expect(maschineWorld().stopping).toBe(false);
+    maschineAct({ kind: 'queueLane', lane: 0, slot: 'stop', immediate: false });
+    expect(maschineWorld().stopping, 'one lane plays on').toBe(false);
+    maschineAct({ kind: 'stopAll' });
+    expect(maschineWorld()).toMatchObject({ stopping: true, scenePlaying: 3 });
+    clipData().playing = new Array(8).fill(null);
+    expect(maschineWorld().stopping).toBe(false);
+  });
+
   it('runs and stops the transport', () => {
     maschineAct({ kind: 'transport', running: true });
     expect(patch.nodes[TL]!.params.running).toBe(1);

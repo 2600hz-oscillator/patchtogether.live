@@ -196,7 +196,7 @@ describe('MaschineController — handshake', () => {
     controller.start();
     expect(device.slots.get(2)?.label).toBe('Cutoff');
     expect(device.slots.get(2)?.text).toBe('0.50');
-    expect(device.screens.get(0)).toEqual({ mode: MaschineScreenMode.Legends, title: 'FILTER' });
+    expect(device.screens.get(0)).toEqual({ mode: MaschineScreenMode.Legends, title: 'LANE 1 FILTER' });
     expect(device.screens.get(1)).toEqual({ mode: MaschineScreenMode.Legends, title: 'LANE 1' });
     expect(device.accents.get(0)).toEqual([255, 32, 32]);
     expect(device.leds[MaschineLed.CHANNEL]).not.toBe(0);
