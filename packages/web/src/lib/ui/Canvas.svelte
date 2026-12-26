@@ -10139,7 +10139,9 @@
     bottom: 14px;
     left: 50%;
     transform: translateX(-50%);
-    z-index: 40;
+    /* Above the "click to enable audio" sheet (1000): "Link copied" is said on
+       arriving in a new room, while that sheet is still up. */
+    z-index: 1001;
     background: rgba(14, 17, 22, 0.95);
     color: var(--text);
     border: 1px solid var(--accent-dim, #1d5f66);

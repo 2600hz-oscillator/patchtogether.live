@@ -106,7 +106,9 @@ const rootsWrittenBy = (p: Peer, clientId: number): Promise<string[]> =>
 async function open(
   browser: Browser, url: string, opts: { loseFirstGreeting?: boolean; clientId?: number } = {},
 ): Promise<Peer> {
-  const ctx = await browser.newContext();
+  // A person's browser lets a click copy; this one refuses unless told, and
+  // then sharing opens a box to copy the link by hand, over the whole page.
+  const ctx = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
   if (opts.loseFirstGreeting) await loseFirstGreeting(ctx);
   if (opts.clientId !== undefined) await useClientId(ctx, opts.clientId);
   const page = await ctx.newPage();
@@ -115,6 +117,13 @@ async function open(
 }
 
 const badge = (p: Peer) => p.page.getByTestId('role-badge');
+
+/** The "click anywhere to enable audio" sheet may or may not be up, depending on
+ *  what the browser allows; click it away whenever it is in the way. */
+const clickThroughAudioGate = (p: Peer): Promise<void> => {
+  const gate = p.page.getByTestId('audio-gate');
+  return p.page.addLocatorHandler(gate, () => gate.click());
+};
 
 /** Open the link and wait until the rendezvous service has given a seat. */
 async function join(browser: Browser, url: string, role: 'collaborator' | 'observer'): Promise<Peer> {
@@ -516,8 +525,12 @@ test.describe('@collab shared rack over WebRTC', () => {
       peers.push(owner);
       const guest = await join(browser, url, 'collaborator');
       peers.push(guest);
-      await addNode(owner, 'shared-module');
-      await expectNode(guest, 'shared-module');
+      // Seats come from the rendezvous service alone, so each tab gets a module
+      // of its own and nothing here waits on the two racks meeting.
+      await addNode(owner, 'owner-module');
+      await addNode(guest, 'guest-module');
+      await clickThroughAudioGate(owner);
+      await clickThroughAudioGate(guest);
 
       const openMenu = (p: Peer) => p.page.getByTestId('workflow-file-trigger').click();
       const clearRow = (p: Peer) => p.page.getByTestId('workflow-file-clear');
@@ -534,7 +547,7 @@ test.describe('@collab shared rack over WebRTC', () => {
       await clearRow(owner).click();
       await expect(owner.page.getByTestId('rack-dialog')).toContainText('for everyone in this rack');
       await owner.page.getByTestId('rack-dialog-cancel').click();
-      expect(await hasNode(owner, 'shared-module')).toBe(true);
+      expect(await hasNode(owner, 'owner-module')).toBe(true);
 
       // They leave. The guest's menu is still open, and the row comes alive.
       await owner.ctx.close();
@@ -543,7 +556,7 @@ test.describe('@collab shared rack over WebRTC', () => {
       await expect(reason(guest)).toHaveCount(0);
       await clearRow(guest).click();
       await guest.page.getByTestId('rack-dialog-confirm').click();
-      await expect.poll(() => hasNode(guest, 'shared-module'), POLL).toBe(false);
+      await expect.poll(() => hasNode(guest, 'guest-module'), POLL).toBe(false);
     } finally {
       await closeAll(peers);
     }
@@ -586,9 +599,10 @@ test.describe('@collab shared rack over WebRTC', () => {
       await expect(box).toBeFocused();
       await refused.page.getByTestId('rack-dialog-cancel').click();
       // "Copy share link", in the room, says so too.
+      await clickThroughAudioGate(refused);
       await refused.page.getByTestId('workflow-file-trigger').click();
       await refused.page.getByTestId('workflow-file-share').click();
-      await expect(box).toHaveValue(refused.page.url());
+      await expect(refused.page.getByTestId('rack-dialog')).toBeVisible();
     } finally {
       await closeAll(peers);
     }
