@@ -1431,14 +1431,19 @@ tasks:
       - npm exec -w {{.E2E}} -- playwright test --config=chaos/chaos.config.ts
 
   ci:smoke:live:
-    desc: Live-deploy smoke (set E2E_BASE_URL; defaults to autotest.patchtogether.live). Runs only the @smoke-tagged subset; never blocks the PR gate.
+    desc: Live-deploy smoke (set E2E_BASE_URL; defaults to autotest.patchtogether.live; needs BETA_GATE_PASS for a gated site). Runs only the @smoke-tagged subset; never blocks the PR gate.
     cmds:
       - 'echo "→ Live smoke against: ${E2E_BASE_URL:-https://autotest.patchtogether.live}"'
       # Use `npm exec -w` rather than a bare `playwright` so the binary
       # resolves via the e2e workspace's node_modules/.bin without depending
       # on shell PATH inheritance — go-task spawns a subshell that doesn't
       # auto-pick up node_modules/.bin (caused exit 127 in CI).
-      - E2E_BASE_URL="${E2E_BASE_URL:-https://autotest.patchtogether.live}" npm exec -w {{.E2E}} -- playwright test --grep @smoke
+      #
+      # The gate username is set HERE because e2e/playwright.config.ts still
+      # defaults to the old one: that file is in the WebGL attest basis, and
+      # changing it would need a real-GPU re-attest. BETA_GATE_PASS comes from
+      # the caller.
+      - E2E_BASE_URL="${E2E_BASE_URL:-https://autotest.patchtogether.live}" BETA_GATE_USER="${BETA_GATE_USER:-alpha}" npm exec -w {{.E2E}} -- playwright test --grep @smoke
 
   ci:smoke:prod-build:
     desc: Build the prod bundle, boot `vite preview`, run @smoke specs against it. Catches minification + static-asset regressions before they ship.

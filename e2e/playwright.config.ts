@@ -161,7 +161,7 @@ export default defineConfig({
     // them to every request when httpCredentials is configured.
     httpCredentials: process.env.BETA_GATE_PASS
       ? {
-          username: process.env.BETA_GATE_USER || 'alpha',
+          username: process.env.BETA_GATE_USER || 'beta',
           password: process.env.BETA_GATE_PASS,
         }
       : undefined,
