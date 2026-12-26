@@ -374,6 +374,47 @@ describe('MaschineController — buttons, pads and lights', () => {
   });
 });
 
+describe('MaschineController — the same place after a lost device', () => {
+  it('stop and start keep the mode, the lane and the view, and repaint', () => {
+    const { device, controller } = rig();
+    controller.start();
+    device.press(MaschineButton.BUTTON_2);
+    device.press(MaschineButton.KEYBOARD);
+    controller.stop();
+    expect(controller.line).toBe('');
+    device.screens.clear();
+    controller.start();
+    expect(controller.line).toBe('Play · Keyboard · Lane 2');
+    expect(device.screens.get(1)).toBeDefined();
+  });
+
+  it('a step held when the cable went is let go without taking its note out, and IDEAS does not keep the help up', () => {
+    const w = rackWorld();
+    const step = { slot: 0, length: 16, notes: [{ step: 0, midi: 60, chance: 100, every: 1, velocity: 100, length: 1 }], playhead: null };
+    (w.lanes as MaschineLaneWorld[])[0] = lane({ step } as unknown as Partial<MaschineLaneWorld>);
+    const { device, controller, acted, state } = rig(w);
+    controller.start();
+    device.press(MaschineButton.STEP);
+    const removals = () => acted.filter((a) => a.kind === 'toggleStep').length;
+    controller.onMessage(framePad(0, true, 100));
+    controller.onMessage(framePad(0, false));
+    expect(removals(), 'an ordinary tap does take the note out').toBe(1);
+    controller.onMessage(framePad(0, true, 100));
+    expect(controller.modes.heldPads()).toEqual([0]);
+    acted.length = 0;
+    controller.stop();
+    expect(controller.modes.heldPads()).toEqual([]);
+    expect(removals()).toBe(0);
+
+    controller.start();
+    controller.onMessage(frameButton(MaschineButton.IDEAS, true));
+    expect(controller.modes.helpUp).toBe(true);
+    state.clock += 10;
+    controller.stop();
+    expect(controller.modes.helpUp).toBe(false);
+  });
+});
+
 describe('MaschineController — frame acks', () => {
   it('hands a frame ack to the pump once the device is ready, and not before', () => {
     const r = rig();

@@ -164,6 +164,7 @@ function emptyStats(source: string | null): MaschineScreenStats {
 export class MaschineScreenPump<C = unknown> {
   private readonly screens: ScreenSlot[];
   private stopped = false;
+  private timeouts = 0;
 
   constructor(
     private readonly deps: MaschinePumpDeps<C>,
@@ -226,6 +227,7 @@ export class MaschineScreenPump<C = unknown> {
       while (s.outstanding.length && now - s.outstanding[0].at >= MASCHINE_VIDEO.ackTimeoutMs) {
         s.outstanding.shift();
         s.stats.timedOut++;
+        this.timeouts++;
       }
       if (s.encoding + s.outstanding.length >= MASCHINE_VIDEO.inFlight) return;
       if (s.still) {
@@ -275,6 +277,17 @@ export class MaschineScreenPump<C = unknown> {
       (bytes) => this.finish(screen, epoch, bytes, key),
       () => this.finish(screen, epoch, null, key),
     );
+  }
+
+  /** Frames given up on since the device was last heard from. Many in a row
+   *  mean nothing is there any more: a restarted daemon says nothing by itself. */
+  get unanswered(): number {
+    return this.timeouts;
+  }
+
+  /** Something arrived from the device: it is there. */
+  heard(): void {
+    this.timeouts = 0;
   }
 
   /** The device's FRAME ACK for (screen, seq). */

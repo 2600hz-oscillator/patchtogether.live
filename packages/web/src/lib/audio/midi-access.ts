@@ -78,6 +78,8 @@ export function webMidiSupported(): boolean {
 export async function requestMidiAccess(
   opts: {
     timeoutMs?: number;
+    /** Ask for SysEx as well (a stronger permission, with its own prompt). */
+    sysex?: boolean;
     onLateResolve?: (access: MIDIAccessLike) => void;
   } = {},
 ): Promise<MidiAccessOutcome> {
@@ -87,7 +89,7 @@ export async function requestMidiAccess(
 
   let settled = false;
   const request = nav
-    .requestMIDIAccess!({ sysex: false })
+    .requestMIDIAccess!({ sysex: opts.sysex === true })
     .then(
       (access): MidiAccessOutcome => {
         if (settled) {
