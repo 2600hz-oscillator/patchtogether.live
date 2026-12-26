@@ -51,13 +51,30 @@ export interface UnsavedEdits {
 export function keepUnsavedEdits(id: string, doc: Y.Doc, isLoad: (origin: unknown) => boolean): UnsavedEdits {
   let pending: Uint8Array[] = [];
   let db: IDBDatabase | null = null;
+  let scheduled = false;
   let checking = false;
+  let refused = false; // the browser threw a save out: nothing is let go after that
   let ours = false; // the stored edits are this page's to remove
 
-  // Transactions on one store finish in order, so when a read started now is
-  // done, every edit written before it is safely down.
+  // Transactions on one store run in the order they were created, so once a read
+  // is done, every write created BEFORE that read is over too. It says nothing
+  // about a write created after it, nor whether a write was committed or thrown
+  // out (a full disk): `onAbort` hears about those.
+  //
+  // y-indexeddb creates an edit's write in its own `update` handler, which may
+  // run after ours. Handlers all run in one go, so a microtask comes after every
+  // one of them, whichever subscribed first: by then each pending edit has its
+  // write. Never call `check` directly from an edit.
   const confirm = (): void => {
-    if (!db || checking || pending.length === 0) return;
+    if (scheduled) return;
+    scheduled = true;
+    queueMicrotask(() => {
+      scheduled = false;
+      check();
+    });
+  };
+  const check = (): void => {
+    if (!db || checking || refused || pending.length === 0) return;
     const count = pending.length;
     const again = (): void => {
       checking = false;
@@ -68,6 +85,7 @@ export function keepUnsavedEdits(id: string, doc: Y.Doc, isLoad: (origin: unknow
       checking = true;
       tx.objectStore('updates').count();
       tx.oncomplete = () => {
+        if (refused) return;
         pending = pending.slice(count);
         if (pending.length === 0 && ours) {
           ours = false;
@@ -91,6 +109,12 @@ export function keepUnsavedEdits(id: string, doc: Y.Doc, isLoad: (origin: unknow
     pending.push(update);
     confirm();
   };
+  // A transaction's abort event reaches its database, before any later
+  // transaction finishes. y-indexeddb does not save such an edit again, so keep
+  // everything from here on; the next page puts it back and saves it.
+  const onAbort = (e: Event): void => {
+    if ((e.target as IDBTransaction).mode === 'readwrite') refused = true;
+  };
   const onPageHide = (): void => {
     if (pending.length > 0 && writeUnsavedEdits(id, pending)) ours = true;
   };
@@ -100,6 +124,7 @@ export function keepUnsavedEdits(id: string, doc: Y.Doc, isLoad: (origin: unknow
   return {
     saved(open) {
       db = open;
+      db.addEventListener('abort', onAbort);
       const left = readUnsavedEdits(id);
       if (left) {
         ours = true;
@@ -116,6 +141,7 @@ export function keepUnsavedEdits(id: string, doc: Y.Doc, isLoad: (origin: unknow
     stop() {
       doc.off('update', onUpdate);
       globalThis.removeEventListener?.('pagehide', onPageHide);
+      db?.removeEventListener('abort', onAbort);
       db = null;
     },
   };
