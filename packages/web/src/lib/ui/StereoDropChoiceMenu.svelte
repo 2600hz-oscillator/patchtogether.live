@@ -97,9 +97,9 @@
 
   // Focus the first row so the whole gesture is reachable from the keyboard
   // (Tab between rows, Enter to pick, Escape to cancel) without the pointer
-  // ever leaving where the cable was dropped. Queried rather than bound: a
-  // `bind:this` inside an `{#each}` settles on the LAST element, which would
-  // have quietly focused BOTH — the row that costs the most.
+  // ever leaving where the cable was dropped. The first row is the default, and
+  // `planDropChoice` owns the order (BOTH for mono → stereo). Queried rather
+  // than bound: a `bind:this` inside an `{#each}` settles on the LAST element.
   $effect(() => {
     if (!open || !menuEl) return;
     const first = menuEl.querySelector<HTMLButtonElement>(
