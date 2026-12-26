@@ -6,24 +6,20 @@
 // those two apply live here so they can be unit-tested against plain values
 // and so the rail card and the pane cannot drift apart.
 
-/** Controls that already use the wheel themselves. Knob and Fader treat
- *  Cmd/Ctrl+wheel as FINE-ADJUST and do not stop propagation, so a wheel event
- *  whose target is inside one of these belongs to the control, never to zoom. */
-export const ZOOM_WHEEL_CONTROL_SELECTOR = '.knob-wrap, .fader-wrap, [role="slider"]';
-
 /**
  * Which way a wheel event steps the zoom: `1` in, `-1` out, `0` = not a zoom
  * gesture (leave the event alone — do not `preventDefault`).
  *
- * It is a zoom gesture only with Cmd or Ctrl held, and only when the pointer
- * is not over a control that uses the wheel itself.
+ * It is a zoom gesture only with Cmd or Ctrl held, and only when no control
+ * took the event first. A knob or fader takes the wheel only while it has focus
+ * (`controls/control-gestures.ts`), so an unfocused one zooms like bare pane.
  */
 export function zoomWheelStep(
   e: { ctrlKey: boolean; metaKey: boolean; deltaY: number },
-  overControl: boolean,
+  taken: boolean,
 ): 1 | -1 | 0 {
   if (!e.ctrlKey && !e.metaKey) return 0;
-  if (overControl) return 0;
+  if (taken) return 0;
   if (e.deltaY === 0) return 0;
   return e.deltaY < 0 ? 1 : -1;
 }

@@ -367,7 +367,7 @@
     open={ctxOpen}
     x={ctxX}
     y={ctxY}
-    title={`${moduleId} · ${ctxLabel}`}
+    title={`${(ctxAxis === 'x' ? midiX : midiY).moduleName} · ${ctxLabel}`}
     hasBinding={!!ctxMidi.binding}
     bindingLabel={ctxMidi.bindingLabel}
     onlearn={ctxMidi.learn}

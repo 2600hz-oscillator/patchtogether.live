@@ -15,7 +15,7 @@
 // What this asserts (renderer-tolerant — only reads param values from the
 // dev `__patch` global, never pixels, so it runs on CI's SwiftShader too):
 //   1. spawn a REVERB with size seeded to a NON-default value (0.9).
-//   2. dblclick the "Size" fader track → the card's onchange fires → routed
+//   2. focus the "Size" fader and turn the wheel one notch → the card's onchange fires → routed
 //      through setNodeParam (LOCAL_ORIGIN). (The exact landed value depends on
 //      the click position; we only require it to MOVE off the seeded 0.9.)
 //   3. assert params.size moved away from 0.9 (the user edit landed).
@@ -65,6 +65,9 @@ test('face param edit is undoable: a slider edit reverts on undo (setNodeParam m
   const sizeFader = page.getByTestId('dock-full-view').getByTestId('control-size');
   await sizeFader.scrollIntoViewIfNeeded();
   await expect(sizeFader).toBeVisible();
+  // A control takes the wheel only while it has focus. focus() rather than a
+  // click: a click on the track is a value change of its own.
+  await sizeFader.focus();
   await sizeFader.hover();
   await page.mouse.wheel(0, 120); // one notch down → lowers size off 0.9
 

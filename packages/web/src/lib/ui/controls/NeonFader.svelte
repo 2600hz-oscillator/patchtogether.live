@@ -52,10 +52,7 @@
   //   3. A PERSISTENT READOUT at the dock tier, so a faceplate's faders print
   //      their value like its knobs do instead of only on hover.
   //
-  // ⚠ THE `.fader-wrap` CLASS AND `role="slider"` ARE LOad-BEARING, NOT
-  // COSMETIC. `DockCardHost.onFrameWheel` leaves ctrl/meta-wheel to any target
-  // matching `.knob-wrap, .fader-wrap, [role="slider"]`; drop either and
-  // fine-adjust over this control silently becomes a dock zoom.
+  // ⚠ THE `.fader-wrap` CLASS IS LOAD-BEARING: panels style the fader through it.
 
   import type { KnobCurve } from '$lib/graph/types';
   import { onDestroy, onMount, untrack } from 'svelte';
@@ -63,6 +60,8 @@
   import { createDragCommit } from './drag-commit';
   import ControlContextMenu from './ControlContextMenu.svelte';
   import { makeMidiAssignable } from './midi-assignable.svelte';
+  import { makeSliderInput } from './slider-input.svelte';
+  import ValueEntry from './ValueEntry.svelte';
   import { notifyAutomationTouch, notifyAutomationRelease } from '$lib/audio/automation-touch';
   import { formatParamNumber, isBipolarRange } from './param-format';
 
@@ -177,6 +176,7 @@
   let ctxOpen = $state(false);
   let ctxX = $state(0);
   let ctxY = $state(0);
+  let sliderEl = $state<HTMLElement | null>(null);
 
   function openContextMenu(e: MouseEvent) {
     if (!moduleId || !paramId) return;
@@ -268,6 +268,7 @@
     e.stopPropagation();
     touchAutomation();
     const trackEl = e.currentTarget as HTMLElement;
+    input.grab(trackEl);
     mod = e.shiftKey ? 'shift' : (e.ctrlKey || e.metaKey) ? 'fine' : 'none';
 
     // Click-to-jump unless the grab is close to the thumb — the same 8% radius
@@ -318,33 +319,17 @@
     e.stopPropagation();
     onchange(defaultValue);
   }
-  function wheel(e: WheelEvent) {
-    e.preventDefault();
-    e.stopPropagation();
-    wheelTouch();
-    const step = e.shiftKey ? 0.001 : (e.ctrlKey || e.metaKey) ? 0.0001 : 0.01;
-    const newValue = fracToValue(displayFrac + (e.deltaY < 0 ? 1 : -1) * step);
-    if (newValue !== value) onchange(newValue);
-  }
-
-  /** KEYBOARD — the gesture `role="slider"` already promised and the shipped
-   *  fader never delivered. Shift = fine, matching the pointer ladder. */
-  function keydown(e: KeyboardEvent) {
-    const fine = e.shiftKey ? 0.001 : 0.01;
-    let frac: number | null = null;
-    if (e.key === 'ArrowUp' || e.key === 'ArrowRight') frac = displayFrac + fine;
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') frac = displayFrac - fine;
-    else if (e.key === 'PageUp') frac = displayFrac + 0.1;
-    else if (e.key === 'PageDown') frac = displayFrac - 0.1;
-    else if (e.key === 'Home') frac = 0;
-    else if (e.key === 'End') frac = 1;
-    if (frac === null) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const newValue = fracToValue(frac);
-    liveValue = newValue;
-    if (newValue !== value) onchange(newValue);
-  }
+  // Wheel, keys, focus and the typed value: slider-input.svelte.ts. A wheel or
+  // key step has no release event, so it holds automation the way a wheel does.
+  const input = makeSliderInput({
+    get value() { return value; },
+    get min() { return min; },
+    get max() { return max; },
+    get curve() { return curve; },
+    wheelStep: 0.01,
+    set(v) { liveValue = v; onchange(v); },
+    touch: () => wheelTouch(),
+  });
 
   const format = formatParamNumber;
   let TRACK_HEIGHT = $derived(trackHeight);
@@ -383,8 +368,8 @@
   }
 </script>
 
-<!-- ⚠ `.fader-wrap` is kept VERBATIM: it is the class `DockCardHost` greps to
-     leave ctrl/meta-wheel alone. `.neon` is the new look's own hook. -->
+<!-- `.fader-wrap` is the class panels style the fader through. `.neon` is this
+     look's own hook. -->
 <div
   class="fader-wrap neon"
   class:dragging
@@ -398,10 +383,11 @@
   onpointerleave={() => (hovering = false)}
 >
   <div class="fader-row-inner">
-    {#if dragging || hovering}
+    {#if dragging || hovering || input.keyFocused}
       <div class="value-tag">{readoutText}</div>
     {/if}
     <div
+      bind:this={sliderEl}
       class="track"
       style:height="{TRACK_HEIGHT}px"
       role="slider"
@@ -419,8 +405,10 @@
       onlostpointercapture={lostpointercapture}
       oncontextmenu={openContextMenu}
       ondblclick={dblclick}
-      onwheel={wheel}
-      onkeydown={keydown}
+      onwheel={input.onwheel}
+      onkeydown={input.onkeydown}
+      onfocus={input.onfocus}
+      onblur={input.onblur}
     >
       <!-- THE LIT TRAVEL — this control's value arc. Height is the fraction, so
            the lit column IS the value, the way the conic sweep is on the knob. -->
@@ -476,7 +464,8 @@
     open={ctxOpen}
     x={ctxX}
     y={ctxY}
-    title={`${moduleId} · ${label}`}
+    title={`${midi.moduleName} · ${label}`}
+    onsetvalue={() => input.openEntry(ctxX, ctxY, sliderEl)}
     hasBinding={!!midi.binding}
     bindingLabel={midi.bindingLabel}
     onlearn={midi.learn}
@@ -490,6 +479,17 @@
     onclearelectra={midi.clearElectra}
     automationRecorded={midi.automationRecorded}
     onclearautomation={midi.clearAutomation}
+  />
+{/if}
+
+{#if input.entryOpen}
+  <ValueEntry
+    spec={{ value, min, max, curve, units, label, format: formatValue }}
+    {label}
+    x={input.entryX}
+    y={input.entryY}
+    oncommit={input.commitEntry}
+    onclose={input.closeEntry}
   />
 {/if}
 
