@@ -88,6 +88,11 @@ export type ReplicaSeedResult =
   /** No IndexedDB / it never answered — running replica-less. */
   | 'disabled';
 
+/** Is this browser keeping a copy of the rack? The top bar's chip says so.
+ *    'saved'    the database opened, loaded, and is taking writes
+ *    'blocked'  it never opened, never answered, or has refused a write */
+export type LocalSaveState = 'saved' | 'blocked';
+
 export interface LocalReplicaHandle {
   /** Resolves once the seed decision is made (see ReplicaSeedResult).
    *  Never rejects. */
@@ -149,6 +154,9 @@ interface AttachOptions {
   validateTimeoutMs?: number;
   /** Test seam: shrink the y-indexeddb seed timeout (SEED_TIMEOUT_MS). */
   seedTimeoutMs?: number;
+  /** Called whenever the answer to "is this browser keeping a copy?" changes.
+   *  Never called after destroy(). */
+  onSaveState?: (state: LocalSaveState) => void;
   log?: (msg: string) => void;
 }
 
@@ -169,14 +177,23 @@ export function attachLocalReplica(
   // eslint-disable-next-line no-console
   const log = options.log ?? ((msg: string) => console.warn(msg));
 
+  let destroyed = false;
+  let writeRefused = false;
+  let lastSaveState: LocalSaveState | null = null;
+  const reportSave = (state: LocalSaveState): void => {
+    if (destroyed || state === lastSaveState) return;
+    lastSaveState = state;
+    options.onSaveState?.(state);
+  };
+
   if (!isReplicaSupported()) {
+    reportSave('blocked');
     return { whenSeeded: Promise.resolve('disabled'), destroy: async () => {} };
   }
 
   const dbName = replicaDbName(rackspaceId);
   let persistence: IndexeddbPersistence | null = null;
   let stopCompaction: (() => void) | null = null;
-  let destroyed = false;
 
   const whenSeeded: Promise<ReplicaSeedResult> = (async () => {
     // 1. Pre-flight: read + decode-validate the stored rows OURSELVES.
@@ -217,6 +234,26 @@ export function attachLocalReplica(
     // 2. Attach y-indexeddb for the seed + ongoing persistence.
     persistence = new IndexeddbPersistence(dbName, ydoc);
     stopCompaction = compactOnMaxWait(persistence, ydoc, COMPACT_MAX_WAIT_MS);
+    // y-indexeddb drops write errors on the floor. A refused write (disk full,
+    // quota) aborts its transaction, and that event reaches the database; so
+    // does the browser closing the database under us (site data cleared).
+    // Either one leaves a hole in the stored copy, so it stays 'blocked' until
+    // the next load.
+    const refused = (): void => {
+      writeRefused = true;
+      reportSave('blocked');
+    };
+    persistence._db.then(
+      (db) => {
+        db.addEventListener('abort', refused);
+        db.addEventListener('close', refused);
+      },
+      refused,
+    );
+    // Not tied to the budget below: a load that finishes late is still a load.
+    void persistence.whenSynced.then(() => {
+      if (!writeRefused) reportSave('saved');
+    });
     try {
       await withTimeout(persistence.whenSynced, options.seedTimeoutMs ?? SEED_TIMEOUT_MS);
     } catch {
@@ -228,11 +265,15 @@ export function attachLocalReplica(
       // (`pinned-mixmstrs` …), so a late seed converges onto the same map keys
       // rather than duplicating them.
       log(`[replica] seed timed out after ${options.seedTimeoutMs ?? SEED_TIMEOUT_MS}ms — releasing the gate: rack=${rackspaceId}`);
+      reportSave('blocked');
       return 'seed-timeout';
     }
     if (verdict === 'corrupt') return 'cleared-corrupt';
     return verdict === 'valid' ? 'seeded' : 'fresh';
   })().catch(() => 'disabled' as const);
+  void whenSeeded.then((result) => {
+    if (result === 'disabled') reportSave('blocked');
+  });
 
   return {
     whenSeeded,
