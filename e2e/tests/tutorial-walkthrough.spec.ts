@@ -114,7 +114,7 @@ async function pickFromMenu(page: Page, at: { x: number; y: number }, pick: Menu
   await sub.click();
   const item = page.getByTestId(`palette-item-${pick.type}`);
   await expect(item, `"${pick.sub}" has "${pick.label}"`).toBeVisible();
-  await expect(item).toHaveText(pick.label);
+  await expect(item.locator('.name')).toHaveText(pick.label);
   await item.click();
   await expect.poll(() => nodeIdOfType(page, pick.type), { message: `${pick.label} was added` }).not.toBeNull();
   return (await nodeIdOfType(page, pick.type))!;

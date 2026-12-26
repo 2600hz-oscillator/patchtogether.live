@@ -173,7 +173,7 @@ Per-tier behavior and triggers: [deployment.md](deployment.md).
 
 | Concern | File |
 | --- | --- |
-| Web server hooks (beta-gate, Clerk, headers) | `packages/web/src/hooks.server.ts` |
+| Web server hooks (beta gate, headers, access log) | `packages/web/src/hooks.server.ts` |
 | Web DB (Neon HTTP) | `packages/web/src/lib/server/db.ts` |
 | Anon invite HMAC | `packages/web/src/lib/server/invites.ts` |
 | Rendezvous Worker | `packages/signal/src/worker.ts`, `packages/signal/src/room.ts` |

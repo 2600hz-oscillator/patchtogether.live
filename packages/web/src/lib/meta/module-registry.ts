@@ -16,6 +16,7 @@ import type {
   RackSize,
   NoUserControlParam,
   ControlFamily,
+  ModuleDocs,
   ModuleFace,
 } from '$lib/graph/types';
 import type { PaletteCategory } from '$lib/audio/module-registry';
@@ -80,6 +81,9 @@ export interface MetaModuleDef {
   /** Palette classification — see {@link PaletteCategory}. Omitted =
    *  Uncategorized. */
   palette?: PaletteCategory;
+  /** The palette's one-line description, and only that: full docs on a meta
+   *  def need the work described on `face` above first. See ModuleDocs.blurb. */
+  docs?: Pick<ModuleDocs, 'blurb'>;
 }
 
 const registry = new Map<ModuleType, MetaModuleDef>();

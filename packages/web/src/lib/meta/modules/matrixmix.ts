@@ -35,6 +35,7 @@ export const matrixmixDef: MetaModuleDef = {
   palette: { top: 'Audio modules', sub: 'Utility' },
   domain: 'meta',
   label: 'matrixmix',
+  docs: { blurb: 'Grid for patching two modules together' },
   category: 'tools',
   inputs: [],
   outputs: [],

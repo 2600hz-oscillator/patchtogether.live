@@ -138,6 +138,7 @@ export const moog907aDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Filter bank for shaping tone in ten fixed bands',
     explanation:
       "A recreation of the Moog 907A Fixed Filter Bank — the System 35's smaller fixed filter bank, a kind of fixed graphic EQ for spectral and formant shaping. The signal fans into ten parallel filter sections whose centre frequencies DO NOT move: a fixed low-pass shelf at the bottom, eight fixed band-pass sections marching up the spectrum (250 Hz, 350, 500, 700, 1 kHz, 1.4 k, 2 k, 2.8 k), and a fixed high-pass shelf at the top. Each section has its own LEVEL knob, and all of them sum to one output, so you sculpt a sound by boosting and cutting fixed regions — emphasise a formant, notch out a harsh band, or carve a vocal/telephone tone. Unlike a voltage-controlled filter the bands never move and there is no CV: it is a pure Web Audio biquad + gain graph (the larger 914 is the same module with twelve bands). At the default 0.5 every section passes at half level — which is a neutral STARTING POINT, not a flat response, and the faceplate prints the difference. The sections are summed by fan-in, so they add as signals rather than as levels: at the shipped defaults the summed spectrum peaks at -4.1 dB near 1.4 kHz and has a -21.6 dB null at 209 Hz, in the gap between the 175 Hz low-pass corner and the 250 Hz first band. That gap is what the 914 fills with its extra 125 and 175 Hz bands, and it is the clearest audible difference between the two banks.",
     inputs: {

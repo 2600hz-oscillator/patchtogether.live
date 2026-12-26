@@ -266,6 +266,7 @@ export const moog921VcoDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Oscillator with sine, triangle, saw and pulse outputs',
     explanation:
       "A clean-room recreation of the Moog 921 Voltage Controlled Oscillator — the standalone, fully self-contained version of the System 55/35 oscillator (the 921A driver + 921B slave packed into one module). One oscillator core presents FOUR simultaneous waveform jacks off the same pitch — sine, triangle, sawtooth, and a rectangular pulse whose duty cycle you set with WIDTH — so you can take a pure sine to one place and a buzzy saw to another from a single voice. Pitch is exponential 1V/oct (0 V at the PITCH jack = C4), set by the RANGE (octave) and FREQ (fine) knobs: those two dials alone span 12 octaves, 4.09 Hz to 16.74 kHz, and the core clamps to 0.01 Hz at the bottom and to just under Nyquist at the top (23 520 Hz at a 48 kHz sample rate, 21 609 Hz at 44.1 kHz). There is a dedicated LINEAR FM input for clangorous FM and bell timbres — it adds Hz rather than octaves, and it is one-sided in practice, because the same 0.01 Hz floor means a negative excursion parks the oscillator instead of driving it through zero. A sync input locks the core's phase to an external source. Mental model: it's a normal analog VCO with the Moog-ladder oscillator's band-limited (polyBLEP) waveshapes, four taps instead of a waveform selector.",
     inputs: {

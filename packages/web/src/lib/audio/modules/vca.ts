@@ -272,6 +272,7 @@ export const vcaDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Volume control driven by an envelope or other signal',
     explanation:
       "A voltage-controlled amplifier — the elementary 'how loud right now' utility. It multiplies the audio input by a gain of base + cv × cvAmount: patch an envelope or LFO into cv and shape the response with the two knobs. The two KNOBS are smoothed by a one-pole filter (Faust si.smoo) so turning them is click-free, but the cv input itself is left alone and reaches the multiply at full bandwidth — an ADSR's attack is passed intact however short it is, and an audio-rate signal patched into cv ring-modulates rather than being filtered away. The gain total is not clamped: sums above 1 boost past unity, and sums below 0 pass the signal phase-inverted. A sign-flipped copy of the output is always available on the audio_inv port for sidechain tricks, cancellation, or mid/side processing without a separate inverter module — it is a phase variant of the same mono output, not the other half of a stereo pair.",
     inputs: {

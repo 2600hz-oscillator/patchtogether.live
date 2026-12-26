@@ -249,6 +249,7 @@ export const cymbalDef: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'Cymbal drum voice for hi-hats and crashes',
     explanation:
       "A cymbal voice that plays a closed hat, an open hat and a crash. All three come from one model. Six square-wave oscillators tuned to clashing ratios make the metal sound, and white noise can be mixed in. Three resonant band-pass filters shape that into a cymbal. Each filter band fades at its own rate, so the sound gets darker as it dies away. Closed, open and crash are the same model struck three ways. They differ in how long they ring. The crash is also tuned lower, can swell in, and can be made noisier. There are two copies of the model inside. The closed and open hat share one, so a closed hit cuts off an open hat that is still ringing, like a real hi-hat. The crash has the other, so it keeps ringing while the hats play. Patch a trigger into CLOSED, OPEN or CRASH to play that sound. Or patch one trigger into TRIG and choose the sound with the VOICE switch. STRIKE plays the chosen sound by hand. CHOKE silences everything while it is held high. ACCENT makes a hit louder, a little longer and brighter. The output is stereo, and it never reaches full scale. The oscillators keep running between hits, as they do on the hardware this is modelled on, so no two hits are exactly the same.",
     inputs: {

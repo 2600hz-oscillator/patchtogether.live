@@ -38,6 +38,7 @@ export const launchpadControlDef: MetaModuleDef = {
   palette: { top: 'Hybrid', sub: 'Hybrid' }, // sits beside the other control surfaces
   domain: 'meta',
   label: 'launchpad control',
+  docs: { blurb: 'Launches clips and edits notes from a Novation Launchpad' },
   category: 'tools',
   size: '1u', // compact "wide 1u" — measured natural height ≤ 180px
   hp: 2,

@@ -136,6 +136,7 @@ export const moog993Def: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Sends two triggers to any of three outputs',
     explanation:
       "A clean-room recreation of the Moog 993 Trigger & Envelope Voltages panel — a passive patch-bay convenience panel with two jobs. (1) A TRIGGER ROUTER: two trigger SOURCES (FROM 1 / FROM 2) feed three trigger OUTPUTS, and each output's ROUTE switch independently selects which source it carries — OFF (silent), FROM 1, or FROM 2. A single source can drive all three outs at once, so it works as a 1→3 trigger multiple, or you can split the three outs between two clocks. (2) Two unity ENVELOPE passthroughs: ENV IN 1/2 are copied straight to ENV OUT 1/2 (a tidy normalled feed-through for routing envelope CVs across a patch). Mental model: a small trigger switchboard (pick a source per output) bundled with two CV thru-jacks. Passive routing — no DSP, no audio.",
     inputs: {

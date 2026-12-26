@@ -546,7 +546,7 @@ export default defineConfig({
     video: 'off',
     httpCredentials: process.env.BETA_GATE_PASS
       ? {
-          username: process.env.BETA_GATE_USER || 'beta',
+          username: process.env.BETA_GATE_USER || 'alpha',
           password: process.env.BETA_GATE_PASS,
         }
       : undefined,

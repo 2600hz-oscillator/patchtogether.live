@@ -626,8 +626,9 @@ test('palette filters out at-cap singletons (timelorde hidden when one exists)',
   // Use search mode (flat results) so we don't have to drill into the
   // correct sub-category just to assert the item is missing.
   await page.keyboard.type('TIMELORDE');
-  const items = await page.locator('.module-palette .item').allTextContents();
-  expect(items.map((s) => s.trim())).not.toContain('TIMELORDE');
+  // Search has taken effect once the category rows are gone.
+  await expect(page.locator('.module-palette .top-row')).toHaveCount(0);
+  await expect(page.getByTestId('palette-item-timelorde')).toHaveCount(0);
 });
 
 test('Organize entry is present in palette and is the first tools entry', async ({ page }) => {

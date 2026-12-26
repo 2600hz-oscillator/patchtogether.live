@@ -21,10 +21,10 @@ const IS_LOCAL_TARGET =
   isLocal(BASE_URL) && (!RACKSPACE_URL || isLocal(RACKSPACE_URL)) && APP_PORT !== null;
 
 // HTTP Basic credentials for the deployed tiers' beta gate (see
-// packages/web/src/hooks.server.ts). Username defaults to `beta`; pass the
+// packages/web/src/hooks.server.ts). Username defaults to `alpha`; pass the
 // password via BETA_GATE_PASS (matches the server env var name so contributors
 // don't have to learn a second name).
-const BETA_USER = process.env.BETA_GATE_USER || 'beta';
+const BETA_USER = process.env.BETA_GATE_USER || 'alpha';
 const BETA_PASS = process.env.BETA_GATE_PASS;
 
 export default defineConfig({
