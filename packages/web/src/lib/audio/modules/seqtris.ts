@@ -231,6 +231,7 @@ export const seqtrisDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Falling-block game on a Launchpad that plays notes',
     explanation:
       'An 8x8 Tetris you play on a Novation Launchpad, wired into the rack as a clocked note '
       + 'source. The eight-by-eight pad grid IS the well, and the right-hand scene column is the '

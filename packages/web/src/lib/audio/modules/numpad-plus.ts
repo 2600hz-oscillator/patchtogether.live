@@ -406,6 +406,7 @@ export const numpadPlusDef: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: '16-step sequencer you play from the number pad',
     explanation:
       "A live-recording step sequencer you play from your computer's numeric keypad: the keys map to a chromatic octave (12 notes), and pressing them performs notes in real time AND, when armed, records them into a 16-step pattern. It has four independent LAYERS sharing one playhead and tempo, so you can build up four parallel lines; the active layer is the one you're playing and recording into. Each layer has its own pitch + gate output pair, and there's also a single POLY output that carries the active layer's notes — in poly mode you can hold several keys to record a chord, and the POLY cable feeds a poly-aware voice so every note sounds. The playhead runs on internal BPM or an external CLOCK IN; recording quantizes your keystrokes to the nearest step while playing, or writes immediately when stopped. While the faceplate is focused it captures the Numpad keys exclusively so they don't leak to other modules.",
     inputs: {

@@ -245,6 +245,7 @@ export const tempestDef: VideoModuleDef = {
   // the plan document — prose on a def is the thing that lies, so everything
   // below is a claim about code in this file.
   docs: {
+    blurb: 'Draws a glowing arcade tunnel with a claw you steer',
     explanation:
       "TEMPEST draws the glowing vector WELL of a Tempest-style tube shooter: a QuadraScan-look "
       + "web of a near rim ring, a far pit ring and the radial lane lines joining them, with the "

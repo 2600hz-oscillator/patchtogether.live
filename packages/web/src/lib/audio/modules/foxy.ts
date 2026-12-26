@@ -556,6 +556,7 @@ export const foxyDef: AudioModuleDef = {
       controls[`${p}_fold`] = `Source ${who} FOLD (0..1) — a wavefolder on that source before it paints its raster.`;
     }
     return {
+      blurb: 'Oscillator that builds its own changing waveforms',
       explanation:
         "FOXY is a hybrid audio-visual wavetable oscillator that builds its own wavetable in realtime from an internal 3-source 'world'. Inside one module sits a complete chain: three mini-SWOLEVCO oscillators (sources A/B/C) each paint an internal raster image, those three rasters are combined into a volumetric heightfield (A = terrain, B = primary Z height, C = lateral warp + secondary Z), and that field is scanned into a 64×256 wavetable that is uploaded — ~24×/second — to an internal WAVECEL wavetable oscillator. Because the table is regenerated live, WAVECEL's 3D wavetable display visibly ANIMATES as you tune the three sources. You play FOXY like a normal oscillator (PITCH / FM in, TUNE/FINE/MORPH/SPREAD/FOLD on the WAVECEL surface, stereo out), while the three source oscillators + the XYZ volumetric controls (warp / Z-height / zoom / smooth) sculpt the timbre's underlying shape. FREEZE switches hold individual rasters or the whole table; SYNC ratio-locks B/C to A; GEN switches the build between the continuous XYZ heightfield and a discrete '3D Shape Gen' path. Three video outputs expose the scope, the 3D wavetable surface, and the active GEN scene; an EXPORT TABLE button saves the frozen wavetable as JSON.",
       inputs,

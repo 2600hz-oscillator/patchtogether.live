@@ -52,6 +52,7 @@ export const moog994Def: AudioModuleDef = {
   params: [],
 
   docs: {
+    blurb: 'Copies two signals to three outputs each',
     explanation:
       "A clean-room recreation of the Moog 994 Dual Multiples — the console's passive splitter panel. It is two completely independent 1-to-3 fan-outs (group A and group B): patch a signal into a group's input and an exact, unaltered copy appears on each of that group's three output jacks. No level control, no mixing, no summing — it is literally a solder junction (a 'mult'), so it is perfect for sending one oscillator/CV to three destinations or distributing a clock. Each group is signal-agnostic (audio OR CV route identically), and the two groups never interact. Mental model: two passive 3-way splitters in one module.",
     inputs: {

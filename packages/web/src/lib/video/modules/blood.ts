@@ -171,6 +171,7 @@ export const bloodDef: VideoModuleDef = {
     })),
   ],
   docs: {
+    blurb: 'First-person shooter from 1997, shown as video',
     explanation:
       'BLOOD runs the NBlood (Build-engine) port of Blood as an interactive video source. ' +
       'It is owner-only and single-instance — the rack owner spawns it and plays; the ' +

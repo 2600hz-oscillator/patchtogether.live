@@ -29,6 +29,7 @@ export const cadillacDef: MetaModuleDef = {
   palette: { top: 'Hybrid', sub: 'Hybrid' },
   domain: 'meta',
   label: 'cadillac',
+  docs: { blurb: 'Car that drives across the rack, deleting modules it hits' },
   category: 'tools',
   inputs: [],
   outputs: [],

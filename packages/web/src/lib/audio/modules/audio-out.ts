@@ -223,6 +223,7 @@ export const audioOutDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Sends sound to your speakers or headphones',
     explanation:
       "The terminal stereo output — where the patch reaches your speakers. It takes two mono inputs (L and R), each routed to one side of the stereo bus, following the Eurorack convention that every cable is mono and you patch both sides for stereo. Mental model: the last module in the chain; whatever you wire into L and R is what you hear. Two always-on safety stages sit between your signal and the hardware: a 5 Hz DC-blocking high-pass (inaudible, but it stops slow DC drift from a feedback loop or a misrouted LFO from stressing your speakers) and a master brickwall limiter with a -1 dBFS ceiling. The limiter looks ahead 2 ms, so anything that stays under the ceiling passes through at exactly unity — it does not compress, colour or pump your low end — and anything above it is turned down by just enough to reach the ceiling, which is what stops a runaway patch clipping the device. On browsers that support it, the DEVICE band under the meter (in the dock full view and the headphones tray) picks which output device the rack plays through: click it to open the list of outputs the browser can see and choose one. The pick is per-machine — it never rides the shared patch, is not undoable, and survives a reload. There are no outputs — this is a sink.",
     inputs: {
