@@ -820,20 +820,23 @@ test('simulated device: video mode streams the first video module, and the 4-D e
   // Two SHAPES in the video area at very different zooms, so their pictures
   // differ in brightness (measured just below, not assumed). A is left of B,
   // so video mode shows A first.
-  // MASCHINE CONTROL sits in the area too, so its card is on screen with them.
+  // ⚠ THEIR CARDS STAY OFF SCREEN. This test once framed them (the `v` key),
+  // and on CI every step then cost 0.4-0.6 s though the engine was paused: it
+  // took 26-33 s of its 30 s in runs 51869827239 and 51989319559 (which timed
+  // out on the last line), while the one-SHAPES test below, with no card framed, took 4.6 s.
   await spawnPatch(page, [
-    { ...MC, position: inVideoArea(4) },
+    MC,
     { id: 'shapes-a', type: 'shapes', position: inVideoArea(0), domain: 'video', params: { zoom: 0.3 } },
     { id: 'shapes-b', type: 'shapes', position: inVideoArea(2), domain: 'video', params: { zoom: 10 } },
   ]);
-  // Frame the video area, as a person would (the `v` key): the engine does not
-  // draw a module whose card is off screen until something leases it, and the
-  // brightness measured below needs both drawn.
-  await page.locator('body').click({ position: { x: 5, y: 5 } });
-  await page.keyboard.press('v');
-  for (const id of ['shapes-a', 'shapes-b', 'mc-1']) {
-    await expect(page.locator(`.svelte-flow__node[data-id="${id}"]`), `${id} on screen`).toBeInViewport();
-  }
+  // The engine does not draw a module whose card is off screen until something
+  // leases it, as the screen pump will; hold both, so these steps draw both.
+  await page.evaluate((ids) => {
+    const ve = (globalThis as unknown as {
+      __engine: () => { getDomain: (d: string) => { acquireRenderLease: (id: string) => () => void } };
+    }).__engine().getDomain('video');
+    for (const id of ids) ve.acquireRenderLease(id);
+  }, ['shapes-a', 'shapes-b']);
   const drawn = await stepAndReadStats(page, { nodeId: 'shapes-a', steps: 3 });
   expect(drawn.framesDelta, 'the engine drew exactly the frames this test stepped').toBe(3);
   const levelA = await meanLevel(page, 'shapes-a');
