@@ -51,7 +51,8 @@ name: Deploy
 # deploy → the runtime beta gate turned itself off → prod served HTTP 200 with
 # NO auth (silently open). Set every var via Dashboard → project → Settings →
 # Variables and Secrets → "Encrypt" (or `wrangler pages secret put`, which is
-# always secret_text). The "Verify beta gate is up"
+# always secret_text). BETA_GATE_PASS on dev, autotest and PR previews is set
+# from repo secrets by scripts/cf-set-beta-gate.sh. The "Verify beta gate is up"
 # step after each gated deploy below asserts HTTP 401 at `/` and FAILS the deploy
 # if the gate is down — a safety net for exactly this class of regression.
 #
@@ -362,7 +363,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PREVIEW_BETA_GATE_PASS: ${{ secrets.PREVIEW_BETA_GATE_PASS }}
-        run: flox activate -- bash scripts/cf-set-preview-beta-gate.sh
+        run: flox activate -- bash scripts/cf-set-beta-gate.sh patchtogether-live-autotest preview PREVIEW_BETA_GATE_PASS
       - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -488,6 +489,15 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_RELEASE: ${{ steps.appver.outputs.v }}
         run: flox activate -- bash scripts/sentry-release.sh
+      # Set this tier's gate password from the repo secret BEFORE the deploy, so
+      # the deployed gate and whatever has to get past it read one value.
+      # Tolerant: a no-op if the secret is unset (scripts/cf-set-beta-gate.sh).
+      - name: Set beta gate password (autotest)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          AUTOTEST_BETA_GATE_PASS: ${{ secrets.AUTOTEST_BETA_GATE_PASS }}
+        run: flox activate -- bash scripts/cf-set-beta-gate.sh patchtogether-live-autotest production AUTOTEST_BETA_GATE_PASS
       - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -574,6 +584,15 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_RELEASE: ${{ steps.appver.outputs.v }}
         run: flox activate -- bash scripts/sentry-release.sh
+      # Set this tier's gate password from the repo secret BEFORE the deploy, so
+      # the deployed gate and whatever has to get past it read one value.
+      # Tolerant: a no-op if the secret is unset (scripts/cf-set-beta-gate.sh).
+      - name: Set beta gate password (dev)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DEV_BETA_GATE_PASS: ${{ secrets.DEV_BETA_GATE_PASS }}
+        run: flox activate -- bash scripts/cf-set-beta-gate.sh patchtogether-live-dev production DEV_BETA_GATE_PASS
       - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

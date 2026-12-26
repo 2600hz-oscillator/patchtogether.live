@@ -101,7 +101,8 @@
   <code>patchtogether.live</code> and <code>www.patchtogether.live</code>, and on in autotest, dev
   and PR previews. Three things are public on every tier: the landing page (<code>/</code>),
   <code>/api/health</code> (for uptime checks) and these docs (<code>/docs/*</code>).
-  The sites behind the gate need a login; ask the owner for it. Playwright
+  The sites behind the gate need a login; ask the owner for it. Each deploy sets
+  the password from a GitHub secret, so the secret is the one place to change it. Playwright
   gets past the gate by sending the credentials with <code>use.httpCredentials</code>.
 </p>
 
