@@ -65,8 +65,7 @@ test('deleting a PLAYING clip stops its lane — no lane left pointing at a clip
   await expect(pad).toBeVisible();
   await seedClip(page, 0); // lane 0, slot 0
 
-  // Launch it for real through the pad (single click → the 220ms debounce →
-  // launchPad), then wait for the ENGINE to report it playing.
+  // Launch it for real through the pad (single click → launchPad), then wait for the ENGINE to report it playing.
   await pad.click();
   await expect(pad).toHaveAttribute('data-state', 'playing', { timeout: 10_000 });
   expect((await readData(page)).playing?.[0], 'engine reports lane 0 playing slot 0').toBe(0);

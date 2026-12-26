@@ -125,8 +125,8 @@ describe('arrange tab — the scene chain', () => {
 
   it('shows ∞ for a scene that repeats forever and ×N for a count', () => {
     const items = sceneChainItems(d, null);
-    expect(items).toHaveLength(8);
-    expect(items.map((i) => i.label)).toEqual(['×4', '∞', '∞', '×2', '∞', '∞', '∞', '∞']);
+    expect(items).toHaveLength(16);
+    expect(items.map((i) => i.label)).toEqual(['×4', '∞', '∞', '×2', ...new Array(12).fill('∞')]);
     expect(items.every((i) => !i.counting)).toBe(true);
   });
 

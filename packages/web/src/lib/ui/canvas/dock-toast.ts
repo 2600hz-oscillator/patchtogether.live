@@ -12,4 +12,6 @@ export interface ToastOptions {
   at?: { x: number; y: number } | null;
   /** With a button the toast stays up longer. */
   action?: ToastAction | null;
+  /** How long it stays, when the usual time does not suit. */
+  ms?: number;
 }

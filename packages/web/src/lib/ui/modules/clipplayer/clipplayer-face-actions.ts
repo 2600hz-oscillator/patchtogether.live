@@ -20,7 +20,7 @@
 // assignment, which is a storage fact, not a policy this file owns.
 
 import { patch, ydoc } from '$lib/graph/store';
-import { clipUndoTransact } from '$lib/control/clip-undo';
+import { clipUndoBreak, clipUndoTransact } from '$lib/control/clip-undo';
 import { getActiveEngine } from '$lib/audio/engine-ref';
 import { recallQueuedVideoLook } from '$lib/graph/video-looks-store';
 import {
@@ -322,11 +322,14 @@ export function queueClipplayerLane(
 }
 
 /** Create the clip at a flat index if the slot is empty. A FRESH clip owns
- *  fresh automation, so any stale sibling `auto[k]` is cleared with it. */
-export function ensureClipplayerClip(nodeId: string, index: number): void {
+ *  fresh automation, so any stale sibling `auto[k]` is cleared with it.
+ *  `undoable` makes it an edit undo can take back, which is what the screen
+ *  asks for; a controller that makes a slot to record into does not. */
+export function ensureClipplayerClip(nodeId: string, index: number, undoable = false): void {
   const d0 = clipplayerData(nodeId);
   if ((d0?.clips ?? {})[String(index)]) return;
-  writeClipplayerData(nodeId, (d) => {
+  if (undoable) clipUndoBreak(nodeId);
+  (undoable ? writeClipplayerDataUndoable : writeClipplayerData)(nodeId, (d) => {
     if (!d.clips) d.clips = {};
     d.clips[String(index)] = defaultNoteClip();
     const key = String(index);
@@ -335,19 +338,56 @@ export function ensureClipplayerClip(nodeId: string, index: number): void {
   });
 }
 
-/** LAUNCH a pad: create-and-arm an empty slot, stop a playing one, else queue
- *  it. The card's single-click gesture, verbatim. */
+/** A press on a pad: stop the clip if it is playing, else queue it. An EMPTY
+ *  pad does nothing here. The press selects it (the panel's half) and the
+ *  double-click is what makes a clip; creating one on a single press silenced
+ *  the lane and left a blank clip that scenes counted as content. */
 export function launchClipplayerPad(nodeId: string, index: number, immediate = false): void {
   const lane = laneOf(index);
   const slot = slotOf(index);
   const d = clipplayerData(nodeId);
-  if (!(d?.clips ?? {})[String(index)]) {
-    ensureClipplayerClip(nodeId, index);
-    queueClipplayerLane(nodeId, lane, slot, immediate);
-    return;
-  }
   if (lanePlaying(d, lane) === slot) queueClipplayerLane(nodeId, lane, 'stop', immediate);
-  else queueClipplayerLane(nodeId, lane, slot, immediate);
+  else if ((d?.clips ?? {})[String(index)]) queueClipplayerLane(nodeId, lane, slot, immediate);
+}
+
+/** What one lane is doing and is about to do. */
+export interface ClipplayerLaneMoment {
+  playing: number | null;
+  queued: number | 'stop' | null;
+  immediate: boolean;
+}
+
+/** Remember a lane before a press changes it, for `restoreClipplayerLane`. */
+export function clipplayerLaneMoment(nodeId: string, lane: number): ClipplayerLaneMoment {
+  const d = clipplayerData(nodeId);
+  return {
+    playing: lanePlaying(d, lane),
+    queued: laneQueued(d, lane),
+    immediate: d?.queuedImmediate?.[lane] === true,
+  };
+}
+
+/** Put a lane back as it was at `before`: the first press of a double-click
+ *  has already launched (or stopped) something, and opening the editor must not
+ *  change what plays. The Launchpad's double tap does the same.
+ *
+ *  Usually the launch is still waiting and is taken off the queue. When it has
+ *  already happened (NOW, QNT off, or the loop came round between the two
+ *  clicks) the lane goes straight to what would have been playing. */
+export function restoreClipplayerLane(nodeId: string, lane: number, before: ClipplayerLaneMoment): void {
+  const playing = lanePlaying(clipplayerData(nodeId), lane);
+  let queued = before.queued;
+  let immediate = before.immediate;
+  if (playing !== before.playing) {
+    const due = before.queued ?? before.playing ?? 'stop';
+    const there = due === 'stop' ? playing === null : playing === due;
+    queued = there ? null : due;
+    immediate = !there;
+  }
+  writeClipplayerData(nodeId, (d) => {
+    writeLaneArray<number | 'stop' | null>(d, 'queued', null, (v) => (v as number | 'stop' | null) ?? null, lane, queued);
+    writeLaneArray<boolean>(d, 'queuedImmediate', false, (v) => v === true, lane, immediate);
+  });
 }
 
 /** Fire slot S across every CONTENT lane — the grid row is the scene. */
@@ -363,10 +403,12 @@ export function launchClipplayerScene(nodeId: string, slot: number, immediate = 
   if (!getActiveEngine()) recallQueuedVideoLook(nodeId);
 }
 
-/** Stop every lane (the panic button). */
-export function stopAllClipplayerLanes(nodeId: string): void {
+/** Stop every lane. `immediate` is the NOW override, as on a launch: without it
+ *  each lane plays its loop to the end first. */
+export function stopAllClipplayerLanes(nodeId: string, immediate = false): void {
   writeClipplayerData(nodeId, (d) => {
     d.queued = new Array(CLIP_LANES).fill('stop');
+    if (immediate) d.queuedImmediate = new Array<boolean>(CLIP_LANES).fill(true);
   });
 }
 
@@ -413,9 +455,9 @@ export function toggleClipplayerLaneMute(nodeId: string, lane: number): void {
 }
 
 /** Queue a STOP on one lane — the dedicated per-lane stop, distinct from
- *  clicking its playing pad. */
-export function stopClipplayerLane(nodeId: string, lane: number): void {
-  queueClipplayerLane(nodeId, lane, 'stop');
+ *  clicking its playing pad. `immediate` stops it now. */
+export function stopClipplayerLane(nodeId: string, lane: number, immediate = false): void {
+  queueClipplayerLane(nodeId, lane, 'stop', immediate);
 }
 
 /** The NOTE clip at a flat index, or null. */
@@ -453,6 +495,7 @@ export function deleteClipplayerClip(nodeId: string, index: number): void {
   if (lanePlaying(d0, lane) === slot || laneQueued(d0, lane) === slot) {
     queueClipplayerLane(nodeId, lane, 'stop', true);
   }
+  clipUndoBreak(nodeId); // its own undo step, so undoing it brings back only this
   writeClipplayerDataUndoable(nodeId, (d) => {
     const key = String(index);
     if (d.clips) delete d.clips[key];

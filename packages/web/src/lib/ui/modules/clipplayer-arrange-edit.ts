@@ -21,7 +21,7 @@ import {
   snapBeat,
   type ArrangeData,
 } from '$lib/audio/modules/clip-arrange';
-import { CLIP_SLOTS, type ClipPlayerData } from '$lib/audio/modules/clip-types';
+import { SCREEN_CLIP_SLOTS, type ClipPlayerData } from '$lib/audio/modules/clip-types';
 
 /** ONE transactional ydoc write that maps the live arrangement through `mut`.
  *  Seeds node.data + coerces the (possibly absent/garbage) arrangement, then
@@ -69,7 +69,7 @@ export const ARRANGE_BEATS_PER_BAR = 4;
 
 /** The slot after (dir 1) or before (dir -1) `slot`, wrapping at both ends. */
 export function nextBlockSlot(slot: number, dir: 1 | -1): number {
-  return (((slot + dir) % CLIP_SLOTS) + CLIP_SLOTS) % CLIP_SLOTS;
+  return (((slot + dir) % SCREEN_CLIP_SLOTS) + SCREEN_CLIP_SLOTS) % SCREEN_CLIP_SLOTS;
 }
 
 /** Step the clip a block launches to the next / previous slot. No write when

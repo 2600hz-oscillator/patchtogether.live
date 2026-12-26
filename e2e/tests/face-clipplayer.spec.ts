@@ -297,9 +297,8 @@ test.describe('CLIP PLAYER faceplate', () => {
     await expect(grid.getByTestId(`clipplayer-now-${CP}`)).toBeVisible();
     await expect(grid.getByTestId(`clipplayer-now-${CP}`)).toHaveAttribute('aria-pressed', 'false');
 
-    // ⚠ THE GESTURE. A single click on the face's own pad — through the 220 ms
-    // debounce the panel shares with the card, which is why the effect is
-    // POLLED rather than read once.
+    // ⚠ THE GESTURE. A single click on the face's own pad — which launches
+    // at once. The effect is POLLED because the engine adopts it on a later tick.
     await grid.getByTestId('clipplayer-pad-0').click();
     // ⚠ THE OBSERVABLE IS THE PAD, NOT `data.queued`, AND THE DIFFERENCE IS
     // REAL. A launch with QNT off and nothing playing has no boundary to wait
@@ -426,13 +425,14 @@ test.describe('CLIP PLAYER faceplate', () => {
       'clipplayer-mono-',
       'clipplayer-rate-',
       'clipplayer-auto-arm-',
-      'clipplayer-scene-repeat-',
     ]) {
       await expect(
         dock.locator(`[data-testid^="${prefix}"]`),
         `${prefix} paints eight members`,
       ).toHaveCount(8);
     }
+    // A scene is a slot, and the Play grid has two banks of eight.
+    await expect(dock.locator('[data-testid^="clipplayer-scene-repeat-"]')).toHaveCount(16);
 
     // Grid in view without scrolling (CI run 35551681650: a row pushed below
     // the pane clicked the status bar), the selected-clip line below it, shell
@@ -1022,7 +1022,7 @@ test.describe('CLIP PLAYER faceplate', () => {
   //   * `cardView` starts at 'grid';
   //   * `onPadDblClick` = ensureClip + select + `cardView = 'clip'`;
   //   * grid and editor are branches of ONE if/else;
-  //   * `onPadClick` debounces 220 ms so a double-click never also launches;
+  //   * a double-click leaves the lane doing what it was doing;
   //   * the strip's GRID button is the way back.
   test('double-clicking a pad REPLACES the grid with that clip in the editor', async ({ page }) => {
     const errors: string[] = [];
@@ -1078,13 +1078,22 @@ test.describe('CLIP PLAYER faceplate', () => {
     // ── (6) A SINGLE CLICK STILL LAUNCHES, AND DOES NOT NAVIGATE ──────────
     // Two jobs. It is this leg's NEGATIVE CONTROL — without it everything above
     // would pass just as well on a face whose pads had stopped launching, which
-    // is the larger regression this change could have caused. And it is the
-    // CLOCK for (7): a launch commits only when the pad's own 220 ms debounce
-    // fires, so observing THIS one land is proof that at least that much wall
-    // clock has passed since the click below it in the ordering argument.
+    // is the larger regression this change could have caused. And it is what
+    // (7) is ordered against: the double-click came first, so whatever it was
+    // going to launch was written before this one was.
     //
     // A DIFFERENT pad (lane 1 slot 1, flat key 0) so the two claims cannot be
-    // confused with each other.
+    // confused with each other. It needs a clip: an empty pad only selects.
+    await page.evaluate((cp) => {
+      const w = globalThis as unknown as {
+        __patch: { nodes: Record<string, { data: { clips: Record<string, unknown> } }> };
+        __ydoc: { transact: (fn: () => void) => void };
+      };
+      w.__ydoc.transact(() => {
+        w.__patch.nodes[cp]!.data.clips['0'] = { kind: 'note', lengthSteps: 16, root: 60, steps: [] };
+      });
+    }, CP);
+    await expect(grid.getByTestId('clipplayer-pad-0')).toHaveAttribute('data-state', 'loaded');
     await grid.getByTestId('clipplayer-pad-0').click();
     await expect
       .poll(
@@ -1102,23 +1111,16 @@ test.describe('CLIP PLAYER faceplate', () => {
     await expect(editor, 'the clip viewer stays away').toBeHidden();
 
     // ── (7) THE DOUBLE-CLICK NEVER LAUNCHED ───────────────────────────────
-    // The card's 220 ms debounce, and the reason it exists: without it every
-    // trip to the editor fires the clip on the way in.
-    //
-    // ⚠ ORDERED, NOT SLEPT. "It did not happen" needs a moment after which it
-    // could no longer happen, and a bare wait is the thing this repo forbids.
-    // The debounce timer for lane 3 was scheduled BEFORE the one for lane 1,
-    // and (6) has just observed lane 1's fire — so lane 3's would have fired
-    // first if it had been left armed. Reading lane 3 as untouched HERE is
-    // therefore a real ordering argument rather than a race that happened to
-    // win.
+    // Its first click finds an empty pad, which only selects; on a pad with a
+    // clip the launch is taken back (clipplayer-tab-play.spec.ts). Either way
+    // lane 3 is as it was.
     const d = await readData(page, CP);
     expect(
       [
         (d.queued as unknown[] | undefined)?.[2] ?? null,
         (d.playing as unknown[] | undefined)?.[2] ?? null,
       ],
-      'a double-click NEVER launches — the debounce cleared the pending click',
+      'a double-click leaves the lane alone',
     ).toEqual([null, null]);
     // …and the pad it opened is LOADED, which is the other half of the card's
     // gesture: the trip to the editor creates the clip on the way in.

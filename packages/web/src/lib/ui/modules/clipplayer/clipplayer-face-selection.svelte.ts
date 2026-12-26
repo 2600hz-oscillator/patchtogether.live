@@ -17,7 +17,7 @@
 
 import { SvelteMap } from 'svelte/reactivity';
 import { patch } from '$lib/graph/store';
-import { CLIP_LANES, SCENE_STRIDE, laneOf, slotOf } from '$lib/audio/modules/clip-types';
+import { CLIP_BANKS, CLIP_LANES, CLIP_SLOTS, SCENE_STRIDE, laneOf, slotOf } from '$lib/audio/modules/clip-types';
 
 const selection = new SvelteMap<string, number>();
 
@@ -73,6 +73,20 @@ export function clipplayerSetNowSticky(nodeId: string, on: boolean): void {
   pruneDeletedNodes();
 }
 
+/** WHICH BANK of eight slots the Play grid shows, per node: 0 is slots 1-8, 1 is
+ *  slots 9-16. A view of your own, like the selection: never synced. */
+const slotBank = new SvelteMap<string, number>();
+
+export function clipplayerSlotBank(nodeId: string): number {
+  return slotBank.get(nodeId) ?? 0;
+}
+
+export function clipplayerSetSlotBank(nodeId: string, bank: number): void {
+  if (!Number.isInteger(bank) || bank < 0 || bank >= CLIP_BANKS) return;
+  slotBank.set(nodeId, bank);
+  pruneDeletedNodes();
+}
+
 /** The flat clip index the face's editor is showing for `nodeId` (default 0 —
  *  lane 1, slot 1, the pad a fresh player's eye lands on). */
 export function clipplayerSelectedClip(nodeId: string): number {
@@ -108,6 +122,9 @@ export function clipplayerSelectClip(nodeId: string, index: number): void {
   const slots = [...(laneSelection.get(nodeId) ?? new Array<number>(CLIP_LANES).fill(0))];
   slots[lane] = slotOf(index);
   laneSelection.set(nodeId, slots);
+  // The Play grid turns to the bank the selected clip is in, so stepping to
+  // slot 9 on the Edit tab and going back to Play shows that clip.
+  clipplayerSetSlotBank(nodeId, Math.floor(slotOf(index) / CLIP_SLOTS));
   pruneDeletedNodes();
 }
 
@@ -147,6 +164,9 @@ function pruneDeletedNodes(): void {
   }
   for (const id of nowSticky.keys()) {
     if (!patch.nodes[id]) nowSticky.delete(id);
+  }
+  for (const id of slotBank.keys()) {
+    if (!patch.nodes[id]) slotBank.delete(id);
   }
   for (const id of laneSelection.keys()) {
     if (!patch.nodes[id]) laneSelection.delete(id);

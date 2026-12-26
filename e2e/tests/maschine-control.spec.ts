@@ -1174,6 +1174,29 @@ test('simulated device: REC records a new clip from the keyboard: the first note
   expect((await readSim(page)).errors).toEqual([]);
 });
 
+test('simulated device: with slots 1 to 8 taken, REC records into slot 9, which plays back', async ({ page }) => {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack?seed=none');
+  await page.waitForLoadState('networkidle');
+  const empty = { kind: 'note', lengthSteps: 16, root: 60, loop: true, steps: [] };
+  await spawnVoice(page, Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7].map((slot) => [String(clipIndex(slot, 0)), { ...empty }])));
+  await pressConnect(page);
+  const line = page.getByTestId('maschine-control-mode-line');
+  await panel(page, { press: MaschineButton.KEYBOARD });
+  await panel(page, { press: MaschineButton.REC });
+  await expect(line).toHaveText('Play · Keyboard · Lane 1 · Armed');
+  expect(await readNoteRec(page)).toEqual({ lane: 0, slot: 8, armed: true, recording: false, overdub: false });
+  await panel(page, { hit: [12, 100] });
+  await panel(page, { release: 12 });
+  await expect(line).toHaveText('Play · Keyboard · Lane 1 · Rec');
+  await expect(line).toHaveText('Play · Keyboard · Lane 1', { timeout: 15_000 });
+  expect(await readNoteRec(page)).toBeNull();
+  expect((await readClipSteps(page, clipIndex(8, 0)))?.steps).toEqual([{ step: 0, midi: 60, velocity: 100 }]);
+  const heard = await readScopePeakOverWindow(page, 'scp-1', 4000, { untilRms: 0.05, minMs: 300 });
+  expect(heard.rms, `slot 9 plays back (${heard.polls} polls, ${heard.elapsedMs.toFixed(0)} ms)`).toBeGreaterThan(0.03);
+  expect((await readSim(page)).errors).toEqual([]);
+});
+
 test('simulated device: with a clip playing, REC leaves it sounding; the first note brings in the new clip, which plays back (owner, 2026-12-26)', async ({ page }) => {
   await installSimulatedMaschine(page, 'open');
   await page.goto('/rack?seed=none');

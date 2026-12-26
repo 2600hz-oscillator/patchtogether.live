@@ -43,7 +43,8 @@ describe('coerceArrangeEvent', () => {
     expect(coerceArrangeEvent(null)).toBeNull();
     expect(coerceArrangeEvent({ beat: -1, lane: 0, slot: 0 })).toBeNull(); // negative beat
     expect(coerceArrangeEvent({ beat: 0, lane: 8, slot: 0 })).toBeNull(); // lane out of range
-    expect(coerceArrangeEvent({ beat: 0, lane: 0, slot: 8 })).toBeNull(); // slot out of range
+    expect(coerceArrangeEvent({ beat: 0, lane: 0, slot: 64 })).toBeNull(); // slot out of range
+    expect(coerceArrangeEvent({ beat: 0, lane: 0, slot: 8 })?.slot).toBe(8); // the second bank is recorded too
     expect(coerceArrangeEvent({ beat: 0, lane: 0, slot: 'play' })).toBeNull(); // bad slot
     expect(coerceArrangeEvent({ beat: 0, lane: 0 })).toBeNull(); // missing slot
   });

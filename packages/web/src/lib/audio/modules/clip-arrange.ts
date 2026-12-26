@@ -14,7 +14,7 @@
 // (Exports no `*Def`, so the audio-module glob ignores it — but it IS allow-listed
 // in module-manifest.ts so the "no Def" scan doesn't warn.)
 
-import { CLIP_LANES, CLIP_SLOTS } from './clip-types';
+import { CLIP_LANES, SCENE_STRIDE } from './clip-types';
 
 /** A launch target in the arrangement: a clip SLOT in the lane, or stop it. */
 export type ArrangeSlot = number | 'stop';
@@ -25,7 +25,7 @@ export interface ArrangeEvent {
   beat: number;
   /** Instrument lane 0..CLIP_LANES-1. */
   lane: number;
-  /** The slot launched (0..CLIP_SLOTS-1) or 'stop' to stop the lane. */
+  /** The slot launched (0..SCENE_STRIDE-1) or 'stop' to stop the lane. */
   slot: ArrangeSlot;
   /** True if this was a mid-clip IMMEDIATE switch (else it landed on a loop
    *  boundary). Recorded so playback reproduces the exact timing performed. */
@@ -52,9 +52,10 @@ export function defaultArrangeData(): ArrangeData {
   return { events: [], lengthBeats: 0, loop: true };
 }
 
-/** True iff a slot value is a valid launch target (0..CLIP_SLOTS-1 or 'stop'). */
+/** True iff a slot value is a valid launch target (0..SCENE_STRIDE-1 or 'stop').
+ *  Every stored slot counts: a launch from the second bank is part of the song. */
 function validSlot(s: unknown): s is ArrangeSlot {
-  return s === 'stop' || (typeof s === 'number' && Number.isInteger(s) && s >= 0 && s < CLIP_SLOTS);
+  return s === 'stop' || (typeof s === 'number' && Number.isInteger(s) && s >= 0 && s < SCENE_STRIDE);
 }
 
 /** Normalize one possibly-garbage event, or null if unusable. */
