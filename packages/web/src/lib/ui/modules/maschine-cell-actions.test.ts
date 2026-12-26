@@ -980,24 +980,87 @@ describe('staying connected (usability item 21)', () => {
 
   it('a take in progress goes on through a pulled cable', async () => {
     const CP = 'maschine-take-clips';
-    makeNode(CP, 'clipplayer', 'audio', { x: 0, y: 0 }, { clips: {} });
+    // Lane 1 is on its first clip: a take must not move it before a note.
+    makeNode(CP, 'clipplayer', 'audio', { x: 0, y: 0 }, {
+      clips: { [String(clipIndex(0, 0))]: defaultNoteClip() },
+      playing: [0, null, null, null, null, null, null, null],
+    });
     try {
       const sim = createSimulatedMaschine();
       const video = await connect(sim);
       sim.press(MaschineButton.REC);
-      const take = () => (patch.nodes[CP]!.data as ClipPlayerData).noteRec;
+      const data = () => patch.nodes[CP]!.data as ClipPlayerData;
+      const take = () => data().noteRec;
       expect(take()).toMatchObject({ armed: true });
       sim.unplug();
       await video.tick();
       sim.plugIn();
       await video.tick();
       expect(take()).toMatchObject({ armed: true });
-      // Disconnect does end it (the control for the lines above).
+      const { lane, slot } = take()!;
+      const clip = () => readClip(data(), clipIndex(slot, lane));
+      expect(clip()).toBeTruthy();
+      expect(data().playing?.[0]).toBe(0);
+      // Disconnect does end it (the control for the lines above), and a take
+      // with no notes takes its empty clip away.
       maschineDisconnect();
       expect(take()).toBeNull();
+      expect(clip()).toBeFalsy();
+      expect(data().playing?.[0]).toBe(0);
+
+      // The first note after a replug still starts the take, on its own clip.
+      await connect(sim);
+      sim.press(MaschineButton.REC);
+      sim.unplug();
+      sim.plugIn();
+      await video.tick();
+      expect(data().playing?.[0]).toBe(0);
+      sim.hit(12, 90);
+      sim.release(12);
+      expect(take()).toMatchObject({ recording: true });
+      expect(data().playing?.[take()!.lane]).toBe(take()!.slot);
     } finally {
       delete patch.nodes[CP];
     }
+  });
+
+  it('the stage lock stays on through a pulled cable, a restart and a press of Connect; Disconnect and another tab clear it', async () => {
+    const ch: MaschineTabChannel = { postMessage: () => {}, onmessage: null };
+    __test_setMaschineTabChannel(ch);
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    const locked = () => {
+      expect(maschineLinkStatus()).toBe('ready');
+      const bright = sim.leds[MaschineLed.LOCK] === maschineLedByte(MaschineColour.White, MaschineLedState.Bright);
+      expect(/Locked$/.test(maschineModeLine()), 'the line and the light agree').toBe(bright);
+      return bright;
+    };
+    expect(locked()).toBe(false);
+    sim.press(MaschineButton.LOCK);
+    expect(locked()).toBe(true);
+
+    sim.unplug();
+    sim.plugIn();
+    await video.tick();
+    expect(locked()).toBe(true);
+
+    sim.stopDaemon();
+    await flush();
+    sim.startDaemon();
+    await video.tick(5000);
+    expect(locked()).toBe(true);
+
+    await connect(sim);
+    expect(locked()).toBe(true);
+
+    ch.onmessage!({ data: { kind: 'connect', tab: 'another' } });
+    await connect(sim);
+    expect(locked()).toBe(false);
+
+    sim.press(MaschineButton.LOCK);
+    maschineDisconnect();
+    await connect(sim);
+    expect(locked()).toBe(false);
   });
 
   it('pressing Connect again keeps the place; Disconnect starts over', async () => {

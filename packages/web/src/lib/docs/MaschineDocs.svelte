@@ -393,7 +393,7 @@
     <dt>Volume</dt>
     <dd>Hold VOLUME: the encoder turns this lane’s volume on the rack’s mixer, and the eight knobs are the eight lanes’ volumes.</dd>
     <dt>Lock</dt>
-    <dd>Press LOCK before a show. While it’s lit, nothing on the Maschine can stop the music, change the tempo or change a clip: those presses say <strong>Locked</strong>. You can still launch clips and scenes, play notes, turn knobs, mute, solo and move around. SHIFT and LOCK unlocks.</dd>
+    <dd>Press LOCK before a show. While it’s lit, nothing on the Maschine can stop the music, change the tempo or change a clip: those presses say <strong>Locked</strong>. You can still launch clips and scenes, play notes, turn knobs, mute, solo and move around. SHIFT and LOCK unlocks. Pulling the cable and putting it back doesn’t.</dd>
   </dl>
 
   <h3>In play and scene mode</h3>
