@@ -485,6 +485,10 @@ describe('maschineConnect — clips, record and help (owner, 2026-12-24)', () =>
       await video.frame(600);
       sim.press(MaschineButton.TAP);
       flushGraphCcCommits();
+      expect(patch.nodes['maschine-action-tl']!.params.bpm, 'two taps set nothing').toBe(123);
+      await video.frame(600);
+      sim.press(MaschineButton.TAP);
+      flushGraphCcCommits();
       expect(patch.nodes['maschine-action-tl']!.params.bpm).toBe(100);
       const nonce = data().resetNonce ?? 0;
       sim.press(MaschineButton.RESTART);

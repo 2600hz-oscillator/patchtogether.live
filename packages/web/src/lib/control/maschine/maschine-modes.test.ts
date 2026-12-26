@@ -1460,15 +1460,19 @@ describe('TEMPO, TAP, RESTART, PLAY, FIXED VEL and SHIFT+CHANNEL', () => {
     expect(m.handle({ kind: 'nav', delta: 1 }, w, 0)).toEqual([]); // the turn is the pads' again
   });
 
-  it('TAP: two taps set the tempo from the gap; a long pause starts again', () => {
+  it('TAP: three taps set the tempo from their gaps, two never do (owner, 2026-12-26); a long pause starts again', () => {
     const m = new MaschineModes();
     const w = world({ bpm: 120 });
     expect(m.handle(press(MaschineButton.TAP), w, 1000)).toEqual([]);
     expect(m.view(w, 1000).screens[0].overlay?.text).toBe('Tap again');
-    expect(m.handle(press(MaschineButton.TAP), w, 1500)).toEqual([{ kind: 'tempo', bpm: 120 }]);
-    expect(m.handle(press(MaschineButton.TAP), w, 1900)).toEqual([{ kind: 'tempo', bpm: 133.3 }]);
-    expect(m.view(w, 1900).screens[0].overlay?.text).toBe('Tempo 133.3');
-    expect(m.handle(press(MaschineButton.TAP), w, 1900 + MASCHINE_TAP_RESET_MS + 1)).toEqual([]);
+    expect(m.handle(press(MaschineButton.TAP), w, 1200)).toEqual([]); // 0.2 s apart: not 300 BPM
+    expect(m.view(w, 1200).screens[0].overlay?.text).toBe('Tap again');
+    const t = 1200 + MASCHINE_TAP_RESET_MS + 1;
+    expect(m.handle(press(MaschineButton.TAP), w, t)).toEqual([]);
+    expect(m.handle(press(MaschineButton.TAP), w, t + 500)).toEqual([]);
+    expect(m.handle(press(MaschineButton.TAP), w, t + 1000)).toEqual([{ kind: 'tempo', bpm: 120 }]);
+    expect(m.handle(press(MaschineButton.TAP), w, t + 1350)).toEqual([{ kind: 'tempo', bpm: 133.3 }]);
+    expect(m.view(w, t + 1350).screens[0].overlay?.text).toBe('Tempo 133.3');
   });
 
   it('RESTART takes every lane to the start of its clip, and starts a stopped clock', () => {

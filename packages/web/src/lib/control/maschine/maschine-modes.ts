@@ -92,6 +92,9 @@ export const MASCHINE_DOUBLE_TAP_MS = 300;
 export const MASCHINE_CONFIRM_MS = 5000;
 /** IDEAS let go within this, with nothing else done: the help stays up. */
 export const MASCHINE_HELP_TAP_MS = 400;
+/** TAP: how many taps it takes to set a tempo (owner, 2026-12-26): two stray
+ *  ones do not. */
+export const MASCHINE_TAPS = 3;
 /** TAP: taps further apart than this start counting again. */
 export const MASCHINE_TAP_RESET_MS = 2000;
 /** The tempo's range, as TIMELORDE takes it. */
@@ -910,14 +913,14 @@ export class MaschineModes {
     return bpm === world.bpm ? [] : [{ kind: 'tempo', bpm }];
   }
 
-  /** TAP: two taps or more set the tempo from how far apart they came. */
+  /** TAP: three taps or more set the tempo from how far apart they came. */
   private tap(world: MaschineWorld, now: number): MaschineAction[] {
     const last = this.taps[this.taps.length - 1];
     if (last !== undefined && now - last > MASCHINE_TAP_RESET_MS) this.taps = [];
     this.taps.push(now);
     if (this.taps.length > 5) this.taps.shift();
     const colour = this.modeColour(world);
-    if (this.taps.length < 2) {
+    if (this.taps.length < MASCHINE_TAPS) {
       this.show(['Tap again', null], colour, now);
       return [];
     }

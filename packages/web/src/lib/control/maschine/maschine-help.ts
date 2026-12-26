@@ -193,7 +193,7 @@ function leftLines(c: MaschineHelpContext): MaschineHelpLine[] {
     out.push(line('LEFT / RIGHT', 'The next or last 16 steps', [B.LEFT], [B.RIGHT]));
   }
   out.push(line('TEMPO + turn', c.bpm ? `The tempo, now ${c.bpm} (SHIFT: finely)` : 'The tempo (there is no clock)', [B.TEMPO, HELP_TURN]));
-  out.push(line('TAP', 'Tap the tempo, two taps or more', [B.TAP]));
+  out.push(line('TAP', 'Tap the tempo, three taps or more', [B.TAP]));
   if (c.laneVolume) out.push(line('VOLUME + turn', 'This lane’s volume; the knobs: all 8', [B.VOLUME, HELP_TURN]));
   const lit = A_TO_H.filter((_, i) => c.scenes[i]);
   if (lit.length) out.push(line('A - H', 'Scenes 1-8 (twice quickly: now)', ...lit.map((b) => [b])));
