@@ -76,6 +76,8 @@ type W = {
     read: (n: unknown, key: string) => unknown;
     getDomain: (d: string) => { currentFrameCount: () => number };
   } | null;
+  /** Engine test hook: true idles the video rAF loop (see engine.ts). */
+  __videoEnginePause?: boolean;
   __midiTestInstall?: () => boolean;
   __midiTestInject?: (ch: number, cc: number, v: number) => boolean;
   __midiLearnApi?: { importBindings: (b: unknown[]) => void };
@@ -95,6 +97,14 @@ type W = {
 
 async function bootVideoPatch(page: Page, errors: string[]): Promise<void> {
   page.on('pageerror', (e) => errors.push(e.message));
+  // SETUP RUNS WITH THE ENGINE LOOP IDLE; resumeRendering() starts it before
+  // anything is measured. On CI's software renderer every setup step waits
+  // behind whole frames of this patch. In run 51996357578 (a runner ~2.4x
+  // slower than usual, 0.3 fps) setup alone took 105 s of the 180 s budget, and
+  // the test timed out on its last read with every assertion passing.
+  await page.addInitScript(() => {
+    (globalThis as unknown as W).__videoEnginePause = true;
+  });
   await page.goto('/rack?seed=none');
   await page.waitForLoadState('networkidle');
   // Isolate from any persisted bindings on this dev origin.
@@ -159,6 +169,22 @@ async function assertChainLive(page: Page): Promise<void> {
       { message: 'single CC lands on toybox layer:0:rotX (chain live)', timeout: 20_000 },
     )
     .toBeCloseTo(ccToParam(96, ROT_MIN, ROT_MAX), 2);
+}
+
+/** Start the video loop that bootVideoPatch left idle, and wait until it has
+ *  drawn: the measured windows must run against a live renderer, and the first
+ *  frame also pays for shader compiles. Counts frames, not milliseconds. */
+async function resumeRendering(page: Page): Promise<void> {
+  const from = await page.evaluate(() => {
+    const w = globalThis as unknown as W;
+    const count = w.__engine!()!.getDomain('video').currentFrameCount();
+    w.__videoEnginePause = false;
+    return count;
+  });
+  await page.waitForFunction(
+    (f) => (globalThis as unknown as W).__engine!()!.getDomain('video').currentFrameCount() >= f + 2,
+    from,
+  );
 }
 
 interface BurstResult {
@@ -240,6 +266,7 @@ test.describe('MIDI-CC coalescing — store-write starvation gate', () => {
     const errors: string[] = [];
     await bootVideoPatch(page, errors);
     await assertChainLive(page);
+    await resumeRendering(page);
 
     // Idle floor: nothing else in this patch writes the doc at rest, so every
     // transaction measured during a burst is attributable to CC dispatch.
@@ -371,6 +398,7 @@ test.describe('MIDI-CC coalescing — store-write starvation gate', () => {
       ]);
     });
     await assertChainLive(page);
+    await resumeRendering(page);
 
     const res = await page.evaluate(async () => {
       const w = globalThis as unknown as W;
@@ -448,6 +476,7 @@ test.describe('MIDI-CC coalescing — store-write starvation gate', () => {
     const errors: string[] = [];
     await bootVideoPatch(page, errors);
     await assertChainLive(page);
+    await resumeRendering(page);
 
     const res = await page.evaluate(async () => {
       const w = globalThis as unknown as W;
