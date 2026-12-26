@@ -1162,10 +1162,81 @@ describe('SHIFT+pad does what Maschine prints above the pad', () => {
     expect(m.view(w(), 0).screens[1].overlay?.text).toBe('Keys only');
   });
 
-  it('works in video and scene mode too, and never plays the pad', () => {
+  it('undo works in video and scene mode too, and never plays the pad', () => {
     const m = new MaschineModes();
     m.handle(press(MaschineButton.CHANNEL), w(), 0);
     expect(shiftPad(m, 1, w({ looks: new Array(16).fill(true) }))).toEqual([{ kind: 'undo' }]);
+  });
+
+  it('the clip edits work only in PAD MODE and STEP; elsewhere they say so and do nothing (owner, 2026-12-26)', () => {
+    const go: Array<[string, number[]]> = [
+      ['keyboard', [MaschineButton.KEYBOARD]],
+      ['chords', [MaschineButton.CHORDS]],
+      ['video', [MaschineButton.CHANNEL]],
+      ['scene', [MaschineButton.CHANNEL, MaschineButton.CHANNEL]],
+    ];
+    for (const [name, presses] of go) {
+      const m = new MaschineModes();
+      for (const b of presses) m.handle(press(b), w(), 0);
+      for (const n of [7, 8, 9, 10, 11, 12]) {
+        expect(shiftPad(m, n, w()), `${name}, pad ${n}`).toEqual([]);
+        expect(m.view(w(), 0).screens[1].overlay?.text).toBe('Not used here');
+      }
+      expect(shiftPad(m, 1, w()), name).toEqual([{ kind: 'undo' }]);
+      expect(shiftPad(m, 2, w()), name).toEqual([{ kind: 'redo' }]);
+    }
+    const s = new MaschineModes();
+    s.handle(press(MaschineButton.STEP), w(), 0);
+    expect(shiftPad(s, 9, w())).toEqual([{ kind: 'emptyClip', lane: 0, slot: 2 }]);
+  });
+
+  it('SHIFT held in PAD MODE or STEP names the clip and lights the pads that delete red (owner, 2026-12-26)', () => {
+    const red = maschineLedByte(MaschineColour.Red, MaschineLedState.Bright);
+    const t = 60_000; // no timed message left
+    for (const b of [MaschineButton.PAD_MODE, MaschineButton.STEP]) {
+      const m = new MaschineModes();
+      m.handle(press(b), w(), 0);
+      expect(m.view(w(), t).screens[0].overlay).toBeNull();
+      m.handle(press(MaschineButton.SHIFT), w(), 0);
+      const v = m.view(w(), t);
+      expect(v.screens[0].overlay?.text).toBe('SHIFT: CLIP 3');
+      expect([...Array(16).keys()].filter((p) => padLed(v.leds, p) === red).map((p) => risingIndex(p) + 1).sort((a, c) => a - c)).toEqual([9, 10, 12]);
+      // nothing on the clipboard: Paste would delete nothing
+      expect(padLed(m.view(w({ canPaste: false }), t).leds, padOf(12))).not.toBe(red);
+      // no clip: nothing to delete
+      expect(m.view(world(), t).screens[0].overlay?.text).toBe('SHIFT: NO CLIP');
+      expect(padLed(m.view(world(), t).leds, padOf(9))).not.toBe(red);
+      m.handle(release(MaschineButton.SHIFT), w(), 0);
+      expect(padLed(m.view(w(), t).leds, padOf(9))).not.toBe(red);
+    }
+    // on a red lane the warning is pink, so it is not taken for a clip
+    const redLane = w();
+    (redLane.lanes as MaschineLaneWorld[])[0] = lane({ colorHex: '#d92626', step: clip });
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.SHIFT), redLane, 0);
+    expect(padLed(m.view(redLane, 0).leds, padOf(9)) >> 2).toBe(MaschineColour.Pink);
+    // KEYBOARD: no clip edits, so no clip named and no red
+    const k = new MaschineModes();
+    k.handle(press(MaschineButton.KEYBOARD), w(), 0);
+    k.handle(press(MaschineButton.SHIFT), w(), 0);
+    expect(k.view(w(), t).screens[0].overlay).toBeNull();
+  });
+
+  it('a clip picked with SELECT is forgotten on leaving STEP, by any way out (owner, 2026-12-26)', () => {
+    const clips: ClipPadState[] = ['loaded', 'loaded', ...new Array<ClipPadState>(14).fill('empty')];
+    const at = w();
+    (at.lanes as MaschineLaneWorld[])[0] = lane({ clips, step: clip });
+    for (const out of [MaschineButton.PAD_MODE, MaschineButton.KEYBOARD, MaschineButton.CHANNEL, MaschineButton.REC]) {
+      const m = new MaschineModes();
+      m.handle(press(MaschineButton.SELECT), at, 0);
+      m.handle(hit(1), at, 0);
+      m.handle(release(MaschineButton.SELECT), at, 0);
+      expect(m.stepSlots()[0]).toBe(1);
+      m.handle(press(MaschineButton.STEP), at, 0); // still in STEP: still picked
+      expect(m.stepSlots()[0]).toBe(1);
+      m.handle(press(out), at, 0);
+      expect(m.stepSlots().every((s) => s === null), `button ${out}`).toBe(true);
+    }
   });
 });
 

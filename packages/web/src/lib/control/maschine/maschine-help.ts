@@ -216,11 +216,22 @@ function clipLines(c: MaschineHelpContext): MaschineHelpLine[] {
   ];
 }
 
+/** SHIFT+pad: undo and redo everywhere; the clip edits in PAD MODE and STEP;
+ *  semitone and octave where there are keys or a note to move. */
+function shiftPadLines(c: MaschineHelpContext): MaschineHelpLine[] {
+  const pad = (does: string) => line('SHIFT + pad', does, [B.SHIFT, HELP_PAD]);
+  if (c.mode !== 'play') return [pad('1: undo, 2: redo')];
+  if (c.padView === 'keyboard' || c.padView === 'chord') return [pad('1: undo, 2: redo, 13-16: move the keys')];
+  return [
+    pad(c.stepClip === null ? 'As printed (this lane has no clip yet)' : `As printed, on clip ${c.stepClip}`),
+    light(`${c.recordMark.name}, SHIFT held`, 'Clear, Clear auto, Paste: they delete', c.recordMark.hex),
+  ];
+}
+
 /** Every mode: SHIFT+pad, MUTE, SOLO, FIXED VEL and the knobs. */
 function everywhereLines(c: MaschineHelpContext): MaschineHelpLine[] {
   return [
-    line('SHIFT + pad', 'What is printed above it: undo, copy …', [B.SHIFT, HELP_PAD]),
-    line('SHIFT + pads 3-6', 'Not used here yet'),
+    ...shiftPadLines(c),
     line('MUTE + lane button', 'Mute that lane, or hear it again', ...laneChords(B.MUTE)),
     line('SOLO + lane button', 'Hear only that lane; again: every lane', ...laneChords(B.SOLO)),
     line('FIXED VEL', `Pads play at one level (now ${c.fixedVelocity ? 'on' : 'off'})`, [B.FIXED_VEL]),

@@ -111,21 +111,31 @@ export const MASCHINE_REPEAT_RATES: ReadonlyArray<{ label: string; beats: number
   { label: '1/32', beats: 1 / 8 },
 ];
 export const MASCHINE_REPEAT_DEFAULT = 3; // 1/16
+/** One of the sixteen SHIFT + pad functions. */
+export interface MaschineShiftPad {
+  name: string;
+  /** False: printed on the panel, but not used here (owner, 2026-12-26). */
+  used: boolean;
+  /** It works on a clip, so only in PAD MODE and STEP (owner, 2026-12-26). */
+  clip?: boolean;
+  /** It deletes or replaces something: its pad lights red while SHIFT is held. */
+  destroys?: boolean;
+}
 /** What SHIFT + pad does, by the number Maschine prints above the pad (index
- *  0 = pad 1, bottom left). `used: false`: printed, but nothing here yet. */
-export const MASCHINE_SHIFT_PADS: ReadonlyArray<{ name: string; used: boolean }> = [
+ *  0 = pad 1, bottom left). */
+export const MASCHINE_SHIFT_PADS: readonly MaschineShiftPad[] = [
   { name: 'Undo', used: true },
   { name: 'Redo', used: true },
   { name: 'Step undo', used: false },
   { name: 'Step redo', used: false },
   { name: 'Quantize', used: false },
   { name: 'Quantize 50%', used: false },
-  { name: 'Nudge <', used: true },
-  { name: 'Nudge >', used: true },
-  { name: 'Clear', used: true },
-  { name: 'Clear auto', used: true },
-  { name: 'Copy', used: true },
-  { name: 'Paste', used: true },
+  { name: 'Nudge <', used: true, clip: true },
+  { name: 'Nudge >', used: true, clip: true },
+  { name: 'Clear', used: true, clip: true, destroys: true },
+  { name: 'Clear auto', used: true, clip: true, destroys: true },
+  { name: 'Copy', used: true, clip: true },
+  { name: 'Paste', used: true, clip: true, destroys: true },
   { name: 'Semitone -', used: true },
   { name: 'Semitone +', used: true },
   { name: 'Octave -', used: true },
@@ -565,7 +575,8 @@ export class MaschineModes {
   /** The help page, counted from the first; wraps. */
   helpPage = 0;
   /** The clip STEP edits on each lane, picked with SELECT+pad; null = the
-   *  playing clip, else the lane's first note clip. */
+   *  playing clip, else the lane's first note clip. Forgotten on leaving STEP,
+   *  so SHIFT+pad never works on a clip picked long ago. */
   private readonly editSlots: Array<number | null> = new Array(MASCHINE_LANES).fill(null);
   /** SHIFT+STOP once in STEP: the clip, until the second press must come. */
   private confirmDelete: { lane: number; slot: number; until: number } | null = null;
@@ -930,8 +941,7 @@ export class MaschineModes {
       return [];
     }
     this.toLane(lane);
-    this.mode = 'play';
-    if (this.padView !== 'keyboard' && this.padView !== 'chord') this.padView = 'keyboard';
+    this.goTo('play', this.padView === 'chord' ? 'chord' : 'keyboard');
     this.show([overdub ? 'Overdub: play a note' : 'Play a note', null], MASCHINE_RECORD_HEX, now);
     return [{ kind: 'recStart', lane, slot, overdub }];
   }
@@ -952,6 +962,18 @@ export class MaschineModes {
     this.toLane(lane);
     this.show([`Recording lane ${lane + 1}`, null], MASCHINE_RECORD_HEX, now);
     return [{ kind: 'recMove', lane, slot }];
+  }
+
+  /** Go to a mode and a pad view. Leaving STEP forgets the clips picked with
+   *  SELECT+pad and lets go of the steps held there. */
+  private goTo(mode: MaschineMode, view: MaschinePlayView): void {
+    const inStep = mode === 'play' && view === 'step';
+    if (!inStep) {
+      this.editSlots.fill(null);
+      this.heldSteps.clear();
+    }
+    this.mode = mode;
+    this.padView = view;
   }
 
   private toLane(lane: number): void {
@@ -1013,7 +1035,7 @@ export class MaschineModes {
     if (id === MaschineButton.CHANNEL) {
       // CHANNEL goes on a mode; SHIFT+CHANNEL goes back one.
       const order: MaschineMode[] = ['play', 'video', 'scene'];
-      this.mode = order[(order.indexOf(this.mode) + (this.shiftDown ? order.length - 1 : 1)) % order.length]!;
+      this.goTo(order[(order.indexOf(this.mode) + (this.shiftDown ? order.length - 1 : 1)) % order.length]!, this.padView);
       this.lastTap = null;
       if (this.mode === 'video') this.setVideo(this.video, world);
       const name = this.mode === 'play' ? `Play · ${VIEW_NAMES[this.padView]}` : this.mode === 'video' ? 'Video' : 'Scenes';
@@ -1028,8 +1050,7 @@ export class MaschineModes {
     };
     if (viewOf[id]) {
       this.heldSteps.clear();
-      this.mode = 'play';
-      this.padView = viewOf[id];
+      this.goTo('play', viewOf[id]);
       this.stepPage = 0;
       const name = VIEW_NAMES[this.padView];
       this.show([name, name], this.laneWorld(world).colorHex, now);
@@ -1121,14 +1142,20 @@ export class MaschineModes {
     return [];
   }
 
+  /** PAD MODE and STEP: where SHIFT+pad edits a clip. */
+  private clipEditView(): boolean {
+    return this.mode === 'play' && (this.padView === 'pad' || this.padView === 'step');
+  }
+
   /** SHIFT+pad: what Maschine prints above the pad (MASCHINE_SHIFT_PADS). The
-   *  clip ones work on the clip STEP edits on the lane. */
+   *  clip ones work on the clip STEP edits on the lane, in PAD MODE and STEP
+   *  only; the screen names that clip while SHIFT is held. */
   private shiftPad(pad: number, world: MaschineWorld, now: number): MaschineAction[] {
     const n = risingIndex(pad);
     const f = MASCHINE_SHIFT_PADS[n]!;
     const lane = this.laneWorld(world);
     const say = (text: string) => this.show([f.name, text], lane.colorHex, now);
-    if (!f.used) {
+    if (!f.used || (f.clip && !this.clipEditView())) {
       say('Not used here');
       return [];
     }
@@ -1206,9 +1233,9 @@ export class MaschineModes {
       this.show([null, `New clip ${pad + 1}`], lane.colorHex, now);
       return [{ kind: 'newClip', lane: this.lane, slot: pad }];
     }
+    this.goTo('play', 'step');
     this.editSlots[this.lane] = pad;
     this.heldSteps.clear();
-    this.padView = 'step';
     this.stepPage = 0;
     this.show([`Edit clip ${pad + 1}`, `Edit clip ${pad + 1}`], lane.colorHex, now);
     return [];
@@ -1509,6 +1536,10 @@ export class MaschineModes {
     const say = (i: 0 | 1, text: string, colorHex = lane.colorHex) => {
       screens[i].overlay = { text, colorHex };
     };
+    if (this.shiftDown && this.clipEditView()) {
+      // What SHIFT+pad would work on, before it does.
+      say(0, lane.step ? `SHIFT: CLIP ${lane.step.slot + 1}` : 'SHIFT: NO CLIP');
+    }
     if (this.holding.has(MaschineButton.TEMPO)) {
       say(0, world.bpm === null || world.bpm === undefined ? 'No clock' : `Tempo ${bpmText(world.bpm)}`, this.modeColour(world));
     }
@@ -1801,6 +1832,11 @@ export class MaschineModes {
       return played(MaschineColour.Purple, !!world.looks[pad], world.lookPlaying === pad, world.lookQueued === pad);
     }
     const laneColour = nearestMaschineColour(lane.colorHex);
+    // SHIFT held where it edits a clip: the pads that would delete something.
+    if (this.shiftDown && this.clipEditView() && lane.step) {
+      const f = MASCHINE_SHIFT_PADS[risingIndex(pad)]!;
+      if (f.destroys && (f.name !== 'Paste' || world.canPaste)) return maschineLedByte(recordColour(laneColour), Bright);
+    }
     // A button that picks a clip is held: the pads show the lane's clips,
     // whatever the view; DUPLICATE's clip flashes white.
     const view = this.clipPick() ? 'pad' : this.padView;
