@@ -10,6 +10,7 @@
 import * as Y from 'yjs';
 import { rackHasContent } from '$lib/ui/canvas/replace-rack';
 import { peekLocalScratchId, scratchReplicaDbName } from './local-scratch';
+import { readUnsavedEdits } from './unsaved-edits';
 
 function readRows(dbName: string): Promise<Uint8Array[]> {
   return new Promise((resolve, reject) => {
@@ -50,6 +51,8 @@ export async function scratchRackHasContent(): Promise<boolean> {
   const doc = new Y.Doc();
   try {
     for (const row of await readRows(scratchReplicaDbName(id))) Y.applyUpdate(doc, new Uint8Array(row));
+    const unsaved = readUnsavedEdits(id);
+    if (unsaved) Y.applyUpdate(doc, unsaved);
     const list = (name: string) => Object.values(doc.getMap(name).toJSON()) as never[];
     return rackHasContent(list('nodes'), list('edges'));
   } catch {
