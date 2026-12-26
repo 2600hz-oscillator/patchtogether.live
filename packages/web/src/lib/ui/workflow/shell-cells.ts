@@ -448,8 +448,13 @@ export interface ShellActionCell {
    * other wording is the RESULT of a press, absent on a fresh plate; the
    * resting-text ruling governs the fresh plate, and the shell-cells test pins
    * the resting words to the caption.
+   *
+   * `note` is one line painted under the button in the dock, and `guide` a link
+   * after it. MASCHINE CONTROL's idle note names what the browser is about to
+   * ask (a usability change the owner accepted, relayed 2026-12-26): the one resting
+   * sentence, because after the press is too late to say it.
    */
-  words?: () => { label: string; title: string; tone?: 'ok' | 'warn' };
+  words?: () => { label: string; title: string; tone?: 'ok' | 'warn'; note?: string; guide?: string };
   /** Press semantics. Omitted = 'trigger' (the one-shot shape). */
   mode?: 'trigger' | 'gate';
   /** REQUIRED — how the parity sweep proves the press was not a no-op. */

@@ -7,6 +7,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { BOOT_MS } from '../_helpers/boot-budget';
+import { fileMenuClick } from './_fixtures';
 import { spawnPatch } from './_helpers';
 
 const CLIP = 'pinned-clipplayer';
@@ -70,7 +71,7 @@ test('Cmd-Z after clearing a clip brings the clip back, and the canvas edit befo
 
   // The button does the same, with the pane open and in the way of nothing.
   await clear();
-  await toast.getByTestId('dock-toast-undo').click();
+  await toast.getByTestId('dock-toast-action').click();
   await expect(pad).toHaveAttribute('data-state', 'loaded');
   expect(await clips(page)).toEqual(['0']);
 });
@@ -99,15 +100,56 @@ test('deleting a module, or all its cables, says Deleted; Undo brings them back'
   await menu(/unpatch/i);
   await expect.poll(() => edges(page)).toBe(0);
   await expect(toast).toContainText('Deleted');
-  await toast.getByTestId('dock-toast-undo').click();
+  await toast.getByTestId('dock-toast-action').click();
   await expect.poll(() => edges(page)).toBe(cables);
   await expect(toast).toHaveCount(0);
 
   await menu(/^delete/i);
   await expect.poll(() => has(page, 'm')).toBe(false);
-  await toast.getByTestId('dock-toast-undo').click();
+  await toast.getByTestId('dock-toast-action').click();
   await expect.poll(() => has(page, 'm')).toBe(true);
   expect(await edges(page), 'with its cables').toBe(cables);
+});
+
+test('one message at a time: the newer of Deleted and Rack cleared stays, and its Undo undoes only that', async ({ page }) => {
+  await page.goto('/rack?seed=none');
+  await spawnPatch(page, [
+    { id: 'a', type: 'lfo', position: { x: 60, y: 60 } },
+    { id: 'b', type: 'filter', position: { x: 460, y: 60 } },
+  ]);
+  const toast = page.getByTestId('dock-toast');
+  const deleteB = async () => {
+    await page.locator('.svelte-flow__node[data-id="b"] .tile-name').click({ button: 'right' });
+    await page.locator('[role="menu"][aria-label="Module actions"]').getByRole('menuitem', { name: /^delete/i }).click();
+    await expect.poll(() => has(page, 'b')).toBe(false);
+  };
+
+  // Deleted, then Rack cleared: the clear's message, and only the clear undone.
+  await deleteB();
+  await expect(toast).toContainText('Deleted');
+  await fileMenuClick(page, 'workflow-file-clear');
+  await expect(toast).toHaveCount(1);
+  await expect(toast).toContainText('Rack cleared');
+  await expect.poll(() => has(page, 'a')).toBe(false);
+  await toast.getByTestId('dock-toast-action').click();
+  await expect.poll(() => has(page, 'a')).toBe(true);
+  expect(await has(page, 'b'), 'the delete before it stands').toBe(false);
+  await expect(toast).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => has(page, 'b')).toBe(true);
+
+  // Rack cleared and undone, then Deleted: the delete's message and Undo.
+  await fileMenuClick(page, 'workflow-file-clear');
+  await expect(toast).toContainText('Rack cleared');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => has(page, 'b')).toBe(true);
+  await deleteB();
+  await expect(toast).toHaveCount(1);
+  await expect(toast).toContainText('Deleted');
+  await toast.getByTestId('dock-toast-action').click();
+  await expect.poll(() => has(page, 'b')).toBe(true);
+  expect(await has(page, 'a')).toBe(true);
+  await expect(toast).toHaveCount(0);
 });
 
 test('Organize modules is one undo step', async ({ page }) => {

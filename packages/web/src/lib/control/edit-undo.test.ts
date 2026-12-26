@@ -112,6 +112,41 @@ describe('one undo for the screen', () => {
     expect(at()).toEqual({ x: 10, y: 10 });
   });
 
+  it('clearing the rack or swapping a cable undoes to exactly what was there, layouts included', () => {
+    const { ydoc, patch, LOCAL_ORIGIN } = store;
+    const cable = (id: string, from: string) =>
+      ({ id, source: { nodeId: from, portId: 'out' }, target: { nodeId: CP, portId: 'in' }, sourceType: 'cv', targetType: 'cv' }) as never;
+    ydoc.transact(() => {
+      patch.nodes['cp-other'] = node('cp-other');
+      patch.edges['old'] = cable('old', 'cp-other');
+    });
+    setNodePosition(ydoc, 'me', CP, { x: 10, y: 20 });
+    setNodePosition(ydoc, 'you', CP, { x: 30, y: 40 });
+    const all = () => ['nodes', 'edges', 'layouts'].map((m) => ydoc.getMap(m).toJSON());
+    const before = all();
+
+    ydoc.transact(() => {
+      delete patch.edges['old'];
+      patch.edges['new'] = cable('new', CP);
+    }, LOCAL_ORIGIN);
+    expect(all()).not.toEqual(before);
+    undoLatestEdit();
+    expect(all()).toEqual(before);
+
+    store.undoManager.stopCapturing();
+    ydoc.transact(() => {
+      for (const id of Object.keys(patch.edges)) delete patch.edges[id];
+      for (const id of Object.keys(patch.nodes)) delete patch.nodes[id];
+    }, LOCAL_ORIGIN);
+    // Dragged by a rack-mate after the clear: theirs, so undo leaves it.
+    setNodePosition(ydoc, 'you', CP, { x: 50, y: 60 });
+    undoLatestEdit();
+    const [nodes, edges] = all();
+    expect([nodes, edges]).toEqual(before.slice(0, 2));
+    expect(getNodePosition(ydoc, 'me', CP, { x: 0, y: 0 })).toEqual({ x: 10, y: 20 });
+    expect(getNodePosition(ydoc, 'you', CP, { x: 0, y: 0 })).toEqual({ x: 50, y: 60 });
+  });
+
   it('latestEdit names the step the message’s Undo button is for, until something else is edited', () => {
     const seen: unknown[] = [];
     const off = onDeleted(() => seen.push(latestEdit()));

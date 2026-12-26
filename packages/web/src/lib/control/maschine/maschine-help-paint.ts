@@ -3,7 +3,8 @@
 //
 //   0-24     header. The DEVICE draws the screen's title top left in its own
 //            font (it does on every picture), so this leaves that corner
-//            plain and only adds, on the right, how to reach the next page.
+//            plain and only adds, on the right, how to reach the next page
+//            and how to close the help.
 //   28-52    the four buttons above this screen, each under its button.
 //   middle   up to MASCHINE_HELP_LINES lines: the control, then what it does;
 //            a line about a light starts with a swatch of that light.
@@ -93,11 +94,12 @@ export function paintMaschineHelp(ctx: MaschineHelpCtx, h: MaschineHelpScreen): 
     ctx.textAlign = 'right';
     ctx.fillStyle = TEXT;
     ctx.fillText(fitText(ctx, h.note, W - 16), W - 8, L.headerH / 2);
-  } else if (h.pages > 1) {
+  } else {
     ctx.font = `12px ${FONT}`;
     ctx.textAlign = 'right';
-    ctx.fillStyle = DIM;
-    ctx.fillText(`${h.page + 1} of ${h.pages} · turn the encoder for more`, W - 8, L.headerH / 2);
+    ctx.fillStyle = SOFT;
+    const more = h.pages > 1 ? `${h.page + 1} of ${h.pages} · turn for more · ` : '';
+    ctx.fillText(`${more}IDEAS: close`, W - 8, L.headerH / 2);
   }
 
   // The buttons above, each under its own button.

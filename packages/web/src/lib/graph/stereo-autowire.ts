@@ -159,6 +159,28 @@ export interface PlanAudioCommitArgs {
   targetType: CableType;
   /** Default `both`. */
   channelMode?: ChannelMode;
+  /** Edges this commit must ALSO delete, beyond the leg-level occupancy: the
+   *  cable the user picked up off the target input (`cablesOnInput`). A rewire
+   *  moves the whole leg group, so its far leg leaves with it even when the new
+   *  cable writes one side only. Ignored when the plan writes nothing. */
+  liftedEdgeIds?: readonly string[];
+}
+
+/**
+ * Every edge of the cable(s) seated on one INPUT, whole leg groups included.
+ * This is what a user is holding after grabbing a patched input.
+ */
+export function cablesOnInput(
+  nodeId: string,
+  portId: string,
+  edges: EdgeMap,
+  defForNode: (nodeId: string) => StereoDef | undefined,
+): string[] {
+  const seeds: string[] = [];
+  for (const [key, e] of Object.entries(edges)) {
+    if (e?.target?.nodeId === nodeId && e.target.portId === portId) seeds.push(e.id ?? key);
+  }
+  return expandLegGroups(seeds, edges, defForNode);
 }
 
 /**
@@ -317,6 +339,11 @@ export function planAudioCommit(args: PlanAudioCommitArgs): AudioCommitPlan {
     const id = e.id ?? key;
     if (written.has(id)) continue; // the plan's own leg — keep it, don't churn it
     replaceEdgeIds.push(id);
+  }
+  if (legs.length > 0) {
+    for (const id of args.liftedEdgeIds ?? []) {
+      if (!written.has(id) && !replaceEdgeIds.includes(id)) replaceEdgeIds.push(id);
+    }
   }
   replaceEdgeIds.sort();
 
