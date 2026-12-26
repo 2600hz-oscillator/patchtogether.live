@@ -268,6 +268,7 @@ export const sidecarDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Sidechain compressor that dips one sound when another plays',
     explanation:
       "A stereo sidechain ducker — the classic 'pumping' compressor where one signal pushes another down. The MAIN pair is the trigger (typically a kick drum); the SIDECHAIN pair is the signal that gets ducked and summed into the output (typically a pad or bass). The sidechain is always present at the output EXCEPT when the main fires, at which point the detector pulls it down by a compressor-style gain computer (threshold, ratio, knee, attack, release) and lets it spring back. Detection is stereo-linked so a transient on either main channel ducks both output channels equally (no image shift), and a sidechain high-pass lets you key off the kick's body without the low end choking the detector. Two extra CV outputs (ENV and ENV INV) expose the live ducking envelope for cross-patching the same pump into other VCAs. Real-source chain: feed a rhythmic source into MAIN and the bus you want pumped into SIDECHAIN. ⚠ IT NEEDS BOTH CABLES BEFORE ANY KNOB DOES ANYTHING, which is the one thing about this module no control can show you. With the SIDECHAIN pair unpatched there is nothing to duck, so the box is a wire: measured on the shipping DSP, the output is BIT-IDENTICAL with every one of the nine controls at either extreme. With the MAIN pair unpatched nothing ever triggers, so the reduction is exactly zero and the sidechain simply passes at its own gain. Patch both, then set the controls.",
     inputs: {

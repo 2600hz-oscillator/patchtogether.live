@@ -260,6 +260,7 @@ export const analogVcoDef: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'Basic oscillator with saw, square, triangle and sine outputs',
     explanation:
       "The analog VCO is a classic-topology voltage-controlled oscillator: ONE phase accumulator read six different ways. Four fixed taps (sawtooth, square, triangle, sine) sound simultaneously on separate outputs, a fifth crossfades saw → sine → square under the shape parameter, and a sixth emits a one-sample pulse at every cycle boundary for chaining hard sync. It accepts V/oct pitch CV with coarse/fine tuning, exponential audio-rate frequency modulation and phase modulation with bipolar depth controls, and a hard-sync input that resets the phase. The mental model is a single oscillator core with multiple simultaneous taps plus an interactive waveform morpher — patch the raw waveforms to filters/mixers, use morph for smooth real-time texture, and chain sync ports for rich polysynth interactions. ⚠ It is analog in TOPOLOGY only, not in modelling: the taps are computed naively with no band-limiting (no PolyBLEP, no oversampling), and no drift, noise, saturation or DC blocker anywhere — so it aliases audibly high in its range and stays perfectly, un-analog-ly stable at the bottom of it.",
     inputs: {

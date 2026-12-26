@@ -79,6 +79,7 @@ export const push2ControlDef: MetaModuleDef = {
   palette: { top: 'Hybrid', sub: 'Hybrid' }, // sits beside the other control surfaces
   domain: 'meta',
   label: 'push 2 control',
+  docs: { blurb: 'Launches clips and turns knobs from an Ableton Push 2' },
   category: 'tools',
   // 2u: the card now carries a 960×160 PUSH-CARD PREVIEW (CSS-scaled to the card
   // width) plus the card-flip row above the lane buttons, which takes its natural

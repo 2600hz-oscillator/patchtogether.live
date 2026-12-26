@@ -41,6 +41,7 @@ export const ridgelineDef: AudioModuleDef = {
     hero: { cell: 'ridgeline-profile-{n}' },
   },
   docs: {
+    blurb: 'Oscillator that plays the shapes of real mountains',
     explanation:
       'Play the terrain around a New England ski area through the Wavecel stereo oscillator. Each of 64 west-to-east slices of a USGS 3DEP elevation grid makes one cycle. Height follows the skyline. Slope emphasizes changes in grade. The oscillator removes the tilt between the endpoints and centres each cycle around zero so the loop closes smoothly. The upper view shows the original terrain and the lower trace shows the selected cycle before spread and folding. Try a slow bipolar LFO into Morph CV with Morph at noon to travel from north to south. The oscillator drones until you patch a gate or a poly cable.',
     inputs: {

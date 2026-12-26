@@ -196,6 +196,7 @@ export const chromaconsoleDef: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'Controls a Hologram Chroma Console pedal over MIDI',
     explanation:
       "A control surface for the Hologram Chroma Console pedal. It sends MIDI CC to the " +
       "hardware and carries no audio of its own — patch the pedal's audio through your " +

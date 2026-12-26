@@ -372,6 +372,7 @@ export const scopeDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Oscilloscope that shows up to two signals',
     explanation:
       "A two-channel oscilloscope for SEEING your signals — it passes audio straight through untouched while drawing the waveform on its own screen, so you can patch it inline as a probe without altering the sound. Each channel has its own vertical SCALE, Y OFFSET, and RANGE mode (AUDIO plots ±1.0 full-height, CV plots ±5 V full-height — both bipolar; CV just divides by five so a pitch sweep fits), and a shared TIME knob sets how wide a window of the waveform fills the screen. An XY mode plots channel 1 against channel 2 (Lissajous figures, stereo phase) instead of two stacked traces, and an INTENSITY knob adds phosphor-style persistence from a single moving dot up to a glowing trail. Because it visualizes anything, the signal inputs also accept CV, pitch, and gate cables (not just audio). Every knob has a matching CV input, and the whole trace is also exported as a video output you can patch into the video domain. Display-only — none of the controls touch the audio path.",
     inputs: {

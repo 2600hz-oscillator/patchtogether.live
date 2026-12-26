@@ -607,6 +607,13 @@ export interface ControlFamily {
  * tier; deterministic tooling fact-checks it.
  */
 export interface ModuleDocs {
+  /** One short plain line saying what the module is, for someone who has never
+   *  seen it. The "Add module" palette shows it under the name and its search
+   *  matches it, so use the word a person would type ("reverb", "drum").
+   *  Twelve words at most, no full stop. Every module has one, even a module
+   *  with no other docs, so "is this module documented?" asks `hasProse`, not
+   *  whether `docs` exists. Gated by module-search.test.ts. */
+  blurb?: string;
   /** The behavioral overview — what the module does + its mental model. */
   explanation?: string;
   /** Per-INPUT-port behavioral prose, keyed by input PortDef.id. (Separate

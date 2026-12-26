@@ -76,6 +76,7 @@ export const clockedRunnerDef: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'Runs one timed part of a livecode script',
     explanation:
       "A self-contained mini-LIVECODE that owns a single clocked() callback. You don't add it from the palette — a LIVECODE module spawns one for you when your script calls clocked(division, fn), and the runner stores that function body plus its musical division (e.g. 1/16) on its own state. It subscribes to the rack's shared clock and re-runs the body on every tick that crosses the next division boundary, locked to TIMELORDE's tempo (so a clock.bpm(140) call retimes it on the next tick, and a MIDI-locked tempo follows automatically). Its faceplate shows the body in a code editor with a DIVISION picker beside it, and you can edit the body inline — it recompiles on change, and the next tick runs the new version. It has no audio jacks: like LIVECODE itself, it acts by mutating the rack through the patch graph each tick. The clock subscription belongs to the module rather than to any window onto it, so the body keeps firing whether or not its faceplate is open; deleting the module is what cancels it.",
     controls: {

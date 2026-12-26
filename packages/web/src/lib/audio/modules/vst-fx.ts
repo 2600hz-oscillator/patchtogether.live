@@ -87,6 +87,7 @@ export const vstFxDef: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'Runs an effect plugin installed on your Mac',
     explanation:
       "Runs one of YOUR installed effect plugins — the AU builds of your VSTs (delays, reverbs, compressors, Apple's AUDelay, …) — as a stereo insert, through the vst-bridge native helper app (macOS, ws://127.0.0.1:9309). Drop it in a channel lane and it slots into the chain like any internal effect: stereo in, stereo out, auto-wired. Pick a plugin on the faceplate, mount it, and OPEN EDITOR raises the plugin's own native window on your machine. The path is 100% wet (use the plugin's own mix control); while nothing is mounted the bridge passes audio through bit-transparently, and if the helper is not running at all the module bypasses locally — a missing helper never mutes the lane. Latency is the transport round trip (~15-25 ms added — the feel of patching through external hardware on a send; the faceplate shows the measured rtt plus the plugin's own reported latency). One module = one plugin instance (helper cap 16); a page refresh re-adopts the running instance, so the plugin and its state survive reloads. Requires the vst-bridge helper running locally (Chromium/Firefox; the faceplate shows status). In a shared patch, the effect renders only on the machine running the helper with the plugin installed.",
     inputs: {

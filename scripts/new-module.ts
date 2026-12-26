@@ -560,6 +560,9 @@ export const ${varName}: AudioModuleDef = {
   // palette = the Add-module picker grouping. Edit to taste (valid tops/subs
   // live in $lib/ui/module-categories.ts: TOP_ORDER + SUB_ORDER).
   palette: { top: '${palette.top}', sub: '${palette.sub}' },
+  // blurb = the line under the name in the Add-module palette: what this is,
+  // in plain words, twelve at most. module-search.test.ts fails while it is empty.
+  docs: { blurb: '' },
   domain: 'audio',
   label: '${label}',
   category: '${category}',${stereo}
@@ -632,6 +635,9 @@ export const ${varName}: VideoModuleDef = {
   // palette = the Add-module picker grouping. Edit to taste (valid tops/subs
   // live in $lib/ui/module-categories.ts: TOP_ORDER + SUB_ORDER).
   palette: { top: '${palette.top}', sub: '${palette.sub}' },
+  // blurb = the line under the name in the Add-module palette: what this is,
+  // in plain words, twelve at most. module-search.test.ts fails while it is empty.
+  docs: { blurb: '' },
   domain: 'video',
   label: '${label}',
   category: '${category}',
@@ -688,6 +694,9 @@ export const ${varName}: MetaModuleDef = {
   // palette = the Add-module picker grouping. Edit to taste (valid tops/subs
   // live in $lib/ui/module-categories.ts: TOP_ORDER + SUB_ORDER).
   palette: { top: '${palette.top}', sub: '${palette.sub}' },
+  // blurb = the line under the name in the Add-module palette: what this is,
+  // in plain words, twelve at most. module-search.test.ts fails while it is empty.
+  docs: { blurb: '' },
   domain: 'meta',
   label: '${label}',
   category: '${category}',

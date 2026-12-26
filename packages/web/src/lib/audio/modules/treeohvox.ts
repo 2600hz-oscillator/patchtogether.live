@@ -237,6 +237,7 @@ export const treeohvoxDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Acid bass synth voice with a squelchy filter',
     explanation:
       "A TB-303 acid-bass voice in one module: a band-limited saw↔square oscillator into the classic 303 ladder-style resonant low-pass, with the cutoff swept by a snappy decay envelope. It's a port of Robin Schmidt's Open303, so the squelch, the resonance scream, and the accent boost behave like the real 303 voice. Play it from a pitch + gate source (a sequencer, keyboard, or MIDI lane): the gate's rising edge starts the note and its falling edge ends it (so gate length is note length), and the dedicated ACCENT gate latches an accent on that note for the louder, brighter, more resonant 303 accent character. This module is the VOICE only — the full 303 sequencer/slide/transpose lives in the planned 404 module.",
     inputs: {

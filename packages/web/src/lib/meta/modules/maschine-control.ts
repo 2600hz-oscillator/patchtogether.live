@@ -25,6 +25,7 @@ export const maschineControlDef: MetaModuleDef = {
   palette: { top: 'Hybrid', sub: 'Hybrid' }, // beside ELECTRA CONTROL
   domain: 'meta',
   label: 'maschine control',
+  docs: { blurb: 'Plays and controls the rack from a Maschine+' },
   category: 'tools',
   inputs: [],
   outputs: [],
