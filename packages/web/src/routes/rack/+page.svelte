@@ -164,7 +164,7 @@
     seeded = false;
     bindRackspace(id);
     if (!replicaEnabled) return; // ephemeral /rack (test harness, no opt-in)
-    const replica = attachLocalReplica(id, ydoc);
+    const replica = attachLocalReplica(id, ydoc, { keepUnsaved: true });
     let cancelled = false;
     void replica.whenSeeded.then(() => {
       if (!cancelled) seeded = true;
