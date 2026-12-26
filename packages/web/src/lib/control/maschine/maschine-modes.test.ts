@@ -947,11 +947,12 @@ describe('CLIPS from the pads (owner, 2026-12-24)', () => {
     expect(v.line).toBe('Play · Step · Lane 1 · Clip 3');
   });
 
-  it('SELECT+pad on a dark pad makes a new clip there and stays in PAD view; from KEYBOARD too', () => {
+  it('SELECT+pad on a dark pad makes a new clip there and opens it in STEP (owner, 2026-12-26); from KEYBOARD too', () => {
     const m = new MaschineModes();
     expect(withSelect(m, hit(7), w())).toEqual([{ kind: 'newClip', lane: 0, slot: 7 }]);
-    expect(m.padView).toBe('pad');
-    expect(m.view(w(), 0).screens[1].overlay?.text).toBe('New clip 8');
+    expect([m.mode, m.padView]).toEqual(['play', 'step']);
+    expect(m.stepSlots()[0]).toBe(7);
+    expect(m.view(w(), 0).screens.map((s) => s.overlay?.text)).toEqual(['New clip 8', 'New clip 8']);
     // SELECT held: the pads show the clips in any play view, and a pad picks
     const k = new MaschineModes();
     k.handle(press(MaschineButton.KEYBOARD), w(), 0);
@@ -970,7 +971,7 @@ describe('CLIPS from the pads (owner, 2026-12-24)', () => {
     expect(m.handle(release(MaschineButton.SHIFT), rec, 0)).toEqual([]);
   });
 
-  it('in STEP, SHIFT+STOP asks "Delete clip?" on the left screen; a second SHIFT+STOP deletes the notes', () => {
+  it('in STEP, SHIFT+STOP asks "Delete clip?" on the left screen; a second SHIFT+STOP takes the clip off its pad (owner, 2026-12-26)', () => {
     const m = new MaschineModes();
     m.handle(press(MaschineButton.STEP), w(), 0);
     expect(withShift(m, press(MaschineButton.STOP), w(), 0)).toEqual([]);
@@ -978,10 +979,12 @@ describe('CLIPS from the pads (owner, 2026-12-24)', () => {
     expect(v.screens[0].overlay).toEqual({ text: 'Delete clip?', colorHex: MASCHINE_RECORD_HEX });
     expect(v.screens[1].overlay?.text).toBe('SHIFT+STOP to delete');
     expect(v.leds[MaschineLed.STOP] & 3).toBe(MaschineLedState.BrightFlash);
-    expect(withShift(m, press(MaschineButton.STOP), w(), 4000)).toEqual([{ kind: 'emptyClip', lane: 0, slot: 1 }]);
+    expect(withShift(m, press(MaschineButton.STOP), w(), 4000)).toEqual([{ kind: 'deleteClip', lane: 0, slot: 1 }]);
     const after = m.view(w(), 4000);
-    expect(after.screens[0].overlay?.text).toBe('Notes deleted');
-    expect(after.screens[1].overlay).toBeNull();
+    // the lane's clips, where the pad is dark now, and how to get it back
+    expect(m.padView).toBe('pad');
+    expect(m.stepSlots()[0]).toBeNull();
+    expect(after.screens.map((s) => s.overlay?.text)).toEqual(['Clip 2 deleted', 'SHIFT+PAD 1: undo']);
     expect(after.leds[MaschineLed.STOP] & 3).toBe(MaschineLedState.Dim);
   });
 

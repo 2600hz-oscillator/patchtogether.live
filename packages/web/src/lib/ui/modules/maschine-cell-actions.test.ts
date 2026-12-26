@@ -407,8 +407,14 @@ describe('maschineConnect — clips, record and help (owner, 2026-12-24)', () =>
     sim.press(MaschineButton.PAD_MODE);
     sim.hold(MaschineButton.SELECT);
     sim.hit(6);
+    sim.release(6);
     sim.letGo(MaschineButton.SELECT);
-    expect(notesAt(5 + 1)).toEqual([]);
+    expect(notesAt(6)).toEqual([]);
+    // the new clip is open in STEP: a step pad writes into it
+    expect(maschineModeLine()).toBe('Play · Step · Lane 1 · Clip 7');
+    sim.hit(3);
+    sim.release(3);
+    expect(notesAt(6)).toEqual([3]);
   });
 
   /** SHIFT + the pad Maschine numbers `n` (1 = bottom left). */
@@ -548,7 +554,7 @@ describe('maschineConnect — clips, record and help (owner, 2026-12-24)', () =>
     expect(maschineModeLine()).toBe('Play · Keyboard · Lane 3 · Armed');
   });
 
-  it('in STEP, SHIFT+STOP asks first, then deletes the notes and keeps the clip', async () => {
+  it('in STEP, SHIFT+STOP asks first, then takes the clip off its pad; SHIFT+pad 1 brings it back (owner, 2026-12-26)', async () => {
     const sim = createSimulatedMaschine();
     await connect(sim);
     sim.press(MaschineButton.STEP); // the lane's first clip: clip 1
@@ -561,8 +567,13 @@ describe('maschineConnect — clips, record and help (owner, 2026-12-24)', () =>
     expect(sim.overlays.get(0)).toBe('Delete clip?');
     expect(notesAt(0)).toEqual([0, 4]);
     shiftStop();
-    expect(notesAt(0)).toEqual([]);
-    expect(sim.overlays.get(0)).toBe('Notes deleted');
+    expect(data().clips?.[String(clipIndex(0, 0))]).toBeUndefined();
+    expect(sim.overlays.get(0)).toBe('Clip 1 deleted');
+    expect(maschineModeLine()).toBe('Play · Pad · Lane 1');
+    expect(pad(sim, 0), 'the pad is dark').toBe(0);
+    shiftPad(sim, 1);
+    expect(notesAt(0)).toEqual([0, 4]);
+    expect(pad(sim, 0)).toBe(maschineLedByte(nearestMaschineColour('#d92626'), MaschineLedState.Dim));
   });
 
   it('SCENE+pad copies a clip as the clip menu does, PATTERN+pad pastes it', async () => {

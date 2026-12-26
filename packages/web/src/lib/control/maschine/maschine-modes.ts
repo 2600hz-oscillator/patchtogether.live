@@ -31,9 +31,10 @@
 // does on a Launchpad and holding a step does on a Push.
 //
 // CLIPS (owner, 2026-12-24, moved to SELECT in the review the owner accepted
-// the same day): in play mode SELECT+pad opens that clip in STEP, or makes a
-// new clip on a dark pad. In STEP, SHIFT+STOP asks "Delete clip?" and a second
-// SHIFT+STOP deletes the clip's notes. SCENE+pad copies a clip to the app's
+// the same day): in play mode SELECT+pad opens that clip in STEP; on a dark pad
+// it makes a new clip and opens that (2026-12-26). In STEP, SHIFT+STOP asks
+// "Delete clip?" and a second SHIFT+STOP takes the clip off its pad
+// (2026-12-26). SCENE+pad copies a clip to the app's
 // clipboard and PATTERN+pad pastes it; DUPLICATE+pad+pad does both at once.
 // While any of them is held the pads show the lane's clips.
 //
@@ -361,7 +362,9 @@ export type MaschineAction =
   | { kind: 'stepSetting'; lane: number; slot: number; steps: number[]; midi: number; setting: MaschineStepSetting; delta: number }
   /** A new, empty clip in that slot (SHIFT+pad on a dark pad). */
   | { kind: 'newClip'; lane: number; slot: number }
-  /** Delete the notes in that clip and keep the clip (SHIFT+STOP twice). */
+  /** Take that clip off its pad (SHIFT+STOP twice). */
+  | { kind: 'deleteClip'; lane: number; slot: number }
+  /** Delete the notes in that clip and keep the clip (SHIFT+pad 9). */
   | { kind: 'emptyClip'; lane: number; slot: number }
   /** Put that clip on the app's clipboard (SCENE+pad). */
   | { kind: 'copyClip'; lane: number; slot: number }
@@ -1181,14 +1184,16 @@ export class MaschineModes {
     }
   }
 
-  /** SHIFT+STOP in STEP: the first asks, the second deletes the clip's notes. */
+  /** SHIFT+STOP in STEP: the first asks, the second takes the clip off its pad
+   *  (owner, 2026-12-26) and shows the lane's clips, where the pad is dark. */
   private deleteButton(world: MaschineWorld, now: number): MaschineAction[] {
     const clip = this.laneWorld(world).step!;
     const c = this.confirmDelete;
     if (c && c.lane === this.lane && c.slot === clip.slot && now <= c.until) {
       this.confirmDelete = null;
-      this.show(['Notes deleted', null], MASCHINE_RECORD_HEX, now);
-      return [{ kind: 'emptyClip', lane: this.lane, slot: clip.slot }];
+      this.goTo('play', 'pad');
+      this.show([`Clip ${clip.slot + 1} deleted`, 'SHIFT+PAD 1: undo'], MASCHINE_RECORD_HEX, now);
+      return [{ kind: 'deleteClip', lane: this.lane, slot: clip.slot }];
     }
     this.confirmDelete = { lane: this.lane, slot: clip.slot, until: now + MASCHINE_CONFIRM_MS };
     return [];
@@ -1278,19 +1283,18 @@ export class MaschineModes {
     return [];
   }
 
-  /** SELECT+pad: open the clip in STEP, or make one on a dark pad. */
+  /** SELECT+pad: open the clip in STEP; a dark pad gets a new clip first
+   *  (owner, 2026-12-26). */
   private selectPad(pad: number, world: MaschineWorld, now: number): MaschineAction[] {
     const lane = this.laneWorld(world);
-    if ((lane.clips[pad] ?? 'empty') === 'empty') {
-      this.show([null, `New clip ${pad + 1}`], lane.colorHex, now);
-      return [{ kind: 'newClip', lane: this.lane, slot: pad }];
-    }
+    const isNew = (lane.clips[pad] ?? 'empty') === 'empty';
     this.goTo('play', 'step');
     this.editSlots[this.lane] = pad;
     this.heldSteps.clear();
     this.stepPage = 0;
-    this.show([`Edit clip ${pad + 1}`, `Edit clip ${pad + 1}`], lane.colorHex, now);
-    return [];
+    const text = `${isNew ? 'New' : 'Edit'} clip ${pad + 1}`;
+    this.show([text, text], lane.colorHex, now);
+    return isNew ? [{ kind: 'newClip', lane: this.lane, slot: pad }] : [];
   }
 
   /** DUPLICATE held: the first pad is the clip, every pad after gets a copy. */
@@ -1435,7 +1439,7 @@ export class MaschineModes {
     return (60000 / bpm) * MASCHINE_REPEAT_RATES[this.repeatRate]!.beats;
   }
 
-  /** In STEP with a clip to edit: SHIFT+STOP deletes its notes. */
+  /** In STEP with a clip to edit: SHIFT+STOP deletes it. */
   private editing(world: MaschineWorld): boolean {
     return this.mode === 'play' && this.padView === 'step' && this.laneWorld(world).step !== null;
   }

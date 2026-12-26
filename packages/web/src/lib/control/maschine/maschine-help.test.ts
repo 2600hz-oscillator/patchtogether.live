@@ -110,7 +110,7 @@ const CONTEXTS: Context[] = [
   {
     name: 'STEP asking "Delete clip?"',
     world: (r) => richWorld({ running: r }),
-    // "Anything else: No, keep them" — every other press says no.
+    // "Anything else: No: keep it" — every other press says no.
     anythingElse: STEP_CONTEXT,
     setup: (m, w) => {
       tap(m, w, MaschineButton.STEP, 0);

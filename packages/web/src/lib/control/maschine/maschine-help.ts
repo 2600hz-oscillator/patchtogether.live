@@ -167,8 +167,8 @@ const VIEW_TITLE: Record<MaschineHelpContext['padView'], string> = {
 function leftLines(c: MaschineHelpContext): MaschineHelpLine[] {
   const out: MaschineHelpLine[] = [];
   if (c.confirmDelete) {
-    out.push(line('SHIFT + STOP', 'Yes: delete the notes in this clip', [B.SHIFT, B.STOP]));
-    out.push(line('Anything else', 'No: keep them'));
+    out.push(line('SHIFT + STOP', 'Yes: delete this clip', [B.SHIFT, B.STOP]));
+    out.push(line('Anything else', 'No: keep it'));
   }
   const next = c.mode === 'play' ? 'Go to video mode' : c.mode === 'video' ? 'Go to scene mode' : 'Back to play mode';
   const back = c.mode === 'play' ? 'Go to scene mode' : c.mode === 'video' ? 'Back to play mode' : 'Go to video mode';
@@ -186,7 +186,7 @@ function leftLines(c: MaschineHelpContext): MaschineHelpLine[] {
     out.push(line('SHIFT + REC', 'Record a new clip as an overdub', [B.SHIFT, B.REC]));
   }
   if (c.mode === 'play' && c.padView === 'step' && c.stepClip !== null && !c.confirmDelete) {
-    out.push(line('SHIFT + STOP', `Delete the notes in clip ${c.stepClip} (asks first)`, [B.SHIFT, B.STOP]));
+    out.push(line('SHIFT + STOP', `Delete clip ${c.stepClip} (asks first)`, [B.SHIFT, B.STOP]));
   }
   if (c.mode === 'play' && c.padView === 'step' && c.stepPages) {
     out.push(line('LEFT / RIGHT', 'The next or last 16 steps', [B.LEFT], [B.RIGHT]));
@@ -213,7 +213,7 @@ const laneChords = (held: number): number[][] => MASCHINE_SCREEN_BUTTONS.map((b)
 /** Play mode, every view: the buttons that pick a clip with a pad. */
 function clipLines(c: MaschineHelpContext): MaschineHelpLine[] {
   return [
-    line('SELECT + pad', 'Edit that clip (a dark pad: a new clip)', [B.SELECT, HELP_PAD]),
+    line('SELECT + pad', 'Edit its steps (dark pad: a new clip)', [B.SELECT, HELP_PAD]),
     line('DUPLICATE + 2 pads', 'Copy the first pad’s clip to the second', [B.DUPLICATE, HELP_PAD]),
     line('SCENE + pad', 'Copy that clip', [B.SCENE, HELP_PAD]),
     line('PATTERN + pad', c.clipboard ? `Paste ${c.clipboard} there` : 'Paste into that pad', [B.PATTERN, HELP_PAD]),
