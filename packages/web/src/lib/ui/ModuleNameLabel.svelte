@@ -2,8 +2,12 @@
   // Editable module-name label. Lives in every card's title chrome.
   //
   // Default (display) state: shows `node.data.name` (or the computed
-  // default if missing) as a clickable text element. Click → swaps in an
-  // <input> for inline editing; Enter / blur commits, Esc cancels.
+  // default if missing). A DOUBLE-click (or Enter while it has focus) swaps in
+  // an <input>; Enter / blur commits, Esc cancels.
+  //
+  // ⚠ NOT A SINGLE CLICK. Blur commits, so one stray click turned the next
+  // hotkey into the module's name for everyone in the room, and live code that
+  // used the old name stopped working.
   //
   // Uniqueness is enforced by validateRename in $lib/multiplayer/module-naming.
   // Rejection surfaces inline (red text under the input) and the input
@@ -91,7 +95,16 @@
     });
   }
 
+  /** Enter only. Space is the button's other native key, and it is tap tempo
+   *  while a TIMELORDE is selected. */
+  function onNameKey(e: KeyboardEvent) {
+    if (e.key === 'Enter' && !e.repeat) startEdit(e);
+  }
+
   function commit() {
+    // Removing the focused field fires a last blur. After Esc that must not
+    // write the name being thrown away.
+    if (!editing) return;
     const result = validateRename(patch.nodes, node.id, draft);
     if (!result.ok) {
       error = result.error;
@@ -122,7 +135,7 @@
   function onKey(e: KeyboardEvent) {
     if (e.key === 'Enter') {
       e.preventDefault();
-      commit();
+      if (!e.repeat) commit();
     } else if (e.key === 'Escape') {
       e.preventDefault();
       cancel();
@@ -149,10 +162,8 @@
       <span class="name-error" data-testid="{testIdSuffix}-error">{error}</span>
     {/if}
   {:else}
-    <!-- `.nodrag` keeps SvelteFlow's card-drag from firing on a single
-         click of the name button — otherwise pointerdown on the button
-         would start a drag that gets cancelled by the no-move pointerup,
-         which can fight with the `click → startEdit` handler. The card
+    <!-- `.nodrag` keeps SvelteFlow's card-drag from starting on the name
+         button, which would fight with the double-click that renames. The card
          is still draggable from any other part of its title bar / chrome
          (the button is a small inline element centered inside the wider
          `.title` block). -->
@@ -161,9 +172,9 @@
       class="name-button nodrag"
       class:inherit={variant === 'inherit'}
       data-testid="{testIdSuffix}-button"
-      title="Click to rename"
-      onclick={startEdit}
+      title="Double-click to rename"
       ondblclick={startEdit}
+      onkeydown={onNameKey}
     >{displayName}</button>
   {/if}
 </span>
@@ -193,7 +204,7 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    cursor: text;
+    cursor: default;
   }
 
   .name-label {
@@ -219,7 +230,7 @@
     letter-spacing: 0.06em;
     padding: 1px 6px;
     border-radius: 2px;
-    cursor: text;
+    cursor: default;
     transition: border-color 80ms ease-out, background 80ms ease-out;
     /* Reset button look so it sits inline like static text. */
     appearance: none;

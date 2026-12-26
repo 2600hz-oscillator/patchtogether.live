@@ -11,13 +11,14 @@
 // re-reads the LIVE doc entry, so the commit — local or a peer's — re-renders
 // the title in place.
 //
-// This drives the REAL gesture on ONE module: click the tile's name, type,
+// This drives the REAL gesture on ONE module: double-click the tile's name, type,
 // Enter — then asserts BOTH halves: the rendered label shows the typed string
 // (the reported symptom) and the doc carries it (the truth the render must
 // follow). Runs on /rack in the normal e2e lane — no DB, no relay, no audio.
 
 import { test, expect, type Page } from '@playwright/test';
 import { setFlowViewport } from './_helpers';
+import { waitFrames } from '../_helpers/frames';
 
 // A VALID name: rename enforces DSL-identifier shape (validateRename —
 // letters/digits/_, no spaces), because a module's name is how the DSL
@@ -77,8 +78,8 @@ test.describe('module rename', () => {
     const nameButton = tile.getByTestId('tile-name-label-button');
     await expect(nameButton).toBeVisible();
 
-    // The REAL gesture: click the name, type over the selected text, Enter.
-    await nameButton.click();
+    // The REAL gesture: double-click the name, type over the selected text, Enter.
+    await nameButton.dblclick();
     const input = tile.getByTestId('tile-name-label-input');
     await expect(input).toBeVisible();
     await input.fill(NEW_NAME);
@@ -103,5 +104,35 @@ test.describe('module rename', () => {
         ),
       )
       .toBe(NEW_NAME);
+  });
+
+  test('a single click does not rename: a hotkey after it stays a hotkey, and Esc throws an edit away', async ({ page }) => {
+    await gotoShellWorkflow(page);
+    const id = await spawnAt(page, 'tidyVco', { x: 400, y: 300 });
+    await setFlowViewport(page, { x: 220 - 400 * 0.9, y: 120 - 300 * 0.9, zoom: 0.9 });
+    const tile = page.locator(`.svelte-flow__node[data-id="${id}"]`);
+    const nameButton = tile.getByTestId('tile-name-label-button');
+    const input = tile.getByTestId('tile-name-label-input');
+    await expect(nameButton).toHaveAttribute('title', 'Double-click to rename');
+    const before = (await nameButton.textContent())!;
+
+    await nameButton.click();
+    await waitFrames(page, 4);
+    await expect(input).toHaveCount(0);
+    // `m` opens the mixer, which is how we know the key reached the app and not
+    // a text field.
+    await page.keyboard.press('m');
+    await expect(page.getByTestId('dock-full-view')).toBeVisible();
+    await page.keyboard.press('m');
+    await expect(page.getByTestId('dock-full-view')).toHaveCount(0);
+    await expect(nameButton).toHaveText(before);
+
+    await nameButton.dblclick();
+    await expect(input).toBeFocused();
+    await input.fill('THROWN_AWAY');
+    await input.press('Escape');
+    await expect(input).toHaveCount(0);
+    await waitFrames(page, 4);
+    await expect(nameButton).toHaveText(before);
   });
 });
