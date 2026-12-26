@@ -1,0 +1,132 @@
+// e2e/tests/one-undo.spec.ts
+//
+// One undo for the screen (owner, 2026-12-26): Cmd/Ctrl-Z takes back whichever
+// edit was most recent, clip or canvas, and a delete says so with an Undo
+// button. The ordering itself is covered against a real Y.Doc in
+// control/edit-undo.test.ts; this is the keys, the button and the message.
+
+import { test, expect, type Page } from '@playwright/test';
+import { BOOT_MS } from '../_helpers/boot-budget';
+import { spawnPatch } from './_helpers';
+
+const CLIP = 'pinned-clipplayer';
+type Node = { position: { x: number; y: number }; data?: { clips?: Record<string, unknown> } };
+type W = {
+  __patch: { nodes: Record<string, Node | undefined>; edges: Record<string, unknown> };
+  __ydoc: { transact: (fn: () => void) => void };
+  __organizeModules: () => void;
+};
+
+const clips = (page: Page) =>
+  page.evaluate((id) => Object.keys((globalThis as unknown as W).__patch.nodes[id]?.data?.clips ?? {}), CLIP);
+const has = (page: Page, id: string) =>
+  page.evaluate((id) => !!(globalThis as unknown as W).__patch.nodes[id], id);
+const edges = (page: Page) =>
+  page.evaluate(() => Object.keys((globalThis as unknown as W).__patch.edges).length);
+
+test('Cmd-Z after clearing a clip brings the clip back, and the canvas edit before it stays', async ({ page }) => {
+  await page.goto('/rack');
+  await expect(page.getByTestId('workflow-topbar')).toBeVisible({ timeout: BOOT_MS });
+  await page.waitForFunction((id) => !!(globalThis as unknown as Partial<W>).__patch?.nodes[id], CLIP, {
+    timeout: BOOT_MS,
+  });
+  await page.keyboard.press('c');
+  const pane = page.locator(`[data-testid="dock-fullview-pane"][data-pane-node="${CLIP}"]`);
+  await expect(pane.getByTestId('clipplayer-face-grid')).toBeVisible({ timeout: BOOT_MS });
+  await page.evaluate((id) => {
+    const w = globalThis as unknown as W;
+    w.__ydoc.transact(() => {
+      const n = w.__patch.nodes[id]!;
+      if (!n.data) n.data = {};
+      n.data.clips = { '0': { kind: 'note', lengthSteps: 16, root: 60, steps: [{ step: 0, midi: 60, velocity: 100 }] } };
+    });
+  }, CLIP);
+  // A canvas edit first: the tempo, through the header's own button.
+  const tempo = pane.getByTestId(`clipplayer-tempo-${CLIP}`);
+  const before = Number(await tempo.textContent());
+  await pane.getByTestId(`clipplayer-tempo-up-${CLIP}`).click();
+  await expect(tempo).toHaveText(String(before + 2));
+
+  const pad = pane.getByTestId('clipplayer-pad-0');
+  await expect(pad).toHaveAttribute('data-state', 'loaded');
+  const clear = async () => {
+    await pad.click({ button: 'right' });
+    await page.getByTestId(`clipplayer-clip-prob-menu-${CLIP}`).getByRole('menuitem', { name: /^clear/i }).click();
+    await expect(pad).toHaveAttribute('data-state', 'empty');
+  };
+  const toast = page.getByTestId('dock-toast');
+
+  await clear();
+  await expect(toast).toContainText('Deleted');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(pad).toHaveAttribute('data-state', 'loaded');
+  await expect(tempo, 'the edit before it is untouched').toHaveText(String(before + 2));
+  await expect(toast, 'the message has nothing left to undo').toHaveCount(0);
+
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(pad).toHaveAttribute('data-state', 'empty');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(pad).toHaveAttribute('data-state', 'loaded');
+
+  // The button does the same, with the pane open and in the way of nothing.
+  await clear();
+  await toast.getByTestId('dock-toast-undo').click();
+  await expect(pad).toHaveAttribute('data-state', 'loaded');
+  expect(await clips(page)).toEqual(['0']);
+});
+
+test('deleting a module, or all its cables, says Deleted; Undo brings them back', async ({ page }) => {
+  await page.goto('/rack?seed=none');
+  await spawnPatch(
+    page,
+    [
+      { id: 'v', type: 'lfo', position: { x: 60, y: 60 } },
+      { id: 'm', type: 'filter', position: { x: 460, y: 60 } },
+    ],
+    [{ id: 'e1', from: { nodeId: 'v', portId: 'phase0' }, to: { nodeId: 'm', portId: 'cutoff' }, sourceType: 'cv', targetType: 'cv' }],
+  );
+  const cables = await edges(page);
+  expect(cables).toBeGreaterThan(0);
+  const menu = async (name: RegExp) => {
+    await page
+      .locator('.svelte-flow__node:has([data-shell-type="filter"])')
+      .locator('.tile-name')
+      .click({ button: 'right' });
+    await page.locator('[role="menu"][aria-label="Module actions"]').getByRole('menuitem', { name }).click();
+  };
+  const toast = page.getByTestId('dock-toast');
+
+  await menu(/unpatch/i);
+  await expect.poll(() => edges(page)).toBe(0);
+  await expect(toast).toContainText('Deleted');
+  await toast.getByTestId('dock-toast-undo').click();
+  await expect.poll(() => edges(page)).toBe(cables);
+  await expect(toast).toHaveCount(0);
+
+  await menu(/^delete/i);
+  await expect.poll(() => has(page, 'm')).toBe(false);
+  await toast.getByTestId('dock-toast-undo').click();
+  await expect.poll(() => has(page, 'm')).toBe(true);
+  expect(await edges(page), 'with its cables').toBe(cables);
+});
+
+test('Organize modules is one undo step', async ({ page }) => {
+  await page.goto('/rack?seed=none');
+  await spawnPatch(page, [
+    { id: 'a', type: 'mixer', position: { x: 200, y: 200 } },
+    { id: 'b', type: 'mixer', position: { x: 210, y: 210 } },
+    { id: 'c', type: 'mixer', position: { x: 220, y: 220 } },
+  ]);
+  const at = () =>
+    page.evaluate(() =>
+      ['a', 'b', 'c'].map((id) => {
+        const p = (globalThis as unknown as W).__patch.nodes[id]!.position;
+        return [p.x, p.y];
+      }),
+    );
+  const before = await at();
+  await page.evaluate(() => (globalThis as unknown as W).__organizeModules());
+  await expect.poll(at).not.toEqual(before);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(at).toEqual(before);
+});

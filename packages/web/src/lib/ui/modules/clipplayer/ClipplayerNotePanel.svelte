@@ -121,6 +121,8 @@
   import { clipplayerInspectClip, clipplayerSelectedClip } from './clipplayer-face-selection.svelte';
   import { setClipplayerAudioFeedback } from './clipplayer-audio-feedback.svelte';
   import { editFocusMidi, editFocusRow, scrollTopForRow, stepLaneSlot } from './clipplayer-edit-model';
+  import { clipUndoBreak } from '$lib/control/clip-undo';
+  import { announceDeleted } from '$lib/control/edit-undo';
   import ClipplayerClipMenu from './ClipplayerClipMenu.svelte';
 
   interface Props {
@@ -383,8 +385,14 @@
    *  CREATED on the first edit, exactly as double-clicking its pad would have.
    *  Never called from a `$derived` or an `$effect` — only from a click. */
   function ensureThenEdit(edit: () => void) {
-    if (pending) ensureClipplayerClip(nodeId, selectedClip);
+    if (pending) ensureClipplayerClip(nodeId, selectedClip, true);
     edit();
+  }
+
+  function emptyClip() {
+    clipUndoBreak(nodeId); // its own undo step
+    emptyClipplayerClip(nodeId, selectedClip);
+    announceDeleted();
   }
 
   function cellTitle(c: NoteClipRecord, step: number, midi: number): string {
@@ -639,7 +647,7 @@
     aria-label="empty this clip"
     disabled={pending}
     data-testid="clipplayer-clear"
-    onclick={() => emptyClipplayerClip(nodeId, selectedClip)}>EMPTY CLIP</button
+    onclick={emptyClip}>EMPTY CLIP</button
   >
 </div>
 <ClipplayerClipMenu {nodeId} at={menu} onclose={() => (menu = null)} />

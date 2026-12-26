@@ -18,6 +18,7 @@
     type Connection,
   } from '@xyflow/svelte';
   import { patch, ydoc, undoManager, LOCAL_ORIGIN, onBindRackspace } from '$lib/graph/store';
+  import { latestEdit, onDeleted, onEditUndoChange, redoLatestEdit, undoLatestEdit } from '$lib/control/edit-undo';
   import { buildDuplicate } from '$lib/graph/duplicate';
   import { instanceCount, wouldExceedCap } from '$lib/graph/cap';
   // MODULE-level clip automation: the module menu's "Assign to automation
@@ -2490,11 +2491,27 @@
   /** Transient dock toast (auto-evict / delete notices). LOCAL chrome. */
   let dockToast = $state<string | null>(null);
   let dockToastTimer: ReturnType<typeof setTimeout> | null = null;
-  function showDockToast(msg: string): void {
+  /** The step the toast's Undo button takes back; null = a toast without one. */
+  let dockToastUndo = $state.raw<object | null>(null);
+  function showDockToast(msg: string, undo: object | null = null): void {
     dockToast = msg;
+    dockToastUndo = undo;
     if (dockToastTimer) clearTimeout(dockToastTimer);
-    dockToastTimer = setTimeout(() => (dockToast = null), 4000);
+    dockToastTimer = setTimeout(() => (dockToast = null), undo ? 8000 : 4000);
   }
+  /** "Deleted", with Undo. Call it right after the edit that deleted. */
+  function showDeletedToast(): void {
+    showDockToast('Deleted', latestEdit());
+  }
+  $effect(() => onDeleted(showDeletedToast));
+  // The button means "take back that delete". Once something else has been
+  // edited, or the delete undone some other way, it would mean something else,
+  // so the message goes.
+  $effect(() =>
+    onEditUndoChange(() => {
+      if (dockToastUndo && latestEdit() !== dockToastUndo) dockToast = null;
+    }),
+  );
 
   /** Display name for dock chrome (rail headers, toasts). */
   function dockDisplayName(node: ModuleNode): string {
@@ -5483,6 +5500,7 @@
       if (plan) workEdges = [...workEdges, ...plan.bridgeEdges];
     }
 
+    undoManager.stopCapturing(); // its own undo step, whatever came just before
     ydoc.transact(() => {
       for (const id of edgeIds) {
         const live = patch.edges[id];
@@ -5530,6 +5548,7 @@
     // DOCKING P2.5a: an EXPLICIT local delete hard-drops dock entries AND
     // tombstones (the one signal retirement must never revive from).
     noteDockDeletes(payload.nodes.map((n) => n.id));
+    if (payload.nodes.some((n) => !patch.nodes[n.id])) showDeletedToast();
     trace(`deleted ${payload.nodes.length} node(s), ${payload.edges.length} edge(s)`);
   }
 
@@ -7334,7 +7353,10 @@
   function unpatchEdges(seedEdgeIds: string[]): void {
     if (seedEdgeIds.length === 0) return;
     const edgeIds = expandLegGroups(seedEdgeIds, patch.edges, stereoDefForNode);
+    // The menu's "all" row, rather than one cable (which may be two legs).
+    const all = edgeIds.length > expandLegGroups([seedEdgeIds[0]!], patch.edges, stereoDefForNode).length;
     let removed = 0;
+    if (all) undoManager.stopCapturing(); // its own undo step
     ydoc.transact(() => {
       for (const id of edgeIds) {
         const live = patch.edges[id];
@@ -7347,6 +7369,7 @@
         removed++;
       }
     }, LOCAL_ORIGIN);
+    if (all && removed > 0) showDeletedToast();
     if (removed > 0) trace(`unpatched ${removed} cable(s) via patch-point menu`);
   }
 
@@ -7861,6 +7884,7 @@
     // monitor out of the middle of a chain maintains the chain. Every ordinary
     // case (out of scope, not a pass-through, a free side, the SELF-PATCH) plans
     // to nothing and this is byte-for-byte the old `removePatchNode` call.
+    undoManager.stopCapturing(); // its own undo step, whatever came just before
     const outcome = removePatchNodeBridging(nodeId, defLookup);
     if (!outcome) {
       if (target) trace(`delete refused: ${nodeId} (${target.type}) is pinned`);
@@ -7880,18 +7904,23 @@
     if (topNodeId === nodeId) topNodeId = null;
     clearAnnotate(nodeId); // drop any personal annotate-mode state for this node
     noteDockDeletes([nodeId]); // explicit delete → hard-drop dock entry/tombstone
+    showDeletedToast();
     trace(`deleted ${nodeId}`);
   }
 
   function unpatchNode(nodeId: string) {
+    let removed = 0;
+    undoManager.stopCapturing(); // its own undo step
     ydoc.transact(() => {
       for (const [eid, edge] of Object.entries(patch.edges)) {
         if (!edge) continue;
         if (edge.source.nodeId === nodeId || edge.target.nodeId === nodeId) {
           delete patch.edges[eid];
+          removed++;
         }
       }
     }, LOCAL_ORIGIN);
+    if (removed > 0) showDeletedToast();
     trace(`unpatched ${nodeId}`);
   }
 
@@ -8019,6 +8048,9 @@
     const next = organizeLayout(boxes, viewport ? { viewport } : {});
     const byId = new Map(next.map((p) => [p.id, p]));
     let movedCount = 0;
+    // ONE UNDO STEP, tagged as this user's edit. The nested transact inside
+    // setNodePosition joins this one, tag included.
+    undoManager.stopCapturing();
     ydoc.transact(() => {
       for (const b of boxes) {
         const p = byId.get(b.id);
@@ -8032,7 +8064,8 @@
           if (target) target.position = { x: p.x, y: p.y };
         }
       }
-    });
+    }, LOCAL_ORIGIN);
+    undoManager.stopCapturing();
     trace(`organize: nudged ${movedCount}/${boxes.length} module(s)`);
   }
 
@@ -9004,6 +9037,8 @@
   // skipped by the manager — Cmd-Z means "undo what I just did," matching
   // multiplayer expectations. captureTimeout (500ms) coalesces bursts so a
   // drag-knob-then-release becomes one undo entry instead of dozens.
+  // Clip edits live in managers of their own; `edit-undo.ts` picks whichever
+  // edit was most recent, so this key means "undo what I just did" for both.
   $effect(() => {
     function isUndo(e: KeyboardEvent): boolean {
       const mod = e.metaKey || e.ctrlKey;
@@ -9056,14 +9091,12 @@
     function onKey(e: KeyboardEvent) {
       if (shouldIgnore(e.target)) return;
       if (isUndo(e)) {
-        if (undoManager.undoStack.length === 0) return;
+        if (!undoLatestEdit()) return;
         e.preventDefault();
-        undoManager.undo();
         trace('undo');
       } else if (isRedo(e)) {
-        if (undoManager.redoStack.length === 0) return;
+        if (!redoLatestEdit()) return;
         e.preventDefault();
-        undoManager.redo();
         trace('redo');
       } else if (isFlip(e)) {
         // Bare Tab flips the rack front↔rear (owner ruling #1629 — the flip
@@ -9597,7 +9630,12 @@
     {/if}
     {#if dockToast}
       <!-- DOCKING P2.5a: transient local notice (auto-evict / delete). -->
-      <div class="dock-toast" data-testid="dock-toast" role="status">{dockToast}</div>
+      <div class="dock-toast" class:over-panes={fullViewCards.length > 0} data-testid="dock-toast" role="status">
+        {dockToast}
+        {#if dockToastUndo}
+          <button type="button" data-testid="dock-toast-undo" onclick={() => undoLatestEdit()}>Undo</button>
+        {/if}
+      </div>
     {/if}
   </div>
   </div>
@@ -9945,6 +9983,22 @@
     font-size: 0.75rem;
     font-family: ui-monospace, monospace;
     pointer-events: none;
+  }
+  /* An open pane covers the bottom of the canvas, stop buttons included. */
+  .dock-toast.over-panes {
+    top: 14px;
+    bottom: auto;
+  }
+  .dock-toast button {
+    pointer-events: auto;
+    margin-left: 10px;
+    padding: 2px 8px;
+    font: inherit;
+    color: var(--accent, #4dd6c1);
+    background: transparent;
+    border: 1px solid currentColor;
+    border-radius: 3px;
+    cursor: pointer;
   }
   .flow {
     position: relative;
