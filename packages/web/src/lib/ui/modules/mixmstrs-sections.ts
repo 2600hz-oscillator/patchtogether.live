@@ -97,6 +97,8 @@ export function mixmstrsSectionPlan(
           `comp${ch}`,
           `ch${ch}_send1`,
           `ch${ch}_send2`,
+          `ch${ch}_mute`,
+          `ch${ch}_solo`,
         ],
         `Ch${ch}`,
         'input',

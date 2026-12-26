@@ -1605,6 +1605,25 @@ describe('module-face lint — MOMENTARY pads (face.momentary)', () => {
     expect(problems.join('\n'), 'face.bareCells drifted from the params — fix the ids').toBe('');
   });
 
+  it('every face.signalLamps id is a ranked fader cell, listed once', () => {
+    const problems: string[] = [];
+    let declaring = 0;
+    for (const def of allDefs()) {
+      const lamps = def.face?.signalLamps ?? [];
+      if (lamps.length) declaring++;
+      const ranked = new Set(def.face?.order ?? []);
+      if (new Set(lamps).size !== lamps.length) problems.push(`${def.type}: an id is listed twice`);
+      for (const pid of lamps) {
+        // The shell paints the lamp in the fader cell only, so an id of any
+        // other kind would be a lamp nobody sees.
+        if (def.face?.paramCells?.[pid] !== 'fader') problems.push(`${def.type}: '${pid}' is not a fader cell`);
+        if (!ranked.has(pid)) problems.push(`${def.type}: '${pid}' is not ranked in face.order`);
+      }
+    }
+    expect(declaring, 'no face declares a lamp, so this checked nothing').toBeGreaterThan(0);
+    expect(problems.join('\n')).toBe('');
+  });
+
   it('face.bareCells never silences a param whose readout is its only STATE NAME', () => {
     // ⚠ THE ONE CASE WHERE THE DECLARATION IS ACTIVELY HARMFUL, and it is not
     // hypothetical — it is one `bareCells` entry away on any face that keeps a

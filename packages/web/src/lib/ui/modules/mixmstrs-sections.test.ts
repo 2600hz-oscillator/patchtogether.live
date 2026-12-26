@@ -51,11 +51,12 @@ describe('MIXMSTRS patch-panel sections — nothing is silently dropped', () => 
   });
 
   it('RAW row counts per section (pre-collapse)', () => {
-    // 12 per channel: L/R + volume/low/mid/high + thresh/ratio/compEnable +
-    // the comp macro + send1/send2. It was 14 until 2026-09-04, when the two
+    // 14 per channel: L/R + volume/low/mid/high + thresh/ratio/compEnable +
+    // the comp macro + send1/send2 + mute/solo (2026-12-26). Before mute and
+    // solo it was 12. It was 14 until 2026-09-04, when the two
     // CLIP-RECORD jacks (`ch{N}_rec`, `ch{N}_mon`) were removed with the band.
     for (const ch of MIXMSTRS_CHANNELS) {
-      expect(bySection.get(`Ch${ch}`)!.inputs, `Ch${ch}`).toHaveLength(12);
+      expect(bySection.get(`Ch${ch}`)!.inputs, `Ch${ch}`).toHaveLength(14);
     }
     for (const r of MIXMSTRS_RETURNS) {
       expect(bySection.get(`Ret${r}`)!.inputs, `Ret${r}`).toHaveLength(6);
@@ -68,7 +69,7 @@ describe('MIXMSTRS patch-panel sections — nothing is silently dropped', () => 
       (n, s) => n + (s.inputs?.length ?? 0) + (s.outputs?.length ?? 0),
       0,
     );
-    expect(total).toBe(8 * 12 + 2 * 6 + 3 + 6);
+    expect(total).toBe(8 * 14 + 2 * 6 + 3 + 6);
   });
 });
 
@@ -78,10 +79,10 @@ describe('MIXMSTRS patch-panel sections — what PatchPanel RENDERS (collapsed)'
   const collapsedOut = (label: string) =>
     collapseStereoPorts(bySection.get(label)!.outputs ?? [], stereoDef, 'output');
 
-  it('each channel strip renders 11 rows — one fewer, and it is the L/R pair', () => {
+  it('each channel strip renders 13 rows — one fewer, and it is the L/R pair', () => {
     for (const ch of MIXMSTRS_CHANNELS) {
       const rows = collapsedIn(`Ch${ch}`);
-      expect(rows, `Ch${ch}`).toHaveLength(11);
+      expect(rows, `Ch${ch}`).toHaveLength(13);
       // Named, not just counted: the row that disappeared is `ch{n}R`, and the
       // survivor addresses it. A count alone would be satisfied by ANY dropped
       // row — including a genuinely lost CV jack.
@@ -113,7 +114,7 @@ describe('MIXMSTRS patch-panel sections — what PatchPanel RENDERS (collapsed)'
     ]);
   });
 
-  it('TOTAL rendered rows: 117 → 104, and every dropped id is a right leg', () => {
+  it('TOTAL rendered rows: 133 → 120, and every dropped id is a right leg', () => {
     const rawIds: string[] = [];
     const renderedIds: string[] = [];
     for (const s of plan.sections) {
@@ -123,8 +124,8 @@ describe('MIXMSTRS patch-panel sections — what PatchPanel RENDERS (collapsed)'
         ...collapsedOut(s.label).map((p) => p.id),
       );
     }
-    expect(rawIds).toHaveLength(117); // 8×12 + 2×6 + 3 + 6
-    expect(renderedIds).toHaveLength(104); // 13 pairs collapse: 8 ch + 2 ret + 3 master
+    expect(rawIds).toHaveLength(133); // 8×14 + 2×6 + 3 + 6
+    expect(renderedIds).toHaveLength(120); // 13 pairs collapse: 8 ch + 2 ret + 3 master
     const dropped = rawIds.filter((id) => !renderedIds.includes(id)).sort();
     expect(dropped).toEqual(
       [

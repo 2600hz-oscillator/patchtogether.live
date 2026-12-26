@@ -26,6 +26,7 @@ import {
   mixmstrsDef,
   mixmstrsPostFaderTap,
   mixmstrsRecTapPair,
+  mixmstrsSignalLamps,
   MIXMSTRS_MASTER_TAP,
   MIXMSTRS_POST_FADER_TAP_OFFSET,
   rmsLevel,
@@ -275,6 +276,26 @@ describe("mixmstrs factory: read('levels') — post-fader per-channel VU", () =>
       ['masterL', 'masterR', 'send1L', 'send1R', 'send2L', 'send2R'].sort(),
     );
     handle.dispose?.();
+  });
+
+  it("read('signals') unpacks the DSP's lamp number into one boolean per channel", async () => {
+    // Leg 16 is the analyser created after the 16 meter legs: the lamps.
+    // 1 + 4 + 128 = channels 1, 3 and 8.
+    const ctx = makeMockCtx([...perChannel([0, 0, 0, 0, 0, 0, 0, 0]), 133]);
+    const handle = await mixmstrsDef.factory(ctx as never, makeMixNode() as never);
+    expect(handle.read?.('signals')).toEqual([true, false, true, false, false, false, false, true]);
+    handle.dispose?.();
+  });
+
+  it('mixmstrsSignalLamps: silence is all dark, 255 is all lit', () => {
+    expect(mixmstrsSignalLamps(0)).toEqual(new Array(8).fill(false));
+    expect(mixmstrsSignalLamps(255)).toEqual(new Array(8).fill(true));
+  });
+
+  it('mute and solo are off by default, so a rack saved before them is unchanged', () => {
+    const sw = mixmstrsDef.params!.filter((p) => /_(mute|solo)$/.test(p.id));
+    expect(sw).toHaveLength(16);
+    for (const p of sw) expect([p.defaultValue, p.min, p.max, p.curve], p.id).toEqual([0, 0, 1, 'discrete']);
   });
 
   it("read() of an unknown key is undefined", async () => {

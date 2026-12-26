@@ -955,6 +955,18 @@ export interface ModuleFace {
    * declared param that is also ranked in `order`, and must not repeat).
    */
   bareCells?: readonly string[];
+  /**
+   * SIGNAL LAMPS: the fader param of each channel, in channel order. The shell
+   * paints a small lamp over that fader, lit while sound arrives at channel N.
+   *
+   * The module's factory answers `read('signals')` with one boolean per
+   * channel, in the same order. The lamp reports the INPUT, so it must be read
+   * ahead of the fader and any mute. Dock only, like the captions.
+   *
+   * UI metadata: OUT of contract-lock, linted by module-face-lint.test.ts
+   * (every id is a declared, ranked `fader` cell, listed once).
+   */
+  signalLamps?: readonly string[];
   /** OPTIONAL rear-card curation (the dock flip-side jack field). Derivation
    *  covers most modules — voice/signal band + one band per `pages` page (the
    *  CV holes targeting that page's params) + the OUTPUTS rail — so this is

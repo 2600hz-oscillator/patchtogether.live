@@ -2,10 +2,11 @@
 // two stereo returns. Multiple instances are allowed (submixes / parallel
 // master buses); each instance sums its inputs to the destination additively.
 //
-// 20 audio inputs (8 ch × stereo + 2 returns × stereo) + 14 worklet audio
-// outputs: 6 patchable module ports (master L/R + send1 L/R + send2 L/R) plus
-// 8 internal POST-FADER per-channel level taps (NOT module ports) feeding the
-// VU read('levels'). The AudioParams are whatever `buildParams()` emits — a
+// 20 audio inputs (8 ch × stereo + 2 returns × stereo) + 23 worklet audio
+// outputs: 6 patchable module ports (master L/R + send1 L/R + send2 L/R), 16
+// internal POST-FADER per-channel level taps (NOT module ports) feeding the
+// VU read('levels'), and 1 internal signal-lamp output feeding
+// read('signals'). The AudioParams are whatever `buildParams()` emits — a
 // per-channel strip plus the master, the two send-bus flags and the two return
 // strips. (The count that used to be written here said 81 and the truth was 91:
 // the return strips and the pre/post flags were added and the sentence was not.
@@ -38,7 +39,7 @@
 // Inputs:
 //   ch{1..8}L / ch{1..8}R (audio): eight stereo channel inputs (8 × stereo = 16 ports).
 //   ret1L / ret1R / ret2L / ret2R (audio): two stereo aux returns.
-//   ch{N}_{volume,low,mid,high,thresh,ratio,compEnable,send1,send2} (cv, linear or discrete,
+//   ch{N}_{volume,low,mid,high,thresh,ratio,compEnable,send1,send2,mute,solo} (cv, linear or discrete,
 //     paramTarget=…): per-channel CV inputs for every param. Linear unless the param is discrete.
 //   comp{1..8} (cv, linear, paramTarget=…): per-channel compressor macro CV.
 //   master_volume (cv, linear, paramTarget=master_volume): displaces the master volume.
@@ -52,7 +53,14 @@
 //   master_volume (linear 0..1, default 0.8): bus output gain.
 //   per-channel × 8: volume / low / mid / high (linear ±12 dB) /
 //     thresh (-36..0 dB) / ratio (1..10) / compEnable (discrete) /
-//     comp (linear 0..1 macro) / send1 / send2 (linear 0..1).
+//     comp (linear 0..1 macro) / send1 / send2 (linear 0..1) /
+//     mute / solo (discrete, default 0).
+//
+// MUTE AND SOLO live in the DSP (`mixmstrs.dsp`, "MUTE and SOLO"): they act on
+// the AUDIO of a channel, whatever feeds it. They are NOT the clip player's
+// lane mute (`node.data.muted`, the Maschine+/Launchpad MUTE), which stops a
+// lane's notes and its recorded take at the source. The two are independent
+// and either one silences the lane.
 
 import { instantiateFaustModule } from '$lib/audio/faust-runtime';
 import { markJsConsumedParam } from '$lib/audio/cv-shadow';
@@ -126,6 +134,17 @@ export const MIXMSTRS_MASTER_TAP = { l: 0, r: 1 } as const;
 export function mixmstrsPostFaderTap(ch0: number): { l: number; r: number } {
   const base = MIXMSTRS_POST_FADER_TAP_OFFSET + 2 * ch0;
   return { l: base, r: base + 1 };
+}
+
+/** Splitter channel carrying the eight signal lamps as one number: a sum of
+ *  powers of two, channel 1 = 1 … channel 8 = 128. See "Signal lamps" in
+ *  `mixmstrs.dsp`. */
+export const MIXMSTRS_SIGNAL_OUTPUT = MIXMSTRS_POST_FADER_TAP_OFFSET + 2 * NUM_CHANNELS;
+
+/** Unpack that number: is sound arriving at each channel? PURE. */
+export function mixmstrsSignalLamps(packed: number): boolean[] {
+  const bits = Math.round(packed);
+  return MIXMSTRS_CHANNELS.map((_, i) => (bits & (1 << i)) !== 0);
 }
 
 /** One tappable leg: connect `node`'s output index `output` into a recorder
@@ -248,6 +267,9 @@ function buildParams(): readonly ParamDef[] {
     params.push({ id: `comp${ch}`,           label: `${ch}Cm`,  defaultValue: 0,   min: 0,    max: 1,   curve: 'linear' });
     params.push({ id: `ch${ch}_send1`,       label: `${ch}S1`,  defaultValue: 0,   min: 0,    max: 1,   curve: 'linear' });
     params.push({ id: `ch${ch}_send2`,       label: `${ch}S2`,  defaultValue: 0,   min: 0,    max: 1,   curve: 'linear' });
+    // Off by default, so a rack saved before these existed sounds the same.
+    params.push({ id: `ch${ch}_mute`,        label: `Mute ${ch}`, defaultValue: 0, min: 0,    max: 1,   curve: 'discrete' });
+    params.push({ id: `ch${ch}_solo`,        label: `Solo ${ch}`, defaultValue: 0, min: 0,    max: 1,   curve: 'discrete' });
   }
   params.push({ id: 'master_volume', label: 'Master', defaultValue: 0.8, min: 0, max: 1, curve: 'linear' });
   // PRE/POST-FADER select per SEND BUS. 0 = POST (the default — every existing
@@ -457,6 +479,8 @@ export const mixmstrsDef: AudioModuleDef = {
       // from ever painting a channel control — check it again before adding a
       // bus-scoped control, because that margin is what the invariant rests on.
       ...MIXMSTRS_CHANNELS.map((c) => `ch${c}_volume`),
+      ...MIXMSTRS_CHANNELS.map((c) => `ch${c}_mute`),
+      ...MIXMSTRS_CHANNELS.map((c) => `ch${c}_solo`),
       ...MIXMSTRS_CHANNELS.map((c) => `comp${c}`),
       ...MIXMSTRS_CHANNELS.map((c) => `ch${c}_send1`),
       ...MIXMSTRS_CHANNELS.map((c) => `ch${c}_send2`),
@@ -519,6 +543,8 @@ export const mixmstrsDef: AudioModuleDef = {
         controls: [
           'master_volume',
           ...MIXMSTRS_CHANNELS.map((c) => `ch${c}_volume`),
+          ...MIXMSTRS_CHANNELS.map((c) => `ch${c}_mute`),
+          ...MIXMSTRS_CHANNELS.map((c) => `ch${c}_solo`),
           ...MIXMSTRS_CHANNELS.map((c) => `ch${c}_low`),
           ...MIXMSTRS_CHANNELS.map((c) => `ch${c}_mid`),
           ...MIXMSTRS_CHANNELS.map((c) => `ch${c}_high`),
@@ -528,6 +554,8 @@ export const mixmstrsDef: AudioModuleDef = {
         // the hero removes it before this band renders.
         clusters: [
           { label: 'level', controls: MIXMSTRS_CHANNELS.map((c) => `ch${c}_volume`) },
+          { label: 'mute', controls: MIXMSTRS_CHANNELS.map((c) => `ch${c}_mute`) },
+          { label: 'solo', controls: MIXMSTRS_CHANNELS.map((c) => `ch${c}_solo`) },
           { label: 'low', controls: MIXMSTRS_CHANNELS.map((c) => `ch${c}_low`) },
           { label: 'mid', controls: MIXMSTRS_CHANNELS.map((c) => `ch${c}_mid`) },
           { label: 'high', controls: MIXMSTRS_CHANNELS.map((c) => `ch${c}_high`) },
@@ -674,6 +702,10 @@ export const mixmstrsDef: AudioModuleDef = {
       ...MIXMSTRS_RETURNS.map((r) => [`ret${r}_volume`, 'fader' as const]),
     ]),
 
+    // A lamp over each channel's fader, lit while sound arrives at the channel
+    // (before the fader, mute and solo). See `ModuleFace.signalLamps`.
+    signalLamps: MIXMSTRS_CHANNELS.map((c) => `ch${c}_volume`),
+
     // ── CHANNEL N IS LANE N (#1825) ────────────────────────────────────────
     //
     // Owner, 2026-08-17: *"for mixmstrs only, ch1-8 instead of neon blue, all
@@ -777,7 +809,11 @@ export const mixmstrsDef: AudioModuleDef = {
       controls[`comp${ch}`] = `Channel ${ch} COMP macro (0..1) — one knob that collapses the per-channel compressor: 0 = bypass, and (0,1] enables it while interpolating the threshold from 0 dB down to −20 dB and the ratio from 1:1 up to 4:1, for a quick "isolate this channel" amount. Overrides the manual thresh/ratio/enable when moved. CV via the comp${ch} input.`;
       controls[`ch${ch}_send1`] = `Channel ${ch} SEND 1 amount (0..1) — how much of channel ${ch} is tapped to aux-send bus 1 (the send1L/R outputs, e.g. for an external reverb). CV via the ch${ch}_send1 input.`;
       controls[`ch${ch}_send2`] = `Channel ${ch} SEND 2 amount (0..1) — how much of channel ${ch} feeds aux-send bus 2. CV via the ch${ch}_send2 input.`;
+      controls[`ch${ch}_mute`] = `Channel ${ch} MUTE (on/off). On, the channel is silent in the master and in any POST send. A send set to PRE keeps carrying it, so a reverb can ring on. The lamp over the fader still lights while sound arrives. CV via the ch${ch}_mute input.`;
+      controls[`ch${ch}_solo`] = `Channel ${ch} SOLO (on/off). While any channel is soloed, only soloed channels are heard, in the master and in both sends. You can solo several at once. A channel that is both muted and soloed stays silent. CV via the ch${ch}_solo input.`;
       // Per-channel CV inputs (paramTarget = the same id).
+      inputs[`ch${ch}_mute`] = `CV (discrete) that switches channel ${ch}'s MUTE.`;
+      inputs[`ch${ch}_solo`] = `CV (discrete) that switches channel ${ch}'s SOLO.`;
       inputs[`ch${ch}_volume`] = `CV that offsets channel ${ch}'s VOLUME fader (±1 CV sweeps the full 0..1 span around the knob).`;
       inputs[`ch${ch}_low`] = `CV that offsets channel ${ch}'s LOW EQ band.`;
       inputs[`ch${ch}_mid`] = `CV that offsets channel ${ch}'s MID EQ band.`;
@@ -815,7 +851,7 @@ export const mixmstrsDef: AudioModuleDef = {
     }
     return {
       explanation:
-        "An 8-channel stereo mixer with a channel strip on every input — the master bus of a patch. Each of the eight channels takes a stereo pair, runs it through a 3-band EQ (low/mid/high, ±12 dB), an optional compressor, and a volume fader, then sums into the stereo MASTER output. Two stereo AUX SENDS tap each channel (per-channel SEND 1 / SEND 2 amounts) out to send1L/R and send2L/R — patch an external reverb/delay off a send and bring its wet signal back into the matching stereo RETURN, which sums into the master. The compressor is exposed two ways: manual THRESH / RATIO / ENABLE per channel, OR a single COMP macro knob that collapses all three into one 'amount' (0 = bypass, up to a moderate −20 dB / 4:1 at full). EVERY parameter also has a CV input (so an LFO can ride a fader, EQ band, or send), and the faceplate shows a post-fader VU meter per channel. Multiple MIXMSTRS instances are allowed for submixes / parallel buses — each sums additively into its destination. Clip Player captures the first available MIXMSTRS channel inputs before EQ, compression and faders, attaching audio to the same clips that supplied the notes. Keep instrument cables connected: NOTES plays their voices, while RECORDED returns the saved take to the matching channel and replaces live input monitoring. Clip automation continues in either source. Patching a Clip Player lane's audio outputs anywhere replaces that lane's internal stereo return to avoid doubling. Recording and source controls are in Clip Player; see /docs/modules/clipplayer#routing.",
+        "An 8-channel stereo mixer with a channel strip on every input — the master bus of a patch. Each of the eight channels takes a stereo pair, runs it through a 3-band EQ (low/mid/high, ±12 dB), an optional compressor, and a volume fader, then sums into the stereo MASTER output. Two stereo AUX SENDS tap each channel (per-channel SEND 1 / SEND 2 amounts) out to send1L/R and send2L/R — patch an external reverb/delay off a send and bring its wet signal back into the matching stereo RETURN, which sums into the master. The compressor is exposed two ways: manual THRESH / RATIO / ENABLE per channel, OR a single COMP macro knob that collapses all three into one 'amount' (0 = bypass, up to a moderate −20 dB / 4:1 at full). EVERY parameter also has a CV input (so an LFO can ride a fader, EQ band, or send), and each channel has a MUTE, a SOLO and a lamp that lights while sound arrives at it, even when it is muted. MUTE and SOLO here act on the sound in the mixer. The lane mute in Clip Player is separate: it stops that lane's notes and recorded takes before they reach the mixer. Multiple MIXMSTRS instances are allowed for submixes / parallel buses — each sums additively into its destination. Clip Player captures the first available MIXMSTRS channel inputs before EQ, compression and faders, attaching audio to the same clips that supplied the notes. Keep instrument cables connected: NOTES plays their voices, while RECORDED returns the saved take to the matching channel and replaces live input monitoring. Clip automation continues in either source. Patching a Clip Player lane's audio outputs anywhere replaces that lane's internal stereo return to avoid doubling. Recording and source controls are in Clip Player; see /docs/modules/clipplayer#routing.",
       inputs,
       outputs: {
         masterL: 'MASTER bus left output — all eight channels (post EQ/comp/fader) plus the two aux returns, summed. The main stereo mix out.',
@@ -920,12 +956,13 @@ export const mixmstrsDef: AudioModuleDef = {
       laneReturnIn.push(g);
     }
 
-    // Output splitter: 22 channels. 0..5 are the patchable module outputs
+    // Output splitter: 23 channels. 0..5 are the patchable module outputs
     // (masterL/R, send1L/R, send2L/R); 6..21 are the per-channel POST-FADER
     // taps the DSP emits (post EQ → comp → fader), L then R per channel. The
     // taps are NOT exposed as module ports — they feed the VU analysers below
-    // and the clip recorder's POST FADER legs (read('recTaps')).
-    const NUM_OUT = 6 + NUM_CHANNELS * 2; // 22 — the taps are STEREO now
+    // and the clip recorder's POST FADER legs (read('recTaps')). The last one
+    // carries the eight signal lamps.
+    const NUM_OUT = MIXMSTRS_SIGNAL_OUTPUT + 1;
     const splitter = ctx.createChannelSplitter(NUM_OUT);
     f.connect(splitter);
 
@@ -1010,6 +1047,20 @@ export const mixmstrsDef: AudioModuleDef = {
         out.push(Math.sqrt((a * a + b * b) / 2));
       }
       return out;
+    }
+
+    // ── Signal lamps: read('signals') → boolean[8] ──
+    //
+    // The DSP decides (threshold and hold, per sample) and packs all eight
+    // answers into one output, so this is ONE analyser at the smallest window
+    // there is, and only its newest sample matters.
+    const signalAna = ctx.createAnalyser();
+    signalAna.fftSize = 32;
+    splitter.connect(signalAna, MIXMSTRS_SIGNAL_OUTPUT);
+    const signalBuf = new Float32Array(signalAna.fftSize);
+    function readSignalLamps(): boolean[] {
+      signalAna.getFloatTimeDomainData(signalBuf);
+      return mixmstrsSignalLamps(signalBuf[signalBuf.length - 1]!);
     }
 
     // Build inputs map: the audio ports at fixed merger indices, then one
@@ -1230,6 +1281,8 @@ export const mixmstrsDef: AudioModuleDef = {
         // per channel, read off the DSP's post-fader taps. See
         // readChannelLevels() above.
         if (key === 'levels') return readChannelLevels();
+        // Is sound arriving at each channel, before fader, mute and solo?
+        if (key === 'signals') return readSignalLamps();
         // #1737: deterministic pump seam for OFFLINE renders — the ART harness
         // calls this at OfflineAudioContext suspend points, where the
         // wall-clock interval above cannot be relied on to tick. Returns a bare
@@ -1275,6 +1328,7 @@ export const mixmstrsDef: AudioModuleDef = {
         for (const g of duckGain) g.disconnect();
         for (const g of laneReturnIn) g.disconnect();
         for (const ana of meterAnalysers) ana.disconnect();
+        signalAna.disconnect();
         merger.disconnect();
         splitter.disconnect();
         f.disconnect();
