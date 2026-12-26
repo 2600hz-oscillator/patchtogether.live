@@ -2,10 +2,16 @@
 // after a double-click. The engine is not here; `play` stands in for it by
 // carrying out what is queued.
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { patch } from '$lib/graph/store';
 import type { ModuleNode } from '$lib/graph/types';
 import { MASCHINE_PADS } from '$lib/control/maschine/maschine-protocol';
+import { PINNED_CLIP_ID } from '$lib/graph/column-reconcile';
+import { setLanePlayhead, clearPlayheads } from '$lib/audio/modules/clip-playhead';
+import { undoLatestEdit } from '$lib/control/edit-undo';
+import { maschineAct, maschineRecordService, maschineRecordStop, maschineWorld } from '$lib/ui/modules/maschine-world';
+import { firstClipplayer as launchpadPlayer } from '$lib/ui/modules/launchpad-cell-actions';
+import { firstClipplayer as pushPlayer } from '$lib/ui/modules/push2-cell-actions';
 import {
   SCREEN_CLIP_SLOTS,
   clipIndex,
@@ -173,5 +179,57 @@ describe('the second bank', () => {
     const rec = { lane: 0, slot: 11, armed: true, recording: false, overdub: false };
     expect(readNoteRec({ noteRec: rec } as ClipPlayerData)?.slot).toBe(11);
     expect(coerceArrangeData({ events: [{ beat: 0, lane: 0, slot: 11 }] }).events).toHaveLength(1);
+  });
+});
+
+describe('two clip players: the pinned one drives the lanes, the other was added first and sorts first', () => {
+  const pinned = () => patch.nodes[PINNED_CLIP_ID]!.data as ClipPlayerData;
+  let other = '';
+  beforeEach(() => {
+    expect(ID < PINNED_CLIP_ID, 'the other one sorts first').toBe(true);
+    patch.nodes[PINNED_CLIP_ID] = {
+      id: PINNED_CLIP_ID, type: 'clipplayer', domain: 'audio', position: { x: 0, y: 0 }, params: {},
+      data: { pinned: true, clips: { [String(clipIndex(8, 0))]: defaultNoteClip(), [String(clipIndex(8, 1))]: defaultNoteClip() } },
+    } as unknown as ModuleNode;
+    other = JSON.stringify(data());
+  });
+  afterEach(() => {
+    maschineRecordStop();
+    clearPlayheads(PINNED_CLIP_ID);
+    delete patch.nodes[PINNED_CLIP_ID];
+  });
+
+  it('the screen and the controllers mean the same player, slots 9 to 16 included', () => {
+    expect([launchpadPlayer(), pushPlayer()]).toEqual([PINNED_CLIP_ID, PINNED_CLIP_ID]);
+    launchClipplayerPad(PINNED_CLIP_ID, clipIndex(8, 0));
+    expect(maschineWorld().lanes[0]!.clips[8], 'a click on the screen shows on the pads').toBe('queued');
+    expect(clipplayerBankState(pinned(), 1)).toBe('queued');
+    stopClipplayerLane(PINNED_CLIP_ID, 0, true);
+    maschineAct({ kind: 'launchScene', slot: 8, immediate: true });
+    expect([0, 1].map((l) => laneQueued(pinned(), l)), 'scene pad 9 is row 1 of the second bank').toEqual([8, 8]);
+    stopAllClipplayerLanes(PINNED_CLIP_ID, true);
+    expect(pinned().queuedImmediate?.slice(0, 2)).toEqual([true, true]);
+    expect(JSON.stringify(data()), 'the other player is untouched').toBe(other);
+  });
+
+  it('a take in slot 10 goes to the pinned player, start to finish', () => {
+    maschineAct({ kind: 'recStart', lane: 0, slot: 9, overdub: false });
+    maschineAct({ kind: 'note', lane: 0, midi: 62, velocity: 90, on: true });
+    for (const step of [...Array(16).keys(), 0]) {
+      setLanePlayhead(PINNED_CLIP_ID, 0, step);
+      maschineRecordService();
+    }
+    expect(readNoteRec(pinned())).toBeNull();
+    expect(lanePlaying(pinned(), 0)).toBe(9);
+    expect((pinned().clips![String(clipIndex(9, 0))] as { steps: unknown[] }).steps).toHaveLength(1);
+    expect(JSON.stringify(data())).toBe(other);
+  });
+
+  it('Cmd-Z takes back a clip deleted from the Maschine', () => {
+    maschineAct({ kind: 'deleteClip', lane: 1, slot: 8 });
+    expect(pinned().clips![String(clipIndex(8, 1))]).toBeUndefined();
+    undoLatestEdit();
+    expect(pinned().clips![String(clipIndex(8, 1))]).toBeDefined();
+    expect(JSON.stringify(data())).toBe(other);
   });
 });
