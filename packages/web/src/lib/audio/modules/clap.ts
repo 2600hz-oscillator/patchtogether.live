@@ -327,6 +327,7 @@ export const clapDef: AudioModuleDef = {
   // ── DOCS. Owner asked for plain words here: short sentences, say what each
   // control does to the sound. Keep it that way when you add one.
   docs: {
+    blurb: 'Hand clap drum sound',
     explanation:
       "A hand-clap voice. It is built from three layers that you set on their own, and one output bus after them. The BURST is the hands: a few short hits, a few milliseconds apart. The NOISE is what each hit is made of: filtered noise, with extra weight below and sizzle above if you want them. The ROOM is the tail that comes after the hands. Then the whole clap goes through drive, crush, a low cut, tilt, a transient shaper, a compressor and a final soft clip. It can do a tight machine clap, a loose group clap where no two hits are the same, a long gated-reverb clap and a finger snap. The defaults are the classic three-hit analog clap. It makes no sound until you trigger it: patch a trigger or gate into TRIGGER, or press the CLAP pad. There is a stereo pair, where the hands sit in different places and the room is wide, and a mono output. Some places to start. Machine clap: Pulses 4 or 5, Spread near 5 ms, Tone near 2 kHz, Color 0, Snap up. Group clap: Loose around 0.6, Pulses 5, Spread 15 ms, Stereo up. Gated reverb: Tail 500 ms or more, Gate near 1, Snap around 0.3. Finger snap: Pulses 2, Spread 4 ms, Snap near the top, Tail short, Width low, Tone high, a little Air.",
     inputs: {

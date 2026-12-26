@@ -172,6 +172,7 @@ export const fourplexerDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Sends any of four inputs to each of four outputs',
     explanation:
       "A 4-in / 4-out discrete signal router (a four-way switch matrix). There are four signal inputs and four signal outputs, and each output independently selects exactly ONE of the four inputs to carry — it is a hard switch, never a blend or mix. You can set each output's selector by hand with its knob, or advance it with a clock: every output also has its own GATE input whose rising edge steps that output's selector to the next input (1→2→3→4→1, wrapping). Out of the box the four selectors are 1,2,3,4 so it passes straight through; from there you can route any input to any outputs, fan one input to several outputs, or clock the selectors to make a rhythmic source-switcher. Audio and CV both route identically through it.",
     inputs: {

@@ -219,6 +219,7 @@ export const moog902Def: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Volume control driven by other signals',
     explanation:
       "A clean-room recreation of the Moog 902 Voltage Controlled Amplifier — the System 35/55 VCA that turns a control voltage into level. The signal you feed in is amplified by a gain that is the SUM, in volts, of the manual GAIN pot plus the two summing CONTROL INPUTS (CV scaled by the CV-depth knob, and FCV added straight). Overall gain reaches ×2 (+6 dB) when that control sum hits 6 V, and tops out at a ×3 ceiling whose voltage depends on which gain law is selected: 9 V in LINEAR, 7.5 V in EXPONENTIAL. A RESPONSE switch picks that law: LINEAR rises straight to ×2 at 6 V, EXPONENTIAL passes through the same ×2 at 6 V but climbs faster and hits the ceiling sooner. Be aware that the switch is also a LEVEL control — the two laws cross only at 0 V and at that 6 V anchor, so everywhere between them EXPONENTIAL is quieter for the same knob position (2.98 dB quieter at the factory setting, and up to 5.45 dB near the bottom of the pot). Like the hardware it has a true differential output pair — the normal output and a bit-exact phase-inverted twin. Patch an envelope or LFO into CV to shape dynamics or tremolo; leave everything unpatched and the GAIN pot is a static volume, sitting at exactly unity as shipped.",
     inputs: {

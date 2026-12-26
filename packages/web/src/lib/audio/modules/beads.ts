@@ -48,6 +48,7 @@ export const beadsDef: AudioModuleDef = {
     rear: { audioRate: [...BEADS_INPUTS] },
   },
   docs: {
+    blurb: 'Grain effect that scatters, freezes and delays sound',
     explanation: "A direct WebAssembly port of the Beads firmware released by Émilie Gillet in October 2026. Record stereo audio, scatter it into grains, freeze a moment, or use the internal wavetable voice. The original grain engines, random modulation, delay transition, quality modes, feedback, reverb and limiters run from the published C++ source. Auto selects the wavetable voice when both audio inputs are unpatched; patching either input selects audio processing immediately. Select Audio explicitly to hold a frozen recording after unplugging its source. SIZE fully clockwise enters the original delay mode after its transition. The browser uses explicit source and mono controls instead of hardware normalization timers, and does not emulate the analogue input gain stage, calibration, persistent audio backup, or repurposing the right audio jack as a gate output. All quality modes keep their native processing clocks with band-limited sample-rate conversion to the audio device.",
     inputs: {
       in_l: "Left audio written into the buffer. An unpatched right input follows this channel; a connected silent right input stays silent.",

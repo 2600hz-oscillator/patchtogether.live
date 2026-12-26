@@ -180,6 +180,7 @@ export const virtualcrtDef: VideoModuleDef = {
   },
 
   docs: {
+    blurb: 'Old TV screen effect with bent and broken signals',
     explanation:
       'VIRTUAL CRT puts any video on a simulated cathode-ray television, and bends the signal on the way. It replaces TUBESET, BENTBOX and B3NTB0X. The picture is encoded into a composite signal, carried through a tape and RF transport, bent by a circuit, then decoded by a receiver with its own sync and colour lock, and drawn on a phosphor screen behind curved glass. Output picks what leaves OUT: TUBE is the whole set, LINE is the decoded signal with no tube, ready for another module. Lite swaps the whole chain for BENTBOX\'s one-pass picture on slower computers. The LIVE page holds the six biggest bends: Tear, Wobble, Hue, Solarize, Fold and Crush. Each group page has a macro: centre leaves the group as set, down fades it to clean, up pushes it harder. Preset recalls a full look in one undoable edit. At Mix 0 the output is the input, untouched.',
     inputs: {
