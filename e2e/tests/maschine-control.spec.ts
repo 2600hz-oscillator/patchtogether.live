@@ -778,6 +778,21 @@ test('simulated device: a pad launches its clip, PLAY starts the clock, and the 
   expect((await readSim(page)).errors).toEqual([]);
 });
 
+test('simulated device: on a new rack the clock is already running, so PLAY is lit and the first press stops it', async ({ page }) => {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack');
+  await waitForPinnedTrio(page);
+  await addToRack(page, [{ ...MC, position: { x: 700, y: 60 } }], []);
+  // Nobody has touched the clock: nothing is stored, and its default is running.
+  expect(await readParam(page, 'pinned-timelorde', 'running')).toBeUndefined();
+  await connectFromDock(page);
+  await waitForLedState(page, MaschineLed.PLAY, MaschineLedState.Bright);
+  await panel(page, { press: MaschineButton.PLAY });
+  await waitForParam(page, 'pinned-timelorde', 'running', 'eq', 0);
+  await waitForLedState(page, MaschineLed.PLAY, MaschineLedState.Dim);
+  expect((await readSim(page)).errors).toEqual([]);
+});
+
 test('simulated device: a keyboard pad held down is heard, and goes quiet when let go', async ({ page }) => {
   await installSimulatedMaschine(page, 'open');
   await page.goto('/rack?seed=none');

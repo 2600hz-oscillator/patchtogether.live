@@ -254,6 +254,7 @@ export const ringbackDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Stereo crusher that makes sound grainy and broken up',
     explanation:
       "A stereo crush effect built from the exact glitch that used to make TWOTRACKS' monitor sound bitcrushed while recording, turned into a deliberate instrument. Each channel writes the input into a short ring buffer at an integer-cell varispeed (set by RATE) and reads it back with fractional interpolation at the same moving cursor, with FEEDBACK re-injecting the read-back into the ring. The mismatch between the stair-stepped write and the smooth read produces a crushed, comb-filtered, grainy texture whose character ranges from subtle aliasing to harsh digital smear. RATE sets the crush hardness, SIZE the ring length, FEEDBACK the regenerating tail, and MIX the dry/wet — but RATE and SIZE are really one control in two halves, because the ring laps every SIZE / RATE input samples and it is that RATIO, not either knob alone, that sets the comb pitch you hear. It ships FULLY WET (MIX 1), so it is at its most extreme the instant you patch it in. All four params are a-rate AND read once per sample, and the CV path has no smoothing in it, so these are true audio-rate jacks: an oscillator into RATE frequency-modulates the crush rather than automating it.",
     inputs: {

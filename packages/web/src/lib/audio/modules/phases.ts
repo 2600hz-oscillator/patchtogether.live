@@ -66,6 +66,7 @@ export const phasesDef: AudioModuleDef = {
     },
   },
   docs: {
+    blurb: 'Envelope you draw, with up to 24 sections',
     explanation:
       'A drawable complex envelope with up to 24 phases. It starts as a straight horizontal line at the bottom of the grid. Click the envelope line to insert a vertex, then drag that vertex vertically to set its level; its horizontal position fixes its share of the total time. Click a section between vertices to select that phase in pale red and turn Phase Shape: fully left is linear, noon is concave, and fully right is convex. Each phase keeps its own shape. Right-click an interior vertex and choose Delete vertex to join its neighboring phases; the merged phase inherits the original left phase’s shape. Length scales the whole envelope from 0.05 to 30 seconds without moving its normalized playback position. A blue dot tracks the actual audio playhead. Trigger restarts from the current direction’s beginning; Loop repeats continuously and Reverse changes direction in place. Unipolar maps the unchanged drawing to 0…1 CV; Bipolar maps it to −1…+1 CV with a red zero line across the middle. Vertices and shapes are saved and shared with the rack; playback runs in the audio worklet even when the editor is closed.',
     inputs: {

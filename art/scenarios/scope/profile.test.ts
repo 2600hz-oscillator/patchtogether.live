@@ -18,7 +18,7 @@
 // SIGNATURE outputs (owner §4 item 2 — distinct): ch1_out (saw) and ch2_out (sine).
 
 import { describe, expect, it } from 'vitest';
-import { pinAll, repoSourceSha, SAMPLE_RATE } from '../../setup/capture';
+import { pinAll, docsStrippedRepoSourceSha, SAMPLE_RATE } from '../../setup/capture';
 import { vcoTestSignal, C4_HZ } from '../../setup/drivers';
 import { renderOfflineDef } from '../../setup/offline';
 import { scopeDef } from '$lib/audio/modules/scope';
@@ -75,7 +75,7 @@ describe('ART scope / audio profile (bit-transparent inline probe passthrough)',
   it('pins ch1_out + ch2_out passthrough baselines (SHA-gated on scope.ts)', async () => {
     // scope has no packages/dsp source — the render path IS the web-package
     // factory, so pin that file.
-    const srcSha = await repoSourceSha(SCOPE_SRC);
+    const srcSha = await docsStrippedRepoSourceSha(SCOPE_SRC);
     const b = await renderProfile();
     await pinAll('scope', srcSha, { ch1_out: b.ch1_out!, ch2_out: b.ch2_out! });
   });

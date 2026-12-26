@@ -52,6 +52,7 @@ export const moog905Def: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'Spring reverb with a metallic splash',
     explanation:
       "A recreation of the Moog 905 spring reverberation tank — the classic metallic, splashy spring reverb with the characteristic boing and chirp on transients. It is an in-house dispersive-allpass model (own code, not a physical PDE or a port of any reverb): a cascade of Schroeder all-pass sections gives the frequency-dependent group delay that IS the spring's dispersion and chirp, feeding a modulated feedback delay line with in-loop damping for the tail. The MIX knob blends the dry input with the spring's wet output, DECAY sets how long the tail rings, and SIZE sets the spring length — short and tight, or long and boingy. Patch a signal in and dial MIX up for a splash of vintage spring on drums, guitar, or synth.",
     inputs: {

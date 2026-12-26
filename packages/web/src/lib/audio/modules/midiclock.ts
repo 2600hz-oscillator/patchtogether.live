@@ -338,6 +338,7 @@ export const midiclockDef: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'Follows the clock from other MIDI gear',
     explanation:
       "Brings an external MIDI device's TRANSPORT into the patch as clock and run signals — the transport-only sibling of MIDI-CV-BUDDY (which carries the notes). MIDI sends 24 clock ticks per quarter note, plus Start / Stop / Continue messages; MIDICLOCK divides that tick stream down to a usable pulse and tracks the play state. Mental model: it's the bridge that lets a hardware sequencer, drum machine, or DAW be the master clock for the whole rack — connect a class-compliant USB-MIDI device, pick it from the faceplate\'s device body, and patch its CLOCK output into anything that wants a beat (a SEQUENCER's CLOCK IN, TIMELORDE, an envelope trigger). Two settings, and they are deliberately different kinds of thing: the DIVISION is a param, so it can be automated, MIDI-learned, exposed on a group and undone like any other value; the DEVICE is not, because its roster lives behind the browser's own MIDI permission and differs on every machine — it is picked from the dock's device body and remembered per patch. Nothing at all happens until MIDI access is granted, which is one click, once per origin.",
     inputs: {},

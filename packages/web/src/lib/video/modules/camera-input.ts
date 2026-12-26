@@ -283,6 +283,7 @@ export const cameraInputDef: VideoModuleDef = {
   maxInstances: 4,
 
   docs: {
+    blurb: 'Uses your webcam as a video source',
     explanation: "CAMERA is a webcam-as-source video module. It requests getUserMedia, runs a live <video> element, and hands it to the engine, which samples each decoded frame into a GPU texture and renders a fullscreen pass-through: the shader aspect-fits the camera frame into the engine's canvas (cover-cropping the off-axis by default so a 16:9 webcam fills the frame with no black bars), optionally flips it horizontally for a selfie mirror or vertically for an inverted camera, and multiplies the RGB by a gain before sending it downstream. When no frame is available, or while disabled/paused, it shows a dark navy idle pattern (a faint vertical gradient, brighter toward the top) rather than black, so an unconfigured CAMERA reads as alive. Usage: drop CAMERA in, pick a device and grant access, then patch OUT into any video module (mixer, effect, OUTPUT screen). Use it as the live face/scene layer of a video patch.",
     inputs: {
       flipY: "Gate input that drives Flip Y. The frame is vertically flipped while the level is held high (above 0.5) and upright while low. With nothing patched, the Flip Y control owns the state, independently of Mirror.",

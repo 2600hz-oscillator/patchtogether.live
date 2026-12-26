@@ -228,6 +228,7 @@ export const pongDef: AudioModuleDef = {
     extension: 'pong',
   },
   docs: {
+    blurb: 'Two-paddle ball game that sends a trigger on each score',
     explanation:
       "A playable two-paddle Pong game wrapped as a CV/gate module — the rally drives the patch. A ball bounces between a left and right paddle; you position each paddle with a CV input (so an LFO, sequencer, envelope follower, or a JOYSTICK CV plays it — wire one side to a slow LFO for an auto-rally, or two players each on their own CV), and the game emits a gate pulse whenever a side scores (the ball gets past the opposite paddle). So Pong becomes a generative trigger source whose pulse timing depends on the back-and-forth. The court renders on the module's dock faceplate, and on the lane tile as a read-only thumbnail. SPEED scales the ball velocity, PADDLE sets paddle height, and SERVE sets how wide the serve angle varies.",
     inputs: {

@@ -13,6 +13,7 @@ import type { ModuleNode } from '$lib/graph/types';
 import { getModuleDef } from '$lib/audio/module-registry';
 import { flushGraphCcCommits } from '$lib/midi/graph-param-dispatch';
 import { MASCHINE_CONTROL_TYPE } from '$lib/graph/maschine-control';
+import { PINNED_CLIP_ID } from '$lib/graph/column-reconcile';
 import { columnPitch, videoAreaBand } from '$lib/graph/channel-columns';
 import { resolvePushCardControls, type PushCardDefLike } from '$lib/control/push2/push-card-schema';
 import {
@@ -1021,6 +1022,35 @@ describe('staying connected (usability item 21)', () => {
       expect(data().playing?.[take()!.lane]).toBe(take()!.slot);
     } finally {
       delete patch.nodes[CP];
+    }
+  });
+
+  it('after a replug the pads drive the clip player the lanes are wired to now, not the one from before', async () => {
+    const OLD = 'a-clips';
+    const clips = () => ({ clips: { [String(clipIndex(0, 0))]: defaultNoteClip() } });
+    const queued = (id: string) => (patch.nodes[id]!.data as ClipPlayerData).queued?.[0] ?? null;
+    makeNode(OLD, 'clipplayer', 'audio', { x: 0, y: 0 }, clips());
+    try {
+      const sim = createSimulatedMaschine();
+      const video = await connect(sim);
+      sim.hit(0);
+      sim.release(0);
+      expect(queued(OLD), 'the only clip player there is').toBe(0);
+      (patch.nodes[OLD]!.data as ClipPlayerData).queued = new Array(8).fill(null);
+
+      sim.unplug();
+      await video.tick();
+      makeNode(PINNED_CLIP_ID, 'clipplayer', 'audio', { x: 0, y: 0 }, clips());
+      sim.plugIn();
+      await video.tick(1000);
+      expect(maschineLinkStatus()).toBe('ready');
+      sim.hit(0);
+      sim.release(0);
+      expect(queued(PINNED_CLIP_ID)).toBe(0);
+      expect(queued(OLD)).toBeNull();
+    } finally {
+      delete patch.nodes[OLD];
+      if (patch.nodes[PINNED_CLIP_ID]) delete patch.nodes[PINNED_CLIP_ID];
     }
   });
 
