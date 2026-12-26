@@ -861,6 +861,9 @@ describe('module-face lint — MOMENTARY pads (face.momentary)', () => {
     // level read; the compressor is a stage you switch into the channel and
     // leave there.
     ...MIXMSTRS_CHANNELS.map((c) => `mixmstrs:ch${c}_compEnable`),
+    // MUTE and SOLO, 2026-12-26: the DSP reads both as levels, and a console's
+    // mute stays down until you press it again.
+    ...MIXMSTRS_CHANNELS.flatMap((c) => [`mixmstrs:ch${c}_mute`, `mixmstrs:ch${c}_solo`]),
     // SPIROGRAPHS, 2026-08-18. `s{N}_inside` picks which CURVE a spiro traces:
     // HYPOTROCHOID (rolling circle inside the fixed one) against EPITROCHOID
     // (outside). `0..1 discrete` is the press-pad shape by coincidence of arity

@@ -702,6 +702,24 @@ export const mixmstrsDef: AudioModuleDef = {
       ...MIXMSTRS_RETURNS.map((r) => [`ret${r}_volume`, 'fader' as const]),
     ]),
 
+    // On the rear card the mute and solo jacks sit with the channel inputs:
+    // left in `channels` they made that section taller than a section may be.
+    // The front is not affected.
+    rear: {
+      groups: [
+        {
+          id: 'signal',
+          label: 'signal, mute, solo',
+          ports: [
+            ...MIXMSTRS_CHANNELS.flatMap((c) => [`ch${c}L`, `ch${c}R`]),
+            ...MIXMSTRS_RETURNS.flatMap((r) => [`ret${r}L`, `ret${r}R`]),
+            ...MIXMSTRS_CHANNELS.map((c) => `ch${c}_mute`),
+            ...MIXMSTRS_CHANNELS.map((c) => `ch${c}_solo`),
+          ],
+        },
+      ],
+    },
+
     // A lamp over each channel's fader, lit while sound arrives at the channel
     // (before the fader, mute and solo). See `ModuleFace.signalLamps`.
     signalLamps: MIXMSTRS_CHANNELS.map((c) => `ch${c}_volume`),
