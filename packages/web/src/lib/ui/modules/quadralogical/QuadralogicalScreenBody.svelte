@@ -520,7 +520,7 @@
   open={ctxOpen}
   x={ctxX}
   y={ctxY}
-  title={`${nodeId} · ${ctxAxis === 'x' ? 'X' : 'Y'}`}
+  title={`${(ctxAxis === 'x' ? midiX : midiY).moduleName} · ${ctxAxis === 'x' ? 'X' : 'Y'}`}
   hasBinding={!!ctxMidi.binding}
   bindingLabel={ctxMidi.bindingLabel}
   onlearn={ctxMidi.learn}

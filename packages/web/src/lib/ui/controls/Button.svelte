@@ -167,7 +167,7 @@
     open={ctxOpen}
     x={ctxX}
     y={ctxY}
-    title={`${moduleId} · ${label}`}
+    title={`${midi.moduleName} · ${label}`}
     hasBinding={!!midi.binding}
     bindingLabel={midi.bindingLabel}
     onlearn={midi.learn}

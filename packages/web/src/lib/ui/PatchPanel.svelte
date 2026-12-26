@@ -1500,7 +1500,7 @@
     open={gateCtxOpen}
     x={gateCtxX}
     y={gateCtxY}
-    title={`${nodeId} · ${gatePortId}`}
+    title={`${gateMidi.moduleName} · ${gatePortId}`}
     hasBinding={!!gateMidi.binding}
     bindingLabel={gateMidi.bindingLabel}
     onlearn={gateMidi.learn}

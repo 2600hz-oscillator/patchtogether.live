@@ -32,6 +32,7 @@ import { createCcCommit, type CcCommit } from './cc-commit';
 import { getCcBatcher } from './cc-batch-store';
 import { useEngine, type EngineContext } from '$lib/audio/engine-context';
 import type { ModuleNode } from '$lib/graph/types';
+import { resolveDisplayName } from '$lib/multiplayer/module-naming';
 import {
   listControlSurfaces,
   readSurfaceData,
@@ -110,6 +111,8 @@ export interface MidiAssignable {
    *  "Clear recorded automation" menu item (module-level UN-assignment lives on
    *  the module card's menu; deleting recorded data stays control-precise). */
   readonly automationRecorded: boolean;
+  /** The module's display name, for the menu's heading (recompute on open). */
+  readonly moduleName: string;
   /** Recompute the surface + electra + automation snapshots (call when a menu opens). */
   refresh(): void;
   /** Enter learn mode (CC or NOTE per `kind`). */
@@ -231,6 +234,7 @@ export function makeMidiAssignable(args: MidiAssignableArgs): MidiAssignable {
   let surfaces = $state<SurfaceEntry[]>([]);
   let electras = $state<ElectraEntry[]>([]);
   let automationRecorded = $state(false);
+  let moduleName = $state('');
 
   const binding = $derived.by<MidiBinding | undefined>(() => {
     void bindingTick;
@@ -261,6 +265,8 @@ export function makeMidiAssignable(args: MidiAssignableArgs): MidiAssignable {
 
   function refresh(): void {
     const m = args.moduleId, p = args.paramId;
+    const node = m ? (patch.nodes[m] as ModuleNode | undefined) : undefined;
+    moduleName = node ? resolveDisplayName(node, patch.nodes) : '';
     if (!m || !p) {
       surfaces = []; electras = []; automationRecorded = false;
       return;
@@ -360,6 +366,7 @@ export function makeMidiAssignable(args: MidiAssignableArgs): MidiAssignable {
     get surfaces() { return surfaces; },
     get electras() { return electras; },
     get automationRecorded() { return automationRecorded; },
+    get moduleName() { return moduleName; },
     refresh,
     learn,
     forget,
