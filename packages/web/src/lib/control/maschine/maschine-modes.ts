@@ -195,8 +195,10 @@ export const MaschineColour = {
   DeepOrange: 2,
   Orange: 3,
   Amber: 4,
-  Yellow: 5,
+  Lime: 6,
   Green: 7,
+  Cyan: 9,
+  LightBlue: 10,
   Violet: 12,
   Purple: 13,
   Lilac: 14,
@@ -206,11 +208,15 @@ export const MaschineColour = {
   White: MASCHINE_PALETTE_WHITE,
 } as const;
 
-/** The names the help gives the step marks' colours. */
+/** The names the help gives the marks' and the keys' colours. */
 const COLOUR_NAMES: Record<number, string> = {
   [MaschineColour.Red]: 'Red',
   [MaschineColour.DeepOrange]: 'Deep orange',
   [MaschineColour.Orange]: 'Orange',
+  [MaschineColour.Lime]: 'Lime',
+  [MaschineColour.Green]: 'Green',
+  [MaschineColour.Cyan]: 'Cyan',
+  [MaschineColour.LightBlue]: 'Light blue',
   [MaschineColour.Purple]: 'Purple',
   [MaschineColour.Magenta]: 'Magenta',
   [MaschineColour.Pink]: 'Pink',
@@ -1651,6 +1657,7 @@ export class MaschineModes {
       repeatRate: MASCHINE_REPEAT_RATES[this.repeatRate]!.label,
       clipboard: cb && cb.slot !== null && cb.lane !== null ? `clip ${cb.slot + 1}, lane ${cb.lane + 1}` : cb ? 'a clip' : null,
       recordMark: mark(recordColour(laneColour)),
+      keyColours: { root: mark(keyRootColour(laneColour)), inKey: mark(keyInColour(laneColour)) },
       stepColours: {
         always: hex(laneColour),
         every: mark(everyColour(laneColour)),
@@ -1913,14 +1920,16 @@ export class MaschineModes {
           const notes = this.padView === 'chord' && !lane.mono ? chordNotes(lane, this.keyBase, pad) : [keyboardNote(this.keyBase, pad)];
           if (notes.some((n) => rec.sounding.includes(n))) return maschineLedByte(MaschineColour.White, Bright);
         }
+        // The Launchpad's and the Push's colours (owner, 2026-12-26: "adopt
+        // push coloring"): the root cyan, the key green, the rest barely lit.
         if (this.padView === 'chord' && !lane.mono) {
           const degree = chordDegree(pad);
-          if (degree === 0 || degree === 7) return maschineLedByte(MaschineColour.Red, Bright);
-          return maschineLedByte(risingIndex(pad) >= 8 ? MaschineColour.Orange : MaschineColour.Yellow, Bright);
+          if (degree === 0 || degree === 7) return maschineLedByte(keyRootColour(laneColour), Bright);
+          return maschineLedByte(keyInColour(laneColour), risingIndex(pad) >= 8 ? Dim : Bright);
         }
         const pc = mod12(keyboardNote(this.keyBase, pad) - lane.keyRoot);
-        if (pc === 0) return maschineLedByte(MaschineColour.Red, Bright);
-        return maschineLedByte(MaschineColour.Yellow, scaleOf(lane).includes(pc) ? Bright : Dim);
+        if (pc === 0) return maschineLedByte(keyRootColour(laneColour), Bright);
+        return scaleOf(lane).includes(pc) ? maschineLedByte(keyInColour(laneColour), Bright) : maschineLedByte(MaschineColour.Grey, Dim);
       }
       case 'step': {
         const clip = lane.step;
@@ -1975,6 +1984,18 @@ export function stepNoteColour(n: MaschineStepNote, laneColour: number): number 
 /** The plays-some-loops red, or pink on a red lane (default lane 1). */
 export function everyColour(laneColour: number): number {
   return laneColour === MaschineColour.Red ? MaschineColour.Pink : MaschineColour.Red;
+}
+
+/** The key root on the pads: cyan, as on the Launchpad and the Push, or light
+ *  blue on a cyan lane, whose clips are cyan. */
+export function keyRootColour(laneColour: number): number {
+  return laneColour === MaschineColour.Cyan ? MaschineColour.LightBlue : MaschineColour.Cyan;
+}
+
+/** The other notes of the key: green, or lime on a green lane (default lane 4),
+ *  whose clips are green. */
+export function keyInColour(laneColour: number): number {
+  return laneColour === MaschineColour.Green ? MaschineColour.Lime : MaschineColour.Green;
 }
 
 /** A clip recording: red, or pink on a red lane (default lane 1), so it is

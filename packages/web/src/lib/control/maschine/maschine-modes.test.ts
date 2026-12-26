@@ -1,6 +1,6 @@
 // The Maschine+ modes, one owner ruling at a time (docs/maschine-modes.md).
 import { describe, expect, it } from 'vitest';
-import type { ClipPadState } from '$lib/audio/modules/clip-types';
+import { defaultLaneColorHex, type ClipPadState } from '$lib/audio/modules/clip-types';
 import {
   MASCHINE_LED_PAD,
   MaschineButton,
@@ -31,6 +31,8 @@ import {
   everyColour,
   everyText,
   ownChanceColour,
+  keyInColour,
+  keyRootColour,
   keyboardNote,
   maschineNoteName,
   stepNoteColour,
@@ -274,28 +276,40 @@ describe('KEYBOARD view', () => {
     expect(m.view(w, 10_000 + MASCHINE_OVERLAY_MS).screens[1].overlay).toBeNull();
   });
 
-  it('colours C red, the key bright yellow and the rest light yellow; a held pad is white', () => {
+  it('colours the root cyan, the key green and the rest dim grey, as the Launchpad and the Push do; a held pad is white (owner, 2026-12-26)', () => {
     const m = new MaschineModes();
     m.handle(press(MaschineButton.KEYBOARD), w, 0);
     let leds = m.view(w, 0).leds;
-    expect(padLed(leds, 12)).toBe(maschineLedByte(MaschineColour.Red, MaschineLedState.Bright)); // C4
-    expect(padLed(leds, 13)).toBe(maschineLedByte(MaschineColour.Yellow, MaschineLedState.Dim)); // C#4
-    expect(padLed(leds, 14)).toBe(maschineLedByte(MaschineColour.Yellow, MaschineLedState.Bright)); // D4
+    expect(padLed(leds, 12)).toBe(maschineLedByte(MaschineColour.Cyan, MaschineLedState.Bright)); // C4
+    expect(padLed(leds, 13)).toBe(maschineLedByte(MaschineColour.Grey, MaschineLedState.Dim)); // C#4
+    expect(padLed(leds, 14)).toBe(maschineLedByte(MaschineColour.Green, MaschineLedState.Bright)); // D4
     m.handle(hit(14), w, 0);
     leds = m.view(w, 0).leds;
     expect(padLed(leds, 14)).toBe(maschineLedByte(MaschineColour.White, MaschineLedState.Bright));
   });
 
-  it("follows the lane's key: in A minor, A is red and C# is light", () => {
+  it("follows the lane's key: in A minor, A is cyan and C# is grey", () => {
     const w2 = world();
     (w2.lanes as MaschineLaneWorld[])[0] = lane({ keyRoot: 9, keyScale: [0, 2, 3, 5, 7, 8, 10] });
     const m = new MaschineModes();
     m.handle(press(MaschineButton.KEYBOARD), w2, 0);
     const leds = m.view(w2, 0).leds;
-    expect(padLed(leds, 5)).toBe(maschineLedByte(MaschineColour.Red, MaschineLedState.Bright)); // A4 = 69
-    expect(padLed(leds, 4)).toBe(maschineLedByte(MaschineColour.Yellow, MaschineLedState.Dim)); // G#4, not in A minor
-    expect(padLed(leds, 13)).toBe(maschineLedByte(MaschineColour.Yellow, MaschineLedState.Dim)); // C#4
-    expect(padLed(leds, 12)).toBe(maschineLedByte(MaschineColour.Yellow, MaschineLedState.Bright)); // C4
+    expect(padLed(leds, 5)).toBe(maschineLedByte(MaschineColour.Cyan, MaschineLedState.Bright)); // A4 = 69
+    expect(padLed(leds, 4)).toBe(maschineLedByte(MaschineColour.Grey, MaschineLedState.Dim)); // G#4, not in A minor
+    expect(padLed(leds, 13)).toBe(maschineLedByte(MaschineColour.Grey, MaschineLedState.Dim)); // C#4
+    expect(padLed(leds, 12)).toBe(maschineLedByte(MaschineColour.Green, MaschineLedState.Bright)); // C4
+  });
+
+  it('no key takes the lane’s own colour: light blue roots on a cyan lane, lime keys on a green one', () => {
+    for (let c = 1; c <= 16; c++) {
+      expect(keyRootColour(c), `lane colour ${c}`).not.toBe(c);
+      expect(keyInColour(c), `lane colour ${c}`).not.toBe(c);
+      expect(keyInColour(c), `lane colour ${c}`).not.toBe(keyRootColour(c));
+    }
+    expect(keyRootColour(MaschineColour.Cyan)).toBe(MaschineColour.LightBlue);
+    // the app's default lane 4 is green; its lane 5 is light blue on the pads
+    expect(keyInColour(nearestMaschineColour(defaultLaneColorHex(3)))).toBe(MaschineColour.Lime);
+    expect(nearestMaschineColour(defaultLaneColorHex(4))).toBe(MaschineColour.LightBlue);
   });
 
   it('releaseAll lets go of every held pad', () => {
@@ -317,6 +331,17 @@ describe('CHORDS view', () => {
     expect(chordNotes(l, 60, 4)).toEqual([60, 64, 67, 71]); // Imaj7
     expect(chordNotes(l, 60, 3)).toEqual([72, 76, 79, 83]); // I'maj7
     expect(chordNotes(lane({ keyRoot: 9, keyScale: [0, 2, 3, 5, 7, 8, 10] }), 60, 12)).toEqual([69, 72, 76]); // Am
+  });
+
+  it('lights the tonic chords cyan, the other triads green and the sevenths dim green', () => {
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.CHORDS), world(), 0);
+    const leds = m.view(world(), 0).leds;
+    const { Bright, Dim } = MaschineLedState;
+    // rising from the bottom left: I ii … vii I, then the same as sevenths
+    const row = (from: number) => [0, 1, 7].map((k) => padLed(leds, [...Array(16).keys()].find((p) => risingIndex(p) === from + k)!));
+    expect(row(0)).toEqual([maschineLedByte(MaschineColour.Cyan, Bright), maschineLedByte(MaschineColour.Green, Bright), maschineLedByte(MaschineColour.Cyan, Bright)]);
+    expect(row(8)).toEqual([maschineLedByte(MaschineColour.Cyan, Bright), maschineLedByte(MaschineColour.Green, Dim), maschineLedByte(MaschineColour.Cyan, Bright)]);
   });
 
   it('plays the chord and releases all of it', () => {
@@ -793,7 +818,7 @@ describe('RECORD: during a take', () => {
     m.handle(press(MaschineButton.KEYBOARD), w, 0);
     const lit = m.view(world({ record: take({ phase: 'recording', step: 4, sounding: [64] }) }), 0).leds;
     expect(padLed(lit, 8)).toBe(maschineLedByte(MaschineColour.White, MaschineLedState.Bright)); // E4
-    expect(padLed(lit, 12)).toBe(maschineLedByte(MaschineColour.Red, MaschineLedState.Bright)); // C4, the root
+    expect(padLed(lit, 12)).toBe(maschineLedByte(MaschineColour.Cyan, MaschineLedState.Bright)); // C4, the root
   });
 });
 
@@ -1017,7 +1042,7 @@ describe('CLIPS from the pads (owner, 2026-12-24)', () => {
     expect(padLed(held, 9)).toBe(0); // dark: no clip
     expect(m.handle(hit(1), w(), 0)).toEqual([{ kind: 'copyClip', lane: 0, slot: 1 }]); // not a note
     m.handle(release(MaschineButton.SCENE), w(), 0);
-    expect(padLed(m.view(w(), 0).leds, 12)).toBe(maschineLedByte(MaschineColour.Red, MaschineLedState.Bright)); // keys again
+    expect(padLed(m.view(w(), 0).leds, 12)).toBe(maschineLedByte(MaschineColour.Cyan, MaschineLedState.Bright)); // keys again
     // SCENE and PATTERN do nothing to the pads in video and scene mode
     const v = new MaschineModes();
     v.handle(press(MaschineButton.CHANNEL), w(), 0);

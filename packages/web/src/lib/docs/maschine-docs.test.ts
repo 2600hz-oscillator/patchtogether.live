@@ -70,8 +70,8 @@ describe('the Maschine+ guide', () => {
     expect(light(rec.leds, MaschineLed.REC)).toMatchObject({ bright: false, flash: true });
     expect(rec.line).toContain('Armed');
     const keys = new MaschineDocsRig('keyboard').snapshot();
-    // The bottom-left pad is C4, the key's root: red.
-    expect(light(keys.leds, MASCHINE_LED_PAD + 12).hex).toBe('#ff2020');
+    // The bottom-left pad is C4, the key's root: cyan.
+    expect(light(keys.leds, MASCHINE_LED_PAD + 12).hex).toBe('#20ffff');
   });
 
   it('a click looks the control up the way IDEAS does, and a held button combines with the next one', () => {

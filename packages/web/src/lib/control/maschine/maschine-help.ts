@@ -118,6 +118,8 @@ export interface MaschineHelpContext {
   clipboard: string | null;
   /** The colour of a clip recording on this lane. */
   recordMark: StepMark;
+  /** The key's root and its other notes on the pads. */
+  keyColours: { root: StepMark; inKey: StepMark };
   /** The step colours on this lane: each mark's colour and its name, which
    *  changes where the lane is that colour itself. */
   stepColours: { always: string; every: StepMark; own: StepMark; clip: StepMark };
@@ -131,11 +133,8 @@ export interface StepMark {
 
 const B = MaschineButton;
 const A_TO_H: readonly number[] = [B.A, B.B, B.C, B.D, B.E, B.F, B.G, B.H];
-const RED = '#ff2020';
 const GREEN = '#20ff40';
 const PURPLE = '#a040ff';
-const YELLOW = '#fff020';
-const ORANGE = '#ffa040';
 const WHITE = '#ffffff';
 const GREY = '#808080';
 
@@ -245,6 +244,16 @@ function everywhereLines(c: MaschineHelpContext): MaschineHelpLine[] {
   ];
 }
 
+/** KEYBOARD, and CHORDS on a mono lane: the keys' colours. */
+function keyLights(c: MaschineHelpContext): MaschineHelpLine[] {
+  const { root, inKey } = c.keyColours;
+  return [
+    light(root.name, 'The key’s own note', root.hex),
+    light(inKey.name, 'In the key', inKey.hex),
+    light('Grey, dim', 'Not in the key', GREY, { dim: true }),
+  ];
+}
+
 /** KEYBOARD and CHORDS: hold NOTE REPEAT. */
 function repeatLines(c: MaschineHelpContext): MaschineHelpLine[] {
   return [
@@ -308,8 +317,7 @@ function rightLines(c: MaschineHelpContext): MaschineHelpLine[] {
         ...everywhereLines(c),
         views,
         ...laneTilts(),
-        light('Red', 'The key’s own note', RED),
-        light('Yellow', 'In the key (dim: not in it)', YELLOW),
+        ...keyLights(c),
         light('White', c.record ? 'You hold it, or the take plays it now' : 'You are holding it', WHITE),
       ];
     case 'chord':
@@ -322,8 +330,7 @@ function rightLines(c: MaschineHelpContext): MaschineHelpLine[] {
           ...everywhereLines(c),
           views,
           ...laneTilts(),
-          light('Red', 'The key’s own note', RED),
-          light('Yellow', 'In the key (dim: not in it)', YELLOW),
+          ...keyLights(c),
         ];
       }
       return [
@@ -335,9 +342,9 @@ function rightLines(c: MaschineHelpContext): MaschineHelpLine[] {
         ...everywhereLines(c),
         views,
         ...laneTilts(),
-        light('Red', 'The key’s own chord', RED),
-        light('Yellow', 'Chords', YELLOW),
-        light('Orange', 'Sevenths', ORANGE),
+        light(c.keyColours.root.name, 'The key’s own chord', c.keyColours.root.hex),
+        light(c.keyColours.inKey.name, 'Chords', c.keyColours.inKey.hex),
+        light(`${c.keyColours.inKey.name}, dim`, 'Sevenths', c.keyColours.inKey.hex, { dim: true }),
       ];
     case 'step': {
       const s = c.stepColours;
