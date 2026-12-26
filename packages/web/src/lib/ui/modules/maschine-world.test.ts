@@ -8,7 +8,10 @@ import { patch } from '$lib/graph/store';
 import type { ModuleNode } from '$lib/graph/types';
 import { columnPitch, videoAreaBand } from '$lib/graph/channel-columns';
 import { clipIndex, defaultNoteClip, type ClipPlayerData } from '$lib/audio/modules/clip-types';
+import { DEVICE_SLOTS, deviceSlotForName, outputSlotPosition } from '$lib/graph/device-slots';
+import { timelordeDef } from '$lib/audio/modules/timelorde';
 import { drainAudition } from '$lib/audio/modules/clip-audition';
+import { PINNED_CLIP_ID } from '$lib/graph/column-reconcile';
 import { PUSH_CARD_CONTROLS } from '$lib/control/push2/push-card-config';
 import { __test_resetClipboard } from '$lib/audio/modules/clip-clipboard';
 import { __test_resetClipUndo } from '$lib/control/clip-undo';
@@ -151,6 +154,82 @@ describe('maschineWorld', () => {
     makeNode('mw-shapes', 'shapes', 'video', { position: { x: b.x0 + 10, y: b.y0 + 10 } });
     makeNode('mw-doom', 'doom', 'video', { position: { x: b.x0 + 300, y: b.y0 + 10 } });
     expect(maschineWorld().videoModules.map((m) => m.id)).toEqual(['mw-shapes', 'mw-doom', 'mw-shapes-2']);
+  });
+});
+
+describe('a fresh rack: its clock has no stored params (Canvas spawns pinned-timelorde with `params: {}`)', () => {
+  beforeEach(() => makeNode(TL, 'timelorde', 'audio'));
+
+  it('a clock that never had `running` written runs as its definition says', () => {
+    expect(patch.nodes[TL]!.params.running, 'nothing is stored').toBeUndefined();
+    const def = (id: string) => timelordeDef.params.find((p) => p.id === id)!.defaultValue;
+    expect(maschineWorld().running).toBe(def('running') >= 0.5);
+    expect(maschineWorld().running, 'the clock is turning').toBe(true);
+    expect(maschineWorld().bpm).toBe(def('bpm'));
+  });
+
+  it('the first note of a take does not start a clock that is already running', () => {
+    maschineAct({ kind: 'recStart', lane: 1, slot: 0, overdub: false });
+    maschineAct({ kind: 'note', lane: 1, midi: 60, velocity: 90, on: true });
+    expect(maschineWorld().record?.phase).toBe('recording');
+    expect(patch.nodes[TL]!.params.running, 'no transport write').toBeUndefined();
+    maschineAct({ kind: 'recStop' });
+  });
+
+  it('controls: a stored 0 is stopped, and no clock at all is not running', () => {
+    patch.nodes[TL]!.params.running = 0;
+    expect(maschineWorld().running).toBe(false);
+    delete patch.nodes[TL];
+    expect(maschineWorld().running).toBe(false);
+    expect(maschineWorld().bpm).toBeNull();
+  });
+});
+
+describe('video mode: the main output is output 1', () => {
+  const OUT1 = deviceSlotForName('output1')!.id;
+  afterEach(() => {
+    for (const s of DEVICE_SLOTS) if (patch.nodes[s.id]) delete patch.nodes[s.id];
+    if (patch.nodes['a-video-out']) delete patch.nodes['a-video-out'];
+  });
+  const outputs = () =>
+    maschineWorld().videoModules.map((m) => m.id).filter((id) => patch.nodes[id]?.type === 'videoOut');
+
+  it('in a rack with every device slot, as every rack has, it is output 1 and the only output', () => {
+    for (const s of DEVICE_SLOTS) {
+      makeNode(s.id, s.type, s.domain, { position: s.kind === 'output' ? outputSlotPosition(s) : undefined });
+    }
+    expect(outputs()).toEqual([OUT1]);
+    expect(maschineWorld().videoModules[0]!.id, 'and it comes first').toBe(OUT1);
+  });
+
+  it('a video out the player added does not take its place, and stands in only when there is no output 1', () => {
+    makeNode('a-video-out', 'videoOut', 'video');
+    expect(outputs()).toEqual(['a-video-out']);
+    makeNode(OUT1, 'videoOut', 'video');
+    expect(outputs()).toEqual([OUT1]);
+  });
+});
+
+describe('a rack with two clip players', () => {
+  // The rack's own clip player drives the lanes; the other was added first and
+  // sorts first, so any "first one found" rule picks the wrong one.
+  afterEach(() => {
+    if (patch.nodes[PINNED_CLIP_ID]) delete patch.nodes[PINNED_CLIP_ID];
+    drainAudition(PINNED_CLIP_ID);
+  });
+
+  it('reads and drives the pinned one, which the lanes are wired to', () => {
+    makeNode(PINNED_CLIP_ID, 'clipplayer', 'audio', {
+      data: { clips: { [String(clipIndex(7, 0))]: defaultNoteClip() }, pinned: true },
+    });
+    expect(maschineWorld().lanes[0]!.clips[7]).toBe('loaded');
+    expect(maschineWorld().lanes[0]!.clips[3], "the other player's clip").toBe('empty');
+    maschineAct({ kind: 'queueLane', lane: 0, slot: 7, immediate: false });
+    expect((patch.nodes[PINNED_CLIP_ID]!.data as ClipPlayerData).queued?.[0]).toBe(7);
+    expect(clipData().queued?.[0] ?? null).toBeNull();
+    maschineAct({ kind: 'note', lane: 0, midi: 60, velocity: 90, on: true });
+    expect(drainAudition(PINNED_CLIP_ID)).toHaveLength(1);
+    expect(drainAudition(CLIP)).toHaveLength(0);
   });
 });
 

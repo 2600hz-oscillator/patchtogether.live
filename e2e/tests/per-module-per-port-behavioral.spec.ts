@@ -1945,6 +1945,64 @@ const BEHAVIORAL_PORT_TEST_SOURCE: Record<string, InputSource> = {
     outPort: 'phase180',
     sourceType: 'cv',
   },
+  // lfo.shape / lfo.rate / lfo.clock — the same two defects as lfo.depth_cv
+  // above, on the three ports that fix left out. The CI failure (run
+  // 52012042810, first attempt):
+  //
+  //   lfo.shape (type=cv) -> phase0 (type=cv): NO observable delta
+  //   C(rms=0.223+/-0.097 crest=1.66+/-0.89)  P(rms=0.216+/-0.106 crest=1.67+/-0.75)
+  //
+  // The retry did not detect shape either: it read INCONCLUSIVE, which this
+  // sweep prints and accepts. Across 80 CI jobs shape was a PASS in 2.
+  //   * THE STIMULUS was the BUGGLES walk, a few percent of the morph range.
+  //   * THE OBSERVABLE was a fragment of a 1 Hz cycle. Off the clock row,
+  //     the context sequencer patched into `clock` also keeps resetting the
+  //     phase, so a capture sees mostly the START of the cycle.
+  // Each port now gets a steady +/-1 V or a fast clock, and
+  // BEHAVIORAL_PORT_PARAMS runs the LFO under test fast enough to show whole
+  // cycles. These entries are keyed to lfo.* only: no other module's row moves,
+  // and DOOM (owner approval only) is not touched.
+  //
+  // shape: +1 V moves saw (rms 0.577, crest 1.73) to square (rms 1, crest 1).
+  // A square's level is the same at every phase, so where a capture lands
+  // cannot matter.
+  'lfo.shape': {
+    node: {
+      id: 'up-shape-lfosq',
+      type: 'lfo',
+      position: { x: 60, y: 60 },
+      domain: 'audio',
+      params: { rate: 0.01, shape: 2, depth: 0.5 },
+    },
+    outPort: 'phase0',
+    sourceType: 'cv',
+  },
+  // rate: -1 V (phase180) divides the rate by 100, so 40 Hz becomes 0.4 Hz and
+  // the tap all but stops.
+  'lfo.rate': {
+    node: {
+      id: 'up-rate-lfosq',
+      type: 'lfo',
+      position: { x: 60, y: 60 },
+      domain: 'audio',
+      params: { rate: 0.01, shape: 2, depth: 0.5 },
+    },
+    outPort: 'phase180',
+    sourceType: 'cv',
+  },
+  // clock: a 100 Hz square resets a 25 Hz saw every quarter cycle, so it only
+  // ever draws the bottom of its ramp (-1 to -0.5): rms 0.577 -> 0.76.
+  'lfo.clock': {
+    node: {
+      id: 'up-clock-lfosq',
+      type: 'lfo',
+      position: { x: 60, y: 60 },
+      domain: 'audio',
+      params: { rate: 100, shape: 2, depth: 0.5 },
+    },
+    outPort: 'phase0',
+    sourceType: 'cv',
+  },
   // ANALOGLOGICMATHS a / b / attA_cv / attB_cv — all four for the same reason,
   // and the reason is the one already written up on 'adsr.release' above: the
   // generic cv test source is BUGGLES.smooth, a setTimeout-scheduled random
@@ -2444,6 +2502,12 @@ const BEHAVIORAL_PORT_PARAMS: Record<string, Record<string, number>> = {
   // swallowing one. `shape: 0` (sine) keeps the tap a clean single-frequency
   // wave so rms is a pure amplitude readout.
   'lfo.depth_cv': { rate: 40, shape: 0 },
+  // The other three lfo ports, for the same reason. The waveforms are chosen
+  // with the stimuli in BEHAVIORAL_PORT_TEST_SOURCE; both arms get the same
+  // params, so these cannot manufacture a delta.
+  'lfo.shape': { rate: 40, shape: 1 },
+  'lfo.rate': { rate: 40, shape: 0 },
+  'lfo.clock': { rate: 25, shape: 1 },
   // tomtom.tune_cv — the module-wide baseline is tone/noise 0.2 (broadband
   // breath dilutes the pitch centroid) + bend_amt 0. tune_cv sweeps the TUNE
   // knob (2 oct/V, 60–400 Hz). Strip TONE + NOISE for THIS row so the voice is

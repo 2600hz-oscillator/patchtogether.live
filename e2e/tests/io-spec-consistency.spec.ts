@@ -350,6 +350,31 @@ async function unfreezeAndDraw(page: Page): Promise<LiveDrawProof> {
   );
 }
 
+/**
+ * Stop drawing, and wait until the GPU has finished what it was given.
+ *
+ * The browser outlives this test: the next one on this worker gets a new page
+ * in the same browser, with the same GPU process. On CI's software renderer a
+ * frame of a heavy module takes seconds, and a test that ends mid-frame leaves
+ * the next page waiting for it. `/dev/glyphs` took 3.4 to 5.7 s to show anything
+ * straight after `virtualcrt`, against 0.3 s after anything else, and failed
+ * its 5 s check that way. Reading a pixel back returns only once every draw
+ * issued before it is done, so the wait is paid here, under this budget.
+ */
+async function freezeAndFinishDrawing(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = globalThis as unknown as {
+      __videoEngineFreezeRender?: boolean;
+      __engine?: () => { getDomain?: (d: string) => { gl?: WebGL2RenderingContext } | null } | null;
+    };
+    w.__videoEngineFreezeRender = true;
+    const gl = w.__engine?.()?.getDomain?.('video')?.gl;
+    if (!gl) throw new Error('no video engine GL context to wait on');
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  });
+}
+
 /** Partition the node's rendered handles into inputs (target) vs outputs
  *  (source) in ONE round trip.
  *
@@ -589,6 +614,8 @@ function declareSweep(mod: RegistryModule): void {
     if (runSmoke) {
       if (isVideo) {
         const proof = await unfreezeAndDraw(page);
+        // Not DOOM: how the sweep treats it changes only with the owner's approval.
+        if (mod.type !== 'doom') await freezeAndFinishDrawing(page);
         expect(
           proof.readable,
           `${mod.type}: the page exposes no video engine to un-freeze — the live-draw window below would be vacuous`,
