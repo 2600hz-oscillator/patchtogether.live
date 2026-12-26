@@ -7,7 +7,7 @@
   import { ydoc, patch, bindRackspace, unbindRackspace } from '$lib/graph/store';
   import { attachProvider } from '$lib/multiplayer/provider';
   import { isFirstIn, keyFromHash, type Member, type Role } from '$lib/multiplayer/rtc-wire';
-  import { attachLocalReplica } from '$lib/multiplayer/local-replica';
+  import { attachLocalReplica, type LocalSaveState } from '$lib/multiplayer/local-replica';
   import { createCarlController, type CarlController } from '$lib/carl/controller';
   import { buildCatalogFromRegistry } from '$lib/carl/catalog';
   import {
@@ -134,6 +134,9 @@
   // the rack. A creator alone holds it at its welcome, so a new room still
   // gets its defaults at once.
   let localCopyLoaded = $state(false);
+  /** The top bar's "Saved in this browser" chip: this browser's own copy only,
+   *  nothing to do with the other people in the room. */
+  let localSave = $state<LocalSaveState | undefined>(undefined);
   let providerHoldsRack = $state(false); // latched, like `providerSynced`
   const roomRackLoaded = $derived(localCopyLoaded && providerHoldsRack);
 
@@ -152,7 +155,10 @@
     localCopyLoaded = false;
     providerHoldsRack = false;
     let current = true;
-    const replica = attachLocalReplica(data.rackspace.id, ydoc);
+    localSave = undefined;
+    const replica = attachLocalReplica(data.rackspace.id, ydoc, {
+      onSaveState: (s) => { localSave = s; },
+    });
     // P1: only a real prior local copy ('seeded') clears "restoring" locally.
     // A 'fresh' / 'disabled' / 'cleared-corrupt' replica has nothing to
     // restore yet, so the page keeps waiting on the relay (the exact cold-
@@ -734,6 +740,7 @@
           sharedRoom
           {clearBlocked}
           {roomRackLoaded}
+          {localSave}
         />
       {/key}
     </div>

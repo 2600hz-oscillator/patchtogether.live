@@ -11,8 +11,8 @@
 //
 // ⚠ AND IT IS THE SAME `TapTempo` THE CARD AND THE ELECTRA USE. Median of the
 // recent intervals, 2-tap lock, ~2 s timeout reset, clamped to TIMELORDE's
-// declared range — imported, never re-derived, so the face, the card, the
-// Spacebar shortcut and the hardware pad cannot disagree about what a tap means.
+// declared range — imported, never re-derived, so the face, the clock
+// menu and the hardware pad cannot disagree about what a tap means.
 // The result is written through `setNodeParam`, the SAME path the BPM control
 // drives, so it persists and syncs with no new param and no worklet change.
 

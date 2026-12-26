@@ -787,8 +787,18 @@ test('simulated device: on a new rack the clock is already running, so PLAY is l
   expect(await readParam(page, 'pinned-timelorde', 'running')).toBeUndefined();
   await connectFromDock(page);
   await waitForLedState(page, MaschineLed.PLAY, MaschineLedState.Bright);
+  const topbar = page.getByTestId('workflow-transport');
+  await expect(topbar).toHaveAttribute('data-running', 'true');
   await panel(page, { press: MaschineButton.PLAY });
   await waitForParam(page, 'pinned-timelorde', 'running', 'eq', 0);
+  await waitForLedState(page, MaschineLed.PLAY, MaschineLedState.Dim);
+
+  // The top bar's button and PLAY are one switch, whichever is pressed.
+  await expect(topbar).toHaveAttribute('data-running', 'false');
+  await panel(page, { press: MaschineButton.PLAY });
+  await expect(topbar).toHaveAttribute('data-running', 'true');
+  await waitForLedState(page, MaschineLed.PLAY, MaschineLedState.Bright);
+  await topbar.click();
   await waitForLedState(page, MaschineLed.PLAY, MaschineLedState.Dim);
   expect((await readSim(page)).errors).toEqual([]);
 });

@@ -129,10 +129,19 @@ export const SYNESTHESIA_HOTKEY = 's';
 export const WIRING_KEY_HOTKEY = 'k';
 export const TUTORIAL_HOTKEY = 't';
 
-/** One line of the topbar's "Global Hotkeys" hint. */
+/** `a` — opens the "add module" menu, the same one a right-click on the rack
+ *  opens. The new module goes in the middle of the view. */
+export const ADD_MODULE_HOTKEY = 'a';
+
+/** One key the topbar teaches. Each is drawn as a button that does what the
+ *  key does. */
 export interface GlobalHotkeyHint {
   key: string;
   label: string;
+  /** Where the topbar draws it: in the "Global Hotkeys" line, or on a button of
+   *  its own. The line must not grow (owner 2026-12-19), so a new key goes on
+   *  its own button. */
+  place: 'line' | 'button';
 }
 
 const pinnedKeyFor = (type: string): string => {
@@ -142,7 +151,7 @@ const pinnedKeyFor = (type: string): string => {
 };
 
 /**
- * What the topbar advertises. The first three are the owner's words and order
+ * What the topbar advertises. The first three of the line are the owner's words and order
  * (2026-12-19): "[c] - clip editor [m] - mixer [s] - synesthesia". The KEYS
  * are read from the bindings themselves, so a rebind cannot leave the hint
  * lying. `e` (electra control) is a live hotkey the owner did not list — left
@@ -151,16 +160,24 @@ const pinnedKeyFor = (type: string): string => {
  * ⚠ `k` and `t` ARE LISTED ON A RECOMMENDATION, NOT A RULING. The owner's
  * wording for the hint did not include them. The design page proposed adding
  * them and the owner's reply to that page was "that looks great, keep building"
- * — about the page as a whole, not this line. Dropping the last two entries
- * is the whole undo.
+ * — about the page as a whole, not this line. Dropping those two entries is
+ * the whole undo.
  */
 export const GLOBAL_HOTKEY_HINTS: readonly GlobalHotkeyHint[] = [
-  { key: pinnedKeyFor('clipplayer'), label: 'clip editor' },
-  { key: pinnedKeyFor('mixmstrs'), label: 'mixer' },
-  { key: SYNESTHESIA_HOTKEY, label: 'synesthesia' },
-  { key: WIRING_KEY_HOTKEY, label: 'wiring key' },
-  { key: TUTORIAL_HOTKEY, label: 'tutorial' },
+  { key: pinnedKeyFor('clipplayer'), label: 'clip editor', place: 'line' },
+  { key: pinnedKeyFor('mixmstrs'), label: 'mixer', place: 'line' },
+  { key: SYNESTHESIA_HOTKEY, label: 'synesthesia', place: 'line' },
+  { key: WIRING_KEY_HOTKEY, label: 'wiring key', place: 'line' },
+  { key: TUTORIAL_HOTKEY, label: 'tutorial', place: 'line' },
+  { key: ADD_MODULE_HOTKEY, label: 'add module', place: 'button' },
 ];
+
+/** Bare Space plays and stops the rack. The caller still checks for typing
+ *  targets and for a focused control that already used the key. */
+export function isTransportKey(e: FlipKeyEventLike & { code?: string }): boolean {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return false;
+  return e.key === ' ' || e.code === 'Space';
+}
 
 /** Lowercase key → pinned spec (the M/E/C dock-pane toggles). */
 export const DOCK_KEY_TO_PINNED: ReadonlyMap<string, PinnedModuleSpec> = new Map(

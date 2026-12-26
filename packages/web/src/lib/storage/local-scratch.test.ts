@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   getOrCreateLocalScratchId,
+  isScratchIdRemembered,
   localScratchStorageKey,
   peekLocalScratchId,
   pruneLegacyModeKeys,
@@ -238,5 +239,22 @@ describe('resolveLastScratchRack — gated on the replica DB actually existing',
     const id = getOrCreateLocalScratchId();
     vi.stubGlobal('indexedDB', {});
     await expect(resolveLastScratchRack()).resolves.toEqual({ id, href: '/rack' });
+  });
+});
+
+describe('isScratchIdRemembered', () => {
+  it('is true for an id a refresh would find again', () => {
+    vi.stubGlobal('localStorage', makeMemoryStorage());
+    expect(isScratchIdRemembered(getOrCreateLocalScratchId())).toBe(true);
+    expect(isScratchIdRemembered('local-scratch-some-other')).toBe(false);
+  });
+
+  it('is false when localStorage is blocked: the id lasts one page load', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => { throw new Error('denied'); },
+      setItem: () => { throw new Error('denied'); },
+      removeItem: () => { throw new Error('denied'); },
+    });
+    expect(isScratchIdRemembered(getOrCreateLocalScratchId())).toBe(false);
   });
 });
