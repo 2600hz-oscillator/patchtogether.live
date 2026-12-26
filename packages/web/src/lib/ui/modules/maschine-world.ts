@@ -64,6 +64,7 @@ import {
   clearClipplayerClipAuto,
   clipplayerCanPasteClip,
   copyClipplayerClipToClipboard,
+  deleteClipplayerClip,
   emptyClipplayerClip,
   ensureClipplayerClip,
   launchClipplayerScene,
@@ -305,6 +306,7 @@ export function maschineWorld(stepSlots: ReadonlyArray<number | null> = []): Mas
     scenes,
     scenePlaying: commonSlot(lanes.map((l) => l.playing)) ?? (nothingPlays ? lookOnly(lookPlaying) : null),
     sceneQueued: commonSlot(lanes.map((l) => l.queued)) ?? lookOnly(lookQueued),
+    stopping: !nothingPlays && lanes.every((l) => l.playing === null || l.queued === 'stop'),
     looks: Array.from({ length: MASCHINE_PADS }, (_, slot) => (data ? hasVideoLook(data, slot) : false)),
     lookPlaying,
     lookQueued,
@@ -342,7 +344,7 @@ function transportBpm(): number | null {
 }
 
 /** The actions that are one undo step each. */
-const UNDO_STEPS = new Set<MaschineRackAction['kind']>(['toggleStep', 'emptyClip', 'pasteClip', 'nudgeNotes', 'clearAuto']);
+const UNDO_STEPS = new Set<MaschineRackAction['kind']>(['toggleStep', 'emptyClip', 'deleteClip', 'pasteClip', 'nudgeNotes', 'clearAuto']);
 
 /** Carry out one of the modes' rack actions. A rack with no clip player has
  *  nothing to launch or play, so those do nothing. */
@@ -389,6 +391,9 @@ export function maschineAct(action: MaschineRackAction): void {
     }
     case 'newClip':
       ensureClipplayerClip(clipNodeId, clipIndex(action.slot, action.lane));
+      return;
+    case 'deleteClip':
+      deleteClipplayerClip(clipNodeId, clipIndex(action.slot, action.lane));
       return;
     case 'emptyClip':
       emptyClipplayerClip(clipNodeId, clipIndex(action.slot, action.lane));

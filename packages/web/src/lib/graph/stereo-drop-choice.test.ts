@@ -142,10 +142,12 @@ const modesOf = (c: DropChoice | null) => c?.options.map((o) => o.mode);
 // ───────────────────────── WHEN THE QUESTION IS ASKED ─────────────────────────
 
 describe('planDropChoice — exactly the two ambiguous rows ask', () => {
-  it('mono → stereo asks L / R / BOTH', () => {
+  it('mono → stereo asks BOTH / L / R, and BOTH is the default', () => {
     const c = choose();
     expect(c?.kind).toBe('mono-to-stereo');
-    expect(modesOf(c)).toEqual(['left', 'right', 'both']);
+    // The order is behaviour: the menu focuses the first row, so it is what
+    // Enter picks. L first meant Enter gave sound on one side only.
+    expect(modesOf(c)).toEqual(['both', 'left', 'right']);
     // The pair named is the TARGET's, because that is the side with the image.
     expect(c?.pair).toEqual({ left: 'in_l', right: 'in_r' });
   });
@@ -413,7 +415,7 @@ function alwaysAsk(): DropChoice {
 describe('NEGATIVE CONTROLS — the assertions can fail', () => {
   it('a planner that never asks fails the mono → stereo case', () => {
     expect(() => expect(neverAsk()?.kind).toBe('mono-to-stereo')).toThrow();
-    expect(() => expect(modesOf(neverAsk())).toEqual(['left', 'right', 'both'])).toThrow();
+    expect(() => expect(modesOf(neverAsk())).toEqual(['both', 'left', 'right'])).toThrow();
   });
 
   it('a planner that never asks fails the stereo → mono case', () => {

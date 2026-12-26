@@ -25,6 +25,7 @@
   import { onDestroy } from 'svelte';
   import RearCard from '$lib/ui/workflow/RearCard.svelte';
   import { connectDragState } from '$lib/ui/connect-drag-state.svelte';
+  import { cableRefusalText } from '$lib/graph/patch-refusal';
   import {
     isRackFlipKey,
     isTypingTarget,
@@ -35,7 +36,6 @@
     buildDropPlan,
     invertDirection,
     findRepair,
-    DROP_REFUSAL_TEXT,
     dropEdgeKey,
     type DropDefLike,
     type DropDirection,
@@ -422,7 +422,7 @@
           </button>
           {#if row.state === 'refused' && row.reason}
             <p class="dm-why" data-testid="drop-row-why">
-              {DROP_REFUSAL_TEXT[row.reason]}
+              {cableRefusalText(plan.carried?.cable ?? '', row.cable)}
               {#if repair}
                 <span class="dm-repair" data-testid="drop-row-repair">
                   → insert <b>{repair.label}</b>
