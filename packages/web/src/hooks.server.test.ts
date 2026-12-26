@@ -173,12 +173,18 @@ describe('the gate handle itself, with a password set on the tier', () => {
     expect(anon.resolved).toBe(false);
     expect(anon.challenge).toMatch(/^Basic realm=/);
 
-    const wrong = await request('https://dev.patchtogether.live/rack', 'Basic ' + btoa('beta:not-the-password'));
+    const wrong = await request('https://dev.patchtogether.live/rack', 'Basic ' + btoa('alpha:not-the-password'));
     expect(wrong.status).toBe(401);
     expect(wrong.resolved).toBe(false);
 
-    const right = await request('https://dev.patchtogether.live/rack', 'Basic ' + btoa(`beta:${PASS}`));
+    const right = await request('https://dev.patchtogether.live/rack', 'Basic ' + btoa(`alpha:${PASS}`));
     expect(right).toEqual({ status: 200, resolved: true, challenge: null });
+
+    // The username counts too: the one used before 2026-12-26 is refused even
+    // with the right password.
+    const oldUser = await request('https://dev.patchtogether.live/rack', 'Basic ' + btoa(`beta:${PASS}`));
+    expect(oldUser.status).toBe(401);
+    expect(oldUser.resolved).toBe(false);
   });
 });
 
