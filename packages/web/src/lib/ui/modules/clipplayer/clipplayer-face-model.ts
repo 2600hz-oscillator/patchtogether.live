@@ -196,29 +196,50 @@ function clipRecordAt(data: ClipPlayerData | undefined, index: number): unknown 
   return rec ? coerceClipRecord(rec) : null;
 }
 
-/** Every pad of the visible 8×8 grid, in FLAT INDEX order.
+/** One pad, whichever bank it is in. */
+export function clipplayerPadView(data: ClipPlayerData | undefined, index: number): ClipplayerPadView {
+  const auto = (data as { auto?: Record<string, unknown> } | undefined)?.auto ?? {};
+  return {
+    index,
+    lane: laneOf(index),
+    slot: slotOf(index),
+    state: clipplayerPadState(data, index),
+    hasAuto: autoClipHasTracks(auto[String(index)]),
+    hasClip: clipRecordAt(data, index) !== null,
+    hasAudio: readClipAudio(data, index) !== null,
+  };
+}
+
+/** Every pad of one bank of the grid (slots 1-8, or 9-16 for bank 1), in FLAT
+ *  INDEX order.
  *
  *  ⚠ FLAT ORDER, NOT ROW-MAJOR-BY-SLOT, because `clipIndex(slot, lane)` is the
  *  storage key and the caller lays out by `lane`/`slot` off the view. Handing
  *  back a nested array would put a second layout opinion in the model. */
-export function clipplayerPadViews(data: ClipPlayerData | undefined): ClipplayerPadView[] {
-  const auto = (data as { auto?: Record<string, unknown> } | undefined)?.auto ?? {};
+export function clipplayerPadViews(data: ClipPlayerData | undefined, bank = 0): ClipplayerPadView[] {
   const out: ClipplayerPadView[] = [];
   for (let lane = 0; lane < CLIP_LANES; lane++) {
-    for (let slot = 0; slot < CLIP_SLOTS; slot++) {
-      const index = clipIndex(slot, lane);
-      out.push({
-        index,
-        lane,
-        slot,
-        state: clipplayerPadState(data, index),
-        hasAuto: autoClipHasTracks(auto[String(index)]),
-        hasClip: clipRecordAt(data, index) !== null,
-        hasAudio: readClipAudio(data, index) !== null,
-      });
+    for (let i = 0; i < CLIP_SLOTS; i++) {
+      out.push(clipplayerPadView(data, clipIndex(bank * CLIP_SLOTS + i, lane)));
     }
   }
   return out;
+}
+
+/** What a whole bank is doing, for the mark on its switch. A waiting clip
+ *  outranks a playing one, as it does on a pad. */
+export function clipplayerBankState(
+  data: ClipPlayerData | undefined,
+  bank: number,
+): 'idle' | 'playing' | 'queued' {
+  const holds = (slot: unknown) =>
+    typeof slot === 'number' && Math.floor(slot / CLIP_SLOTS) === bank;
+  let state: 'idle' | 'playing' = 'idle';
+  for (let lane = 0; lane < CLIP_LANES; lane++) {
+    if (holds(laneQueued(data, lane))) return 'queued';
+    if (holds(lanePlaying(data, lane))) state = 'playing';
+  }
+  return state;
 }
 
 /**
@@ -295,10 +316,10 @@ export function clipplayerLaneViews(
   return out;
 }
 
-/** All eight scenes. */
-export function clipplayerSceneViews(data: ClipPlayerData | undefined): ClipplayerSceneView[] {
+/** The eight scenes of one bank: a scene is a row, whichever bank it is in. */
+export function clipplayerSceneViews(data: ClipPlayerData | undefined, bank = 0): ClipplayerSceneView[] {
   const out: ClipplayerSceneView[] = [];
-  for (let slot = 0; slot < CLIP_SLOTS; slot++) {
+  for (let slot = bank * CLIP_SLOTS; slot < (bank + 1) * CLIP_SLOTS; slot++) {
     const count = sceneRepeatCount(data, slot);
     out.push({ slot, count, label: count === 0 ? '∞' : sceneRepeatFlair(count) });
   }

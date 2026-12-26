@@ -17,6 +17,7 @@ import { BOOT_MS, SLOW_BOOT_TEST_TIMEOUT_MS } from '../_helpers/boot-budget';
 import { applyCpuThrottle } from '../_helpers/cpu-throttle';
 
 const CLIP = 'pinned-clipplayer';
+const NOTE_CLIP = { kind: 'note', lengthSteps: 16, root: 60, steps: [{ step: 0, midi: 60, velocity: 100 }] };
 
 type Data = Record<string, unknown>;
 
@@ -184,7 +185,8 @@ test.describe('clip player: the Play tab', () => {
     const pane = await openClipPlayer(page);
     const grid = pane.getByTestId('clipplayer-face-grid');
     const y = async (testid: string) => {
-      const b = await grid.getByTestId(testid).boundingBox();
+      // From the pane: the stop row sits in the pane's foot, outside the grid.
+      const b = await pane.getByTestId(testid).boundingBox();
       if (!b) throw new Error(`${testid} is not laid out`);
       return b;
     };
@@ -194,7 +196,10 @@ test.describe('clip player: the Play tab', () => {
     ]);
     expect(chip.y).toBeLessThan(mute.y);
     expect(mute.y + mute.height).toBeLessThanOrEqual(firstPad.y);
-    expect(stop.y).toBeGreaterThanOrEqual(lastPad.y + lastPad.height);
+    // Under the region the grid scrolls in, so no pad can cover it.
+    const scroller = await pane.locator('.faceplate-scroll').boundingBox();
+    if (!scroller) throw new Error('the scroll region is not laid out');
+    expect(stop.y).toBeGreaterThanOrEqual(scroller.y + scroller.height);
     // Lane 1's chip, mute, pads and stop are one column.
     for (const b of [mute, firstPad, lastPad, stop]) expect(b.x).toBe(chip.x);
     // Stop-all is in the row's corner: same row as stop, left of lane 1.
@@ -232,19 +237,16 @@ test.describe('clip player: the Play tab', () => {
     await expect(pane.getByTestId(`clipplayer-transport-${CLIP}`)).toHaveAttribute('title', /^Stop transport/);
 
     // Launch lanes 1 and 2 one straight after the other, as two fingers would.
-    // Both must start: a click waits 220 ms for a possible double-click, and
-    // that wait used to be shared by the whole grid, so the second click
-    // cancelled the first pad's launch.
+    // Both must start. A launch once waited for a possible double-click, on one
+    // timer for the whole grid, and the second pad cancelled the first.
+    await writeClipData(page, { clips: { '0': NOTE_CLIP, '64': NOTE_CLIP } });
     const playing = async () => {
       const p = ((await clipData(page)).playing ?? []) as (number | null)[];
       return [p[0] ?? null, p[1] ?? null];
     };
-    // BOTH CLICKS IN ONE TURN OF THE PAGE, not two round trips from here. The
-    // window this is about is 220 ms of the page's own clock; two clicks sent
-    // from the test arrive whenever a loaded machine gets to them, and a third
-    // of a second apart they prove nothing (and once, under load, they were).
-    // Fired back to back inside the page they are inside the window on any
-    // machine.
+    // BOTH CLICKS IN ONE TURN OF THE PAGE, not two round trips from here: two
+    // clicks sent from the test arrive whenever a loaded machine gets to them,
+    // and far apart they prove nothing about pads hit together.
     await pane.evaluate((root) => {
       for (const id of ['clipplayer-pad-0', 'clipplayer-pad-64']) {
         const pad = root.querySelector<HTMLElement>(`[data-testid="${id}"]`);
@@ -274,13 +276,29 @@ test.describe('clip player: the Play tab', () => {
     await expect(line).toContainText('L1·S1');
     await expect(line).toContainText('empty');
 
-    // Lane 3, slot 2: a click selects it (and creates the clip it launches).
+    // Lane 3, slot 2: a click on an empty pad selects it and does nothing else.
     // A pad's flat index is lane × 64 + slot, both from zero.
     const index = 2 * 64 + 1;
-    await pane.getByTestId(`clipplayer-pad-${index}`).click();
+    const pad = pane.getByTestId(`clipplayer-pad-${index}`);
+    await pad.click();
     await expect(line).toHaveAttribute('data-selected-clip', String(index));
     await expect(line).toContainText('L3·S2');
-    await expect.poll(async () => Object.keys(((await clipData(page)).clips ?? {}) as Data)).toContain(String(index));
+    await expect(line).toContainText('empty');
+    const after = await clipData(page);
+    expect(Object.keys((after.clips ?? {}) as Data), 'no clip was made').toEqual([]);
+    expect(((after.queued ?? []) as unknown[])[2] ?? null, 'nothing was queued').toBeNull();
+    // …and lane 3's recorder is aimed at it.
+    await selectTab(pane, 'rec');
+    await expect(pane.getByTestId('clipplayer-rec-target-2')).toHaveAttribute('data-slot', '1');
+    await selectTab(pane, 'play');
+
+    // A double-click makes the clip and opens it, and still queues nothing.
+    await pad.dblclick();
+    await expect(pane.getByTestId('clipplayer-face-editor')).toBeVisible();
+    const made = await clipData(page);
+    expect(Object.keys((made.clips ?? {}) as Data)).toEqual([String(index)]);
+    expect(((made.queued ?? []) as unknown[])[2] ?? null).toBeNull();
+    await selectTab(pane, 'play');
     await expect(line).toContainText('notes');
 
     await pane.getByTestId(`clipplayer-edit-open-${CLIP}`).click();
@@ -302,5 +320,94 @@ test.describe('clip player: the Play tab', () => {
     await expect(scene).not.toHaveAttribute('data-repeat', '0');
     const count = await scene.getAttribute('data-repeat');
     await expect(scene.locator('small')).toHaveText(`×${count}`);
+  });
+
+  // No audio engine runs in the next three, so what a press WRITES stays where
+  // it was put and can be read back.
+  const lane0 = async (page: Page) => {
+    const d = await clipData(page);
+    return [((d.queued ?? []) as unknown[])[0] ?? null, ((d.queuedImmediate ?? []) as unknown[])[0] ?? false];
+  };
+
+  test('the first click launches at once; a double-click opens the clip and leaves the lane alone', async ({ page }) => {
+    const pane = await openClipPlayer(page);
+    await writeClipData(page, { clips: { '0': NOTE_CLIP, '1': NOTE_CLIP } });
+    const pad = pane.getByTestId('clipplayer-pad-0');
+    await expect(pad).toHaveAttribute('data-state', 'loaded');
+
+    // Read in the same turn as the click: nothing waits for a second one.
+    const queued = await pad.evaluate((el, id) => {
+      (el as HTMLElement).click();
+      const w = globalThis as unknown as { __patch: { nodes: Record<string, { data: { queued?: unknown[] } }> } };
+      return w.__patch.nodes[id]!.data.queued?.[0] ?? null;
+    }, CLIP);
+    expect(queued).toBe(0);
+
+    // The lane now waits for slot 1. Double-clicking slot 2 opens it, and the
+    // lane still waits for slot 1.
+    await pane.getByTestId('clipplayer-pad-1').dblclick();
+    await expect(pane.getByTestId('clipplayer-face-editor')).toBeVisible();
+    await expect(pane.getByTestId(`clipplayer-edit-id-${CLIP}`)).toContainText('L1·S2');
+    expect(await lane0(page)).toEqual([0, false]);
+  });
+
+  test('shift or NOW makes a stop immediate, as it does a launch', async ({ page }) => {
+    const pane = await openClipPlayer(page);
+    await pane.getByTestId('clipplayer-stop-0').click();
+    expect(await lane0(page)).toEqual(['stop', false]);
+    await pane.getByTestId('clipplayer-stop-0').click({ modifiers: ['Shift'] });
+    expect(await lane0(page)).toEqual(['stop', true]);
+
+    await writeClipData(page, { queued: [], queuedImmediate: [] });
+    await pane.getByTestId(`clipplayer-now-${CLIP}`).click();
+    await pane.getByTestId(`clipplayer-stopall-${CLIP}`).click();
+    const d = await clipData(page);
+    expect(d.queued).toEqual(new Array(8).fill('stop'));
+    expect(d.queuedImmediate).toEqual(new Array(8).fill(true));
+  });
+
+  test('slots 9 to 16: the switch shows them, marks the side you cannot see, and row 1 is scene 9', async ({ page }) => {
+    const pane = await openClipPlayer(page);
+    const first = pane.getByTestId('clipplayer-bank-0');
+    const second = pane.getByTestId('clipplayer-bank-1');
+    await expect(first).toHaveAttribute('aria-pressed', 'true');
+    await expect(second).not.toHaveAttribute('data-mark');
+    await expect(pane.getByTestId('clipplayer-pad-8')).toHaveCount(0);
+
+    // A clip a controller put in lane 1, slot 9, waiting and then playing.
+    await writeClipData(page, { clips: { '8': NOTE_CLIP }, queued: [8] });
+    await expect(second).toHaveAttribute('data-mark', 'queued');
+    await writeClipData(page, { queued: [], playing: [8] });
+    await expect(second).toHaveAttribute('data-mark', 'playing');
+
+    await second.click();
+    await expect(second, 'no mark on the side you are looking at').not.toHaveAttribute('data-mark');
+    await expect(pane.getByTestId('clipplayer-pad-8')).toHaveAttribute('data-state', 'playing');
+    await expect(pane.getByTestId('clipplayer-pad-0')).toHaveCount(0);
+
+    await pane.getByTestId('clipplayer-scene-launch-8').click();
+    expect((await clipData(page)).queued).toEqual([8, ...new Array(7).fill('stop')]);
+  });
+
+  test('the stop row is in sight however far the grid is scrolled, and only on this tab', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const pane = await openClipPlayer(page);
+    const stop = pane.getByTestId('clipplayer-stop-0');
+    const scroller = pane.locator('.faceplate-scroll');
+    // The premise: this screen is too short for the whole tab.
+    expect(await scroller.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
+    const inSight = async () => {
+      const [s, p] = await Promise.all([stop.boundingBox(), pane.boundingBox()]);
+      if (!s || !p) throw new Error('not laid out');
+      return s.y >= p.y && s.y + s.height <= Math.min(720, p.y + p.height);
+    };
+    for (const end of [false, true]) {
+      await scroller.evaluate((el, end) => { el.scrollTop = end ? el.scrollHeight : 0; }, end);
+      expect(await inSight(), end ? 'scrolled to the end' : 'at the top').toBe(true);
+    }
+    await selectTab(pane, 'edit');
+    await expect(stop).toBeHidden();
+    await selectTab(pane, 'play');
+    await expect(stop).toBeVisible();
   });
 });
