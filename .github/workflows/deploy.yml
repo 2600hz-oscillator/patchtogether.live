@@ -355,7 +355,7 @@ jobs:
       # `wrangler pages deploy` does NOT clear it (the #742 plain_text-wipe bug).
       # Idempotent + tolerant: a no-op if PREVIEW_BETA_GATE_PASS is unset or the
       # token lacks Pages:Edit (the post-deploy assert is the real gate). Runs
-      # BEFORE deploy so the new deployment picks the secret up. User `beta`
+      # BEFORE deploy so the new deployment picks the secret up. User `alpha`
       # (hooks.server.ts default); the password is only in the repo secret.
       - name: Ensure preview beta gate (secret_text, Preview scope)
         env:
@@ -606,7 +606,7 @@ jobs:
       E2E_BASE_URL: https://autotest.patchtogether.live
       # Beta gate is on for autotest; smoke needs to pass through. Picked up
       # by playwright.config.ts → use.httpCredentials.
-      BETA_GATE_USER: beta
+      BETA_GATE_USER: alpha
       BETA_GATE_PASS: ${{ secrets.AUTOTEST_BETA_GATE_PASS }}
     steps:
       - uses: actions/checkout@v7

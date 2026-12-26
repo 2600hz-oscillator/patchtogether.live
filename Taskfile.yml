@@ -1421,7 +1421,7 @@ tasks:
                                     clearPatch so the bot just shows up and
                                     plays.
         BETA_GATE_PASS=<pw>         beta-gate basic-auth password for
-                                    deployed tiers (user is `beta` by
+                                    deployed tiers (user is `alpha` by
                                     default; matches the server env var).
                                     Example:
                                     BETA_GATE_PASS=$BETA_GATE_PASS \
