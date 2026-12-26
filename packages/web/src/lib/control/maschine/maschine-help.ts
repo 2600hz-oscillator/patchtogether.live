@@ -173,7 +173,7 @@ function leftLines(c: MaschineHelpContext): MaschineHelpLine[] {
   out.push(line('CHANNEL', next, [B.CHANNEL]));
   out.push(line('SHIFT + CHANNEL', back, [B.SHIFT, B.CHANNEL]));
   out.push(line('PLAY', 'Start the clock, or stop it', [B.PLAY]));
-  out.push(line('STOP', 'Stop the clock', [B.STOP]));
+  out.push(line('STOP', 'Stop the clock, with this help up too', [B.STOP]));
   out.push(line('RESTART', 'Every clip from its start', [B.RESTART]));
   if (c.record) {
     out.push(line('REC', 'Stop recording', [B.REC], [B.SHIFT, B.REC]));

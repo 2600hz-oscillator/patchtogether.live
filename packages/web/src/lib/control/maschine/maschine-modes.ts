@@ -48,7 +48,7 @@
 // HELP (owner, 2026-12-24): hold IDEAS and both screens say what every control
 // does right now (maschine-help.ts); turning the encoder pages. A quick tap
 // keeps the help up until IDEAS again; while it is up a press shows what that
-// control does instead of doing it.
+// control does instead of doing it, except STOP, which always stops the clock.
 //
 // PURE. The caller builds a MaschineWorld from the rack, passes each panel
 // input to `handle` and carries out the actions it returns, and paints the
@@ -516,7 +516,11 @@ interface HeldStep {
 }
 
 /** While the help is up: the line the last press is on, or what to say. */
-type HelpFocus = { page: number; screen: 0 | 1; line?: number; above?: number } | { note: string };
+interface HelpFocus {
+  at?: { page: number; screen: 0 | 1; line?: number; above?: number };
+  /** Said across the top. */
+  note?: string;
+}
 
 /** The colour of a take: the screens' accent and the overlays. */
 export const MASCHINE_RECORD_HEX = '#ff2020';
@@ -645,7 +649,10 @@ export class MaschineModes {
       // does instead of doing it. Let-gos still count below, so a note held
       // from before ends and SHIFT comes up.
       this.ideasUsed = true;
-      return this.helpPress(ev, world);
+      const out = this.helpPress(ev, world);
+      // STOP always acts, or a player reading the help could not stop the clock.
+      if (ev.kind === 'button' && ev.id === MaschineButton.STOP && world.running) out.push({ kind: 'transport', running: false });
+      return out;
     }
     // "Delete clip?" waits for SHIFT+STOP; any other press means no.
     const yes = ev.kind === 'button' && (ev.id === MaschineButton.SHIFT || (ev.id === MaschineButton.STOP && this.shiftDown));
@@ -768,9 +775,23 @@ export class MaschineModes {
       if (ev.id === MaschineButton.SHIFT) this.shiftUsed = true;
       return [];
     }
-    if (ev.kind === 'pad') this.lookUp(HELP_PAD, world);
-    else if (ev.kind === 'button') this.lookUp(ev.id, world);
+    if (ev.kind === 'pad') {
+      this.lookUp(HELP_PAD, world);
+      // SHIFT held: that pad's own function, not only the line for all sixteen.
+      if (this.shiftDown) this.helpFocus = { ...this.helpFocus, note: this.shiftPadName(ev.pad, world) };
+    } else if (ev.kind === 'button') this.lookUp(ev.id, world);
     return [];
+  }
+
+  /** "SHIFT + pad 9: Clear", and whether it does anything here. */
+  private shiftPadName(pad: number, world: MaschineWorld): string {
+    const n = risingIndex(pad);
+    const f = MASCHINE_SHIFT_PADS[n]!;
+    // Pads 13-16 move keys, chords or STEP's note; chords move by octaves only.
+    const chords = this.padView === 'chord' && !this.laneWorld(world).mono;
+    const moves = this.mode === 'play' && this.padView !== 'pad' && !(chords && n < 14);
+    const here = f.used && (!f.clip || this.clipEditView()) && (n < 12 || moves);
+    return `SHIFT + pad ${n + 1}: ${f.name}${here ? '' : ' (not used here)'}`;
   }
 
   /** Show the help line for `last`, pressed with what is held: its page, lit. */
@@ -786,13 +807,13 @@ export class MaschineModes {
           const line = s.lines.findIndex((l) => l.press?.some((c) => same(c, chord)));
           if (line >= 0) {
             this.helpPage = p;
-            this.helpFocus = { page: p, screen, line };
+            this.helpFocus = { at: { page: p, screen, line } };
             return;
           }
           const above = chord.length === 1 ? s.above.findIndex((a, k) => a !== null && MASCHINE_SCREEN_BUTTONS[screen * 4 + k] === last) : -1;
           if (above >= 0) {
             this.helpPage = p;
-            this.helpFocus = { page: p, screen, above };
+            this.helpFocus = { at: { page: p, screen, above } };
             return;
           }
         }
@@ -1618,11 +1639,10 @@ export class MaschineModes {
     const f = this.helpFocus;
     const screen = (h: MaschineHelpScreen, i: 0 | 1): MaschineScreenSpec => {
       const help: MaschineHelpScreen = { ...h };
-      if (f && 'note' in f) {
-        if (i === 0) help.note = f.note;
-      } else if (f && f.page === at && f.screen === i) {
-        if (f.line !== undefined) help.focus = f.line;
-        if (f.above !== undefined) help.focusAbove = f.above;
+      if (f?.note && i === 0) help.note = f.note;
+      if (f?.at && f.at.page === at && f.at.screen === i) {
+        if (f.at.line !== undefined) help.focus = f.at.line;
+        if (f.at.above !== undefined) help.focusAbove = f.at.above;
       }
       return { mode: MaschineScreenMode.Picture, title: h.title, accentHex: h.accentHex, sourceId: null, overlay: null, help };
     };
@@ -1641,8 +1661,8 @@ export class MaschineModes {
     const leds = this.leds(world, lane);
     const listed = new Set(maschineHelpPresses(pages).flat());
     const lit = new Set<number>();
-    const f = this.helpFocus;
-    if (f && !('note' in f) && pages[f.page] === page) {
+    const f = this.helpFocus?.at;
+    if (f && pages[f.page] === page) {
       const s = page.screens[f.screen];
       if (f.line !== undefined) for (const chord of s.lines[f.line]?.press ?? []) for (const id of chord) lit.add(id);
       if (f.above !== undefined) lit.add(MASCHINE_SCREEN_BUTTONS[f.screen * 4 + f.above]!);

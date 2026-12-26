@@ -1026,6 +1026,46 @@ describe('HELP: hold IDEAS (owner, 2026-12-24)', () => {
     expect(m.view(w, 0).screens[0].help!.note).toBe('MIXER does nothing here');
   });
 
+  it('STOP stops the clock with the help up, and shows its line; nothing else acts (owner, 2026-12-26)', () => {
+    const on = world({ running: true, lanes: w.lanes });
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.IDEAS), on, 0);
+    m.handle(release(MaschineButton.IDEAS), on, 0); // kept up
+    expect(m.handle(press(MaschineButton.STOP), on, 0)).toEqual([{ kind: 'transport', running: false }]);
+    expect(m.helpUp).toBe(true);
+    const left = m.view(on, 0).screens[0].help!;
+    expect(left.lines[left.focus!]?.keys).toBe('STOP');
+    expect(m.handle(press(MaschineButton.PLAY), on, 0)).toEqual([]);
+    expect(m.handle(press(MaschineButton.STOP), w, 0)).toEqual([]); // already stopped
+  });
+
+  it('with the help up, SHIFT + pad names that pad’s function, and says when it is not used here (owner, 2026-12-26)', () => {
+    const padOf = (n: number) => [...Array(16).keys()].find((p) => risingIndex(p) === n - 1)!;
+    const note = (m: MaschineModes, n: number) => {
+      expect(m.handle(hit(padOf(n)), w, 0)).toEqual([]);
+      return m.view(w, 0).screens[0].help!.note;
+    };
+    const m = new MaschineModes();
+    m.handle(press(MaschineButton.IDEAS), w, 0);
+    m.handle(press(MaschineButton.SHIFT), w, 0);
+    expect(note(m, 9)).toBe('SHIFT + pad 9: Clear');
+    expect(note(m, 1)).toBe('SHIFT + pad 1: Undo');
+    expect(note(m, 3)).toBe('SHIFT + pad 3: Step undo (not used here)');
+    expect(note(m, 14)).toBe('SHIFT + pad 14: Semitone + (not used here)');
+    const k = new MaschineModes();
+    k.handle(press(MaschineButton.KEYBOARD), w, 0);
+    k.handle(press(MaschineButton.IDEAS), w, 0);
+    k.handle(press(MaschineButton.SHIFT), w, 0);
+    expect(note(k, 9)).toBe('SHIFT + pad 9: Clear (not used here)');
+    expect(note(k, 14)).toBe('SHIFT + pad 14: Semitone +');
+    const c = new MaschineModes();
+    c.handle(press(MaschineButton.CHORDS), w, 0);
+    c.handle(press(MaschineButton.IDEAS), w, 0);
+    c.handle(press(MaschineButton.SHIFT), w, 0);
+    expect(note(c, 14)).toBe('SHIFT + pad 14: Semitone + (not used here)');
+    expect(note(c, 16)).toBe('SHIFT + pad 16: Octave +');
+  });
+
   it('turning the encoder clockwise pages through the help and wraps; anticlockwise goes back', () => {
     const m = new MaschineModes();
     m.handle(press(MaschineButton.IDEAS), w, 0);
