@@ -425,13 +425,14 @@ test.describe('CLIP PLAYER faceplate', () => {
       'clipplayer-mono-',
       'clipplayer-rate-',
       'clipplayer-auto-arm-',
-      'clipplayer-scene-repeat-',
     ]) {
       await expect(
         dock.locator(`[data-testid^="${prefix}"]`),
         `${prefix} paints eight members`,
       ).toHaveCount(8);
     }
+    // A scene is a slot, and the Play grid has two banks of eight.
+    await expect(dock.locator('[data-testid^="clipplayer-scene-repeat-"]')).toHaveCount(16);
 
     // Grid in view without scrolling (CI run 35551681650: a row pushed below
     // the pane clicked the status bar), the selected-clip line below it, shell
