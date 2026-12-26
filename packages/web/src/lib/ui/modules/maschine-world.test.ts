@@ -8,6 +8,7 @@ import { patch } from '$lib/graph/store';
 import type { ModuleNode } from '$lib/graph/types';
 import { columnPitch, videoAreaBand } from '$lib/graph/channel-columns';
 import { clipIndex, defaultNoteClip, type ClipPlayerData } from '$lib/audio/modules/clip-types';
+import { timelordeDef } from '$lib/audio/modules/timelorde';
 import { drainAudition } from '$lib/audio/modules/clip-audition';
 import { PUSH_CARD_CONTROLS } from '$lib/control/push2/push-card-config';
 import { __test_resetClipboard } from '$lib/audio/modules/clip-clipboard';
@@ -151,6 +152,34 @@ describe('maschineWorld', () => {
     makeNode('mw-shapes', 'shapes', 'video', { position: { x: b.x0 + 10, y: b.y0 + 10 } });
     makeNode('mw-doom', 'doom', 'video', { position: { x: b.x0 + 300, y: b.y0 + 10 } });
     expect(maschineWorld().videoModules.map((m) => m.id)).toEqual(['mw-shapes', 'mw-doom', 'mw-shapes-2']);
+  });
+});
+
+describe('a fresh rack: its clock has no stored params (Canvas spawns pinned-timelorde with `params: {}`)', () => {
+  beforeEach(() => makeNode(TL, 'timelorde', 'audio'));
+
+  it('a clock that never had `running` written runs as its definition says', () => {
+    expect(patch.nodes[TL]!.params.running, 'nothing is stored').toBeUndefined();
+    const def = (id: string) => timelordeDef.params.find((p) => p.id === id)!.defaultValue;
+    expect(maschineWorld().running).toBe(def('running') >= 0.5);
+    expect(maschineWorld().running, 'the clock is turning').toBe(true);
+    expect(maschineWorld().bpm).toBe(def('bpm'));
+  });
+
+  it('the first note of a take does not start a clock that is already running', () => {
+    maschineAct({ kind: 'recStart', lane: 1, slot: 0, overdub: false });
+    maschineAct({ kind: 'note', lane: 1, midi: 60, velocity: 90, on: true });
+    expect(maschineWorld().record?.phase).toBe('recording');
+    expect(patch.nodes[TL]!.params.running, 'no transport write').toBeUndefined();
+    maschineAct({ kind: 'recStop' });
+  });
+
+  it('controls: a stored 0 is stopped, and no clock at all is not running', () => {
+    patch.nodes[TL]!.params.running = 0;
+    expect(maschineWorld().running).toBe(false);
+    delete patch.nodes[TL];
+    expect(maschineWorld().running).toBe(false);
+    expect(maschineWorld().bpm).toBeNull();
   });
 });
 

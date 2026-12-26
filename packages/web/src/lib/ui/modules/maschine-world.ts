@@ -10,7 +10,7 @@
 //   scenes/looks the first 16 scenes and video looks of that clip player.
 //   video        the main output, then the video area's modules by position
 //                (DOOM too: the owner said yes to it, 2026-12-23).
-//   running      the first TIMELORDE's `running`.
+//   running      the first TIMELORDE's `running` (its default until it is set).
 //   record       the take this Maschine is recording (maschine-record.ts).
 //   step         per lane, the clip STEP edits: the one SELECT+pad opened, else
 //                the playing clip, else the lane's first note clip.
@@ -179,9 +179,20 @@ function transportNode(): { id: string; node: ModuleNode } | null {
   return node ? { id: id!, node } : null;
 }
 
+/** A clock param's value. A param nobody has moved is not in the node's stored
+ *  params (a new rack's clock is spawned with none), and it then has its
+ *  definition's default, which is what the clock itself runs on. Null with no
+ *  clock in the rack. */
+function transportParam(paramId: 'running' | 'bpm'): number | null {
+  const t = transportNode();
+  if (!t) return null;
+  const stored = (t.node.params as Record<string, number> | undefined)?.[paramId];
+  if (typeof stored === 'number' && Number.isFinite(stored)) return stored;
+  return getModuleDef('timelorde')?.params.find((p) => p.id === paramId)?.defaultValue ?? null;
+}
+
 function transportRunning(): boolean {
-  const r = (transportNode()?.node.params as Record<string, number> | undefined)?.running;
-  return typeof r === 'number' ? r >= 0.5 : false;
+  return (transportParam('running') ?? 0) >= 0.5;
 }
 
 function laneWorld(
@@ -315,7 +326,7 @@ export function maschineWorld(stepSlots: ReadonlyArray<number | null> = []): Mas
     record: recorder.world(),
     canPaste: clipplayerCanPasteClip(),
     clipboard: clipboardWorld(),
-    bpm: transportBpm(),
+    bpm: transportParam('bpm'),
     canUndo: clipNodeId ? clipCanUndo(clipNodeId) : false,
     canRedo: clipNodeId ? clipCanRedo(clipNodeId) : false,
   };
@@ -334,13 +345,6 @@ function clipboardWorld(): MaschineWorld['clipboard'] {
     notes: note ? note.steps.length : 0,
     audio: !note,
   };
-}
-
-function transportBpm(): number | null {
-  const t = transportNode();
-  if (!t) return null;
-  const bpm = (t.node.params as Record<string, number> | undefined)?.bpm;
-  return typeof bpm === 'number' && Number.isFinite(bpm) ? bpm : 120;
 }
 
 /** The actions that are one undo step each. */
