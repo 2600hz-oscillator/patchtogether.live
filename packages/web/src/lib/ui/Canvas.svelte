@@ -335,6 +335,7 @@
   import { makeAdoptionGraph, validateEdge } from '$lib/graph/validate-edge';
   import { effectiveOutputType } from '$lib/graph/adopted-type';
   import { patchRefusalText, type RefusedEnd } from '$lib/graph/patch-refusal';
+  import { createWheelClassifier } from '$lib/ui/canvas/wheel-intent';
   import { clampMenu, portal } from '$lib/ui/menu-viewport-action';
   import {
     audioEdgeId,
@@ -1082,7 +1083,7 @@
         getInternalNode: (id: string) => flowApi?.getInternalNode(id),
         // Edge-delete e2e: headless Playwright can't click the thin SVG edge,
         // so the spec selects it through xyflow's real `selected` mutation,
-        // then presses the real Backspace deleteKey.
+        // then presses a real deleteKey (Backspace or Delete).
         setEdgeSelected: (id: string, selected: boolean) =>
           flowApi?.setEdgeSelected(id, selected),
       };
@@ -5485,7 +5486,7 @@
     connectDragState.cancelPickup();
   }
 
-  /** Svelte Flow deleted nodes/edges (Backspace on selection). Mirror to patch.
+  /** Svelte Flow deleted nodes/edges (Backspace or Delete on a selection). Mirror to patch.
    *
    *  ⚠ The payload names the edges xyflow rendered. A STEREO cable is a LEG
    *  GROUP of two ordinary edges, and PR-4 dedupes those into ONE rendered
@@ -8618,6 +8619,32 @@
   // broadcasts a null state so peers see cursors disappear immediately.
   let flowEl = $state<HTMLDivElement | null>(null);
 
+  // ---------------- Trackpad scroll pans, mouse wheel zooms ----------------
+  // xyflow has one answer for every wheel event (`panOnScroll`), so it stays on
+  // its zoom default and a scroll recognised as a trackpad's is taken here
+  // first (canvas/wheel-intent.ts has the rule and its limits). Listening on
+  // the PANE keeps a card's own scroller or `nowheel` editor in charge of its
+  // wheel and still runs before xyflow's listener on the parent element. A
+  // pinch arrives with ctrlKey set, so it falls through to xyflow and zooms.
+  $effect(() => {
+    if (!flowApi) return;
+    const pane = flowEl?.querySelector<HTMLElement>('.svelte-flow__pane');
+    if (!pane) return;
+    const classify = createWheelClassifier();
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      if ((e.target as Element | null)?.closest?.('.nowheel')) return;
+      if (classify(e) !== 'trackpad') return;
+      const vp = flowApi?.getViewport();
+      if (!vp) return;
+      e.preventDefault();
+      e.stopPropagation();
+      flowApi?.setViewport({ x: vp.x - e.deltaX, y: vp.y - e.deltaY, zoom: vp.zoom });
+    };
+    pane.addEventListener('wheel', onWheel, { passive: false });
+    return () => pane.removeEventListener('wheel', onWheel);
+  });
+
   // ---------------- Video pull-eval: card viewport visibility ----------------
   // Feed each module card's viewport visibility to the VideoEngine so its
   // sink-driven pull evaluation ($lib/video/pull-eval) can stop rendering
@@ -9457,6 +9484,7 @@
       onclickconnectend={handleClickConnectEnd}
       connectionDragThreshold={5}
       connectionMode={ConnectionMode.Loose}
+      deleteKey={['Backspace', 'Delete']}
       ondelete={handleDelete}
       onnodedragstart={handleNodeDragStart}
       onnodedragstop={handleNodeDragStop}
