@@ -79,6 +79,8 @@ test.fixme(`landing "${TILE}" gives a genuinely FRESH rack, not the cached one`,
   await page.goto('/');
   await page.waitForLoadState('networkidle');
   await page.getByTestId(TILE).click();
+  // The saved rack has a module in it, so the tile asks first (2026-12-26).
+  await page.getByTestId('rack-dialog-confirm').click();
   await page.waitForLoadState('networkidle');
 
   const idAfter = await scratchId(page);

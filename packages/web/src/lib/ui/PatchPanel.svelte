@@ -776,7 +776,7 @@
     // If a cable is ALREADY being carried (from any source port), clicking a
     // port row attempts to COMMIT the carried cable to this port (UX item 5:
     // "click a panel → click submenu → click a valid point = patch made").
-    // VALID → patch; INVALID (output→output etc.) → silent discard. Canvas
+    // VALID → patch; INVALID (output→output etc.) → a message says why. Canvas
     // owns the validateEdge gate + the write.
     if (connectDragState.mode === 'pickup') {
       host.dispatchEvent(

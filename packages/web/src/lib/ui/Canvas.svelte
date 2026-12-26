@@ -164,11 +164,16 @@
   } from '$lib/midi/midi-learn.svelte';
   import { getMidiClockSource } from '$lib/midi/midi-clock-source';
   import { encodeTapeBytes, decodeTapeBytes } from '$lib/audio/modules/twotracks';
-  // P4: destructive-import confirm (persistence hardening).
+  // Ask before a rack is replaced (New, Clear, Load, Quickload, Import).
+  import RackDialog from '$lib/ui/RackDialog.svelte';
   import {
-    confirmDestructiveImport,
-    IMPORT_REPLACE_CONFIRM_MESSAGE,
-  } from '$lib/ui/canvas/import-confirm';
+    clearRackQuestion,
+    loadRackQuestion,
+    newRackFromRoomQuestion,
+    newRackQuestion,
+    rackHasContent,
+    type RackQuestion,
+  } from '$lib/ui/canvas/replace-rack';
 
   function persistenceLoad(env: unknown, ydocArg: typeof ydoc, patchArg: typeof patch) {
     // Validate via parseEnvelope when a raw object is passed; if already typed,
@@ -268,6 +273,7 @@
   } from '$lib/ui/modules/present-bindings';
   import { nativeAvailable, subscribeNativeLoadPatch } from '$lib/platform/native';
   import { getElectraAutoReconnect } from '$lib/ui/modules/electra-auto-reconnect';
+  import { maschineResumeAfterReload } from '$lib/ui/modules/maschine-cell-actions';
   import { ELECTRA_CONTROL_TYPE } from '$lib/graph/electra-control';
   import { nodeRecorder } from '$lib/ui/modules/node-recorder-registry.svelte';
   import { nodeSamsloop } from '$lib/ui/modules/node-samsloop-registry.svelte';
@@ -334,8 +340,12 @@
   import { canConnect } from '$lib/graph/types';
   import { makeAdoptionGraph, validateEdge } from '$lib/graph/validate-edge';
   import { effectiveOutputType } from '$lib/graph/adopted-type';
+  import { patchRefusalText, type RefusedEnd } from '$lib/graph/patch-refusal';
+  import { createWheelClassifier } from '$lib/ui/canvas/wheel-intent';
+  import { clampMenu, portal } from '$lib/ui/menu-viewport-action';
   import {
     audioEdgeId,
+    cablesOnInput,
     expandLegGroups,
     planAudioCommit,
     siblingLegIds,
@@ -471,6 +481,8 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { resetLocalScratchId } from '$lib/storage/local-scratch';
+  import { shareLinkReport } from '$lib/ui/canvas/share-link-report';
+  import type { ToastAction, ToastOptions } from '$lib/ui/canvas/dock-toast';
   import type { CollabProvider } from '$lib/multiplayer/provider';
   import type { CursorPos, PresenceUser } from '$lib/multiplayer/presence';
   import { createLatestThrottle, CURSOR_PUBLISH_INTERVAL_MS } from '$lib/multiplayer/presence';
@@ -539,6 +551,11 @@
     // wrong answer. (The tutorial's open-once-on-your-own-rack rule asked
     // exactly that, and opened for guests. workflow-help-overlays.spec.ts.)
     sharedRoom?: boolean;
+    /** Why THIS person may not clear the rack, or null when they may. The room
+     *  page sets it for everyone but the first person in (owner ruling
+     *  2026-12-26). A guard in the interface, not security: every tab holds the
+     *  whole document. */
+    clearBlocked?: string | null;
     // /r/[id] only: false until this tab's saved copy of the room has loaded
     // AND the provider holds the room's rack, then true. Undefined elsewhere.
     // The seeding effects wait on it (rack-load-gate.ts): before it, a
@@ -556,6 +573,7 @@
     rackspaceId = undefined,
     scratchSeeded = undefined,
     sharedRoom = false,
+    clearBlocked = null,
     roomRackLoaded = undefined,
     localSave = undefined,
   }: Props = $props();
@@ -1046,7 +1064,7 @@
       (globalThis as any).__perfZip = {
         export: async (): Promise<Uint8Array> => buildPerformanceZipBytes(),
         exportStateOnly: async (): Promise<Uint8Array> => buildPerformanceZipBytes(true),
-        load: async (bytes: Uint8Array): Promise<void> => loadPerformanceZipBytes(bytes),
+        load: async (bytes: Uint8Array): Promise<void> => void (await loadPerformanceZipBytes(bytes)),
       };
       // Preset-slot bar + `.set` round-trip hook (e2e): store/read/clear slots
       // + build/load a `.set` WITHOUT a file dialog. Mirrors the real handlers.
@@ -1087,7 +1105,7 @@
         getInternalNode: (id: string) => flowApi?.getInternalNode(id),
         // Edge-delete e2e: headless Playwright can't click the thin SVG edge,
         // so the spec selects it through xyflow's real `selected` mutation,
-        // then presses the real Backspace deleteKey.
+        // then presses a real deleteKey (Backspace or Delete).
         setEdgeSelected: (id: string, selected: boolean) =>
           flowApi?.setEdgeSelected(id, selected),
       };
@@ -1612,6 +1630,16 @@
     if (!snapshot.nodes.some((n) => n.type === ELECTRA_CONTROL_TYPE)) return;
     electraReconnectArmed = true;
     getElectraAutoReconnect().notifyPatchLoaded();
+  });
+
+  // The Maschine+ comes back by itself after a reload of the tab that had it.
+  let maschineResumeArmed = false;
+  $effect(() => {
+    const settled = provider != null ? providerHasSynced : scratchSeeded !== false;
+    if (maschineResumeArmed || !settled) return;
+    if (!snapshot.nodes.some((n) => n.type === 'maschineControl')) return;
+    maschineResumeArmed = true;
+    void maschineResumeAfterReload();
   });
 
   $effect(() => {
@@ -2237,6 +2265,8 @@
     function onSpaceDown(e: KeyboardEvent) {
       if (!isTransportKey(e) || e.defaultPrevented) return;
       if (isTypingTarget(e.target)) return;
+      // In a dialog, Space presses the button that has focus.
+      if (e.target instanceof Element && e.target.closest('dialog, [role="dialog"]')) return;
       e.preventDefault();
       if (e.repeat) return;
       ours = true;
@@ -2520,13 +2550,26 @@
   // (DockRail → DockCardHost, outside the SvelteFlow provider — PatchPanel
   // self-gates).
 
-  /** Transient dock toast (auto-evict / delete notices). LOCAL chrome. */
+  /** Transient toast (dock notices, "Saved to slot 2", "Rack cleared"). LOCAL
+   *  chrome. With an `action` it carries one button and stays up longer. */
   let dockToast = $state<string | null>(null);
+  let dockToastAction = $state.raw<ToastAction | null>(null);
+  /** Screen point the toast belongs to, or null for its usual bottom-centre
+   *  spot. A refused patch passes the drop point. */
+  let dockToastAt = $state<{ x: number; y: number } | null>(null);
   let dockToastTimer: ReturnType<typeof setTimeout> | null = null;
-  function showDockToast(msg: string): void {
-    dockToast = msg;
+  function hideDockToast(): void {
     if (dockToastTimer) clearTimeout(dockToastTimer);
-    dockToastTimer = setTimeout(() => (dockToast = null), 4000);
+    dockToast = null;
+    dockToastAction = null;
+    dockToastAt = null;
+  }
+  function showDockToast(msg: string, { at = null, action = null }: ToastOptions = {}): void {
+    dockToast = msg;
+    dockToastAt = at;
+    dockToastAction = action;
+    if (dockToastTimer) clearTimeout(dockToastTimer);
+    dockToastTimer = setTimeout(hideDockToast, action ? 12_000 : 4000);
   }
 
   /** Display name for dock chrome (rail headers, toasts). */
@@ -3410,6 +3453,8 @@
      *  that edit never touches this edge's own record. Without it the dashes
      *  would go stale until something else rebuilt the array. */
     solo: 'left' | 'right' | null;
+    /** Drawn faded: this cable's input is the one being re-patched. */
+    lifted: boolean;
     obj: FlowEdge;
   }
   // Plain (non-reactive) maps — swept every pass, so deleted ids GC.
@@ -3695,6 +3740,10 @@
     // saved before leg groups existed) keeps its bezier and gets the dashed
     // `cable-left-only` / `cable-right-only` treatment + an L / R tag.
     const legGroups = computeLegGroups(snap.edges, stereoDefForNode);
+    const grip = liftedInput;
+    const liftedIds = new Set(
+      grip ? cablesOnInput(grip.nodeId, grip.portId, patch.edges, stereoDefForNode) : [],
+    );
     for (const e of snap.edges) {
       // Edges touching a CANVAS-HIDDEN node (pinned singleton OR
       // hiddenCard headless camera): the node isn't on the canvas, so the
@@ -3707,8 +3756,12 @@
       if (leg && !leg.render) continue;
       const solo = leg?.soloChannel ?? null;
       const related = !!hovered && (e.source.nodeId === hovered || e.target.nodeId === hovered);
+      const lifted = liftedIds.has(e.id);
       const prev = prevFlowEdges.get(e.id);
-      if (prev && prev.snapEdge === e && prev.related === related && prev.solo === solo) {
+      if (
+        prev && prev.snapEdge === e && prev.related === related && prev.solo === solo
+        && prev.lifted === lifted
+      ) {
         // Hover now flips identity for only the hovered node's cables
         // instead of rebuilding ALL edges on every hover change.
         const cur = curById.get(e.id);
@@ -3721,7 +3774,7 @@
             ? cur
             : prev.obj;
         next.push(reusable);
-        nextPrev.set(e.id, { snapEdge: e, related, solo, obj: reusable });
+        nextPrev.set(e.id, { snapEdge: e, related, solo, lifted, obj: reusable });
         continue;
       }
       rebuiltAny = true;
@@ -3735,6 +3788,7 @@
       };
       const classes: string[] = [];
       if (related) classes.push('cable-related');
+      if (lifted) classes.push('cable-lifted');
       if (solo) {
         // Half a stereo image. Dashed at the SAME 4/4 rhythm as the PickupCable
         // ghost, so "in flight" and "only one channel" read as one visual
@@ -3753,7 +3807,7 @@
       const cur = curById.get(e.id);
       if (cur && cur.selected !== undefined) edge.selected = cur.selected;
       next.push(edge);
-      nextPrev.set(e.id, { snapEdge: e, related, solo, obj: edge });
+      nextPrev.set(e.id, { snapEdge: e, related, solo, lifted, obj: edge });
     }
     prevFlowEdges = nextPrev;
     const current = untrack(() => flowEdges);
@@ -3788,6 +3842,99 @@
 
   // (ensureEngine moved below the palette section so its types are colocated)
 
+  // ---------------- Asking before the rack is replaced ----------------
+
+  /** The question on screen, if any. One at a time. */
+  let rackAsk = $state.raw<{
+    q: RackQuestion;
+    answer: (yes: boolean) => void;
+    onExtra?: () => void;
+  } | null>(null);
+
+  /** Anything done to the rack here is done to it for everyone in the room. */
+  const inSharedRoom = (): boolean => sharedRoom || !!provider;
+
+  /** Put a question up and wait for the answer. A second question while one is
+   *  up is answered "no" (the desktop menu can ask from outside the page). */
+  function askRack(q: RackQuestion, onExtra?: () => void): Promise<boolean> {
+    if (rackAsk) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      rackAsk = {
+        q,
+        onExtra,
+        answer: (yes) => {
+          rackAsk = null;
+          resolve(yes);
+        },
+      };
+    });
+  }
+
+  const rackIsEmpty = (): boolean =>
+    !rackHasContent(Object.values(patch.nodes), Object.values(patch.edges));
+
+  /** May this load replace the rack on screen? An empty rack never asks. */
+  const mayReplaceRack = (title: string): Promise<boolean> =>
+    rackIsEmpty() ? Promise.resolve(true) : askRack(loadRackQuestion(title, inSharedRoom()));
+
+  /** Clear leaves this module where it is: a pinned one or a device slot. */
+  const survivesClear = (id: string): boolean => isPinnedNode(patch.nodes[id]) || isDeviceSlotId(id);
+
+  /** What Clear would destroy that undo cannot bring back, or ''. Undo restores
+   *  every module and cable with all their settings; what it cannot restore is
+   *  sound held outside the document. A TWOTRACKS reel lives in the module's
+   *  worklet, and the takes of a clip player that Clear removes are freed once
+   *  nothing names them. (The pinned clip player stays, and so do its takes.) */
+  function clearLosesForGood(): string {
+    const removed = Object.values(patch.nodes).filter((n) => n && !survivesClear(n.id));
+    return [
+      patchHasTwotracksTape() ? 'TWOTRACKS tape' : '',
+      referencedClipMediaIds(removed as never).size > 0 ? 'recorded clip takes' : '',
+    ].filter(Boolean).join(' or the ');
+  }
+
+  /** File → Clear rack. On your own rack undo is the safety net, so it acts at
+   *  once and offers Undo; it asks only when undo would not bring everything
+   *  back. In a shared room it always asks. */
+  async function clearRack(): Promise<void> {
+    if (clearBlocked) return;
+    const lost = clearLosesForGood();
+    if ((inSharedRoom() && !rackIsEmpty()) || lost) {
+      if (!(await askRack(clearRackQuestion(inSharedRoom(), lost)))) return;
+      if (clearBlocked) return; // lost the seat while the question was up
+    }
+    const um = undoManager;
+    // Its own undo step: without this an edit made in the last half second would
+    // be undone along with it.
+    um.stopCapturing();
+    const before = um.undoStack.at(-1);
+    clearPatch();
+    const step = um.undoStack.at(-1);
+    if (step === before) {
+      showDockToast('Rack cleared'); // there was nothing to remove, or to undo
+      return;
+    }
+    showDockToast('Rack cleared', {
+      action: {
+        label: 'Undo',
+        run: () => {
+          hideDockToast();
+          if (um === undoManager && um.undoStack.at(-1) === step) um.undo();
+        },
+      },
+    });
+    // The button undoes the clear and nothing else, so it goes away as soon as
+    // the clear is no longer the last thing done.
+    const onStack = () => {
+      if (um.undoStack.at(-1) === step) return;
+      um.off('stack-item-added', onStack);
+      um.off('stack-item-popped', onStack);
+      if (dockToast === 'Rack cleared') hideDockToast();
+    };
+    um.on('stack-item-added', onStack);
+    um.on('stack-item-popped', onStack);
+  }
+
   function clearPatch() {
     ydoc.transact(() => {
       for (const id of Object.keys(patch.edges)) delete patch.edges[id];
@@ -3821,11 +3968,15 @@
   // rehydrates an EMPTY doc. The workflow shell's pinned singletons re-spawn on
   // mount. (There used to be a second path for a signed-in user, which created
   // a saved rackspace on the server; it went with the login service in v1.5.2.)
+  //
+  // The old rack is NOT kept anywhere a person can reach: its saved copy stays
+  // in IndexedDB under an id nothing remembers. So this asks first.
   let newRackBusy = $state(false);
   async function newRack() {
     if (newRackBusy) return;
     newRackBusy = true;
     try {
+      if (!(await mayStartNewRack())) return;
       // A new rack starts with NO MIDI mappings and a blank Electra (owner
       // ruling 2026-09-07). Bindings live in a module singleton that a same-tab
       // `goto` to a fresh doc would otherwise leave stale; clear them here so the
@@ -3848,21 +3999,59 @@
     }
   }
 
+  async function mayStartNewRack(): Promise<boolean> {
+    if (!inSharedRoom()) {
+      return rackIsEmpty() || askRack(newRackQuestion(), () => void exportPerformanceZip());
+    }
+    // In a room the shared rack is safe; the private one this browser holds is
+    // what a new rack replaces.
+    const own = await import('$lib/storage/scratch-content')
+      .then((m) => m.scratchRackHasContent())
+      .catch(() => true); // could not look: ask
+    if (!own && rackIsEmpty()) return true;
+    return askRack(newRackFromRoomQuestion(own), () => {
+      rackAsk?.answer(false);
+      void goto('/rack');
+    });
+  }
+
   // ---------------- File → Share rack ----------------
   //
   // On a private rack: mint a room + link key in this browser, copy the rack
   // into that room's local replica, and move there. On a rack that is already
   // shared: the link is the address bar, so just copy it.
+  //
+  // Either way it says how the copy went. A browser may refuse the clipboard;
+  // then the link is shown in a box to copy by hand.
+  let linkToCopy = $state<string | null>(null);
+  function reportShareLink(copied: boolean): void {
+    if (copied) showDockToast('Link copied');
+    else linkToCopy = window.location.href;
+  }
+  async function copyText(text: string): Promise<boolean> {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   async function shareThisRack() {
     if (provider) {
-      try { await navigator.clipboard.writeText(window.location.href); } catch { /* no clipboard permission */ }
+      reportShareLink(await copyText(window.location.href));
       return;
     }
     const { shareRack } = await import('$lib/multiplayer/share');
     const link = await shareRack(ydoc);
-    try { await navigator.clipboard.writeText(`${window.location.origin}${link.path}`); } catch { /* no clipboard permission */ }
+    // The room is another page with its own Canvas, and this one is gone by the
+    // time anyone could read a message on it. That one says it.
+    shareLinkReport.set(await copyText(`${window.location.origin}${link.path}`));
     await goto(link.path);
   }
+  onMount(() => {
+    const copied = shareLinkReport.take();
+    if (copied !== null && inSharedRoom()) reportShareLink(copied);
+  });
 
   // ---------------- Raw JSON export / import ----------------
   //
@@ -3929,6 +4118,8 @@
       if (lost) {
         error = `Exported, but ${lost} cannot ride .imp.json — use Export performance (.zip) to carry recorded audio`;
         trace(`export JSON: ${lost} not carried (envelope-only format)`);
+      } else {
+        showDockToast('Rack exported');
       }
     } catch (e) {
       error = `Export JSON failed: ${e instanceof Error ? e.message : String(e)}`;
@@ -3952,17 +4143,10 @@
         return;
       }
       const env = parseEnvelope(await file.text());
-      // P4: DESTRUCTIVE-WIPE confirm. loadEnvelopeIntoStore clears-then-re-adds
-      // the whole graph; in a shared rack that clear tombstones every peer's
-      // copy + the relay snapshot + the journal — a durable, multi-user wipe.
-      // When the current rack is NON-EMPTY, confirm first. The parse above is
-      // non-destructive, so cancelling leaves the live graph untouched. An
-      // empty rack skips the prompt and proceeds.
-      if (
-        !confirmDestructiveImport(Object.keys(patch.nodes).length, () =>
-          window.confirm(IMPORT_REPLACE_CONFIRM_MESSAGE),
-        )
-      ) {
+      // DESTRUCTIVE: the load clears the whole graph and adds the file's back.
+      // In a shared rack that clear reaches every peer's copy. The parse above
+      // changes nothing, so cancelling here leaves the live graph untouched.
+      if (!(await mayReplaceRack('Import this file?'))) {
         trace('import JSON cancelled (kept current rack)');
         return;
       }
@@ -4327,6 +4511,7 @@
         trace('export performance cancelled by user');
         return;
       }
+      showDockToast(stateOnly ? 'Patch exported' : 'Performance saved');
       trace(`exported performance .zip (${(written / 1024).toFixed(0)} KB${stateOnly ? ', state-only' : ''})`);
     } catch (e) {
       error = `Export performance failed: ${e instanceof Error ? e.message : String(e)}`;
@@ -4337,11 +4522,14 @@
   }
 
   /** Restore a parsed performance .zip into the live rack. Shared by the file
-   *  picker + the e2e hook (which passes captured bytes). */
-  async function loadPerformanceZipBytes(zipBytes: Uint8Array): Promise<void> {
-    beginPatchLoad();
+   *  picker + the e2e hook (which passes captured bytes). `askTitle` asks
+   *  before replacing a rack with something in it, after the file has proved
+   *  readable and before anything changes. False: the person said no. */
+  async function loadPerformanceZipBytes(zipBytes: Uint8Array, askTitle?: string): Promise<boolean> {
     const parsed = parsePerformanceZip(zipBytes);
     const bundle = validateBundle(parsed.bundle);
+    if (askTitle && !(await mayReplaceRack(askTitle))) return false;
+    beginPatchLoad();
 
     // ⚠ AN ASSET THAT COULD NOT BE RESTORED IS SAID OUT LOUD, NOT SWALLOWED.
     // `parsePerformanceZip` used to THROW on a single over-cap entry, which took
@@ -4417,6 +4605,7 @@
     // has no electraControl, so the "no MIDI mappings → no prompt" contract of
     // autoBindMidiDevices above is preserved for electra-free racks.
     getElectraAutoReconnect().notifyPatchLoaded();
+    return true;
   }
 
   /** Restore each TWOTRACKS reel tape from the perf-zip's out-of-band 'audio'
@@ -4615,7 +4804,9 @@
       const file = picked ?? await pickPerformanceZipFile();
       if (!file) { trace('load performance .zip cancelled'); return; }
       const ab = await file.arrayBuffer();
-      await loadPerformanceZipBytes(new Uint8Array(ab));
+      if (!(await loadPerformanceZipBytes(new Uint8Array(ab), 'Load this performance?'))) {
+        trace('load performance .zip cancelled (kept current rack)');
+      }
     } catch (e) {
       const msg = e instanceof BundleParseError || e instanceof EnvelopeParseError ? e.message : (e instanceof Error ? e.message : String(e));
       error = `Load performance failed: ${msg}`;
@@ -4667,7 +4858,7 @@
   // Five numbered quick-switch slots: EMPTY = red, OCCUPIED = green.
   //   * right-click an EMPTY slot → Load… → pick a performance .zip → store in
   //     IndexedDB → slot turns green;
-  //   * LEFT-click a GREEN slot → instantly load its stored zip (no dialog);
+  //   * LEFT-click a GREEN slot → load its stored zip (no file dialog);
   //   * right-click a GREEN slot → Replace with… / Clear slot.
   // A `.set` bundles all five slots + the MIDI map into one zip-of-zips
   // (preset-set.ts) — Save Set downloads it, Load Set repopulates the bar.
@@ -4698,6 +4889,7 @@
       parsePerformanceZip(bytes);
       await putSlot(index, bytes, file.name);
       slotOccupied[index] = true;
+      showDockToast(`File stored in slot ${index + 1}`);
       trace(`slot ${index + 1}: stored "${file.name}" (${(bytes.length / 1024).toFixed(0)} KB)`);
     } catch (e) {
       error = `Slot ${index + 1} load failed: ${e instanceof Error ? e.message : String(e)}`;
@@ -4707,7 +4899,8 @@
     }
   }
 
-  /** Instantly switch to a green slot's stored performance (no file dialog). */
+  /** Switch to a green slot's stored performance (no file dialog). Asks first
+   *  when the rack on screen has something in it. */
   async function loadSlot(index: number): Promise<void> {
     error = null;
     if (slotBusy) return;
@@ -4715,7 +4908,10 @@
     try {
       const rec = await getSlot(index);
       if (!rec) { slotOccupied[index] = false; trace(`slot ${index + 1}: empty`); return; }
-      await loadPerformanceZipBytes(rec.zipBytes);
+      if (!(await loadPerformanceZipBytes(rec.zipBytes, `Load slot ${index + 1}?`))) {
+        trace(`slot ${index + 1}: load cancelled (kept current rack)`);
+        return;
+      }
       trace(`slot ${index + 1}: loaded "${rec.label ?? 'preset'}"`);
     } catch (e) {
       const msg = e instanceof BundleParseError || e instanceof EnvelopeParseError ? e.message : (e instanceof Error ? e.message : String(e));
@@ -4742,6 +4938,7 @@
       const bytes = await buildPerformanceZipBytes();
       await putSlot(index, bytes, `quicksave-${index + 1}`);
       slotOccupied[index] = true;
+      showDockToast(`Saved to slot ${index + 1}`);
       trace(`slot ${index + 1}: quicksaved current rack (${(bytes.length / 1024).toFixed(0)} KB)`);
     } catch (e) {
       error = `Quicksave ${index + 1} failed: ${e instanceof Error ? e.message : String(e)}`;
@@ -4758,6 +4955,7 @@
     try {
       await clearSlotStore(index);
       slotOccupied[index] = false;
+      showDockToast(`Slot ${index + 1} cleared`);
       trace(`slot ${index + 1}: cleared`);
     } finally {
       slotBusy = false;
@@ -4781,6 +4979,7 @@
       a.click();
       a.remove();
       setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* */ } }, 60_000);
+      showDockToast('Set saved');
       trace(`saved .set (${(bytes.length / 1024).toFixed(0)} KB)`);
     } catch (e) {
       error = `Save Set failed: ${e instanceof Error ? e.message : String(e)}`;
@@ -4811,6 +5010,7 @@
       if (!file) { trace('load set cancelled'); return; }
       const bytes = new Uint8Array(await file.arrayBuffer());
       await loadSetBytes(bytes);
+      showDockToast('Set loaded into the slots');
     } catch (e) {
       error = `Load Set failed: ${e instanceof Error ? e.message : String(e)}`;
       trace(`load set failed: ${String(e)}`);
@@ -4890,29 +5090,53 @@
     return n ? (defLookup(n.type) as StereoDef | undefined) : undefined;
   }
 
-  /** Detach whatever cable is seated on an INPUT patch point — WHOLE LEG GROUPS
-   *  included. The one-motion rewire (grab a patched input, drag it elsewhere)
-   *  fires this; without the expansion the user picks up T.inL, leaves T.inR
-   *  still fed by the old source, and re-patches half a stereo cable onto a new
-   *  one. Runs its own LOCAL_ORIGIN transact; returns the number of edges gone. */
-  function detachInputLegGroup(nodeId: string, portId: string): number {
-    const seeds: string[] = [];
-    for (const [edgeId, edge] of Object.entries(patch.edges)) {
-      if (edge && edge.target.nodeId === nodeId && edge.target.portId === portId) {
-        seeds.push(edge.id ?? edgeId);
-      }
+  /** The INPUT a gesture in flight started from, i.e. the jack being re-patched.
+   *  Its cable is DRAWN faded while the gesture runs and is otherwise untouched:
+   *  nothing is written until a valid new cable commits, so Esc, a cancel or a
+   *  refused drop leaves the rack exactly as it was, for every peer. The commit
+   *  replaces the whole leg group in one transact (`rewire` below). */
+  let draggedInput = $state<{ nodeId: string; portId: string } | null>(null);
+  let liftedInput = $derived.by<{ nodeId: string; portId: string } | null>(() => {
+    if (draggedInput) return draggedInput;
+    const held = connectDragState.mode === 'pickup' ? connectDragState.pickupSource : null;
+    if (held) return held.handleType === 'target' ? held : null;
+    if (dropChoiceOpen && dropChoicePending) {
+      return dropChoicePending.rewire ? dropChoicePending.to : null;
     }
-    if (seeds.length === 0) return 0;
-    const ids = expandLegGroups(seeds, patch.edges, stereoDefForNode);
-    let removed = 0;
-    ydoc.transact(() => {
-      for (const id of ids) {
-        if (!patch.edges[id]) continue;
-        delete patch.edges[id];
-        removed++;
-      }
-    }, LOCAL_ORIGIN);
-    return removed;
+    if (
+      portMenuOpen && portMenuSourceDirection === 'input'
+      && portMenuSourceNodeId && portMenuSourcePortId
+    ) {
+      return { nodeId: portMenuSourceNodeId, portId: portMenuSourcePortId };
+    }
+    return null;
+  });
+
+  /** One end of a refused patch, as the message needs it. `direction` is what
+   *  the gesture claimed; a port that only exists on the module's other side is
+   *  reported as what it really is, so an output dropped on an output is named
+   *  as one. */
+  function refusedEnd(
+    end: { nodeId: string; portId: string },
+    claimed: 'output' | 'input',
+  ): RefusedEnd {
+    const n = patch.nodes[end.nodeId];
+    const def = n ? defLookup(n.type) : undefined;
+    const find = (direction: 'output' | 'input'): RefusedEnd | null => {
+      const ports = direction === 'output' ? def?.outputs : def?.inputs;
+      const port = ports?.find((p) => p.id === end.portId);
+      if (!port) return null;
+      const type = direction === 'output'
+        ? effectiveOutputType(end.nodeId, port, liveAdoption())
+        : port.type;
+      return { direction, type: type as string };
+    };
+    return find(claimed) ?? find(claimed === 'output' ? 'input' : 'output') ?? { direction: claimed };
+  }
+
+  /** Say why a patch was refused, where it was dropped. */
+  function showPatchRefusal(a: RefusedEnd, b: RefusedEnd): void {
+    showDockToast(patchRefusalText(a, b), { at: { x: lastPointer.x, y: lastPointer.y } });
   }
 
   /** THE ONE audio commit writer. Every hand-made cable — drag, carry, picker —
@@ -4937,6 +5161,7 @@
     sourceType: CableType,
     targetType: CableType,
     channelMode: ChannelMode = 'both',
+    rewire = false,
   ): void {
     const plan = planAudioCommit({
       fromNodeId: from.nodeId,
@@ -4949,6 +5174,9 @@
       sourceType,
       targetType,
       channelMode,
+      liftedEdgeIds: rewire
+        ? cablesOnInput(to.nodeId, to.portId, patch.edges, stereoDefForNode)
+        : undefined,
     });
     for (const id of plan.replaceEdgeIds) {
       if (patch.edges[id]) delete patch.edges[id];
@@ -4997,6 +5225,7 @@
     sourceType: CableType;
     targetType: CableType;
     title: string;
+    rewire: boolean;
   } | null>(null);
 
   /** "<MODULE> <PORT> → <MODULE> <PORT>", through the SAME label resolver the
@@ -5027,6 +5256,10 @@
    * ⚠ It must NOT be called inside a `ydoc.transact`: on the ambiguous rows it
    * returns having written nothing and opened a dialog, and the commit happens
    * later from `resolveDropChoice` in its own transact.
+   *
+   * `rewire` = the gesture STARTED on the input `to`, so the cable already
+   * there is the one being moved and leaves as a whole leg group. A cable
+   * dropped ON an occupied input stays leg-level (Q4).
    */
   function commitAudioCable(
     from: { nodeId: string; portId: string },
@@ -5034,6 +5267,7 @@
     sourceType: CableType,
     targetType: CableType,
     channelMode?: ChannelMode,
+    rewire = false,
   ): boolean {
     if (channelMode === undefined) {
       const choice = planDropChoice({
@@ -5046,10 +5280,13 @@
         edges: patch.edges,
         sourceType,
         targetType,
+        liftedEdgeIds: rewire
+          ? cablesOnInput(to.nodeId, to.portId, patch.edges, stereoDefForNode)
+          : undefined,
       });
       if (choice) {
         dropChoice = choice;
-        dropChoicePending = { from, to, sourceType, targetType, title: cableTitle(from, to) };
+        dropChoicePending = { from, to, sourceType, targetType, title: cableTitle(from, to), rewire };
         dropChoicePos = { x: lastPointer.x, y: lastPointer.y };
         dropChoiceOpen = true;
         trace(
@@ -5060,7 +5297,7 @@
       }
     }
     ydoc.transact(() => {
-      writeAudioLegGroup(from, to, sourceType, targetType, channelMode ?? 'both');
+      writeAudioLegGroup(from, to, sourceType, targetType, channelMode ?? 'both', rewire);
     }, LOCAL_ORIGIN);
     return true;
   }
@@ -5076,7 +5313,9 @@
     const pending = dropChoicePending;
     closeDropChoice();
     if (!pending) return;
-    commitAudioCable(pending.from, pending.to, pending.sourceType, pending.targetType, mode);
+    commitAudioCable(
+      pending.from, pending.to, pending.sourceType, pending.targetType, mode, pending.rewire,
+    );
     trace(
       `drop-choice ${mode} ${pending.from.nodeId}.${pending.from.portId}` +
         ` → ${pending.to.nodeId}.${pending.to.portId}`,
@@ -5200,6 +5439,11 @@
     // snap-ambiguity that motivates the drill-down redirect doesn't apply. We
     // only redirect genuine drags. Snapshot BEFORE end() clears the flag.
     const wasDragging = connectDragState.mode === 'dragging';
+    // Did the gesture start on an INPUT? Then it moves that input's cable.
+    const rewire = wasDragging
+      ? dragSourceHandle?.handleType === 'target'
+      : connectDragState.mode === 'pickup'
+        && connectDragState.pickupSource?.handleType === 'target';
     // Drag committed — release any drag-induced PatchPanel lock.
     connectDragState.end();
     if (!rawConnection.source || !rawConnection.target) return;
@@ -5266,8 +5510,8 @@
     // patch nodes + the def-lookup chain (defLookup === getModuleDef ??
     // getVideoModuleDef ?? getMetaModuleDef). srcExposed/dstExposed are
     // re-resolved inside the validator the same way, so group exposed-port
-    // cables validate correctly. On failure: trace + silent return (no
-    // throw), exactly like the resolve/dup guards above. The candidate
+    // cables validate correctly. On failure: trace, tell the user why, and
+    // write nothing (no throw). The candidate
     // edge mirrors what we'd write, so the validator re-derives the real
     // port types itself.
     const candidate: Edge = {
@@ -5280,6 +5524,10 @@
     const verdict = validateEdge(candidate, Object.values(patch.nodes) as ModuleNode[], defLookup, liveAdoption());
     if (!verdict.ok) {
       trace(`reject connect ${connection.source}.${connection.sourceHandle} → ${connection.target}.${connection.targetHandle}: ${verdict.reason}`);
+      showPatchRefusal(
+        refusedEnd({ nodeId: connection.source, portId: connection.sourceHandle }, 'output'),
+        refusedEnd({ nodeId: connection.target, portId: connection.targetHandle }, 'input'),
+      );
       return;
     }
 
@@ -5294,6 +5542,8 @@
       { nodeId: connection.target!, portId: connection.targetHandle! },
       sourceType,
       targetType,
+      undefined,
+      rewire,
     );
     // Only trace a CONNECT when one was made. A width-mismatched drop has
     // written nothing yet — it traced "asking" — and a trace ring that says
@@ -5303,9 +5553,8 @@
     }
   }
 
-  /** When the user starts dragging FROM an input handle, immediately detach any
-   *  existing cable on that input. Lets you grab a patched input and rewire it
-   *  somewhere else with one motion. */
+  /** A cable drag begins. Dragging FROM a patched input re-patches it in one
+   *  motion: the old cable stays (faded) until the new one commits. */
   function handleConnectStart(_event: MouseEvent | TouchEvent, params: { nodeId: string | null; handleId: string | null; handleType: 'source' | 'target' | null }) {
     // Mark a connect-drag in flight — PatchPanels opened during this drag
     // will lock open until handleConnect / handleConnectEnd fires.
@@ -5317,10 +5566,10 @@
       params.nodeId && params.handleId && params.handleType
         ? { nodeId: params.nodeId, handleId: params.handleId, handleType: params.handleType }
         : null;
-    if (params.handleType !== 'target') return;
-    if (!params.nodeId || !params.handleId) return;
-    const removed = detachInputLegGroup(params.nodeId, params.handleId);
-    if (removed > 0) trace(`detached cable from ${params.nodeId}.${params.handleId} (rewiring)`);
+    draggedInput =
+      params.handleType === 'target' && params.nodeId && params.handleId
+        ? { nodeId: params.nodeId, portId: params.handleId }
+        : null;
   }
 
   /** Cable drag finished — committed-or-not. Always release the drag-
@@ -5337,6 +5586,7 @@
     const grabbed = dragSourceHandle;
     dragInFlight = false;
     dragSourceHandle = null;
+    draggedInput = null;
     connectDragState.end();
     if (!wasDrag || !grabbed) return;
     // Resolve the drop point. Touch events expose changedTouches; mouse the
@@ -5440,12 +5690,6 @@
       handleType: params.handleType,
       cableType,
     });
-    // If this is a target-side pickup, immediately detach any cable already
-    // on this input — same one-motion-rewire behaviour as drag-start.
-    if (params.handleType === 'target') {
-      const removed = detachInputLegGroup(params.nodeId, params.handleId);
-      if (removed > 0) trace(`detached cable from ${params.nodeId}.${params.handleId} (pickup-rewire)`);
-    }
     trace(`pickup-start ${params.nodeId}.${params.handleId}`);
   }
 
@@ -5456,7 +5700,7 @@
     connectDragState.cancelPickup();
   }
 
-  /** Svelte Flow deleted nodes/edges (Backspace on selection). Mirror to patch.
+  /** Svelte Flow deleted nodes/edges (Backspace or Delete on a selection). Mirror to patch.
    *
    *  ⚠ The payload names the edges xyflow rendered. A STEREO cable is a LEG
    *  GROUP of two ordinary edges, and PR-4 dedupes those into ONE rendered
@@ -7514,11 +7758,6 @@
             ? (effectiveOutputType(detail.nodeId, port, liveAdoption()) as string)
             : (port?.type as string | undefined);
       }
-      // Detach an occupied input when grabbing it (one-motion rewire) —
-      // mirrors handleClickConnectStart.
-      if (detail.direction === 'input') {
-        detachInputLegGroup(detail.nodeId, detail.portId);
-      }
       connectDragState.beginPickupWithMenu({
         nodeId: detail.nodeId,
         portId: detail.portId,
@@ -7575,14 +7814,14 @@
       // source port doesn't exist yet. Resolve it NOW (creating/reusing
       // the asset's module), then run the SAME validated commit path.
       // Only an INPUT row can terminate a virtual carry (the resolved
-      // source is always an output); anything else discards silently,
-      // mirroring the invalid-commit rule.
+      // source is always an output).
       const virtual = connectDragState.pickupVirtual;
       if (virtual) {
         connectDragState.discard();
         connectDragState.endCascade();
         if (detail.direction !== 'input') {
           trace('virtual carry-commit reject: target row is not an input');
+          showPatchRefusal({ direction: 'output', type: src.cableType ?? 'audio' }, refusedEnd(detail, 'output'));
           return;
         }
         void (async () => {
@@ -7590,6 +7829,20 @@
           if (!resolved) return; // creation refused/failed — silent
           commitCarriedEdge(resolved, { nodeId: detail.nodeId, portId: detail.portId });
         })();
+        return;
+      }
+      const carriedDirection = src.handleType === 'source' ? 'output' : 'input';
+      if (detail.direction === carriedDirection) {
+        // Two outputs or two inputs. Judged on the row that was CLICKED, not by
+        // the validator: many modules use one port id for an input AND an
+        // output (`audio` → `audio`), so by id alone this would resolve to the
+        // input nobody clicked and patch it.
+        connectDragState.discard();
+        connectDragState.endCascade();
+        // The same jack again means "put it back down", so it gets no message.
+        if (detail.nodeId === src.nodeId && detail.portId === src.portId) return;
+        trace(`carry-commit reject ${src.nodeId}.${src.portId} → ${detail.nodeId}.${detail.portId}: both ${carriedDirection}s`);
+        showPatchRefusal(refusedEnd(src, carriedDirection), refusedEnd(detail, detail.direction));
         return;
       }
       // The carried cable runs SOURCE.output → TARGET.input. Resolve which
@@ -7605,11 +7858,11 @@
         to = { nodeId: src.nodeId, portId: src.portId };
       }
       // End the carry FIRST so the validated commit path (which mirrors the
-      // picker commit) runs clean; commitCarriedEdge validates + writes or
-      // silently discards on invalid (UX item 5).
+      // picker commit) runs clean; commitCarriedEdge validates, then writes or
+      // says why not (UX item 5).
       connectDragState.discard();
       connectDragState.endCascade();
-      commitCarriedEdge(from, to);
+      commitCarriedEdge(from, to, src.handleType === 'target');
     };
     const onJackContextMenu = (e: Event) => {
       const detail = (e as CustomEvent).detail as
@@ -7703,12 +7956,12 @@
 
   /** Validate + write a carried edge (UX item 5). Mirrors handleConnect's
    *  resolve + validateEdge + transact path, but for the carry/patch-to flow.
-   *  On an invalid candidate (output→output, input→input, type-incompat) it
-   *  returns SILENTLY — no patch, no toast — matching the drag-path's silent
-   *  reject. Stereo L/R auto-wire fires in the same transact. */
+   *  On an invalid candidate nothing is written and a message at the drop says
+   *  why. Stereo L/R auto-wire fires in the same transact. */
   function commitCarriedEdge(
     from: { nodeId: string; portId: string },
     to: { nodeId: string; portId: string },
+    rewire = false,
   ): void {
     const srcNode = patch.nodes[from.nodeId];
     const dstNode = patch.nodes[to.nodeId];
@@ -7728,13 +7981,13 @@
     const candidate: Edge = { id, source: from, target: to, sourceType, targetType };
     const verdict = validateEdge(candidate, Object.values(patch.nodes) as ModuleNode[], defLookup, liveAdoption());
     if (!verdict.ok) {
-      // SILENT discard — output→output / input→input / type-incompat.
       trace(`carry-commit reject ${from.nodeId}.${from.portId} → ${to.nodeId}.${to.portId}: ${verdict.reason}`);
+      showPatchRefusal(refusedEnd(from, 'output'), refusedEnd(to, 'input'));
       return;
     }
     // Same seam as the drag path: a carried cable clicked onto a port ROW names
     // a hole, not a side, so a width mismatch asks before it writes.
-    if (commitAudioCable(from, to, sourceType, targetType)) {
+    if (commitAudioCable(from, to, sourceType, targetType, undefined, rewire)) {
       trace(`carry-commit ${from.nodeId}.${from.portId} → ${to.nodeId}.${to.portId}`);
     }
   }
@@ -7757,6 +8010,10 @@
       if (connectDragState.mode !== 'pickup') return;
       connectDragState.updatePickupCursor(e.clientX, e.clientY);
     };
+    // A tap moves no pointer first, so a touch drop needs its own snapshot.
+    const onPointerDown = (e: PointerEvent) => {
+      lastPointer = { x: e.clientX, y: e.clientY };
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (connectDragState.mode !== 'pickup') return;
@@ -7773,9 +8030,11 @@
       trace('pickup-cancelled (Esc)');
     };
     document.addEventListener('pointermove', onPointerMove, true);
+    document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('pointermove', onPointerMove, true);
+      document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('keydown', onKeyDown, true);
     };
   });
@@ -7872,15 +8131,16 @@
     // (direction + canConnect type compatibility). The cascade list is
     // already filtered to compatible ports, but the carry flow can reach
     // here for an output→output / input→input / type-incompat pick (e.g. a
-    // future direct port-row picker) — validate + SILENTLY discard on
-    // failure (no toast), matching the drag-path's silent return.
+    // future direct port-row picker) — validate, and say why on failure.
     const candidate: Edge = { id, source: from, target: to, sourceType, targetType };
     const verdict = validateEdge(candidate, Object.values(patch.nodes) as ModuleNode[], defLookup, liveAdoption());
     if (!verdict.ok) {
       trace(`patch-to reject ${from.nodeId}.${from.portId} → ${to.nodeId}.${to.portId}: ${verdict.reason}`);
+      showPatchRefusal(refusedEnd(from, 'output'), refusedEnd(to, 'input'));
       return;
     }
-    if (commitAudioCable(from, to, sourceType, targetType, explicitMode)) {
+    const rewire = portMenuSourceDirection === 'input';
+    if (commitAudioCable(from, to, sourceType, targetType, explicitMode, rewire)) {
       trace(
         `patch-to ${from.nodeId}.${from.portId} → ${to.nodeId}.${to.portId}` +
           (channelMode === 'both' ? '' : ` (only ${channelMode === 'left' ? 'L' : 'R'})`),
@@ -7920,9 +8180,8 @@
     for (const b of outcome.bridged) {
       trace(`bridged ${b.source.nodeId}.${b.source.portId} → ${b.target.nodeId}.${b.target.portId}`);
     }
-    // A refused bridge is SILENT to the user, matching every other cable
-    // refusal on this canvas (isValidConnection / commitConvenienceEdges both
-    // discard without a toast) — the delete the user asked for still happened,
+    // A refused bridge is SILENT to the user: nobody dropped a cable, so there
+    // is no gesture to explain — the delete the user asked for still happened,
     // and the chain is simply cut where the lattice says it must be.
     for (const r of outcome.refused) {
       trace(`bridge refused ${r.source.nodeId}.${r.source.portId} → ${r.target.nodeId}.${r.target.portId}: ${r.reason}`);
@@ -8613,6 +8872,39 @@
   // peers automatically (30s default); the provider's destroy() also
   // broadcasts a null state so peers see cursors disappear immediately.
   let flowEl = $state<HTMLDivElement | null>(null);
+
+  // ---------------- Trackpad scroll pans, mouse wheel zooms ----------------
+  // xyflow has one answer for every wheel event (`panOnScroll`), so it stays on
+  // its zoom default and a scroll recognised as a trackpad's is taken here
+  // first (canvas/wheel-intent.ts has the rule and its limits). Listening on
+  // the PANE keeps a card's own scroller or `nowheel` editor in charge of its
+  // wheel and still runs before xyflow's listener on the parent element. A
+  // pinch arrives with ctrlKey set, so it falls through to xyflow and zooms.
+  $effect(() => {
+    if (!flowApi) return;
+    const pane = flowEl?.querySelector<HTMLElement>('.svelte-flow__pane');
+    if (!pane) return;
+    const classify = createWheelClassifier();
+    const onWheel = (e: WheelEvent) => {
+      // A control that took the wheel has already prevented its default. The
+      // canvas must then hold still, and returning alone is not enough: xyflow
+      // ignores `defaultPrevented` and would zoom instead.
+      if (e.defaultPrevented) {
+        e.stopPropagation();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      if ((e.target as Element | null)?.closest?.('.nowheel')) return;
+      if (classify(e) !== 'trackpad') return;
+      const vp = flowApi?.getViewport();
+      if (!vp) return;
+      e.preventDefault();
+      e.stopPropagation();
+      flowApi?.setViewport({ x: vp.x - e.deltaX, y: vp.y - e.deltaY, zoom: vp.zoom });
+    };
+    pane.addEventListener('wheel', onWheel, { passive: false });
+    return () => pane.removeEventListener('wheel', onWheel);
+  });
 
   // ---------------- Video pull-eval: card viewport visibility ----------------
   // Feed each module card's viewport visibility to the VideoEngine so its
@@ -9377,7 +9669,8 @@
     onLoadPerformance={loadPerformanceZip}
     onExportJson={exportPatchJson}
     onImportJson={importPatchJson}
-    onClear={clearPatch}
+    onClear={clearRack}
+    {clearBlocked}
     onLoadIntoSlot={loadIntoSlot}
     onClearSlot={clearSlot}
     onSaveSet={saveSet}
@@ -9398,6 +9691,34 @@
     onToggleTransport={toggleRackTransport}
     {localSave}
   />
+
+  {#if rackAsk}
+    <RackDialog
+      {...rackAsk.q}
+      onConfirm={() => rackAsk?.answer(true)}
+      onCancel={() => rackAsk?.answer(false)}
+      onExtra={rackAsk.onExtra}
+    />
+  {/if}
+  {#if linkToCopy}
+    <RackDialog
+      title="Copy this link"
+      lines={['Your browser did not let us copy it for you. Anyone with this link can join.']}
+      cancel="Done"
+      onCancel={() => (linkToCopy = null)}
+    >
+      <!-- svelte-ignore a11y_autofocus -- opened by the person, to copy this very field -->
+      <input
+        class="link-to-copy"
+        data-testid="share-link-text"
+        aria-label="Share link"
+        readonly
+        autofocus
+        value={linkToCopy}
+        onfocus={(e) => e.currentTarget.select()}
+      />
+    </RackDialog>
+  {/if}
 
   {#if error}
     <pre class="error" data-testid="load-error">{error}</pre>
@@ -9457,6 +9778,7 @@
       onclickconnectend={handleClickConnectEnd}
       connectionDragThreshold={5}
       connectionMode={ConnectionMode.Loose}
+      deleteKey={['Backspace', 'Delete']}
       ondelete={handleDelete}
       onnodedragstart={handleNodeDragStart}
       onnodedragstop={handleNodeDragStop}
@@ -9672,9 +9994,28 @@
         tick={dockPanTick}
       />
     {/if}
-    {#if dockToast}
+    {#snippet toastBody()}
+      {dockToast}{#if dockToastAction}<button
+          type="button"
+          data-testid="dock-toast-action"
+          onclick={dockToastAction.run}>{dockToastAction.label}</button
+        >{/if}
+    {/snippet}
+    {#if dockToast && dockToastAt}
+      <!-- The same notice beside a drop. Body-portaled so it also shows over
+           the dock, which sits outside this pane. -->
+      <div
+        class="dock-toast at-point"
+        data-testid="dock-toast"
+        role="status"
+        use:portal
+        use:clampMenu={{ x: dockToastAt.x + 12, y: dockToastAt.y + 12 }}
+      >{@render toastBody()}</div>
+    {:else if dockToast}
       <!-- DOCKING P2.5a: transient local notice (auto-evict / delete). -->
-      <div class="dock-toast" data-testid="dock-toast" role="status">{dockToast}</div>
+      <div class="dock-toast" data-testid="dock-toast" role="status">
+        {@render toastBody()}
+      </div>
     {/if}
   </div>
   </div>
@@ -10016,7 +10357,9 @@
     bottom: 14px;
     left: 50%;
     transform: translateX(-50%);
-    z-index: 40;
+    /* Above the "click to enable audio" sheet (1000): "Link copied" is said on
+       arriving in a new room, while that sheet is still up. */
+    z-index: 1001;
     background: rgba(14, 17, 22, 0.95);
     color: var(--text);
     border: 1px solid var(--accent-dim, #1d5f66);
@@ -10025,6 +10368,39 @@
     font-size: 0.75rem;
     font-family: ui-monospace, monospace;
     pointer-events: none;
+  }
+  .link-to-copy {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid #404652;
+    border-radius: 3px;
+    background: #0e1116;
+    color: #eef1f5;
+    font-family: ui-monospace, monospace;
+    font-size: 0.75rem;
+  }
+  .dock-toast button {
+    margin-left: 12px;
+    padding: 2px 10px;
+    border: 1px solid #404652;
+    border-radius: 3px;
+    background: #2a2f3a;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    pointer-events: auto;
+  }
+  .dock-toast.at-point {
+    position: fixed;
+    bottom: auto;
+    transform: none;
+    z-index: 10001;
+  }
+  /* The cable on the input the user has picked up. It is still patched and
+     still sounding until a new one lands, so it fades rather than vanishes. */
+  .flow :global(.svelte-flow__edge.cable-lifted) {
+    opacity: 0.35;
   }
   .flow {
     position: relative;

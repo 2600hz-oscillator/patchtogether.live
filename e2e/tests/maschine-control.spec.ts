@@ -148,6 +148,8 @@ interface Sim {
   hit(pad: number, velocity: number): void;
   release(pad: number): void;
   nav(detents: number): void;
+  /** Pull the cable, and plug it back in, as Web MIDI reports it. */
+  plug(on: boolean): void;
 }
 
 /** Install the fake device BEFORE the app boots. `socket: 'refuse'` is a rig
@@ -176,6 +178,7 @@ async function installSimulatedMaschine(page: Page, socket: 'open' | 'refuse') {
       hit: () => {},
       release: () => {},
       nav: () => {},
+      plug: () => {},
     };
     (globalThis as unknown as { __maschineSim: Sim }).__maschineSim = sim;
 
@@ -270,6 +273,7 @@ async function installSimulatedMaschine(page: Page, socket: 'open' | 'refuse') {
       name: 'MASCHINE Plus',
       state: 'connected',
       send(data: ArrayLike<number>) {
+        if (output.state !== 'connected') throw new Error('the port is disconnected');
         const d = Uint8Array.from(data);
         if (!HDR.every((b, i) => d[i] === b) || d[d.length - 1] !== 0xf7) {
           sim.errors.push('foreign message on the device port');
@@ -317,8 +321,14 @@ async function installSimulatedMaschine(page: Page, socket: 'open' | 'refuse') {
     const access = {
       inputs: new Map([[input.id, input]]),
       outputs: new Map([[output.id, output]]),
-      onstatechange: null,
+      onstatechange: null as ((e: unknown) => void) | null,
       sysexEnabled: true,
+    };
+    sim.plug = (on) => {
+      for (const port of [input, output]) {
+        port.state = on ? 'connected' : 'disconnected';
+        access.onstatechange?.({ port });
+      }
     };
     (navigator as unknown as { requestMIDIAccess: () => Promise<unknown> }).requestMIDIAccess =
       async () => access;
@@ -670,7 +680,7 @@ test("simulated device: lane 1's module is on the knobs, a turn moves its param,
   });
   const painted = await readSim(page);
   expect(painted.hellos).toBe(1);
-  expect(painted.titles[0]).toBe('ADSR');
+  expect(painted.titles[0]).toBe('LANE 1 ADSR');
   expect(painted.modes).toEqual({ 0: 0, 1: 0 });
   expect(new Set([0, 1, 2, 3].map((i) => painted.legends[i])).size).toBe(4);
   expect(painted.legends[4]).toBeUndefined();
@@ -699,7 +709,7 @@ test("simulated device: lane 1's module is on the knobs, a turn moves its param,
   );
   const copy = (await readFace(page)).thumbs[0];
   expect(copy.kind).toBe('legends');
-  expect(copy.name).toBe('Left screen on the Maschine: showing ADSR');
+  expect(copy.name).toBe('Left screen on the Maschine: showing LANE 1 ADSR');
   expect(copy.text).toContain(told.legends[0]);
   expect(copy.text).toContain(told.values[0]);
   expect(told.errors).toEqual([]);
@@ -783,9 +793,9 @@ test('simulated device: a keyboard pad held down is heard, and goes quiet when l
   );
   await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 1');
   await expect(page.getByTestId('maschine-control-screen-overlay-0')).toHaveText('Keyboard');
-  // C4, the root, is the bottom-left pad (12), lit red; the transport is stopped.
+  // C4, the root, is the bottom-left pad (12), lit cyan (owner, 2026-12-26); the transport is stopped.
   const keys = await readSim(page);
-  expect(keys.leds[MASCHINE_LED_PAD + 12] >> 2, 'the root pad is red').toBe(1);
+  expect(keys.leds[MASCHINE_LED_PAD + 12] >> 2, 'the root pad is cyan').toBe(9);
   expect(await readParam(page, 'tl-1', 'running')).toBe(0);
 
   const quiet = await readScopePeakOverWindow(page, 'scp-1', 500);
@@ -820,20 +830,23 @@ test('simulated device: video mode streams the first video module, and the 4-D e
   // Two SHAPES in the video area at very different zooms, so their pictures
   // differ in brightness (measured just below, not assumed). A is left of B,
   // so video mode shows A first.
-  // MASCHINE CONTROL sits in the area too, so its card is on screen with them.
+  // ⚠ THEIR CARDS STAY OFF SCREEN. This test once framed them (the `v` key),
+  // and on CI every step then cost 0.4-0.6 s though the engine was paused: it
+  // took 26-33 s of its 30 s in runs 51869827239 and 51989319559 (which timed
+  // out on the last line), while the one-SHAPES test below, with no card framed, took 4.6 s.
   await spawnPatch(page, [
-    { ...MC, position: inVideoArea(4) },
+    MC,
     { id: 'shapes-a', type: 'shapes', position: inVideoArea(0), domain: 'video', params: { zoom: 0.3 } },
     { id: 'shapes-b', type: 'shapes', position: inVideoArea(2), domain: 'video', params: { zoom: 10 } },
   ]);
-  // Frame the video area, as a person would (the `v` key): the engine does not
-  // draw a module whose card is off screen until something leases it, and the
-  // brightness measured below needs both drawn.
-  await page.locator('body').click({ position: { x: 5, y: 5 } });
-  await page.keyboard.press('v');
-  for (const id of ['shapes-a', 'shapes-b', 'mc-1']) {
-    await expect(page.locator(`.svelte-flow__node[data-id="${id}"]`), `${id} on screen`).toBeInViewport();
-  }
+  // The engine does not draw a module whose card is off screen until something
+  // leases it, as the screen pump will; hold both, so these steps draw both.
+  await page.evaluate((ids) => {
+    const ve = (globalThis as unknown as {
+      __engine: () => { getDomain: (d: string) => { acquireRenderLease: (id: string) => () => void } };
+    }).__engine().getDomain('video');
+    for (const id of ids) ve.acquireRenderLease(id);
+  }, ['shapes-a', 'shapes-b']);
   const drawn = await stepAndReadStats(page, { nodeId: 'shapes-a', steps: 3 });
   expect(drawn.framesDelta, 'the engine drew exactly the frames this test stepped').toBe(3);
   const levelA = await meanLevel(page, 'shapes-a');
@@ -844,13 +857,13 @@ test('simulated device: video mode streams the first video module, and the 4-D e
     `frames ${seen.levels.map((l) => l.toFixed(0)).join(', ')} over ${seen.spanMs.toFixed(0)} ms; ` +
     `A ${levelA.toFixed(1)}, B ${levelB.toFixed(1)}`;
 
-  // At rest the face is as it was before the session existed.
+  // At rest: the caption, the line naming the two prompts, and dark copies.
   const board = await openBoard(page);
   const rest = await readFace(page);
   expect(rest).toMatchObject({ label: 'Connect Maschine', tone: null });
   expect(rest.thumbs).toEqual([
-    { kind: 'dark', name: 'Left screen on the Maschine: not connected', img: false, text: '' },
-    { kind: 'dark', name: 'Right screen on the Maschine: not connected', img: false, text: '' },
+    { kind: 'dark', name: 'Left screen on the Maschine: not connected', img: false, text: 'Not connected' },
+    { kind: 'dark', name: 'Right screen on the Maschine: not connected', img: false, text: 'Not connected' },
   ]);
 
   await board.locator(`${CONNECT} button`).click();
@@ -905,11 +918,13 @@ test('simulated device: with no video socket, frames come over SysEx on the MIDI
     { id: 'shapes-a', type: 'shapes', position: inVideoArea(0), domain: 'video', params: { zoom: 0.3 } },
   ]);
   await pressConnect(page);
-  await waitForConnectLabel(page, 'Connected');
+  await waitForConnectLabel(page, 'Connected · slow screens');
+  expect(await readFace(page)).toMatchObject({ tone: 'warn' });
   await panel(page, { press: MaschineButton.CHANNEL });
   await waitForFrames(page, 0, 2);
   const seen = await readSim(page);
-  expect(seen.sockets).toBe(1);
+  // The app goes on trying the socket in the background, so one or more.
+  expect(seen.sockets).toBeGreaterThanOrEqual(1);
   expect(seen.last[0]).toMatchObject({ width: 480, height: 272, transport: 'sysex' });
   expect(seen.frames[1]).toBe(0);
   expect(seen.errors).toEqual([]);
@@ -1118,7 +1133,7 @@ test('simulated device: REC records a new clip from the keyboard: the first note
   await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 1 · Armed');
   expect(await readNoteRec(page)).toEqual({ lane: 0, slot: 0, armed: true, recording: false, overdub: false });
   expect((await readClipSteps(page, 0))?.lengthSteps).toBe(16);
-  await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.titles[1] === 'ARMED - PLAY A NOTE');
+  await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.titles[1] === 'ARMED LANE 1 PLAY A NOTE');
   const armed = await readSim(page);
   expect([4, 5, 6, 7].map((k) => armed.legends[k])).toEqual(['Division', 'Length', 'Key', 'x2']);
   expect(ledState(armed.leds[MaschineLed.REC])).toBe(MaschineLedState.DimFlash);
@@ -1144,6 +1159,63 @@ test('simulated device: REC records a new clip from the keyboard: the first note
   expect((await readSim(page)).errors).toEqual([]);
 });
 
+test('simulated device: with a clip playing, REC leaves it sounding; the first note brings in the new clip, which plays back (owner, 2026-12-26)', async ({ page }) => {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack?seed=none');
+  await page.waitForLoadState('networkidle');
+  // lane 1's first clip has a note on every step, so it is never quiet for long
+  await spawnVoice(page, {
+    '0': { kind: 'note', lengthSteps: 4, root: 48, loop: true, steps: [0, 1, 2, 3].map((step) => ({ step, midi: 72, velocity: 127, lengthSteps: 1 })) },
+  });
+  await pressConnect(page);
+  const line = page.getByTestId('maschine-control-mode-line');
+  const playing = () =>
+    page.evaluate(() => {
+      const w = globalThis as unknown as { __patch: { nodes: Record<string, PatchNode> } };
+      const d = w.__patch.nodes['cp-1']?.data as { playing?: Array<number | null>; queued?: Array<number | string | null> } | undefined;
+      return [d?.playing?.[0] ?? null, d?.queued?.[0] ?? null];
+    });
+  await panel(page, { hit: [0, 100] });
+  await panel(page, { release: 0 });
+  await panel(page, { press: MaschineButton.PLAY });
+  await waitForParam(page, 'tl-1', 'running', 'eq', 1);
+  await expect.poll(playing).toEqual([0, null]);
+
+  // Armed: a new clip waits in slot 2, and the lane goes on with its own.
+  await panel(page, { press: MaschineButton.REC });
+  await expect(line).toHaveText('Play · Keyboard · Lane 1 · Armed');
+  expect((await readClipSteps(page, clipIndex(1, 0)))?.steps).toEqual([]);
+  expect(await playing()).toEqual([0, null]);
+  const stillHeard = await readScopePeakOverWindow(page, 'scp-1', 1500, { untilRms: 0.05, minMs: 300 });
+  expect(stillHeard.rms, `the old clip is still heard while armed (${stillHeard.polls} polls)`).toBeGreaterThan(0.03);
+  expect(await readNoteRec(page)).toMatchObject({ armed: true, recording: false });
+
+  // The first note: the lane is on the new clip, with the note on step 1.
+  await panel(page, { hit: [12, 110] });
+  await expect(line).toHaveText('Play · Keyboard · Lane 1 · Rec');
+  expect(await playing()).toEqual([1, null]);
+  await panel(page, { release: 12 });
+  expect((await readClipSteps(page, clipIndex(1, 0)))?.steps).toMatchObject([{ step: 0, midi: 60, velocity: 110 }]);
+
+  // One pass, then it plays back: one note in 16 steps, so the lane goes quiet
+  // and the note comes round again, which the first clip never does.
+  await expect(line).toHaveText('Play · Keyboard · Lane 1', { timeout: 15_000 });
+  expect(await playing()).toEqual([1, null]);
+  const back = await countReturns(page, 'scp-1', 8000, 1);
+  expect(back.returns, `the recorded note comes round (${back.polls} polls, ${back.elapsedMs.toFixed(0)} ms)`).toBeGreaterThanOrEqual(1);
+
+  // REC, then REC with nothing played: the lane never left its clip, and no
+  // empty clip is left behind.
+  await panel(page, { press: MaschineButton.REC });
+  await expect(line).toHaveText('Play · Keyboard · Lane 1 · Armed');
+  expect(await readClipSteps(page, clipIndex(2, 0))).not.toBeNull();
+  await panel(page, { press: MaschineButton.REC });
+  await expect(line).toHaveText('Play · Keyboard · Lane 1');
+  expect(await readClipSteps(page, clipIndex(2, 0))).toBeNull();
+  expect(await playing()).toEqual([1, null]);
+  expect((await readSim(page)).errors).toEqual([]);
+});
+
 test('simulated device: SHIFT+REC from the pad view arms lane 1 at once as an overdub, and a lane button moves the take', async ({ page }) => {
   await installSimulatedMaschine(page, 'open');
   await page.goto('/rack?seed=none');
@@ -1158,7 +1230,7 @@ test('simulated device: SHIFT+REC from the pad view arms lane 1 at once as an ov
   await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 1 · Armed');
   expect(await readNoteRec(page)).toEqual({ lane: 0, slot: 0, armed: true, recording: false, overdub: true });
   expect((await readClipSteps(page, 0))?.steps).toEqual([]);
-  await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.titles[1] === 'OVERDUB - PLAY A NOTE');
+  await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.titles[1] === 'OVERDUB LANE 1 PLAY NOTE');
   // the lane buttons flash: one of them moves the take
   await waitForLedState(page, MaschineLed.BUTTON_1 + 2, MaschineLedState.DimFlash);
 
@@ -1173,6 +1245,7 @@ test('simulated device: SHIFT+REC from the pad view arms lane 1 at once as an ov
   await panel(page, { press: MaschineButton.REC });
   await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 3');
   expect(await readNoteRec(page)).toBeNull();
+  expect(await readClipSteps(page, clipIndex(0, 2)), 'nothing was played: no empty clip is left').toBeNull();
   expect((await readSim(page)).errors).toEqual([]);
 });
 
@@ -1366,4 +1439,46 @@ test('simulated device: holding IDEAS shows a help picture on both screens, and 
   await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.modes[0] === 0);
   expect((await readSim(page)).titles[0]).toBe(before.titles[0]);
   expect((await readSim(page)).errors).toEqual([]);
+});
+
+// ── STAYING CONNECTED: the cable is pulled and put back, in the shipping face.
+test('simulated device: a pulled cable says so, and plugging it back in carries on in the same place', async ({ page }) => {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack?seed=none');
+  await page.waitForLoadState('networkidle');
+  await spawnPatch(page, [MC]);
+  const board = await openBoard(page);
+  await expect(board.getByTestId('maschine-control-disconnect')).toHaveCount(0);
+  const note = board.locator('[data-testid$="-note"]');
+  await expect(note).toContainText('MIDI');
+  await expect(note).toContainText('local network');
+  await board.locator(`${CONNECT} button`).click();
+  await waitForConnectLabel(page, 'Connected');
+  await expect(note).toHaveCount(0);
+
+  await panel(page, { press: MaschineButton.BUTTON_2 });
+  await panel(page, { press: MaschineButton.KEYBOARD });
+  const line = page.getByTestId('maschine-control-mode-line');
+  await expect(line).toHaveText('Play · Keyboard · Lane 2');
+
+  const plug = (on: boolean) =>
+    page.evaluate((v) => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.plug(v), on);
+  await plug(false);
+  await waitForConnectLabel(page, 'Maschine unplugged');
+  await expect(line).toHaveCount(0);
+  await expect(note.getByRole('link', { name: 'Setup guide' })).toHaveAttribute('href', /^\/docs\/modules\/maschineControl/);
+  await expect(laneShell(page, 'mc-1').getByTestId('maschine-control-tile-status')).toHaveText('Maschine unplugged');
+
+  const hellos = (await readSim(page)).hellos;
+  await plug(true);
+  await waitForConnectLabel(page, 'Connected');
+  await expect(line).toHaveText('Play · Keyboard · Lane 2');
+  const back = await readSim(page);
+  expect(back.hellos).toBeGreaterThan(hellos);
+  expect(back.leds[MaschineLed.BUTTON_2], 'lane 2 is lit again').not.toBe(0);
+  expect(back.errors).toEqual([]);
+
+  await board.getByTestId('maschine-control-disconnect').click();
+  await waitForConnectLabel(page, 'Connect Maschine');
+  await expect(board.getByTestId('maschine-control-disconnect')).toHaveCount(0);
 });

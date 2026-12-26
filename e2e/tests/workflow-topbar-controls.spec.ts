@@ -2,6 +2,7 @@
 // chip that says whether this browser is keeping the rack.
 import { test, expect, type Page } from '@playwright/test';
 import { BOOT_MS } from '../_helpers/boot-budget';
+import { fileMenuClick } from './_fixtures';
 
 type Node = { id: string; type: string; position: { x: number; y: number }; params?: Record<string, number>; data?: { channel?: number } };
 type W = {
@@ -157,6 +158,62 @@ test.describe('play, stop and tempo', () => {
     await expect(btn).toHaveAttribute('data-running', 'true');
     await btn.click();
     await expect(btn).toHaveAttribute('data-running', 'false');
+  });
+});
+
+test.describe('while a question or a dialog is up', () => {
+  test('the top bar cannot be reached, its keys do nothing, and Space presses Cancel', async ({ page }) => {
+    await boot(page);
+    await page.keyboard.press('a');
+    await addByName(page, 'reverb'); // so there is something to ask about
+    await fileMenuClick(page, 'workflow-file-new-rack');
+    const cancel = page.getByTestId('rack-dialog-cancel');
+    await expect(cancel).toBeFocused();
+
+    const reachable = await page.evaluate(() =>
+      ['workflow-add-module', 'workflow-transport'].filter((id) => {
+        const el = document.querySelector(`[data-testid="${id}"]`)!;
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      }),
+    );
+    expect(reachable, 'top bar buttons under the question').toEqual([]);
+
+    await page.keyboard.press('a');
+    await page.keyboard.press('c');
+    await page.keyboard.press('Space');
+    await expect(page.getByTestId('rack-dialog')).toHaveCount(0);
+    await expect(search(page)).toHaveCount(0);
+    await expect(page.getByTestId('clipplayer-transport-pinned-clipplayer')).toHaveCount(0);
+    expect(await running(page)).toBe(1);
+
+    // And the keys are back once it has gone.
+    await page.keyboard.press('Space');
+    await expect.poll(() => running(page)).toBe(0);
+  });
+
+  test('Space closes the wiring key from its own button and leaves the rack playing', async ({ page }) => {
+    await boot(page);
+    await page.keyboard.press('k');
+    await expect(page.getByTestId('wiring-key-close')).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(page.getByTestId('wiring-key')).toHaveCount(0);
+    expect(await running(page)).toBe(1);
+  });
+
+  test('Backspace in the add menu edits the search and does not delete the selected module', async ({ page }) => {
+    await boot(page, '/rack?seed=none');
+    await page.keyboard.press('a');
+    await addByName(page, 'reverb');
+    const [added] = await nodesOf(page, 'reverb');
+    const node = page.locator(`.svelte-flow__node[data-id="${added!.id}"]`);
+    await node.click({ position: { x: 20, y: 10 } });
+    await expect(node).toHaveClass(/selected/);
+    await page.keyboard.press('a');
+    await search(page).pressSequentially('vca');
+    await page.keyboard.press('Backspace');
+    await expect(search(page)).toHaveValue('vc');
+    expect((await nodesOf(page, 'reverb')).length).toBe(1);
   });
 });
 

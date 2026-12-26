@@ -2,12 +2,15 @@
   import { MASCHINE_DIAGRAM_SPOTS } from './MaschineDiagram.svelte';
   import { MASCHINE_DOCS_VIEWS, maschineDocsHelp, type MaschineDocsView } from './maschine-docs-rig';
   import { maschineHelpPresses } from '$lib/control/maschine/maschine-help';
+  import { MASCHINE_SCENE_BUTTONS } from '$lib/control/maschine/maschine-modes';
   import { MaschineButton } from '$lib/control/maschine/maschine-protocol';
 
   /** Buttons no view gives anything to do, worked out from the help itself. */
   export function maschineUnusedButtons(): string[] {
     const used = [
       MaschineButton.IDEAS,
+      // A-H work wherever there is a scene; the sample rack has five.
+      ...MASCHINE_SCENE_BUTTONS,
       ...MASCHINE_DOCS_VIEWS.flatMap((v) => maschineHelpPresses(maschineDocsHelp(v.id).map((screens) => ({ screens }))).flat()),
     ];
     return MASCHINE_DIAGRAM_SPOTS.map(([name]) => name).filter(
@@ -159,12 +162,17 @@
   <ol>
     <li>Start the Maschine+ from the stick, plug it into your computer and start <code>pt-maschine</code>. The screens say “waiting for patchtogether.live”.</li>
     <li>Add <strong>maschine control</strong> to the rack. It’s under Hybrid, and a rack takes only one. The Maschine plays the rack’s clip player, so add one of those too; <a href="/docs/modules/clipplayer#quick-start">Clip Player’s guide</a> shows how to wire it.</li>
-    <li>Press <strong>Connect Maschine</strong> and allow MIDI when the browser asks. The button says <strong>Connected</strong> and CHANNEL lights up on the Maschine.</li>
+    <li>Press <strong>Connect Maschine</strong> in Chrome or Edge. The browser may ask two things: to use MIDI devices, and to reach devices on your local network. Allow both. The button says <strong>Connected</strong> and CHANNEL lights up on the Maschine.</li>
   </ol>
   <p>
     The module has nothing to set. It shows which mode you’re in and a small copy of each screen. Video for
     the screens goes over the USB cable’s network link when the browser allows it, and over MIDI when it
-    doesn’t, which is slower. Chrome may ask you to allow local network access.
+    doesn’t, which is slower. While video is on, the number next to the mode is how many pictures a second
+    the screens get.
+  </p>
+  <p>
+    You can pull the cable, restart the Maschine or close the laptop. When it’s back it connects by itself, in
+    the mode and lane you left. Reloading the page connects it again too. <strong>Disconnect</strong> ends it.
   </p>
 
   <h2 id="panel">The panel</h2>
@@ -242,14 +250,15 @@
       <ul>
         <li>Hit a pad to start its clip at the end of the loop, as a launch in the app does. If nothing is playing, it starts at once.</li>
         <li>Hit it twice quickly to start it now.</li>
-        <li>Hit a dark pad to stop the lane at the end of the loop.</li>
+        <li>Hit the playing pad, or a dark one, to stop the lane at the end of the loop.</li>
       </ul>
       <p>The four buttons above the pads pick what the pads do: PAD MODE, KEYBOARD, CHORDS and STEP.</p>
     {:else if view === 'keyboard'}
       <h3>Keyboard: play notes</h3>
       <p>
         Sixteen notes a semitone apart on the lane you’re on, C4 at the bottom left, rising across and up to
-        D#5. The key’s root is red, the other notes in the key are bright yellow and the rest are dim. The key
+        D#5. The key’s root is cyan, the other notes in the key are green and the rest are dim grey, as on a
+        Launchpad or a Push. The key
         comes from the lane’s clip; with no key set it’s C major. A pad you hold turns white. Notes play with the
         transport stopped too.
       </p>
@@ -263,8 +272,8 @@
       <h3>Chords: one pad, one chord</h3>
       <p>
         Each pad is a chord in the lane’s key. The bottom two rows are the key’s chords from I up to the I an
-        octave higher; the top two rows are the same chords with a seventh. The chords on I are red, the other
-        chords yellow and the other sevenths orange. Turn the encoder to move them an octave. FIXED VEL and NOTE REPEAT work here
+        octave higher; the top two rows are the same chords with a seventh. The chords on I are cyan, the other
+        chords green and the other sevenths dim green. Turn the encoder to move them an octave. FIXED VEL and NOTE REPEAT work here
         too.
       </p>
       <p>A key that doesn’t have seven notes builds its chords on major. On a mono instrument the pads play single notes, like the keyboard.</p>
@@ -290,7 +299,8 @@
       </p>
       <p>
         SHIFT and STOP asks <strong>Delete clip?</strong> on the left screen. SHIFT and STOP again within five
-        seconds deletes the clip’s notes, and anything else keeps them. SHIFT and pad 1 undoes it.
+        seconds takes the clip off its pad, and anything else keeps it. You’re back in pad mode, where the pad is
+        dark now. SHIFT and pad 1 brings the clip back. To delete only the notes, use SHIFT and pad 9.
       </p>
     {:else if view === 'record'}
       <h3>Record: a new clip</h3>
@@ -316,8 +326,9 @@
       <p>
         CHANNEL again brings you here. Each pad is a scene: green where there is one, bright while it plays,
         flashing while it waits. Hit one to launch it at the end of the loop, twice quickly to launch it now,
-        and a dark pad to stop everything. The screens, knobs and lane buttons stay as they were, so you can
-        keep playing the lane. CHANNEL goes on to play mode, and SHIFT with CHANNEL goes back one mode.
+        and a dark pad to stop everything. The screen says <strong>Stop all at loop end</strong>, and the
+        playing scene flashes until it happens. The screens’ titles begin with SCENES in green, and the knobs
+        and lane buttons stay as they were, so you can keep playing the lane. CHANNEL goes on to play mode, and SHIFT with CHANNEL goes back one mode.
       </p>
     {/if}
 
@@ -374,13 +385,15 @@
     <dt>Transport</dt>
     <dd>PLAY starts the clock or stops it. STOP stops it. RESTART takes every clip back to its start, and starts the clock if it’s stopped.</dd>
     <dt>Tempo</dt>
-    <dd>Hold TEMPO and turn the encoder, a beat per minute a click, or a tenth with SHIFT. Or tap TAP in time, twice or more. With no clock in the rack, both say <strong>No clock</strong>.</dd>
+    <dd>Hold TEMPO and turn the encoder, a beat per minute a click, or a tenth with SHIFT. Or tap TAP in time, three times or more. With no clock in the rack, both say <strong>No clock</strong>.</dd>
     <dt>Scenes on A–H</dt>
-    <dd>The eight group buttons launch scenes 1 to 8 from any mode, lit like the scene pads. Twice quickly launches now; a dark one stops everything.</dd>
+    <dd>The eight group buttons launch scenes 1 to 8 from any mode, lit like the scene pads. Twice quickly launches now. A dark one does nothing.</dd>
     <dt>Mute and solo</dt>
-    <dd>Hold MUTE and press a lane button to mute or unmute it. Hold SOLO and press one to hear only that lane, and again to hear them all. While you hold either, the lane buttons show what you can hear.</dd>
+    <dd>Hold MUTE and press a lane button to mute or unmute it. Hold SOLO and press one to hear only that lane, and again to put the mutes back as they were. While you hold either, the lane buttons show what you can hear. A muted lane’s screens say MUTED.</dd>
     <dt>Volume</dt>
     <dd>Hold VOLUME: the encoder turns this lane’s volume on the rack’s mixer, and the eight knobs are the eight lanes’ volumes.</dd>
+    <dt>Lock</dt>
+    <dd>Press LOCK before a show. While it’s lit, nothing on the Maschine can stop the music, change the tempo or change a clip: those presses say <strong>Locked</strong>. You can still launch clips and scenes, play notes, turn knobs, mute, solo and move around. SHIFT and LOCK unlocks. Pulling the cable and putting it back doesn’t.</dd>
   </dl>
 
   <h3>In play and scene mode</h3>
@@ -388,7 +401,7 @@
     <dt>Lanes</dt>
     <dd>The eight buttons above the screens pick lanes 1 to 8. The picked lane is bright, lanes with modules in them are dim, and empty lanes are dark.</dd>
     <dt>Screens</dt>
-    <dd>The left screen shows the lane’s bottom module and the right screen the one above it, each with its four main controls in the lane’s colour. A video module shows its picture.</dd>
+    <dd>The left screen shows the lane’s bottom module and the right screen the one above it, each titled with the lane’s number and with its four main controls in the lane’s colour. A video module shows its picture.</dd>
     <dt>4-D encoder</dt>
     <dd>Tilt it left or right to move along the lane’s modules, up or down for more of their controls. Its arrows light where there’s somewhere to go.</dd>
   </dl>
@@ -397,7 +410,7 @@
   <p>These work in every play view. While you hold one of the four buttons, the pads show the lane’s clips, so you can see what you’re picking.</p>
   <dl class="facts">
     <dt>SELECT + pad</dt>
-    <dd>Opens that clip in STEP. On a dark pad, makes a new, empty clip there.</dd>
+    <dd>Opens that clip in STEP. On a dark pad, makes a new, empty clip there and opens that.</dd>
     <dt>DUPLICATE + two pads</dt>
     <dd>Copies the first pad’s clip to the second. Keep holding and hit more pads for more copies.</dd>
     <dt>SCENE + pad</dt>
@@ -407,7 +420,7 @@
   </dl>
 
   <h3 id="shift-pads">SHIFT and a pad</h3>
-  <p>Hold SHIFT and hit a pad to do what’s printed above it. Pad 1 is the bottom left.</p>
+  <p>Hold SHIFT and hit a pad to do what’s printed above it. Pad 1 is the bottom left. Pads 7 to 12 edit a clip, so they work only in pad mode and STEP. While you hold SHIFT there, the left screen says which clip, like <strong>SHIFT: CLIP 3</strong>, and the pads that would delete something light red.</p>
   <div class="shift-grid" data-testid="maschine-shift-grid">
     {#each shiftRows as row, r (r)}
       {#each row as n (n)}
@@ -415,7 +428,7 @@
         <div class="shift-pad" class:unused={!f.used}>
           <span class="n">{n}</span>
           <strong>{f.name}</strong>
-          <span>{f.used ? (SHIFT_DOES[n] ?? '') : 'Not used yet'}</span>
+          <span>{f.used ? (SHIFT_DOES[n] ?? '') : 'Not used here'}</span>
         </div>
       {/each}
     {/each}
@@ -427,8 +440,8 @@
     <li><strong>REC</strong> records a new clip on the lane you’re on, once through. <strong>SHIFT + REC</strong> records it as an overdub, which keeps going round.</li>
     <li>The Maschine goes to play mode and the pads become a keyboard (CHORDS stays CHORDS). The take goes in the lane’s first empty slot, 16 steps long. A lane with no room says <strong>Lane is full</strong>.</li>
     <li>Until you play the first note, the lane buttons flash. Press one to move the take to that lane.</li>
-    <li>With the transport stopped, your first note starts it from the top. With it running, the clip starts at once and the take begins where you play.</li>
-    <li>While you record, the keys the clip is playing light white. Tap SHIFT to turn overdub on or off. REC stops the take.</li>
+    <li>With the transport stopped, your first note starts it from the top. With it running, the lane plays on as it was until your first note; then the new clip takes over, from its first step.</li>
+    <li>While you record, the keys the clip is playing light white. Tap SHIFT to turn overdub on or off. REC stops the take. If you played nothing, the empty clip goes away.</li>
     <li>Knobs 5 to 8 set the clip’s speed, its length and its key. Knob 8 doubles the clip turning right, and halves it turning left.</li>
   </ul>
   <p>Recording only adds notes. It never takes any away.</p>
@@ -440,9 +453,9 @@
     screen covers the left side of the panel, the right screen the pad side.
   </p>
   <p>
-    While the help is up, pressing a control doesn’t do anything. It finds that control’s line and lights it,
+    While the help is up, pressing a control doesn’t do anything, except STOP, which still stops the clock. It finds that control’s line and lights it,
     and a button that does nothing here says so. The buttons that do something are lit; the dark ones do
-    nothing in this mode. The panel above works the same way: press <strong>Show the help</strong> to see the
+    nothing in this mode. Hold SHIFT and hit a pad to see that pad’s function by name. The panel above works the same way: press <strong>Show the help</strong> to see the
     pages the Maschine draws.
   </p>
 
@@ -451,16 +464,18 @@
     <tbody>
       <tr><th scope="row">Dim</th><td>Something is there: a clip, a scene, a look, a lane with modules, a button you can use.</td></tr>
       <tr><th scope="row">Bright</th><td>Playing, picked, on, or held down.</td></tr>
-      <tr><th scope="row">Flashing</th><td>Waiting: a clip, scene or look about to start, a take waiting for its first note (the lane buttons too), or <strong>Delete clip?</strong> waiting for a second SHIFT + STOP (STOP).</td></tr>
+      <tr><th scope="row">Flashing</th><td>Waiting: a clip, scene or look about to start, a scene about to stop, a take waiting for its first note (the lane buttons too), or <strong>Delete clip?</strong> waiting for a second SHIFT + STOP (STOP).</td></tr>
       <tr><th scope="row">REC</th><td>Flashing dim: a take is waiting. Bright: recording. Flashing bright: an overdub.</td></tr>
       <tr><th scope="row">White pad</th><td>You’re holding it, it’s where STEP’s clip is playing, or the take’s clip plays that note now. Flashing white is a step you’re holding to edit, or the clip DUPLICATE is copying.</td></tr>
-      <tr><th scope="row">Red pad</th><td>Recording, or the key’s root on the keyboard. On a red lane, recording is pink.</td></tr>
+      <tr><th scope="row">Red pad</th><td>Recording, or, while you hold SHIFT, a pad that would delete something. On a red lane both are pink.</td></tr>
+      <tr><th scope="row">Cyan, green pads</th><td>On the keyboard: the key’s root, and the other notes in the key. A cyan or a green lane swaps in light blue or lime.</td></tr>
+      <tr><th scope="row">LOCK</th><td>Bright: the Maschine is locked.</td></tr>
       <tr><th scope="row">Purple, green</th><td>Video looks, scenes.</td></tr>
       <tr><th scope="row">CHANNEL</th><td>The Maschine is connected and following the rack.</td></tr>
     </tbody>
   </table>
 
-  <h3 id="unused">Not used yet</h3>
+  <h3 id="unused">Not used</h3>
   <p data-testid="maschine-unused">
     {unused.join(', ')}, and SHIFT with pads 3 to 6. They stay dark, and IDEAS says so if you press one.
   </p>
@@ -468,17 +483,23 @@
   <h2 id="trouble">If it doesn’t work</h2>
   <dl class="facts">
     <dt>No Maschine found</dt>
-    <dd>The browser can’t see it. Check the cable and that the Maschine started from the stick. After the Maschine restarts, its USB link has to be turned on again; the README has the line to type. Then press again.</dd>
+    <dd>The browser can’t see it. Check the cable and that the Maschine started from the stick. After the Maschine restarts, its USB link has to be turned on again, even though the cable is in; the README has the line to type. It connects by itself once the browser sees it.</dd>
+    <dt>Maschine unplugged</dt>
+    <dd>It was connected and went away. Plug it back in. If it restarted, turn its USB link on again.</dd>
     <dt>Maschine not ready</dt>
-    <dd>It’s plugged in, but <code>pt-maschine</code> isn’t running. Start it and press again.</dd>
+    <dd>It’s plugged in, but <code>pt-maschine</code> isn’t running. Start it and it connects by itself.</dd>
     <dt>Update needed</dt>
-    <dd>The Maschine is running a different version of <code>pt-maschine</code> from this page. Copy the new build onto the stick.</dd>
+    <dd>The Maschine is running a different version of <code>pt-maschine</code> from this page. The line under the button gives both numbers. If the Maschine’s is lower, copy the new build onto the stick. If it’s higher, reload the page.</dd>
     <dt>MIDI not allowed</dt>
     <dd>Allow MIDI for this site in the browser’s settings and press again.</dd>
+    <dt>Allow MIDI first</dt>
+    <dd>The browser never answered. It may have hidden its question behind a small icon by the address bar. Click that, allow MIDI and press again.</dd>
+    <dt>Use Chrome or Edge</dt>
+    <dd>This browser can’t use MIDI devices.</dd>
     <dt>In another tab</dt>
     <dd>Another tab has the Maschine. Press the button to use it here instead.</dd>
-    <dt>The screens are slow</dt>
-    <dd>Video is going over MIDI. Use Chrome and allow local network access when it asks.</dd>
+    <dt>Connected · slow screens</dt>
+    <dd>Everything works, but video is going over MIDI, about 5 pictures a second. In Chrome, allow local network access for this site and press the button. Edge on a Mac blocks the fast link; use Chrome there.</dd>
   </dl>
   <p class="small">
     The pictures and lists on this page come from the same code the Maschine runs, so they match what you see

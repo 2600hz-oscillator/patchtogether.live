@@ -180,11 +180,12 @@ export function refusalReason(src: string, dst: string): RefusalReason | undefin
 
 export type RefusalReason = 'colour-into-mono' | 'motion-into-still' | 'colour-and-motion';
 
-/** Human sentence for a refusal — one place, so the modal and any future
- *  tooltip cannot word the same rule two ways. */
+/** Human sentence for a refusal between two VIDEO types. Read through
+ *  `cableRefusalText` (./patch-refusal), which owns the wording for every pair. */
 export const REFUSAL_TEXT: Readonly<Record<RefusalReason, string>> = {
   'colour-into-mono':
-    'this jack takes ONE channel; a colour signal would have to be reduced, and nothing here says how',
-  'motion-into-still': 'this jack takes a still frame; a moving signal would have to be held',
-  'colour-and-motion': 'this jack takes ONE channel and a still frame; both would have to be reduced',
+    'This jack takes a black and white picture, and this cable carries colour',
+  'motion-into-still': 'This jack takes a still picture, and this cable carries a moving one',
+  'colour-and-motion':
+    'This jack takes a still black and white picture, and this cable carries moving colour',
 };
