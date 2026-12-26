@@ -9,9 +9,12 @@
 //   start()    sends HELLO. Nothing else is sent until the device answers with
 //              a matching protocol version — an unknown device on a port that
 //              merely has our name is never driven.
+//   hello()    says HELLO again while waiting, for a daemon that starts late.
 //   refresh()  call on any rack change and on a steady tick. Sends only deltas.
-//   stop()     lets go of any held notes and forgets the device. A later
-//              start() repaints it from scratch.
+//   stop()     lets go of anything held and forgets the device. A later
+//              start() repaints it from scratch, IN THE SAME PLACE: the modes
+//              (mode, lane, view, octave …) live as long as this object does,
+//              so a pulled cable does not send the player back to Play.
 //
 // WHY A KNOB TURN KEEPS ITS OWN VALUE FOR A MOMENT. The durable store write
 // behind `deliver` is coalesced (the MIDI-rate Y.Doc storm guard), so the store
@@ -20,7 +23,7 @@
 // delivered and steps from that until the hold window passes with no further
 // turn, by which time the store has caught up.
 
-import { MASCHINE_PROTOCOL_VERSION, decodeMaschineMessage, frameHello } from './maschine-protocol';
+import { MASCHINE_PROTOCOL_VERSION, MaschineButton, decodeMaschineMessage, frameHello } from './maschine-protocol';
 import { MASCHINE_KNOBS, MaschineModes, type MaschineAction, type MaschineWorld } from './maschine-modes';
 import {
   MaschineFeedback,
@@ -56,7 +59,22 @@ export interface MaschineControllerSeams {
   onStatus?(status: MaschineSessionStatus): void;
   /** The device's FRAME ACK for a video frame (see the frame pump). */
   onFrameAck?(screen: number, seq: number, result: number): void;
+  /** A matching HELLO reply: the device remembers nothing it was shown. */
+  onFresh?(): void;
 }
+
+/** A rack with nothing in it. A step pad let go against it edits nothing. */
+const NO_RACK: MaschineWorld = {
+  lanes: [],
+  scenes: [],
+  scenePlaying: null,
+  sceneQueued: null,
+  looks: [],
+  lookPlaying: null,
+  lookQueued: null,
+  videoModules: [],
+  running: false,
+};
 
 export class MaschineController {
   private status: MaschineSessionStatus = 'idle';
@@ -65,12 +83,19 @@ export class MaschineController {
   private screens: MaschineScreenState[] = [];
   private slots: Array<MaschineSlotState | null> = [];
   private modeLine = '';
+  private ideasDown = false;
+  private version: number | null = null;
   readonly modes = new MaschineModes();
 
   constructor(private readonly seams: MaschineControllerSeams) {}
 
   get sessionStatus(): MaschineSessionStatus {
     return this.status;
+  }
+
+  /** The protocol version the device last answered with, or null. */
+  get deviceVersion(): number | null {
+    return this.version;
   }
 
   /** What each screen is set to show — the frame pump reads this to know
@@ -100,8 +125,13 @@ export class MaschineController {
     this.seams.send(frameHello());
   }
 
+  /** HELLO again, while no answer has come. */
+  hello(): void {
+    this.seams.send(frameHello());
+  }
+
   stop(): void {
-    for (const a of this.modes.releaseAll()) this.seams.act(a as MaschineRackAction);
+    this.letGo();
     this.feedback.reset();
     this.held.clear();
     this.screens = [];
@@ -115,6 +145,7 @@ export class MaschineController {
     const ev = decodeMaschineMessage(data, MASCHINE_KNOBS);
     if (!ev) return;
     if (ev.kind === 'hello') {
+      this.version = ev.version;
       if (ev.version !== MASCHINE_PROTOCOL_VERSION) {
         this.setStatus('version-mismatch');
         return;
@@ -122,8 +153,9 @@ export class MaschineController {
       // A hello after we were already ready means the device restarted and
       // has forgotten everything: repaint from scratch. Notes it was holding
       // are let go.
-      for (const a of this.modes.releaseAll()) this.seams.act(a as MaschineRackAction);
+      this.letGo();
       this.feedback.reset();
+      this.seams.onFresh?.();
       this.setStatus('ready');
       this.refresh();
       return;
@@ -133,6 +165,7 @@ export class MaschineController {
       this.seams.onFrameAck?.(ev.screen, ev.seq, ev.result);
       return;
     }
+    if (ev.kind === 'button' && ev.id === MaschineButton.IDEAS) this.ideasDown = ev.down;
     const world = this.seams.world();
     for (const a of this.modes.handle(ev, world, this.seams.now())) {
       if (a.kind === 'turn') this.turn(a.moduleId, a.paramId, a.delta, a.fine);
@@ -157,6 +190,22 @@ export class MaschineController {
     this.slots = state.slots;
     this.modeLine = view.line;
     return this.feedback.sync(state, (f) => this.seams.send(f));
+  }
+
+  /** The device can no longer say what was let go, so let go of everything held
+   *  down: notes, buttons, step pads and IDEAS. Where the player is stays. */
+  private letGo(): void {
+    for (const a of this.modes.releaseAll()) this.seams.act(a as MaschineRackAction);
+    // What is still held now is step pads. Their let-go goes against an empty
+    // rack: against the real one it would count as a tap and take the note out.
+    for (const pad of this.modes.heldPads()) {
+      this.modes.handle({ kind: 'pad', pad, down: false, velocity: 0 }, NO_RACK, this.seams.now());
+    }
+    if (this.ideasDown) {
+      this.ideasDown = false;
+      // As if held a long time: not the quick tap that keeps the help up.
+      this.modes.handle({ kind: 'button', id: MaschineButton.IDEAS, down: false }, NO_RACK, Number.POSITIVE_INFINITY);
+    }
   }
 
   private turn(moduleId: string, paramId: string, delta: number, fine = false): void {

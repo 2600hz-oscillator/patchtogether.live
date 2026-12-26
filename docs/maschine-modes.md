@@ -69,8 +69,11 @@ REPEAT and the help. PLAY can start a stopped clock.
 
 **SHIFT+LOCK** unlocks. LOCK alone never does, so a stray press cannot (my
 choice, over holding LOCK for a second). A take that is under way when you lock
-goes on, and an overdub keeps going round until you unlock. The lock belongs to
-the connection: connect again and the Maschine is unlocked (my choice).
+goes on, and an overdub keeps going round until you unlock. The lock stays on
+when the cable is pulled and put back, when the Maschine's program restarts, when
+the computer sleeps and when you press Connect again, so a loose cable on stage
+cannot unlock the rack. Disconnect, another tab taking over, or reloading the
+page starts unlocked (my choice).
 
 ## Scenes on A–H, in every mode
 
