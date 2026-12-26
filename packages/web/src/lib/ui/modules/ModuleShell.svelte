@@ -51,6 +51,7 @@
   import PatchPanel from '$lib/ui/PatchPanel.svelte';
   import VideoTileThumb from './VideoTileThumb.svelte';
   import { Button, ColorField, HueWheel, KnobConic, NeonFader, ParamGrid, ScopeScreen, Segmented, Selector, TextEntry, Toggle, VuMeter, XyPad } from '$lib/ui/controls';
+  import SignalLamp from '$lib/ui/controls/SignalLamp.svelte';
   import {
     curatedFace,
     dockFacePlan,
@@ -786,6 +787,12 @@
       ? bareCaptionParamIds(def as { face?: { bareCells?: readonly string[] } } | undefined)
       : new Set<string>(),
   );
+  /** Fader param id → channel index, for a face that declares `signalLamps`.
+   *  Dock only: the lane tile has no room for a lamp per channel. */
+  let lampChannels = $derived.by<Map<string, number>>(() => {
+    const decl = (def as { face?: { signalLamps?: readonly string[] } } | undefined)?.face?.signalLamps;
+    return new Map(faceplateView ? (decl ?? []).map((pid, ch) => [pid, ch]) : []);
+  });
   /** The declared 2-D pads, keyed by their ANCHOR (x) param id. */
   let xyPads = $derived(xyPadsByAnchor(def as DeclaringDefLike | undefined));
 
@@ -1212,6 +1219,9 @@
           {@const ovr = paramOverrideBadge(node.type, pd.id)}
           {@const ovrActive = !!ovr && edgesVersion() >= 0 && ovr.isActive(id)}
           <div class="kcol ms-cell-fader" class:ms-cell-overridden={ovrActive} data-cell-kind="param" data-cell-control="fader" data-cell-key={ctl.key} style:--ka={ka}>
+            {#if lampChannels.has(pd.id)}
+              <SignalLamp nodeId={id} channel={lampChannels.get(pd.id)!} />
+            {/if}
             <NeonFader
               value={params.paramVal(pd.id)}
               min={pd.min}

@@ -131,6 +131,65 @@ ch7S2   = hslider("ch7_send2[style:knob]", 0.0, 0.0, 1.0, 0.001) : si.smoo;
 ch8S1   = hslider("ch8_send1[style:knob]", 0.0, 0.0, 1.0, 0.001) : si.smoo;
 ch8S2   = hslider("ch8_send2[style:knob]", 0.0, 0.0, 1.0, 0.001) : si.smoo;
 
+// MUTE and SOLO, one of each per channel (0 = off, the default).
+//
+//   MUTE  closes the channel AFTER its fader, so the master, a POST-fader send
+//         and the post-fader tap all go silent. A PRE-fader send keeps
+//         carrying the channel: that is what PRE is for (owner, 2026-08-06:
+//         "the returns can carry sound even if the channel they're on is
+//         muted").
+//   SOLO  while any channel is soloed, every channel that is not soloed is
+//         closed BEFORE its fader and both of its sends, PRE or POST, so only
+//         the soloed channels are heard. Returns stay open, so a soloed
+//         channel keeps its own reverb. A soloed channel that is also muted
+//         stays silent.
+ch1MuteSw = hslider("ch1_mute[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
+ch2MuteSw = hslider("ch2_mute[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
+ch3MuteSw = hslider("ch3_mute[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
+ch4MuteSw = hslider("ch4_mute[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
+ch5MuteSw = hslider("ch5_mute[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
+ch6MuteSw = hslider("ch6_mute[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
+ch7MuteSw = hslider("ch7_mute[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
+ch8MuteSw = hslider("ch8_mute[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
+ch1SoloSw = hslider("ch1_solo[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
+ch2SoloSw = hslider("ch2_solo[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
+ch3SoloSw = hslider("ch3_solo[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
+ch4SoloSw = hslider("ch4_solo[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
+ch5SoloSw = hslider("ch5_solo[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
+ch6SoloSw = hslider("ch6_solo[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
+ch7SoloSw = hslider("ch7_solo[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
+ch8SoloSw = hslider("ch8_solo[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
+anySolo = ch1SoloSw | ch2SoloSw | ch3SoloSw | ch4SoloSw | ch5SoloSw | ch6SoloSw | ch7SoloSw | ch8SoloSw;
+
+// How CLOSED each gate is: 0 = open, 1 = shut. A straight 5 ms ramp, so a
+// switch never clicks, and one that lands on exactly 0.0 and 1.0 (`si.smoo`
+// only approaches them, so a muted channel would keep a trace of signal).
+GATE_RAMP_S = 0.005;
+gateRamp(target) = step ~ _
+with {
+  most = 1.0 / (GATE_RAMP_S * ma.SR);
+  step(y) = y + max(0.0 - most, min(most, target - y));
+};
+ch1Shut = gateRamp(ch1MuteSw);
+ch1Cut  = gateRamp(anySolo & (1 - ch1SoloSw));
+ch2Shut = gateRamp(ch2MuteSw);
+ch2Cut  = gateRamp(anySolo & (1 - ch2SoloSw));
+ch3Shut = gateRamp(ch3MuteSw);
+ch3Cut  = gateRamp(anySolo & (1 - ch3SoloSw));
+ch4Shut = gateRamp(ch4MuteSw);
+ch4Cut  = gateRamp(anySolo & (1 - ch4SoloSw));
+ch5Shut = gateRamp(ch5MuteSw);
+ch5Cut  = gateRamp(anySolo & (1 - ch5SoloSw));
+ch6Shut = gateRamp(ch6MuteSw);
+ch6Cut  = gateRamp(anySolo & (1 - ch6SoloSw));
+ch7Shut = gateRamp(ch7MuteSw);
+ch7Cut  = gateRamp(anySolo & (1 - ch7SoloSw));
+ch8Shut = gateRamp(ch8MuteSw);
+ch8Cut  = gateRamp(anySolo & (1 - ch8SoloSw));
+
+// Apply a gate. An open gate passes its input untouched.
+gated(shut, x) = ba.if(shut == 0.0, x, x * (1.0 - shut));
+
 // Master output volume (0..1, default 0.8)
 masterVol = hslider("master_volume[style:knob]", 0.8, 0.0, 1.0, 0.001) : si.smoo;
 
@@ -186,17 +245,22 @@ with {
 // expression, which is why the shipped audio and every ART baseline are
 // unchanged — the default path is not merely equivalent, it is the same
 // multiply.
-channelChain(low, mid, high, thr, rat, en, vol, s1, s2, s1pre, s2pre, lIn, rIn) =
+channelChain(low, mid, high, thr, rat, en, vol, s1, s2, s1pre, s2pre, shut, cut, lIn, rIn) =
   mainL, mainR, s1L, s1R, s2L, s2R
 with {
   // EQ → comp → vol.
   eqL = eq3band(low, mid, high, lIn);
   eqR = eq3band(low, mid, high, rIn);
   cIn = compStereo(rat, thr, en, eqL, eqR);
-  cL = ba.take(1, cIn);
-  cR = ba.take(2, cIn);
-  finalL = cL * vol;
-  finalR = cR * vol;
+  // SOLO cuts here, ahead of both send taps; MUTE cuts after the fader.
+  cL = gated(cut, ba.take(1, cIn));
+  cR = gated(cut, ba.take(2, cIn));
+  // The gate goes on the FADER VALUE and not on the product: Faust re-orders a
+  // chain of multiplies, and gating the product moved the sends by a rounding
+  // step with nothing muted. Written this way every output is bit-identical.
+  fader = gated(shut, vol);
+  finalL = cL * fader;
+  finalR = cR * fader;
   mainL = finalL;
   mainR = finalR;
   // Crossfade from the POST-fader signal (finalL, already through the fader)
@@ -241,6 +305,24 @@ with {
   outR = ba.if(flat, rIn, eqR) * vol;
 };
 
+// ============== Signal lamps ==============
+// Is sound ARRIVING at a channel? Read off the raw input pair, ahead of the
+// EQ, the fader, mute and solo, so a muted channel that is being fed still
+// says so. 1 while either leg has passed -60 dBFS in the last 120 ms: the hold
+// is here rather than on the page, so a short hit cannot fall between two
+// screen frames.
+//
+// All eight answers leave as ONE output, a sum of powers of two (channel 1 = 1,
+// channel 8 = 128), which a float carries exactly. The page reads eight lamps
+// with a single analyser.
+LAMP_LEVEL  = 0.001;
+LAMP_HOLD_S = 0.12;
+arriving(l, r) = hold > 0
+with {
+  hot  = max(abs(l), abs(r)) > LAMP_LEVEL;
+  hold = (_ <: select2(hot, max(0, _ - 1), int(LAMP_HOLD_S * ma.SR))) ~ _;
+};
+
 // ============== Top-level wiring ==============
 // 20 audio inputs:
 //   0,1   ch1 L/R
@@ -254,7 +336,7 @@ with {
 //  16,17  return1 L/R
 //  18,19  return2 L/R
 //
-// 22 audio outputs:
+// 23 audio outputs:
 //   0,1    master L/R
 //   2,3    send1 L/R
 //   4,5    send2 L/R
@@ -266,8 +348,9 @@ with {
 //  16,17   ch6 POST-FADER tap L/R
 //  18,19   ch7 POST-FADER tap L/R
 //  20,21   ch8 POST-FADER tap L/R
+//  22      the eight signal lamps, as one number (see "Signal lamps")
 //
-// The 16 trailing outputs are ACCURATE per-channel post-fader taps: the
+// Outputs 6-21 are ACCURATE per-channel post-fader taps: the
 // channel's signal AFTER EQ, compression, and the volume fader — what the
 // channel actually contributes to the master bus (the JS input-tap
 // approximation this replaced ignored EQ/comp gain). They are NOT patchable
@@ -289,17 +372,18 @@ with {
 process(c1l, c1r, c2l, c2r, c3l, c3r, c4l, c4r, c5l, c5r, c6l, c6r, c7l, c7r, c8l, c8r, r1l, r1r, r2l, r2r) =
   outL, outR, s1OutL, s1OutR, s2OutL, s2OutR,
   ch1TapL, ch1TapR, ch2TapL, ch2TapR, ch3TapL, ch3TapR, ch4TapL, ch4TapR,
-  ch5TapL, ch5TapR, ch6TapL, ch6TapR, ch7TapL, ch7TapR, ch8TapL, ch8TapR
+  ch5TapL, ch5TapR, ch6TapL, ch6TapR, ch7TapL, ch7TapR, ch8TapL, ch8TapR,
+  lamps
 with {
   // Per-channel chains.
-  ch1Out = channelChain(ch1Low, ch1Mid, ch1High, ch1Thr, ch1Rat, ch1En, ch1Vol, ch1S1, ch1S2, send1Pre, send2Pre, c1l, c1r);
-  ch2Out = channelChain(ch2Low, ch2Mid, ch2High, ch2Thr, ch2Rat, ch2En, ch2Vol, ch2S1, ch2S2, send1Pre, send2Pre, c2l, c2r);
-  ch3Out = channelChain(ch3Low, ch3Mid, ch3High, ch3Thr, ch3Rat, ch3En, ch3Vol, ch3S1, ch3S2, send1Pre, send2Pre, c3l, c3r);
-  ch4Out = channelChain(ch4Low, ch4Mid, ch4High, ch4Thr, ch4Rat, ch4En, ch4Vol, ch4S1, ch4S2, send1Pre, send2Pre, c4l, c4r);
-  ch5Out = channelChain(ch5Low, ch5Mid, ch5High, ch5Thr, ch5Rat, ch5En, ch5Vol, ch5S1, ch5S2, send1Pre, send2Pre, c5l, c5r);
-  ch6Out = channelChain(ch6Low, ch6Mid, ch6High, ch6Thr, ch6Rat, ch6En, ch6Vol, ch6S1, ch6S2, send1Pre, send2Pre, c6l, c6r);
-  ch7Out = channelChain(ch7Low, ch7Mid, ch7High, ch7Thr, ch7Rat, ch7En, ch7Vol, ch7S1, ch7S2, send1Pre, send2Pre, c7l, c7r);
-  ch8Out = channelChain(ch8Low, ch8Mid, ch8High, ch8Thr, ch8Rat, ch8En, ch8Vol, ch8S1, ch8S2, send1Pre, send2Pre, c8l, c8r);
+  ch1Out = channelChain(ch1Low, ch1Mid, ch1High, ch1Thr, ch1Rat, ch1En, ch1Vol, ch1S1, ch1S2, send1Pre, send2Pre, ch1Shut, ch1Cut, c1l, c1r);
+  ch2Out = channelChain(ch2Low, ch2Mid, ch2High, ch2Thr, ch2Rat, ch2En, ch2Vol, ch2S1, ch2S2, send1Pre, send2Pre, ch2Shut, ch2Cut, c2l, c2r);
+  ch3Out = channelChain(ch3Low, ch3Mid, ch3High, ch3Thr, ch3Rat, ch3En, ch3Vol, ch3S1, ch3S2, send1Pre, send2Pre, ch3Shut, ch3Cut, c3l, c3r);
+  ch4Out = channelChain(ch4Low, ch4Mid, ch4High, ch4Thr, ch4Rat, ch4En, ch4Vol, ch4S1, ch4S2, send1Pre, send2Pre, ch4Shut, ch4Cut, c4l, c4r);
+  ch5Out = channelChain(ch5Low, ch5Mid, ch5High, ch5Thr, ch5Rat, ch5En, ch5Vol, ch5S1, ch5S2, send1Pre, send2Pre, ch5Shut, ch5Cut, c5l, c5r);
+  ch6Out = channelChain(ch6Low, ch6Mid, ch6High, ch6Thr, ch6Rat, ch6En, ch6Vol, ch6S1, ch6S2, send1Pre, send2Pre, ch6Shut, ch6Cut, c6l, c6r);
+  ch7Out = channelChain(ch7Low, ch7Mid, ch7High, ch7Thr, ch7Rat, ch7En, ch7Vol, ch7S1, ch7S2, send1Pre, send2Pre, ch7Shut, ch7Cut, c7l, c7r);
+  ch8Out = channelChain(ch8Low, ch8Mid, ch8High, ch8Thr, ch8Rat, ch8En, ch8Vol, ch8S1, ch8S2, send1Pre, send2Pre, ch8Shut, ch8Cut, c8l, c8r);
 
   // Sum channels into master + sends. Returns get summed into master only.
   ch1ML = ba.take(1, ch1Out); ch1MR = ba.take(2, ch1Out);
@@ -366,4 +450,6 @@ with {
   ch6TapL = ch6ML; ch6TapR = ch6MR;
   ch7TapL = ch7ML; ch7TapR = ch7MR;
   ch8TapL = ch8ML; ch8TapR = ch8MR;
+
+  lamps = arriving(c1l, c1r) * 1 + arriving(c2l, c2r) * 2 + arriving(c3l, c3r) * 4 + arriving(c4l, c4r) * 8 + arriving(c5l, c5r) * 16 + arriving(c6l, c6r) * 32 + arriving(c7l, c7r) * 64 + arriving(c8l, c8r) * 128 : float;
 };
