@@ -36,14 +36,14 @@
 # Required env:
 #   CLOUDFLARE_API_TOKEN     — token with Pages:Edit on the account
 #   CLOUDFLARE_ACCOUNT_ID    — CF account id
-#   PREVIEW_BETA_GATE_PASS   — the preview gate password (e.g. `2600hz`, same as
-#                              dev). If unset, this is a no-op (warn + exit 0).
+#   PREVIEW_BETA_GATE_PASS   — the preview gate password. Never write the value in
+#                              the repo. If unset, this is a no-op (warn + exit 0).
 # Optional env:
 #   CF_PAGES_PROJECT         — project name (default: patchtogether-live-autotest)
 #   CF_API_BASE              — API base (default: https://api.cloudflare.com/client/v4)
 #
 # Usage:
-#   PREVIEW_BETA_GATE_PASS=2600hz bash scripts/cf-set-preview-beta-gate.sh
+#   PREVIEW_BETA_GATE_PASS=<password> bash scripts/cf-set-preview-beta-gate.sh
 
 set -uo pipefail
 

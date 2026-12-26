@@ -47,13 +47,13 @@
       <td>autotest</td>
       <td><code>autotest.patchtogether.live</code></td>
       <td><code>patchtogether-live-autotest</code></td>
-      <td><code>beta:robotsonly</code></td>
+      <td>on</td>
     </tr>
     <tr>
       <td>dev</td>
       <td><code>dev.patchtogether.live</code></td>
       <td><code>patchtogether-live-dev</code></td>
-      <td><code>beta:2600hz</code></td>
+      <td>on</td>
     </tr>
   </tbody>
 </table>
@@ -101,7 +101,8 @@
   <code>patchtogether.live</code> and <code>www.patchtogether.live</code>, and on in autotest, dev
   and PR previews. Three things are public on every tier: the landing page (<code>/</code>),
   <code>/api/health</code> (for uptime checks) and these docs (<code>/docs/*</code>).
-  Playwright gets past the gate by sending the credentials with <code>use.httpCredentials</code>.
+  The sites behind the gate need a login; ask the owner for it. Playwright
+  gets past the gate by sending the credentials with <code>use.httpCredentials</code>.
 </p>
 
 <h2>What was retired</h2>

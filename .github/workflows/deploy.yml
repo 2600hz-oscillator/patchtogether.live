@@ -356,7 +356,7 @@ jobs:
       # Idempotent + tolerant: a no-op if PREVIEW_BETA_GATE_PASS is unset or the
       # token lacks Pages:Edit (the post-deploy assert is the real gate). Runs
       # BEFORE deploy so the new deployment picks the secret up. User `beta`
-      # (hooks.server.ts default) + this pass = the `beta:2600hz` preview cred.
+      # (hooks.server.ts default); the password is only in the repo secret.
       - name: Ensure preview beta gate (secret_text, Preview scope)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -374,8 +374,8 @@ jobs:
           command: pages deploy .svelte-kit/cloudflare --project-name=patchtogether-live-autotest --branch=pr-${{ github.event.pull_request.number }} --commit-message=deploy-${{ github.sha }}
       # Post-deploy beta-gate assertion for the PR preview (see deploy-prod for
       # the rationale + secret_text requirement). Previews are gated with
-      # `beta:2600hz` (same as dev) via the Preview-scope BETA_GATE_PASS set in
-      # the step above. This asserts HTTP 401 at `/` with NO creds — i.e. the
+      # the PREVIEW_BETA_GATE_PASS secret, via the Preview-scope BETA_GATE_PASS
+      # set in the step above. This asserts HTTP 401 at `/` with NO creds — i.e. the
       # gate is UP. If the preview secret was never provisioned (repo secret
       # PREVIEW_BETA_GATE_PASS unset AND the one-time Dashboard step skipped),
       # this fails loudly the same way it would for a wiped persistent-tier gate.

@@ -121,6 +121,9 @@ afterEach(() => {
   mock = undefined;
 });
 
+/** An obvious fake: no real gate password belongs in this repo. */
+const FAKE_PASS = 'not-a-real-password';
+
 const CREDS = { CLOUDFLARE_API_TOKEN: 'tok', CLOUDFLARE_ACCOUNT_ID: 'acct' };
 
 describe('cf-preview-cleanup.sh', () => {
@@ -192,14 +195,14 @@ describe('cf-preview-cleanup.sh', () => {
 describe('cf-set-preview-beta-gate.sh', () => {
   it('PATCHes BETA_GATE_PASS as a secret_text var on the preview scope', async () => {
     mock = await startMock({});
-    const r = await run(SETGATE, [], { ...CREDS, CF_API_BASE: mock.base, PREVIEW_BETA_GATE_PASS: '2600hz' });
+    const r = await run(SETGATE, [], { ...CREDS, CF_API_BASE: mock.base, PREVIEW_BETA_GATE_PASS: FAKE_PASS });
     expect(r.status).toBe(0);
     const patch = mock.reqs.find((q) => q.method === 'PATCH');
     expect(patch).toBeDefined();
     const body = JSON.parse(patch!.body);
     expect(body.deployment_configs.preview.env_vars.BETA_GATE_PASS).toEqual({
       type: 'secret_text',
-      value: '2600hz',
+      value: FAKE_PASS,
     });
   });
 
@@ -212,7 +215,7 @@ describe('cf-set-preview-beta-gate.sh', () => {
 
   it('tolerates a PATCH failure (warn + exit 0) — the assert step is the gate', async () => {
     mock = await startMock({ patchFails: true });
-    const r = await run(SETGATE, [], { ...CREDS, CF_API_BASE: mock.base, PREVIEW_BETA_GATE_PASS: '2600hz' });
+    const r = await run(SETGATE, [], { ...CREDS, CF_API_BASE: mock.base, PREVIEW_BETA_GATE_PASS: FAKE_PASS });
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/could not PATCH preview env/i);
   });
