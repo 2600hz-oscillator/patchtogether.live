@@ -318,6 +318,7 @@ export const skifreeDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Downhill ski game with trees, rocks and a yeti',
     explanation:
       "The classic SkiFree game wrapped as a hybrid audio/video module — ski downhill, dodge trees, rocks, and snowboarders, and outrun the yeti that eventually chases and EATS you. The skier always heads down the mountain and steers toward a cursor; you supply that cursor with two CV inputs (X and Y), so an LFO, sequencer, JOYSTICK, or envelope plays the slope. (When nothing is patched you can steer by hand instead: CLICK the slope on the module's faceplate to take the controls, then move the pointer over it — the skier heads for wherever you point, and moving the pointer BELOW the skier is what sends it downhill. Any patched CV immediately overrides the mouse.) The game produces one trigger output — a gate that pulses on every crash or yeti-eat — and one VIDEO output carrying the live game canvas, so SKIFREE can drive VIDEO OUT, BENTBOX, or any video module. It has no parameters and no internal audio (the gate is the sound source you build the patch around); it's single-instance per rack (only one SKIFREE can run at a time). The slope keeps running whether or not you are looking at it — the game lives on the node, so a rack you never expand is still skiing, still crashing and still firing its gate.",
     inputs: {

@@ -31,8 +31,8 @@ the server at request time, **local** = operator's `cf.env` / `.env.local`.
 | `CLERK_SECRET_KEY` | CF (runtime) + Fly + GH (smoke) + local | Clerk backend key for JWT verification | **retired in v1.5.2** — nothing deployed reads it. |
 | `PUBLIC_CLERK_PUBLISHABLE_KEY` | CF (Variable, public) | Clerk frontend key | **retired in v1.5.2** — nothing deployed reads it. |
 | `DATABASE_URL` | CF (runtime, Neon HTTP) + local (Fly: retired) | Postgres connection string | Neon is retired; only `/api/health` and the test-only seeding route read it. Was: different strings for web (HTTP) and relay (TCP). |
-| `BETA_GATE_PASS` | CF (runtime) + GH (smoke) + local | basic-auth password for deployed tiers | unset = gate disabled (local dev). Different per tier. |
-| `BETA_GATE_USER` | CF (Variable) + local | basic-auth username | defaults to a placeholder `<beta-user>` if unset. |
+| `BETA_GATE_PASS` | CF (runtime) + local | basic-auth password for the pre-release tiers | unset = gate disabled (local dev). On dev, autotest and PR previews each deploy sets it from the three `*_BETA_GATE_PASS` GitHub secrets below (`scripts/cf-set-beta-gate.sh`), so change it there, not in the dashboard. Ask the owner for the value. |
+| `BETA_GATE_USER` | CF (runtime) + `deploy.yml` + local | basic-auth username | not a secret. Each dev, autotest and PR-preview deploy sets it with the password, from the one `BETA_GATE_USER` at the top of `deploy.yml`; `smoke-live` uses the same value. Without it the default in `packages/web/src/hooks.server.ts` applies. |
 | `VITE_SIGNAL_URL` | build | WebRTC rendezvous Worker URL per tier | baked at build by the deploy job from `deploy-signal.sh`'s output; not a stored secret. |
 | `VITE_E2E_HOOKS` | build | exposes in-page test globals (`__patch`/`__ydoc`/…) | `1` on autotest/dev/preview; **never prod**. |
 | `VITE_VIDEO_WORKER` | build | enable WebGL video worker | build-time toggle. |
@@ -47,9 +47,10 @@ the server at request time, **local** = operator's `cf.env` / `.env.local`.
 | `CLOUDFLARE_ACCOUNT_ID` | GH | Cloudflare account id | workflow-only. |
 | `FLY_API_TOKEN` | GH | (retired 2026-12-18 with the relay; no workflow reads it) | safe to delete. |
 | `GITHUB_TOKEN` | GH (auto-injected) | `gh` CLI / branch checks in CI | provided by Actions. |
-| `AUTOTEST_BETA_GATE_PASS` | GH | basic-auth pass for autotest smoke | smoke-live job. |
+| `AUTOTEST_BETA_GATE_PASS` | GH | the autotest gate password | `deploy-autotest` sets it on the site; `smoke-live` and chaos-24-7 log in with it. |
 | `AUTOTEST_INVITE_SECRET` | GH | canonical autotest `INVITE_SECRET` for the anon-handshake cross-check | **unused**: no workflow reads it, and the anon-handshake smoke was deleted with the relay on 2026-12-21. Safe to delete if it still exists. |
-| `DEV_BETA_GATE_PASS` | GH | basic-auth pass for dev | live-smoke-alert. |
+| `DEV_BETA_GATE_PASS` | GH | the dev gate password | `deploy-dev` sets it on the site; live-smoke-alert (disabled) logs in with it. |
+| `PREVIEW_BETA_GATE_PASS` | GH | the PR-preview gate password | `deploy-preview` sets it on the autotest project's Preview scope. |
 | `CHAOS_RACKSPACE_URL` | GH | invite-link URL for chaos bot | chaos-24-7. |
 | `LIVE_SMOKE_WEB_URL` / `LIVE_SMOKE_RELAY_URL` / `LIVE_SMOKE_CRIT_MB` | GH Variables (optional) | live-smoke probe targets/threshold | non-secret config. The workflow is disabled; the relay ones point at a retired service. |
 
@@ -87,7 +88,7 @@ flox activate -- gh secret list                          # GitHub Actions secret
 
 | Provider | What it does | Dashboard |
 | --- | --- | --- |
-| **Cloudflare Pages** | hosts the static web app (4 projects: prod / dev / autotest / PR-preview) | <https://dash.cloudflare.com> |
+| **Cloudflare Pages** | hosts the static web app (3 projects: prod / dev / autotest; PR previews share the autotest project) | <https://dash.cloudflare.com> |
 | **Cloudflare Workers** | hosts the rendezvous Worker per tier (`packages/signal`) | <https://dash.cloudflare.com> |
 | ~~Fly.io~~ | retired 2026-12-18 (ADR-021); hosted the Hocuspocus relay | <https://fly.io/dashboard> |
 | ~~Neon~~ | retired 2026-12-18 (ADR-021); stored saved racks | <https://console.neon.tech> |

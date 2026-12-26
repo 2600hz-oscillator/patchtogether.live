@@ -5,7 +5,7 @@ runtime. **Dashboard:** <https://dash.cloudflare.com>.
 
 ## How we use it
 
-Four Pages projects (one per tier; PR previews share the autotest project):
+Three Pages projects (one per tier; PR previews share the autotest project):
 
 | Project | Tier | Domain |
 | --- | --- | --- |

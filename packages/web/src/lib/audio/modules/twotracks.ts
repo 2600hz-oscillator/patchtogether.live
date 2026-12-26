@@ -411,6 +411,7 @@ export const twotracksDef: AudioModuleDef = {
       controls[`twotracks-save-${s}-{n}`] = `Reel ${R} SAVE TAPE — export this reel's recorded take as a stereo 48 kHz 16-bit WAV. A reel with nothing on it exports nothing; the take also travels inside a saved performance without needing this.`;
     }
     return {
+      blurb: 'Two tape loops you record and play at different speeds',
       explanation:
         "A two-reel tape-loop emulator — two independent tape decks (reel A and reel B) in one box, mixed to a stereo output. Each reel records the stereo audio at its inputs onto a fixed-length 'blank tape', then plays the captured take back: you set a loop window (START / END) within the tape, a tape RATE (which slows, speeds, or reverses playback and pitch like a varispeed reel), an ECHOES feedback amount for tape-echo-style repeats, and per-reel 3-band EQ + a multimode filter to colour the playback. Recording is driven hands-free by the per-reel REC START / REC ARM / OVERDUB gate inputs (or the faceplate\'s transport), and OVERDUB layers new input onto the existing loop sound-on-sound. The two reels are blended by the global A/B crossfader, can cross-feed into each other (A→B and B→A) for runaway tape-loop textures, and a global LOFI option degrades the sound; MONITOR passes the live input through. The faceplate draws each reel's live waveform + playhead and can export a take to WAV.",
       inputs,
