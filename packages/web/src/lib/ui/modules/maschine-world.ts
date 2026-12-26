@@ -8,7 +8,7 @@
 //                in face order (the Push card ranking, not cut at eight).
 //   clips        the first 16 slots of each lane of the first clip player.
 //   scenes/looks the first 16 scenes and video looks of that clip player.
-//   video        the main output, then the video area's modules by position
+//   video        the main output (output 1), then the video area's modules by position
 //                (DOOM too: the owner said yes to it, 2026-12-23).
 //   running      the first TIMELORDE's `running` (its default until it is set).
 //   record       the take this Maschine is recording (maschine-record.ts).
@@ -57,6 +57,7 @@ import { pushAudition } from '$lib/audio/modules/clip-audition';
 import { laneMembers } from '$lib/control/push2/push-lane';
 import { resolvePushCardControls, type PushCardDefLike } from '$lib/control/push2/push-card-schema';
 import { columnPitch, videoAreaBand } from '$lib/graph/channel-columns';
+import { deviceSlotForName } from '$lib/graph/device-slots';
 import { isCanvasHiddenNode } from '$lib/graph/hidden-card';
 import { MASCHINE_CONTROL_TYPE } from '$lib/graph/maschine-control';
 import { firstClipplayer } from '$lib/ui/modules/push2-cell-actions';
@@ -256,10 +257,20 @@ function commonSlot(values: Array<number | 'stop' | null>): number | null {
   return set.size === 1 ? [...set][0] : null;
 }
 
+/** The main video output: output 1 by its slot, not by sorting ids. Every rack
+ *  holds all four output slots, and output 1 keeps its historical id, which
+ *  sorts AFTER the others'. A rack without the slots (the empty test rack)
+ *  falls back to the video out it has. */
+function mainVideoOutId(outputs: readonly string[]): string | undefined {
+  const main = deviceSlotForName('output1')?.id;
+  return main !== undefined && outputs.includes(main) ? main : outputs.slice().sort()[0];
+}
+
 /** The main output first, then every video module in the video area with a
  *  picture, top row first, left to right. */
 function videoModules(): MaschineModuleView[] {
-  const outputs = liveNodeKeysOfType('videoOut').slice().sort();
+  const outputs = liveNodeKeysOfType('videoOut');
+  const main = mainVideoOutId(outputs);
   const b = videoAreaBand(columnPitch());
   const area: Array<{ id: string; x: number; y: number }> = [];
   for (const [id, n] of Object.entries(patch.nodes)) {
@@ -271,7 +282,7 @@ function videoModules(): MaschineModuleView[] {
     area.push({ id, x: p.x, y: p.y });
   }
   area.sort((a, c) => a.y - c.y || a.x - c.x || (a.id < c.id ? -1 : 1));
-  return [...outputs.slice(0, 1), ...area.map((a) => a.id)]
+  return [...(main === undefined ? [] : [main]), ...area.map((a) => a.id)]
     .map(moduleView)
     .filter((m): m is MaschineModuleView => m !== null && m.picture);
 }
