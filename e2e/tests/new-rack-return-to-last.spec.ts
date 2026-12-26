@@ -137,6 +137,8 @@ test.describe('File → New rack (scratch / logged-out)', () => {
     await page.getByTestId('workflow-file-trigger').click();
     await expect(page.getByTestId('workflow-file-menu')).toBeVisible();
     await page.getByTestId('workflow-file-new-rack').click();
+    // The rack has a module in it, so New rack asks first.
+    await page.getByTestId('rack-dialog-confirm').click();
 
     // New rack reloads the scratch route onto a fresh id. Wait for the reload,
     // then assert: the shell is up, pinned trio present, the marker gone,
