@@ -159,12 +159,17 @@
   <ol>
     <li>Start the Maschine+ from the stick, plug it into your computer and start <code>pt-maschine</code>. The screens say “waiting for patchtogether.live”.</li>
     <li>Add <strong>maschine control</strong> to the rack. It’s under Hybrid, and a rack takes only one. The Maschine plays the rack’s clip player, so add one of those too; <a href="/docs/modules/clipplayer#quick-start">Clip Player’s guide</a> shows how to wire it.</li>
-    <li>Press <strong>Connect Maschine</strong> and allow MIDI when the browser asks. The button says <strong>Connected</strong> and CHANNEL lights up on the Maschine.</li>
+    <li>Press <strong>Connect Maschine</strong> in Chrome or Edge. The browser may ask two things: to use MIDI devices, and to reach devices on your local network. Allow both. The button says <strong>Connected</strong> and CHANNEL lights up on the Maschine.</li>
   </ol>
   <p>
     The module has nothing to set. It shows which mode you’re in and a small copy of each screen. Video for
     the screens goes over the USB cable’s network link when the browser allows it, and over MIDI when it
-    doesn’t, which is slower. Chrome may ask you to allow local network access.
+    doesn’t, which is slower. While video is on, the number next to the mode is how many pictures a second
+    the screens get.
+  </p>
+  <p>
+    You can pull the cable, restart the Maschine or close the laptop. When it’s back it connects by itself, in
+    the mode and lane you left. Reloading the page connects it again too. <strong>Disconnect</strong> ends it.
   </p>
 
   <h2 id="panel">The panel</h2>
@@ -468,17 +473,23 @@
   <h2 id="trouble">If it doesn’t work</h2>
   <dl class="facts">
     <dt>No Maschine found</dt>
-    <dd>The browser can’t see it. Check the cable and that the Maschine started from the stick. After the Maschine restarts, its USB link has to be turned on again; the README has the line to type. Then press again.</dd>
+    <dd>The browser can’t see it. Check the cable and that the Maschine started from the stick. After the Maschine restarts, its USB link has to be turned on again, even though the cable is in; the README has the line to type. It connects by itself once the browser sees it.</dd>
+    <dt>Maschine unplugged</dt>
+    <dd>It was connected and went away. Plug it back in. If it restarted, turn its USB link on again.</dd>
     <dt>Maschine not ready</dt>
-    <dd>It’s plugged in, but <code>pt-maschine</code> isn’t running. Start it and press again.</dd>
+    <dd>It’s plugged in, but <code>pt-maschine</code> isn’t running. Start it and it connects by itself.</dd>
     <dt>Update needed</dt>
-    <dd>The Maschine is running a different version of <code>pt-maschine</code> from this page. Copy the new build onto the stick.</dd>
+    <dd>The Maschine is running a different version of <code>pt-maschine</code> from this page. The line under the button gives both numbers. If the Maschine’s is lower, copy the new build onto the stick. If it’s higher, reload the page.</dd>
     <dt>MIDI not allowed</dt>
     <dd>Allow MIDI for this site in the browser’s settings and press again.</dd>
+    <dt>Allow MIDI first</dt>
+    <dd>The browser never answered. It may have hidden its question behind a small icon by the address bar. Click that, allow MIDI and press again.</dd>
+    <dt>Use Chrome or Edge</dt>
+    <dd>This browser can’t use MIDI devices.</dd>
     <dt>In another tab</dt>
     <dd>Another tab has the Maschine. Press the button to use it here instead.</dd>
-    <dt>The screens are slow</dt>
-    <dd>Video is going over MIDI. Use Chrome and allow local network access when it asks.</dd>
+    <dt>Connected · slow screens</dt>
+    <dd>Everything works, but video is going over MIDI, about 5 pictures a second. In Chrome, allow local network access for this site and press the button. Edge on a Mac blocks the fast link; use Chrome there.</dd>
   </dl>
   <p class="small">
     The pictures and lists on this page come from the same code the Maschine runs, so they match what you see
