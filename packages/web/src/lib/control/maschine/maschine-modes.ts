@@ -47,6 +47,11 @@
 // the clock when it runs, SHIFT+CHANNEL goes back a mode, SHIFT+knob turns
 // finely, and touching a knob shows its value big.
 //
+// LOCK (owner, 2026-12-26): for a show. Locked, nothing here can stop the music
+// or change a clip: REC, TAP, TEMPO, STOP, RESTART, clip edits and the pads that
+// stop say "Locked". Launching, playing, knobs, MUTE, SOLO and moving between
+// lanes and modes go on. LOCK locks; SHIFT+LOCK unlocks.
+//
 // HELP (owner, 2026-12-24): hold IDEAS and both screens say what every control
 // does right now (maschine-help.ts); turning the encoder pages. A quick tap
 // keeps the help up until IDEAS again; while it is up a press shows what that
@@ -117,6 +122,10 @@ export const MASCHINE_REPEAT_RATES: ReadonlyArray<{ label: string; beats: number
   { label: '1/32', beats: 1 / 8 },
 ];
 export const MASCHINE_REPEAT_DEFAULT = 3; // 1/16
+/** What the stage lock keeps from acting, whatever is held. PLAY joins them
+ *  while the clock runs. */
+const LOCKED_BUTTONS: readonly number[] = [MaschineButton.REC, MaschineButton.TAP, MaschineButton.STOP, MaschineButton.RESTART];
+
 /** One of the sixteen SHIFT + pad functions. */
 export interface MaschineShiftPad {
   name: string;
@@ -616,6 +625,8 @@ export class MaschineModes {
   private helpFocus: HelpFocus | null = null;
   /** TAP: when the taps came. */
   private taps: number[] = [];
+  /** The stage lock is on. */
+  private locked = false;
   /** SOLO: the mutes from before it, and the mutes it set. Someone changing a
    *  mute since then ends the solo: those are the mutes to keep. */
   private soloed: { before: boolean[]; set: boolean[] } | null = null;
@@ -671,8 +682,9 @@ export class MaschineModes {
       // from before ends and SHIFT comes up.
       this.ideasUsed = true;
       const out = this.helpPress(ev, world);
-      // STOP always acts, or a player reading the help could not stop the clock.
-      if (ev.kind === 'button' && ev.id === MaschineButton.STOP && world.running) out.push({ kind: 'transport', running: false });
+      // STOP always acts, or a player reading the help could not stop the clock
+      // (locked, it does not act anywhere).
+      if (!this.locked && ev.kind === 'button' && ev.id === MaschineButton.STOP && world.running) out.push({ kind: 'transport', running: false });
       return out;
     }
     // "Delete clip?" waits for SHIFT+STOP; any other press means no.
@@ -680,6 +692,8 @@ export class MaschineModes {
     if (this.confirmDelete && press && !yes) {
       this.confirmDelete = null;
     }
+    if (ev.kind === 'button' && ev.id === MaschineButton.LOCK) return ev.down ? this.lockButton(now) : [];
+    if (this.locked && press && this.lockStops(ev, world)) return this.sayLocked(now);
     switch (ev.kind) {
       case 'encoder':
         return this.knob(ev.slot, ev.delta, world);
@@ -756,6 +770,55 @@ export class MaschineModes {
     return this.editSlots;
   }
 
+  // ── the stage lock ──
+
+  /** LOCK locks. Only SHIFT+LOCK unlocks, so a stray press cannot. */
+  private lockButton(now: number): MaschineAction[] {
+    if (this.locked && this.shiftDown) {
+      this.locked = false;
+      this.show(['Unlocked', null], '#ffffff', now);
+      return [];
+    }
+    this.locked = true;
+    // Nothing half done is left to finish.
+    this.heldSteps.clear();
+    this.confirmDelete = null;
+    this.dupSource = null;
+    return this.sayLocked(now);
+  }
+
+  private sayLocked(now: number): [] {
+    this.show(['Locked', 'SHIFT+LOCK: unlock'], '#ffffff', now);
+    return [];
+  }
+
+  /** Would this press stop the music, change the tempo or change a clip? The
+   *  pads that stop a lane or everything are caught where they stop it, so a
+   *  double tap on the playing pad still launches. */
+  private lockStops(ev: MaschineRxEvent, world: MaschineWorld): boolean {
+    switch (ev.kind) {
+      case 'encoder':
+        // The take's Division, Length, Key and x2.
+        return ev.slot >= MASCHINE_KNOBS_PER_SCREEN && !this.holding.has(MaschineButton.VOLUME) && this.recordScreen(world);
+      case 'nav':
+        return this.holding.has(MaschineButton.TEMPO);
+      case 'button':
+        return LOCKED_BUTTONS.includes(ev.id) || (ev.id === MaschineButton.PLAY && world.running);
+      case 'pad': {
+        // Semitone and Octave move the keys; the other SHIFT pads edit clips.
+        if (this.shiftDown) return risingIndex(ev.pad) < 12;
+        if (this.mode !== 'play') return false;
+        if (this.holding.has(MaschineButton.DUPLICATE)) return true;
+        const lane = this.laneWorld(world);
+        if (this.holding.has(MaschineButton.SELECT)) return (lane.clips[ev.pad] ?? 'empty') === 'empty';
+        if (this.sceneDown || this.patternDown) return true;
+        return this.padView === 'step' && !!lane.step && this.stepPage * MASCHINE_STEPS_PER_PAGE + ev.pad < lane.step.length;
+      }
+      default:
+        return false;
+    }
+  }
+
   // ── inputs ──
 
   private ideasButton(down: boolean, now: number): MaschineAction[] {
@@ -812,7 +875,8 @@ export class MaschineModes {
     const chords = this.padView === 'chord' && !this.laneWorld(world).mono;
     const moves = this.mode === 'play' && this.padView !== 'pad' && !(chords && n < 14);
     const here = f.used && (!f.clip || this.clipEditView()) && (n < 12 || moves);
-    return `SHIFT + pad ${n + 1}: ${f.name}${here ? '' : ' (not used here)'}`;
+    const no = this.locked && n < 12 ? ' (locked)' : here ? '' : ' (not used here)';
+    return `SHIFT + pad ${n + 1}: ${f.name}${no}`;
   }
 
   /** Show the help line for `last`, pressed with what is held: its page, lit. */
@@ -960,6 +1024,7 @@ export class MaschineModes {
     this.holding.delete(MaschineButton.SHIFT);
     this.shiftUsed = false;
     if (!tap || !world.record) return [];
+    if (this.locked) return this.sayLocked(now);
     this.show([null, world.record.overdub ? 'Overdub off' : 'Overdub on'], MASCHINE_RECORD_HEX, now);
     return [{ kind: 'recOverdub' }];
   }
@@ -1124,7 +1189,7 @@ export class MaschineModes {
         if (laneButton < world.videoModules.length) this.setVideo(laneButton, world);
         return [];
       }
-      if (world.record?.phase === 'armed') return this.moveTake(laneButton, world, now);
+      if (this.armedTake(world)) return this.moveTake(laneButton, world, now);
       this.toLane(laneButton);
       return [];
     }
@@ -1354,11 +1419,16 @@ export class MaschineModes {
     switch (this.padView) {
       case 'pad': {
         const state = lane.clips[pad] ?? 'empty';
-        if (state === 'empty') return lane.playing === null && lane.queued === null ? [] : [{ kind: 'queueLane', lane: this.lane, slot: 'stop', immediate: false }];
+        if (state === 'empty') {
+          if (lane.playing === null && lane.queued === null) return [];
+          if (this.locked) return this.sayLocked(now);
+          return [{ kind: 'queueLane', lane: this.lane, slot: 'stop', immediate: false }];
+        }
         // The playing pad stops its lane at the loop end, as the clip player's
         // own pad and the Launchpad do. Hit again it plays on: a double tap is
         // a launch now, and a later tap takes the waiting stop back.
         const stops = lane.playing === pad && lane.queued !== 'stop' && !double;
+        if (stops && this.locked) return this.sayLocked(now);
         return [{ kind: 'queueLane', lane: this.lane, slot: stops ? 'stop' : pad, immediate: double }];
       }
       case 'keyboard':
@@ -1398,6 +1468,7 @@ export class MaschineModes {
   private launchScene(slot: number, immediate: boolean, world: MaschineWorld, now: number): MaschineAction[] {
     if (world.scenes[slot]) return [{ kind: 'launchScene', slot, immediate }];
     const something = world.lanes.some((l) => l.playing !== null || l.queued !== null);
+    if (something && this.locked) return this.sayLocked(now);
     this.show([something ? 'Stop all at loop end' : 'Nothing is playing', null], this.modeColour(world), now);
     return [{ kind: 'stopAll' }];
   }
@@ -1460,9 +1531,10 @@ export class MaschineModes {
     return !!world.record && this.mode !== 'video';
   }
 
-  /** The take waits for its first note, and a lane button moves it. */
+  /** The take waits for its first note, and a lane button moves it (locked, it
+   *  stays where it is and the button picks the lane). */
   private armedTake(world: MaschineWorld): boolean {
-    return world.record?.phase === 'armed' && this.mode !== 'video';
+    return world.record?.phase === 'armed' && this.mode !== 'video' && !this.locked;
   }
 
   /** The pads show the lane's clips: a button that picks a clip is held. */
@@ -1597,16 +1669,18 @@ export class MaschineModes {
     const say = (i: 0 | 1, text: string, colorHex = lane.colorHex) => {
       screens[i].overlay = { text, colorHex };
     };
-    if (this.shiftDown && this.clipEditView()) {
+    if (this.shiftDown && this.clipEditView() && !this.locked) {
       // What SHIFT+pad would work on, before it does.
       say(0, lane.step ? `SHIFT: CLIP ${lane.step.slot + 1}` : 'SHIFT: NO CLIP');
     }
     if (this.holding.has(MaschineButton.TEMPO)) {
-      say(0, world.bpm === null || world.bpm === undefined ? 'No clock' : `Tempo ${bpmText(world.bpm)}`, this.modeColour(world));
+      say(0, this.locked ? 'Locked' : world.bpm === null || world.bpm === undefined ? 'No clock' : `Tempo ${bpmText(world.bpm)}`, this.modeColour(world));
     }
     if (this.repeating()) say(1, `Repeat ${MASCHINE_REPEAT_RATES[this.repeatRate]!.label}`);
     if (this.mode !== 'play') return;
-    if (this.holding.has(MaschineButton.DUPLICATE)) {
+    if (this.locked && (this.holding.has(MaschineButton.DUPLICATE) || this.sceneDown || this.patternDown)) {
+      say(1, 'Locked');
+    } else if (this.holding.has(MaschineButton.DUPLICATE)) {
       const src = this.dupSource;
       say(0, src ? `Duplicate clip ${src.slot + 1}` : 'Duplicate');
       say(1, src ? `Clip ${src.slot + 1} to: pick pad` : 'Pick a clip');
@@ -1657,6 +1731,7 @@ export class MaschineModes {
       bpm: world.bpm === null || world.bpm === undefined ? null : bpmText(world.bpm),
       laneVolume: !!lane.volume,
       fixedVelocity: this.fixedVelocity,
+      locked: this.locked,
       scenes: world.scenes.slice(0, MASCHINE_SCENE_BUTTONS.length),
       repeatRate: MASCHINE_REPEAT_RATES[this.repeatRate]!.label,
       clipboard: cb && cb.slot !== null && cb.lane !== null ? `clip ${cb.slot + 1}, lane ${cb.lane + 1}` : cb ? 'a clip' : null,
@@ -1811,14 +1886,15 @@ export class MaschineModes {
   }
 
   private line(world: MaschineWorld): string {
+    const lock = this.locked ? ' · Locked' : '';
     const rec = world.record
       ? ` · ${world.record.phase === 'armed' ? 'Armed' : world.record.phase === 'overdubbing' ? 'Overdub' : 'Rec'}`
       : '';
-    if (this.mode === 'video') return `Video · ${titleCase(world.videoModules[this.video]?.title ?? 'no video')}${rec}`;
-    if (this.mode === 'scene') return `Scenes · Lane ${this.lane + 1}${rec}`;
+    if (this.mode === 'video') return `Video · ${titleCase(world.videoModules[this.video]?.title ?? 'no video')}${rec}${lock}`;
+    if (this.mode === 'scene') return `Scenes · Lane ${this.lane + 1}${rec}${lock}`;
     const step = this.laneWorld(world).step;
     const clip = this.padView === 'step' && step ? ` · Clip ${step.slot + 1}` : '';
-    return `Play · ${VIEW_NAMES[this.padView]} · Lane ${this.lane + 1}${clip}${rec}`;
+    return `Play · ${VIEW_NAMES[this.padView]} · Lane ${this.lane + 1}${clip}${rec}${lock}`;
   }
 
   private leds(world: MaschineWorld, lane: MaschineLaneWorld): Uint8Array {
@@ -1838,6 +1914,7 @@ export class MaschineModes {
     for (const b of ['MUTE', 'SOLO', 'TEMPO', 'VOLUME'] as const) white(MaschineLed[b], held(MaschineButton[b]));
     white(MaschineLed.NOTE_REPEAT, this.repeatView() ? held(MaschineButton.NOTE_REPEAT) : null);
     white(MaschineLed.FIXED_VEL, this.fixedVelocity ? Bright : Dim);
+    white(MaschineLed.LOCK, this.locked ? Bright : Dim);
     white(MaschineLed.RESTART, Dim);
     white(MaschineLed.TAP, Dim);
     const rec = world.record?.phase;
@@ -1897,7 +1974,7 @@ export class MaschineModes {
     }
     const laneColour = nearestMaschineColour(lane.colorHex);
     // SHIFT held where it edits a clip: the pads that would delete something.
-    if (this.shiftDown && this.clipEditView() && lane.step) {
+    if (this.shiftDown && this.clipEditView() && lane.step && !this.locked) {
       const f = MASCHINE_SHIFT_PADS[risingIndex(pad)]!;
       if (f.destroys && (f.name !== 'Paste' || world.canPaste)) return maschineLedByte(recordColour(laneColour), Bright);
     }

@@ -110,6 +110,8 @@ export interface MaschineHelpContext {
   /** The lane has a volume on the mixer, for VOLUME + turn. */
   laneVolume: boolean;
   fixedVelocity: boolean;
+  /** The stage lock is on: some lines say "Locked". */
+  locked: boolean;
   /** Scenes 1-8: there is one to launch, so A-H does something. */
   scenes: readonly boolean[];
   /** NOTE REPEAT's rate, "1/16". */
@@ -172,8 +174,10 @@ function leftLines(c: MaschineHelpContext): MaschineHelpLine[] {
   }
   const next = c.mode === 'play' ? 'Go to video mode' : c.mode === 'video' ? 'Go to scene mode' : 'Back to play mode';
   const back = c.mode === 'play' ? 'Go to scene mode' : c.mode === 'video' ? 'Back to play mode' : 'Go to video mode';
+  if (c.locked) out.push(line('LOCK', 'Locked: SHIFT + LOCK unlocks', [B.LOCK], [B.SHIFT, B.LOCK]));
   out.push(line('CHANNEL', next, [B.CHANNEL]));
   out.push(line('SHIFT + CHANNEL', back, [B.SHIFT, B.CHANNEL]));
+  if (c.locked) return [...out, ...lockedTransport(c), ...laterLeftLines(c)];
   out.push(line('PLAY', 'Start the clock, or stop it', [B.PLAY]));
   out.push(line('STOP', 'Stop the clock, with this help up too', [B.STOP]));
   out.push(line('RESTART', 'Every clip from its start', [B.RESTART]));
@@ -193,6 +197,28 @@ function leftLines(c: MaschineHelpContext): MaschineHelpLine[] {
   }
   out.push(line('TEMPO + turn', c.bpm ? `The tempo, now ${c.bpm} (SHIFT: finely)` : 'The tempo (there is no clock)', [B.TEMPO, HELP_TURN]));
   out.push(line('TAP', 'Tap the tempo, three taps or more', [B.TAP]));
+  out.push(...laterLeftLines(c));
+  out.push(line('LOCK', 'For a show: no stops, no edits', [B.LOCK]));
+  return out;
+}
+
+/** The left buttons that say "Locked", and PLAY, which only starts. */
+function lockedTransport(c: MaschineHelpContext): MaschineHelpLine[] {
+  const out = [
+    line('PLAY', 'Start the clock (stopping it is locked)', [B.PLAY]),
+    line('STOP, RESTART', 'Locked', [B.STOP], [B.RESTART]),
+    line('REC, TAP', 'Locked', [B.REC], [B.SHIFT, B.REC], [B.TAP]),
+    line('TEMPO + turn', 'Locked', [B.TEMPO, HELP_TURN]),
+  ];
+  if (c.mode === 'play' && c.padView === 'step' && c.stepPages) {
+    out.push(line('LEFT / RIGHT', 'The next or last 16 steps', [B.LEFT], [B.RIGHT]));
+  }
+  return out;
+}
+
+/** The left screen's last lines, locked or not. */
+function laterLeftLines(c: MaschineHelpContext): MaschineHelpLine[] {
+  const out: MaschineHelpLine[] = [];
   if (c.laneVolume) out.push(line('VOLUME + turn', 'This lane’s volume; the knobs: all 8', [B.VOLUME, HELP_TURN]));
   const lit = A_TO_H.filter((_, i) => c.scenes[i]);
   if (lit.length) out.push(line('A - H', 'Scenes 1-8 (twice quickly: now)', ...lit.map((b) => [b])));
@@ -212,6 +238,13 @@ const laneChords = (held: number): number[][] => MASCHINE_SCREEN_BUTTONS.map((b)
 
 /** Play mode, every view: the buttons that pick a clip with a pad. */
 function clipLines(c: MaschineHelpContext): MaschineHelpLine[] {
+  if (c.locked) {
+    return [
+      line('SELECT + pad', 'See its steps (a dark pad: locked)', [B.SELECT, HELP_PAD]),
+      line('DUPLICATE + pad', 'Locked', [B.DUPLICATE, HELP_PAD]),
+      line('SCENE, PATTERN + pad', 'Locked', [B.SCENE, HELP_PAD], [B.PATTERN, HELP_PAD]),
+    ];
+  }
   return [
     line('SELECT + pad', 'Edit its steps (dark pad: a new clip)', [B.SELECT, HELP_PAD]),
     line('DUPLICATE + 2 pads', 'Copy the first pad’s clip to the second', [B.DUPLICATE, HELP_PAD]),
@@ -224,6 +257,7 @@ function clipLines(c: MaschineHelpContext): MaschineHelpLine[] {
  *  semitone and octave where there are keys or a note to move. */
 function shiftPadLines(c: MaschineHelpContext): MaschineHelpLine[] {
   const pad = (does: string) => line('SHIFT + pad', does, [B.SHIFT, HELP_PAD]);
+  if (c.locked) return [pad(c.mode === 'play' && c.padView !== 'pad' ? 'Locked, but for 13-16' : 'Locked')];
   if (c.mode !== 'play') return [pad('1: undo, 2: redo')];
   if (c.padView === 'keyboard' || c.padView === 'chord') return [pad('1: undo, 2: redo, 13-16: move the keys')];
   return [
@@ -282,7 +316,7 @@ function rightLines(c: MaschineHelpContext): MaschineHelpLine[] {
     return [
       line('Pad', 'Launch that scene at the loop end', [HELP_PAD]),
       line('Pad twice quickly', 'Launch it now'),
-      line('Dark pad', 'Stop all at the loop end; scene flashes'),
+      line('Dark pad', c.locked ? 'Locked' : 'Stop all at the loop end; scene flashes'),
       ...laneTilts(),
       line('PAD MODE … STEP', 'Back to play mode, with those pads', ...VIEW_BUTTONS),
       ...everywhereLines(c),
@@ -297,7 +331,7 @@ function rightLines(c: MaschineHelpContext): MaschineHelpLine[] {
       return [
         line('Pad', 'Launch its clip at the loop end', [HELP_PAD]),
         line('Pad twice quickly', 'Launch it now'),
-        line('Dark or playing pad', 'Stop the lane at the loop end'),
+        line('Dark or playing pad', c.locked ? 'Locked' : 'Stop the lane at the loop end'),
         ...clipLines(c),
         ...everywhereLines(c),
         views,
@@ -350,6 +384,8 @@ function rightLines(c: MaschineHelpContext): MaschineHelpLine[] {
       const s = c.stepColours;
       const out: MaschineHelpLine[] = c.stepClip === null
         ? [line('Pads', 'No note clip on this lane yet')]
+        : c.locked
+        ? [line('Pad', 'Locked: the steps only show', [HELP_PAD])]
         : [
             line('Pad', `Turn the step on or off (${c.stepNote})`, [HELP_PAD]),
             line('Hold pads + knob 5', 'Their chance'),
@@ -383,13 +419,14 @@ function laneButtons(c: MaschineHelpContext, screen: 0 | 1): Array<string | null
       const v = c.videoModules[lane];
       return v ? titleCase(v) : null;
     }
-    if (c.record?.phase === 'armed') return lane === c.record.lane ? `Recording lane ${lane + 1}` : `Record lane ${lane + 1}`;
+    if (c.record?.phase === 'armed' && !c.locked) return lane === c.record.lane ? `Recording lane ${lane + 1}` : `Record lane ${lane + 1}`;
     return c.lanesWithModules[lane] || lane === c.lane ? `Lane ${lane + 1}` : `Lane ${lane + 1}, empty`;
   });
 }
 
 function knobs(c: MaschineHelpContext, screen: 0 | 1): MaschineHelpScreen['below'] {
   if (screen === 1 && c.stepHeld) return { cells: ['Chance', 'How often', 'Velocity', 'Length'] };
+  if (screen === 1 && c.record && c.mode !== 'video' && c.locked) return { span: 'Knobs 5-8: Locked' };
   if (screen === 1 && c.record && c.mode !== 'video') return { cells: ['Division', 'Length', 'Key', '< halve  double >'] };
   if (c.mode === 'video') return c.video ? { span: `Knobs ${screen ? '5-8' : '1-4'}: ${titleCase(c.video)}` } : null;
   const m = c.modules[screen];
@@ -410,7 +447,7 @@ export function maschineHelp(c: MaschineHelpContext): MaschineHelpPage[] {
   const right = rightLines(c);
   const pages = Math.max(1, Math.ceil(left.length / MASCHINE_HELP_LINES), Math.ceil(right.length / MASCHINE_HELP_LINES));
   const accent = c.mode === 'video' ? PURPLE : c.mode === 'scene' ? GREEN : c.laneHex;
-  const picked = c.mode === 'video' ? c.videoIndex : c.record?.phase === 'armed' ? -1 : c.lane;
+  const picked = c.mode === 'video' ? c.videoIndex : c.record?.phase === 'armed' && !c.locked ? -1 : c.lane;
   return Array.from({ length: pages }, (_, page) => {
     const screen = (i: 0 | 1, lines: MaschineHelpLine[]): MaschineHelpScreen => ({
       title: i === 0 ? headTitle(c) : `HELP ${page + 1}/${pages}`,

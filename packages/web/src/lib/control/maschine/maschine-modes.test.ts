@@ -511,6 +511,144 @@ describe('scene mode', () => {
   });
 });
 
+describe('LOCK: the stage lock (owner, 2026-12-26)', () => {
+  const clips: ClipPadState[] = ['loaded', 'playing', ...new Array<ClipPadState>(14).fill('empty')];
+  const w = (over: Partial<MaschineWorld> = {}, first: Partial<MaschineLaneWorld> = {}) =>
+    world({
+      running: true, bpm: 120, canUndo: true, canRedo: true, canPaste: true,
+      scenes: [true, ...new Array(15).fill(false)],
+      lanes: Array.from({ length: 8 }, (_, i) =>
+        lane(i === 0 ? { clips, playing: 1, modules: [mod('vco', 8)], step: { slot: 1, length: 16, notes: [{ step: 0, midi: 60 }], playhead: null }, ...first } : {})),
+      ...over,
+    });
+  const locked = (view: number, at = w()) => {
+    const m = new MaschineModes();
+    m.handle(press(view), at, 0);
+    m.handle(press(MaschineButton.LOCK), at, 0);
+    return m;
+  };
+  const chord = (m: MaschineModes, held: number | null, ev: MaschineRxEvent, at = w(), t = 60_000) => {
+    if (held !== null) m.handle(press(held), at, t);
+    const out = m.handle(ev, at, t);
+    const said = m.view(at, t).screens[0].overlay?.text ?? m.view(at, t).screens[1].overlay?.text;
+    if (held !== null) m.handle(release(held), at, t);
+    return { out, said };
+  };
+  const { SHIFT, SELECT, DUPLICATE, SCENE, PATTERN, TEMPO, MUTE, SOLO, PAD_MODE, KEYBOARD, STEP, CHANNEL } = MaschineButton;
+  const shiftPads = [...Array(16).keys()].filter((p) => risingIndex(p) < 12);
+
+  it('nothing that stops the music, changes the tempo or edits a clip gets through; the screen says "Locked"', () => {
+    const tries: Array<[string, number, number | null, MaschineRxEvent]> = [
+      ...(['REC', 'TAP', 'STOP', 'RESTART', 'PLAY'] as const).map((b): [string, number, null, MaschineRxEvent] => [b, PAD_MODE, null, press(MaschineButton[b])]),
+      ['SHIFT+REC', PAD_MODE, SHIFT, press(MaschineButton.REC)],
+      ['SHIFT+STOP in STEP', STEP, SHIFT, press(MaschineButton.STOP)],
+      ['TEMPO+turn', PAD_MODE, TEMPO, { kind: 'nav', delta: 1 }],
+      ...shiftPads.map((p): [string, number, number, MaschineRxEvent] => [`SHIFT+pad ${risingIndex(p) + 1}`, PAD_MODE, SHIFT, hit(p)]),
+      ['DUPLICATE+pad', PAD_MODE, DUPLICATE, hit(0)],
+      ['SCENE+pad', PAD_MODE, SCENE, hit(0)],
+      ['PATTERN+pad', PAD_MODE, PATTERN, hit(5)],
+      ['SELECT+dark pad', PAD_MODE, SELECT, hit(5)],
+      ['a step', STEP, null, hit(2)],
+      ['a dark pad', PAD_MODE, null, hit(5)],
+      ['the playing pad', PAD_MODE, null, hit(1)],
+    ];
+    for (const [name, view, held, ev] of tries) {
+      expect(chord(locked(view), held, ev), name).toEqual({ out: [], said: 'Locked' });
+    }
+    // the negative control: unlocked, each of them acts (or asks, or counts)
+    const quiet = ['TAP', 'DUPLICATE+pad', 'SHIFT+STOP in STEP', 'SHIFT+pad 3', 'SHIFT+pad 4', 'SHIFT+pad 5', 'SHIFT+pad 6'];
+    for (const [name, view, held, ev] of tries.filter(([n]) => !quiet.includes(n))) {
+      const m = new MaschineModes();
+      m.handle(press(view), w(), 0);
+      expect(chord(m, held, ev).out.length, `${name}, unlocked`).toBeGreaterThan(0);
+    }
+  });
+
+  it('a dark scene pad does not stop everything, and three taps set no tempo', () => {
+    const m = locked(CHANNEL);
+    m.handle(press(CHANNEL), w(), 0);
+    expect(chord(m, null, hit(9))).toEqual({ out: [], said: 'Locked' });
+    for (const t of [0, 500, 1000]) expect(m.handle(press(MaschineButton.TAP), w(), 70_000 + t)).toEqual([]);
+  });
+
+  it('launching, playing, knobs, lanes, modes, MUTE, SOLO and help go on', () => {
+    expect(chord(locked(PAD_MODE), null, hit(0)).out).toEqual([{ kind: 'queueLane', lane: 0, slot: 0, immediate: false }]);
+    // a double tap on the playing pad still launches it now
+    const twice = locked(PAD_MODE);
+    twice.handle(hit(1), w(), 0);
+    expect(twice.handle(hit(1), w(), 100)).toEqual([{ kind: 'queueLane', lane: 0, slot: 1, immediate: true }]);
+    expect(chord(locked(PAD_MODE), null, press(MaschineButton.A)).out).toEqual([{ kind: 'launchScene', slot: 0, immediate: false }]);
+    expect(chord(locked(KEYBOARD), null, hit(12)).out).toEqual([{ kind: 'note', lane: 0, midi: 60, velocity: 100, on: true }]);
+    expect(chord(locked(PAD_MODE), null, { kind: 'encoder', slot: 0, delta: 1 }).out).toHaveLength(1);
+    expect(chord(locked(PAD_MODE), MUTE, press(MaschineButton.BUTTON_2)).out).toEqual([{ kind: 'muteLane', lane: 1 }]);
+    expect(chord(locked(PAD_MODE), SOLO, press(MaschineButton.BUTTON_2)).out).toHaveLength(1);
+    const m = locked(PAD_MODE);
+    m.handle(press(MaschineButton.BUTTON_3), w(), 0);
+    expect(m.lane).toBe(2);
+    m.handle(press(CHANNEL), w(), 0);
+    expect(m.mode).toBe('video');
+    // a stopped clock can be started
+    expect(chord(locked(PAD_MODE), null, press(MaschineButton.PLAY), w({ running: false })).out).toEqual([{ kind: 'transport', running: true }]);
+    // the keys still move with SHIFT+pad 13-16, and a clip's steps can be looked at
+    const k = locked(KEYBOARD);
+    chord(k, SHIFT, hit([...Array(16).keys()].find((p) => risingIndex(p) === 15)!));
+    expect(k.keyBase).toBe(72);
+    const s = locked(PAD_MODE);
+    expect(chord(s, SELECT, hit(0)).out).toEqual([]);
+    expect(s.padView).toBe('step');
+  });
+
+  it('LOCK is lit while locked and the app says so; a plain LOCK does not unlock, SHIFT + LOCK does', () => {
+    const m = new MaschineModes();
+    const led = () => m.view(w(), 60_000).leds[MaschineLed.LOCK];
+    expect(led()).toBe(maschineLedByte(MaschineColour.White, MaschineLedState.Dim));
+    m.handle(press(MaschineButton.LOCK), w(), 0);
+    expect(m.view(w(), 0).screens.map((s) => s.overlay?.text)).toEqual(['Locked', 'SHIFT+LOCK: unlock']);
+    expect(led()).toBe(maschineLedByte(MaschineColour.White, MaschineLedState.Bright));
+    expect(m.view(w(), 0).line).toBe('Play · Pad · Lane 1 · Locked');
+    m.handle(press(MaschineButton.LOCK), w(), 0);
+    expect(led()).toBe(maschineLedByte(MaschineColour.White, MaschineLedState.Bright));
+    m.handle(press(SHIFT), w(), 0);
+    m.handle(press(MaschineButton.LOCK), w(), 0);
+    m.handle(release(SHIFT), w(), 0);
+    expect(m.view(w(), 0).screens[0].overlay?.text).toBe('Unlocked');
+    expect(led()).toBe(maschineLedByte(MaschineColour.White, MaschineLedState.Dim));
+    expect(m.handle(press(MaschineButton.STOP), w(), 0)).toEqual([{ kind: 'transport', running: false }]);
+  });
+
+  it('a take under way goes on: its knobs, SHIFT tap and lane are locked too', () => {
+    const rec = w({ record: take({ phase: 'armed', step: null }) });
+    const m = locked(KEYBOARD, rec);
+    expect(chord(m, null, { kind: 'encoder', slot: 5, delta: 1 }, rec)).toEqual({ out: [], said: 'Locked' });
+    m.handle(press(SHIFT), rec, 70_000);
+    expect(m.handle(release(SHIFT), rec, 70_000)).toEqual([]);
+    expect(m.handle(press(MaschineButton.BUTTON_3), rec, 70_000)).toEqual([]);
+    expect(m.lane).toBe(2);
+  });
+
+  it('SHIFT names no clip and warns about nothing, and "Delete clip?" is gone', () => {
+    const m = new MaschineModes();
+    m.handle(press(STEP), w(), 0);
+    m.handle(press(SHIFT), w(), 0);
+    m.handle(press(MaschineButton.STOP), w(), 0);
+    m.handle(release(SHIFT), w(), 0);
+    m.handle(press(MaschineButton.LOCK), w(), 0);
+    expect(m.view(w(), 3000).screens[0].overlay).toBeNull();
+    m.handle(press(SHIFT), w(), 3000);
+    const v = m.view(w(), 3000);
+    expect(v.screens[0].overlay).toBeNull();
+    expect([...Array(16).keys()].some((p) => padLed(v.leds, p) >> 2 === MaschineColour.Red)).toBe(false);
+  });
+
+  it('with the help up, STOP is locked too', () => {
+    const m = locked(PAD_MODE);
+    m.handle(press(MaschineButton.IDEAS), w(), 0);
+    expect(m.handle(press(MaschineButton.STOP), w(), 0)).toEqual([]);
+    const left = m.view(w(), 0).screens[0].help!;
+    expect(left.lines[left.focus!]?.does).toBe('Locked');
+  });
+});
+
 describe('scene mode looks like scene mode, and a stop-all says so (owner, 2026-12-26)', () => {
   const scenes = [true, true, ...new Array(14).fill(false)];
   const on = (over: Partial<MaschineLaneWorld> = {}, stopping = false) =>

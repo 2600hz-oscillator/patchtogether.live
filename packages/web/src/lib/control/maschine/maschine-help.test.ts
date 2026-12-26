@@ -133,6 +133,12 @@ const CONTEXTS: Context[] = [
   { name: 'a take waiting, in video mode', world: (r) => richWorld({ running: r, record: 'armed' }), setup: (m, w) => tap(m, w, MaschineButton.CHANNEL, 0) },
 ];
 
+// The stage lock (owner, 2026-12-26), on top of the ones it changes.
+for (const name of ['PAD', 'KEYBOARD', 'CHORDS', 'STEP', 'video', 'scene', 'recording', 'a take waiting for its first note']) {
+  const c = CONTEXTS.find((x) => x.name === name)!;
+  CONTEXTS.push({ name: `${name}, locked`, world: c.world, setup: (m, w) => { c.setup(m, w); tap(m, w, MaschineButton.LOCK, 0); } });
+}
+
 /** Buttons that only change what the next press does while held. */
 const HOLDS = [
   MaschineButton.SELECT, MaschineButton.DUPLICATE, MaschineButton.MUTE, MaschineButton.SOLO,

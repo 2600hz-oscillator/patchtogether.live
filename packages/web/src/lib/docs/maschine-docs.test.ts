@@ -97,7 +97,7 @@ describe('the Maschine+ guide', () => {
   it('“not used yet” is every button no view gives anything to do, and the page says so', () => {
     expect(maschineUnusedButtons()).toEqual([
       'PLUGIN', 'MIXER', 'BROWSER', 'SAMPLING', 'FILE', 'SETTINGS', 'AUTO', 'MACRO',
-      'SWING', 'LOCK', 'PITCH', 'MOD', 'PERFORM', 'NOTES', 'ERASE', 'FOLLOW', 'EVENTS', 'VARIATION',
+      'SWING', 'PITCH', 'MOD', 'PERFORM', 'NOTES', 'ERASE', 'FOLLOW', 'EVENTS', 'VARIATION',
     ]);
     const unused = page().split('data-testid="maschine-unused"')[1]!.split('</p>')[0]!;
     expect(unused).toContain('PLUG-IN, MIXER');
