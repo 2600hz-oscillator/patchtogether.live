@@ -268,6 +268,7 @@
   } from '$lib/ui/modules/present-bindings';
   import { nativeAvailable, subscribeNativeLoadPatch } from '$lib/platform/native';
   import { getElectraAutoReconnect } from '$lib/ui/modules/electra-auto-reconnect';
+  import { maschineResumeAfterReload } from '$lib/ui/modules/maschine-cell-actions';
   import { ELECTRA_CONTROL_TYPE } from '$lib/graph/electra-control';
   import { nodeRecorder } from '$lib/ui/modules/node-recorder-registry.svelte';
   import { nodeSamsloop } from '$lib/ui/modules/node-samsloop-registry.svelte';
@@ -1608,6 +1609,16 @@
     if (!snapshot.nodes.some((n) => n.type === ELECTRA_CONTROL_TYPE)) return;
     electraReconnectArmed = true;
     getElectraAutoReconnect().notifyPatchLoaded();
+  });
+
+  // The Maschine+ comes back by itself after a reload of the tab that had it.
+  let maschineResumeArmed = false;
+  $effect(() => {
+    const settled = provider != null ? providerHasSynced : scratchSeeded !== false;
+    if (maschineResumeArmed || !settled) return;
+    if (!snapshot.nodes.some((n) => n.type === 'maschineControl')) return;
+    maschineResumeArmed = true;
+    void maschineResumeAfterReload();
   });
 
   $effect(() => {
