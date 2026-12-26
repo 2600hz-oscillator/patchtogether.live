@@ -2,10 +2,10 @@
 #
 # scripts/cf-set-beta-gate.sh
 #
-# Set BETA_GATE_PASS, as a secret_text env var, on one scope of one GATED
-# Cloudflare Pages project, from a GitHub secret. That makes the GitHub secret
-# the one source of the password: the deployed gate and the smoke job that has
-# to get past it read the same value, so a rotation cannot leave them apart.
+# Set BETA_GATE_PASS (from a GitHub secret) and BETA_GATE_USER, as secret_text
+# env vars, on one scope of one GATED Cloudflare Pages project. The deployed
+# gate and the smoke job that has to get past it then use the same login, so a
+# rotation, or an old value left in the dashboard, cannot set them apart.
 #
 # THE TARGETS
 #   This is the whole list. Anything else is refused before any API call.
@@ -40,13 +40,18 @@
 #   PATCH is upsert. Missing creds / missing value / an API error → warn + exit
 #   0, leaving the scope as it was, so a deploy is never blocked by this. The
 #   post-deploy assert-beta-gate step is the real enforcement that the gate is
-#   up. A target that is not in the list is a mistake, not a hiccup: exit 2.
+#   up. A target that is not in the list, or a password with no username, is a
+#   mistake, not a hiccup: exit 2, nothing changed.
 #
 # Required env:
 #   CLOUDFLARE_API_TOKEN     — token with Pages:Edit on the account
 #   CLOUDFLARE_ACCOUNT_ID    — CF account id
 #   <source variable>        — the password. Never write the value in the repo.
-#                              If unset, this is a no-op (warn + exit 0).
+#                              If unset, this is a no-op (warn + exit 0): the
+#                              username is not set either.
+#   BETA_GATE_USER           — the username. Not a secret, but stored as
+#                              secret_text so a deploy does not wipe it. If the
+#                              password is set and this is not: exit 2.
 # Optional env:
 #   CF_API_BASE              — API base (default: https://api.cloudflare.com/client/v4)
 #
@@ -86,6 +91,10 @@ if [[ -z "$VALUE" ]]; then
   echo "::warning::cf-set-beta-gate: $SOURCE_VAR not set — leaving the $SCOPE scope of $PROJECT UNCHANGED (no-op). Set the repo secret to manage this gate."
   exit 0
 fi
+if [[ -z "${BETA_GATE_USER:-}" ]]; then
+  echo "::error::cf-set-beta-gate: BETA_GATE_USER not set — refusing to set a password without its username. Nothing was changed." >&2
+  exit 2
+fi
 if [[ -z "${CLOUDFLARE_API_TOKEN:-}" || -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]]; then
   echo "::warning::cf-set-beta-gate: CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not set — skipping (no-op)."
   exit 0
@@ -99,13 +108,15 @@ done
 
 url="${API_BASE}/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/${PROJECT}"
 
-# Build the PATCH body with jq so the value is JSON-escaped safely. It names
-# ONE variable in ONE scope — a partial PATCH merges, leaving the other scope
+# Build the PATCH body with jq so the values are JSON-escaped safely. It names
+# TWO variables in ONE scope — a partial PATCH merges, leaving the other scope
 # and the other vars (INVITE_SECRET, DATABASE_URL, …) intact.
-body=$(jq -n --arg scope "$SCOPE" --arg v "$VALUE" \
-  '{deployment_configs:{($scope):{env_vars:{BETA_GATE_PASS:{type:"secret_text",value:$v}}}}}')
+body=$(jq -n --arg scope "$SCOPE" --arg v "$VALUE" --arg user "$BETA_GATE_USER" \
+  '{deployment_configs:{($scope):{env_vars:{
+      BETA_GATE_PASS:{type:"secret_text",value:$v},
+      BETA_GATE_USER:{type:"secret_text",value:$user}}}}}')
 
-echo "cf-set-beta-gate: PATCH $SCOPE-scope BETA_GATE_PASS (secret_text) on project=$PROJECT"
+echo "cf-set-beta-gate: PATCH $SCOPE-scope BETA_GATE_PASS + BETA_GATE_USER (secret_text) on project=$PROJECT"
 
 resp=$(curl -sS -m 30 -X PATCH \
   -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
@@ -115,12 +126,12 @@ resp=$(curl -sS -m 30 -X PATCH \
 
 ok=$(printf '%s' "$resp" | jq -r '.success // false' 2>/dev/null || echo "false")
 if [[ "$ok" == "true" ]]; then
-  echo "cf-set-beta-gate: OK — $SCOPE-scope BETA_GATE_PASS is set (secret_text). The post-deploy assert will confirm HTTP 401."
+  echo "cf-set-beta-gate: OK — $SCOPE-scope BETA_GATE_PASS + BETA_GATE_USER are set (secret_text). The post-deploy assert will confirm HTTP 401."
   exit 0
 fi
 
 # Tolerant: surface the error but DON'T fail the deploy here (see the header).
 errs=$(printf '%s' "$resp" | jq -rc '.errors // []' 2>/dev/null || echo '[]')
 echo "::warning::cf-set-beta-gate: could not PATCH $SCOPE env on $PROJECT (tolerant): ${errs}"
-echo "::warning::The scope keeps its old password. If the token lacks Pages:Edit, set BETA_GATE_PASS by hand via Dashboard → ${PROJECT} → Settings → Variables and Secrets → ${SCOPE} scope → Encrypt."
+echo "::warning::The scope keeps its old login. If the token lacks Pages:Edit, set BETA_GATE_PASS and BETA_GATE_USER by hand via Dashboard → ${PROJECT} → Settings → Variables and Secrets → ${SCOPE} scope → Encrypt."
 exit 0

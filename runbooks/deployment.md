@@ -49,9 +49,9 @@ Notes:
   asserting the app answers HTTP 200 with no credentials
   (`scripts/assert-site-open.sh`). Dev, autotest and PR previews are gated by
   their project's `BETA_GATE_PASS` and assert HTTP 401
-  (`scripts/assert-beta-gate.sh`). Each of those deploys first sets that password
-  from its GitHub secret (`scripts/cf-set-beta-gate.sh`, which refuses the prod
-  project). To rotate one, change the GitHub secret, then deploy the tier. An
+  (`scripts/assert-beta-gate.sh`). Each of those deploys first sets that password,
+  from its GitHub secret, and the username, from `deploy.yml`
+  (`scripts/cf-set-beta-gate.sh`, which refuses the prod project). To rotate one, change the GitHub secret, then deploy the tier. An
   existing deployment keeps the password it was deployed with. The prod project's own `*.pages.dev`
   addresses are not the live site and stay gated while its secret is set.
 - **Routine merges deploy autotest+dev. Only a version bump ships prod on its

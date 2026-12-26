@@ -32,7 +32,7 @@ the server at request time, **local** = operator's `cf.env` / `.env.local`.
 | `PUBLIC_CLERK_PUBLISHABLE_KEY` | CF (Variable, public) | Clerk frontend key | **retired in v1.5.2** — nothing deployed reads it. |
 | `DATABASE_URL` | CF (runtime, Neon HTTP) + local (Fly: retired) | Postgres connection string | Neon is retired; only `/api/health` and the test-only seeding route read it. Was: different strings for web (HTTP) and relay (TCP). |
 | `BETA_GATE_PASS` | CF (runtime) + local | basic-auth password for the pre-release tiers | unset = gate disabled (local dev). On dev, autotest and PR previews each deploy sets it from the three `*_BETA_GATE_PASS` GitHub secrets below (`scripts/cf-set-beta-gate.sh`), so change it there, not in the dashboard. Ask the owner for the value. |
-| `BETA_GATE_USER` | CF (optional) + local | overrides the basic-auth username | normally unset: the default is in `packages/web/src/hooks.server.ts`. If it is set on a project, that value wins and the smoke job must match it. |
+| `BETA_GATE_USER` | CF (runtime) + `deploy.yml` + local | basic-auth username | not a secret. Each dev, autotest and PR-preview deploy sets it with the password, from the one `BETA_GATE_USER` at the top of `deploy.yml`; `smoke-live` uses the same value. Without it the default in `packages/web/src/hooks.server.ts` applies. |
 | `VITE_SIGNAL_URL` | build | WebRTC rendezvous Worker URL per tier | baked at build by the deploy job from `deploy-signal.sh`'s output; not a stored secret. |
 | `VITE_E2E_HOOKS` | build | exposes in-page test globals (`__patch`/`__ydoc`/…) | `1` on autotest/dev/preview; **never prod**. |
 | `VITE_VIDEO_WORKER` | build | enable WebGL video worker | build-time toggle. |

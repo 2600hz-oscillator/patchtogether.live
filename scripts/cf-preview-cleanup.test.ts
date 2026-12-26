@@ -194,10 +194,13 @@ describe('cf-preview-cleanup.sh', () => {
   });
 });
 
+/** What a gate step gets besides its password. */
+const GATE_ENV = { ...CREDS, BETA_GATE_USER: 'someone' };
+
 describe('cf-set-beta-gate.sh, no arguments: the PR-preview target', () => {
   it('PATCHes BETA_GATE_PASS as a secret_text var on the preview scope', async () => {
     mock = await startMock({});
-    const r = await run(SETGATE, [], { ...CREDS, CF_API_BASE: mock.base, PREVIEW_BETA_GATE_PASS: FAKE_PASS });
+    const r = await run(SETGATE, [], { ...GATE_ENV, CF_API_BASE: mock.base, PREVIEW_BETA_GATE_PASS: FAKE_PASS });
     expect(r.status).toBe(0);
     const patch = mock.reqs.find((q) => q.method === 'PATCH');
     expect(patch).toBeDefined();
@@ -210,14 +213,14 @@ describe('cf-set-beta-gate.sh, no arguments: the PR-preview target', () => {
 
   it('no-ops (exit 0, no PATCH) when PREVIEW_BETA_GATE_PASS is unset', async () => {
     mock = await startMock({});
-    const r = await run(SETGATE, [], { ...CREDS, CF_API_BASE: mock.base });
+    const r = await run(SETGATE, [], { ...GATE_ENV, CF_API_BASE: mock.base });
     expect(r.status).toBe(0);
     expect(mock.reqs.some((q) => q.method === 'PATCH')).toBe(false);
   });
 
   it('tolerates a PATCH failure (warn + exit 0) — the assert step is the gate', async () => {
     mock = await startMock({ patchFails: true });
-    const r = await run(SETGATE, [], { ...CREDS, CF_API_BASE: mock.base, PREVIEW_BETA_GATE_PASS: FAKE_PASS });
+    const r = await run(SETGATE, [], { ...GATE_ENV, CF_API_BASE: mock.base, PREVIEW_BETA_GATE_PASS: FAKE_PASS });
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/could not PATCH preview env/i);
   });
@@ -237,7 +240,7 @@ describe('cf-set-beta-gate.sh <project> <scope> <source variable>', () => {
   for (const [project, scope, source] of GATED_TARGETS) {
     it(`${project} ${scope}: sets only that scope, from ${source}, and never prints it`, async () => {
       mock = await startMock({});
-      const r = await run(SETGATE, [project, scope, source], { ...CREDS, ...ALL_PASSES, CF_API_BASE: mock.base });
+      const r = await run(SETGATE, [project, scope, source], { ...GATE_ENV, ...ALL_PASSES, CF_API_BASE: mock.base });
       expect(r.status).toBe(0);
       expect(mock.reqs.map((q) => `${q.method} ${q.url}`)).toEqual([
         `PATCH /accounts/acct/pages/projects/${project}`,
@@ -245,15 +248,20 @@ describe('cf-set-beta-gate.sh <project> <scope> <source variable>', () => {
       // The WHOLE body: nothing else in the project is touched.
       expect(JSON.parse(mock.reqs[0]!.body)).toEqual({
         deployment_configs: {
-          [scope]: { env_vars: { BETA_GATE_PASS: { type: 'secret_text', value: ALL_PASSES[source] } } },
+          [scope]: {
+            env_vars: {
+              BETA_GATE_PASS: { type: 'secret_text', value: ALL_PASSES[source] },
+              BETA_GATE_USER: { type: 'secret_text', value: 'someone' },
+            },
+          },
         },
       });
       expect(r.stdout + r.stderr).not.toContain(FAKE_PASS);
     });
 
-    it(`${project} ${scope}: no-ops (exit 0, no PATCH) when ${source} is unset`, async () => {
+    it(`${project} ${scope}: sets nothing, the username included (exit 0, no PATCH), when ${source} is unset`, async () => {
       mock = await startMock({});
-      const r = await run(SETGATE, [project, scope, source], { ...CREDS, ...ALL_PASSES, [source]: '', CF_API_BASE: mock.base });
+      const r = await run(SETGATE, [project, scope, source], { ...GATE_ENV, ...ALL_PASSES, [source]: '', CF_API_BASE: mock.base });
       expect(r.status).toBe(0);
       expect(mock.reqs).toEqual([]);
       expect(r.stdout).toContain(source);
@@ -261,12 +269,20 @@ describe('cf-set-beta-gate.sh <project> <scope> <source variable>', () => {
 
     it(`${project} ${scope}: tolerates a PATCH failure without printing the value`, async () => {
       mock = await startMock({ patchFails: true });
-      const r = await run(SETGATE, [project, scope, source], { ...CREDS, ...ALL_PASSES, CF_API_BASE: mock.base });
+      const r = await run(SETGATE, [project, scope, source], { ...GATE_ENV, ...ALL_PASSES, CF_API_BASE: mock.base });
       expect(r.status).toBe(0);
       expect(r.stdout).toMatch(/could not PATCH/);
       expect(r.stdout + r.stderr).not.toContain(FAKE_PASS);
     });
   }
+
+  it('refuses a password with no username: exit 2, no API call', async () => {
+    mock = await startMock({});
+    const r = await run(SETGATE, [...GATED_TARGETS[1]], { ...CREDS, ...ALL_PASSES, BETA_GATE_USER: '', CF_API_BASE: mock.base });
+    expect(r.status).toBe(2);
+    expect(mock.reqs).toEqual([]);
+    expect(r.stdout + r.stderr).not.toContain(FAKE_PASS);
+  });
 
   const REFUSED: Array<[string, string[]]> = [
     ...['preview', 'production'].flatMap((scope) =>
@@ -281,7 +297,7 @@ describe('cf-set-beta-gate.sh <project> <scope> <source variable>', () => {
   for (const [name, args] of REFUSED) {
     it(`refuses ${name}: exit 2, no API call`, async () => {
       mock = await startMock({});
-      const r = await run(SETGATE, args, { ...CREDS, ...ALL_PASSES, CF_API_BASE: mock.base });
+      const r = await run(SETGATE, args, { ...GATE_ENV, ...ALL_PASSES, CF_API_BASE: mock.base });
       expect(r.status).toBe(2);
       expect(mock.reqs).toEqual([]);
     });
@@ -289,7 +305,7 @@ describe('cf-set-beta-gate.sh <project> <scope> <source variable>', () => {
 
   it('an environment variable cannot redirect it to the prod project', async () => {
     mock = await startMock({});
-    const r = await run(SETGATE, [], { ...CREDS, ...ALL_PASSES, CF_API_BASE: mock.base, CF_PAGES_PROJECT: 'patchtogether-live' });
+    const r = await run(SETGATE, [], { ...GATE_ENV, ...ALL_PASSES, CF_API_BASE: mock.base, CF_PAGES_PROJECT: 'patchtogether-live' });
     expect(r.status).toBe(0);
     expect(mock.reqs.map((q) => q.url)).toEqual(['/accounts/acct/pages/projects/patchtogether-live-autotest']);
   });
@@ -319,6 +335,21 @@ describe('the deploy workflows set each gate from its own secret, before the dep
       expect(steps[gateAt]!.env?.[source]).toBe(`\${{ secrets.${source} }}`);
     });
   }
+
+  it('the username is set once, for the whole workflow, so the gate and the smoke job cannot differ', () => {
+    const workflow = parse(readFileSync(join(__dirname, '../.github/workflows/deploy.yml'), 'utf8'));
+    const found: string[] = [];
+    const walk = (value: unknown, path: string): void => {
+      if (!value || typeof value !== 'object') return;
+      for (const [key, child] of Object.entries(value)) {
+        if (key === 'BETA_GATE_USER') found.push(`${path}${key}=${child}`);
+        walk(child, `${path}${key}.`);
+      }
+    };
+    walk(workflow, '');
+    expect(found).toEqual(['env.BETA_GATE_USER=alpha']);
+    expect(workflow.jobs['smoke-live'].env.BETA_GATE_PASS).toBe('${{ secrets.AUTOTEST_BETA_GATE_PASS }}');
+  });
 
   it('no other job sets a gate, the prod deploys included', () => {
     const found = ['deploy.yml', 'daily-prod-deploy.yml', 'deploy-video-branch.yml'].flatMap((file) =>

@@ -96,6 +96,12 @@ concurrency:
   group: deploy-${{ github.workflow }}-${{ github.ref }}-${{ github.event.inputs.target || github.event_name }}
   cancel-in-progress: true
 
+env:
+  # The pre-release gate's username: the one place this workflow sets it. The
+  # gate steps (scripts/cf-set-beta-gate.sh) store it on each gated site and
+  # smoke-live logs in with it, so the two cannot differ. Not a secret.
+  BETA_GATE_USER: alpha
+
 jobs:
   # Manual deploys require THIS COMMIT's CI run to be green — not the branch's
   # newest run. Those are different questions, and the old code asked the second
@@ -356,8 +362,9 @@ jobs:
       # `wrangler pages deploy` does NOT clear it (the #742 plain_text-wipe bug).
       # Idempotent + tolerant: a no-op if PREVIEW_BETA_GATE_PASS is unset or the
       # token lacks Pages:Edit (the post-deploy assert is the real gate). Runs
-      # BEFORE deploy so the new deployment picks the secret up. User `alpha`
-      # (hooks.server.ts default); the password is only in the repo secret.
+      # BEFORE deploy so the new deployment picks the secret up. The
+      # username (workflow env) is set in the same call; the password is only in
+      # the repo secret.
       - name: Ensure preview beta gate (secret_text, Preview scope)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -489,10 +496,11 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_RELEASE: ${{ steps.appver.outputs.v }}
         run: flox activate -- bash scripts/sentry-release.sh
-      # Set this tier's gate password from the repo secret BEFORE the deploy, so
-      # the deployed gate and whatever has to get past it read one value.
+      # Set this tier's gate login (password from the repo secret, username from
+      # the workflow env) BEFORE the deploy, so the deployed gate and whatever has
+      # to get past it use one login.
       # Tolerant: a no-op if the secret is unset (scripts/cf-set-beta-gate.sh).
-      - name: Set beta gate password (autotest)
+      - name: Set beta gate login (autotest)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -584,10 +592,11 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_RELEASE: ${{ steps.appver.outputs.v }}
         run: flox activate -- bash scripts/sentry-release.sh
-      # Set this tier's gate password from the repo secret BEFORE the deploy, so
-      # the deployed gate and whatever has to get past it read one value.
+      # Set this tier's gate login (password from the repo secret, username from
+      # the workflow env) BEFORE the deploy, so the deployed gate and whatever has
+      # to get past it use one login.
       # Tolerant: a no-op if the secret is unset (scripts/cf-set-beta-gate.sh).
-      - name: Set beta gate password (dev)
+      - name: Set beta gate login (dev)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -624,8 +633,8 @@ jobs:
     env:
       E2E_BASE_URL: https://autotest.patchtogether.live
       # Beta gate is on for autotest; smoke needs to pass through. Picked up
-      # by playwright.config.ts → use.httpCredentials.
-      BETA_GATE_USER: alpha
+      # by playwright.config.ts → use.httpCredentials. The username is the
+      # workflow-level BETA_GATE_USER.
       BETA_GATE_PASS: ${{ secrets.AUTOTEST_BETA_GATE_PASS }}
     steps:
       - uses: actions/checkout@v7
