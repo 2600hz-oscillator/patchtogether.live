@@ -51,12 +51,27 @@ export interface UnsavedEdits {
 export function keepUnsavedEdits(id: string, doc: Y.Doc, isLoad: (origin: unknown) => boolean): UnsavedEdits {
   let pending: Uint8Array[] = [];
   let db: IDBDatabase | null = null;
+  let scheduled = false;
   let checking = false;
   let ours = false; // the stored edits are this page's to remove
 
-  // Transactions on one store finish in order, so when a read started now is
-  // done, every edit written before it is safely down.
+  // Transactions on one store run in the order they were created, so once a read
+  // is done, every write created BEFORE that read is done too. It says nothing
+  // about a write created after it.
+  //
+  // y-indexeddb creates an edit's write in its own `update` handler, which may
+  // run after ours. Handlers all run in one go, so a microtask comes after every
+  // one of them, whichever subscribed first: by then each pending edit has its
+  // write. Never call `check` directly from an edit.
   const confirm = (): void => {
+    if (scheduled) return;
+    scheduled = true;
+    queueMicrotask(() => {
+      scheduled = false;
+      check();
+    });
+  };
+  const check = (): void => {
     if (!db || checking || pending.length === 0) return;
     const count = pending.length;
     const again = (): void => {
