@@ -9506,7 +9506,7 @@
       cancel="Done"
       onCancel={() => (linkToCopy = null)}
     >
-      <!-- svelte-ignore a11y_autofocus -->
+      <!-- svelte-ignore a11y_autofocus -- opened by the person, to copy this very field -->
       <input
         class="link-to-copy"
         data-testid="share-link-text"

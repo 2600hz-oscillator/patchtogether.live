@@ -66,7 +66,7 @@
   </div>
   {@render children?.()}
   <div class="actions">
-    <!-- svelte-ignore a11y_autofocus -->
+    <!-- svelte-ignore a11y_autofocus -- a modal the person opened; focus must start on the way out -->
     <button type="button" data-testid="rack-dialog-cancel" autofocus={!children} onclick={onCancel}>{cancel}</button>
     {#if extra}
       <button type="button" data-testid="rack-dialog-extra" onclick={onExtra}>{extra}</button>
