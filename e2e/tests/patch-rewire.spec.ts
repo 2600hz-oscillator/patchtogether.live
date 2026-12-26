@@ -244,4 +244,30 @@ test.describe('scrolling the canvas', () => {
     await page.mouse.wheel(0, 100);
     await expect.poll(async () => (await viewport(page)).zoom).toBeLessThan(b.zoom);
   });
+
+  test('a control that takes the wheel keeps the canvas still', async ({ page, rack }) => {
+    await spawnMono(page);
+    const a = await viewport(page);
+    const after = await page.evaluate(() => {
+      const child = document.createElement('div');
+      document.querySelector('.svelte-flow__pane')!.appendChild(child);
+      const flow = (window as unknown as { __flow: { getViewport: () => unknown } }).__flow;
+      const send = (deltaY: number, legacy: number) => {
+        const ev = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true });
+        Object.defineProperty(ev, 'wheelDeltaY', { value: legacy });
+        child.dispatchEvent(ev);
+        return flow.getViewport();
+      };
+      const take = (e: Event) => e.preventDefault();
+      child.addEventListener('wheel', take);
+      const taken = { trackpad: send(30, -90), wheel: send(100, -120) };
+      child.removeEventListener('wheel', take);
+      // Control: the same element, not taking the wheel, does move the canvas.
+      const free = send(100, -120);
+      child.remove();
+      return { taken, free };
+    });
+    expect(after.taken).toEqual({ trackpad: a, wheel: a });
+    expect(after.free).not.toEqual(a);
+  });
 });

@@ -8632,6 +8632,13 @@
     if (!pane) return;
     const classify = createWheelClassifier();
     const onWheel = (e: WheelEvent) => {
+      // A control that took the wheel has already prevented its default. The
+      // canvas must then hold still, and returning alone is not enough: xyflow
+      // ignores `defaultPrevented` and would zoom instead.
+      if (e.defaultPrevented) {
+        e.stopPropagation();
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
       if ((e.target as Element | null)?.closest?.('.nowheel')) return;
       if (classify(e) !== 'trackpad') return;
