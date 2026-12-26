@@ -258,9 +258,9 @@ Two more ways a lane reports on the wrong half of its own contract:
 - **A lane nobody has to act on finds nothing.** `ci.yml` deleted nine
   informational jobs for exactly that reason (its umbrella `if` block, "THE
   INFORMATIONAL TIER NO LONGER EXISTS"), and records that two of them had grown
-  into their caps and were reporting `cancelled` on `main`, which disqualifies
-  the run from the nightly prod deploy. "Land it informational-first, arm it
-  later" is not a supported shape: the second half never happened. A red test is
+  into their caps and were reporting `cancelled` on `main`, which disqualified
+  the run from the nightly prod deploy (now disabled in GitHub). "Land it
+  informational-first, arm it later" is not a supported shape: the second half never happened. A red test is
   FIXED, or PARKED with the coverage loss written down at the parking site (the
   `FLAKE_PARK_1847` maps) — never left producing a signal nobody reads.
 

@@ -78,8 +78,8 @@
     required checks before it can merge, and that is the gate.
   </li>
   <li>
-    <strong>workflow_dispatch</strong> → manual deploy to a chosen tier. It needs the CI run for
-    that exact commit to be green.
+    <strong>workflow_dispatch</strong> → manual deploy to a chosen tier, prod included. It needs
+    the CI run for that exact commit to be green.
   </li>
 </ul>
 <p>
@@ -97,18 +97,19 @@
 
 <h2>Beta gate</h2>
 <p>
-  Basic-auth wrapper enforced in <code>hooks.server.ts</code>. Off in prod, on in autotest + dev.
-  <code>/api/health</code> bypasses the gate (live-smoke + uptime probes), and so does the
-  <code>/docs/*</code> tree (so the in-app docs read the same pre- and post-launch). Playwright
-  gets past the gate by sending the credentials with <code>use.httpCredentials</code>.
+  Basic-auth wrapper enforced in <code>hooks.server.ts</code>. It is off on
+  <code>patchtogether.live</code> and <code>www.patchtogether.live</code>, and on in autotest, dev
+  and PR previews. Three things are public on every tier: the landing page (<code>/</code>),
+  <code>/api/health</code> (for uptime checks) and these docs (<code>/docs/*</code>).
+  Playwright gets past the gate by sending the credentials with <code>use.httpCredentials</code>.
 </p>
 
 <h2>What was retired</h2>
 <p>
   Login (Clerk), the Hocuspocus relay on Fly.io and the Neon Postgres database were retired in
   December 2026 (ADR-021; the last of the login pages went in v1.5.2). Nobody signs in, and no
-  server keeps a copy of a rack. Their code is still in the repo, but the live site does not use
-  it.
+  server keeps a copy of a rack. The login pages and the relay's code have been deleted. Some of the
+  database code is still in the repo, but the live site does not save racks with it.
 </p>
 
 <h2>Local dev shortcut</h2>

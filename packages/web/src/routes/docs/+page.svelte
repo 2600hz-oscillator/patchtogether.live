@@ -81,7 +81,8 @@
 <ul>
   <li>
     <strong>prod</strong> — <code>patchtogether.live</code>. Ships when a merge to
-    <code>main</code> changes the version in <code>package.json</code>.
+    <code>main</code> changes the version in <code>package.json</code>, or by a manual deploy.
+    Open to everyone, no password.
   </li>
   <li>
     <strong>autotest</strong> — <code>autotest.patchtogether.live</code>. Auto-deploys on every

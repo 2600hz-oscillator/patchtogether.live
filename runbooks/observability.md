@@ -106,7 +106,10 @@ web and relay; that script was deleted with the relay.) See
 
 ## Chaos fuzzing
 
-`chaos-24-7.yml` runs hourly against autotest via an invite link (log-only
+> **Disabled.** The workflow is `disabled_manually` in GitHub (last run
+> 2026-05-26).
+
+When enabled, `chaos-24-7.yml` runs hourly against autotest via an invite link (log-only
 invariants mode — findings are uploaded as artifacts, the job doesn't fail).
 Review the `chaos-findings-<run-id>` artifact for invariant violations.
 

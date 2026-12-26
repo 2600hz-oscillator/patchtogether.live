@@ -87,7 +87,7 @@ flox activate -- gh secret list                          # GitHub Actions secret
 
 | Provider | What it does | Dashboard |
 | --- | --- | --- |
-| **Cloudflare Pages** | hosts the static web app (4 projects: prod / dev / autotest / PR-preview) | <https://dash.cloudflare.com> |
+| **Cloudflare Pages** | hosts the static web app (3 projects: prod / dev / autotest; PR previews share the autotest project) | <https://dash.cloudflare.com> |
 | **Cloudflare Workers** | hosts the rendezvous Worker per tier (`packages/signal`) | <https://dash.cloudflare.com> |
 | ~~Fly.io~~ | retired 2026-12-18 (ADR-021); hosted the Hocuspocus relay | <https://fly.io/dashboard> |
 | ~~Neon~~ | retired 2026-12-18 (ADR-021); stored saved racks | <https://console.neon.tech> |
