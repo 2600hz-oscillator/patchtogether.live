@@ -29,7 +29,7 @@
 
   // ⚠ A SNAPSHOT. A peer or a CC may move the value while someone is typing;
   // the text under their cursor must not change with it.
-  // svelte-ignore state_referenced_locally
+  // svelte-ignore state_referenced_locally — reading the prop once is the point: the field must not change under someone typing
   const spec: TypedValueSpec = { ...liveSpec };
   const seed = typedValueSeed(spec);
   const range = typedValueRange(spec);
