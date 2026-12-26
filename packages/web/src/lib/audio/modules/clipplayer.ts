@@ -2588,6 +2588,10 @@ export const clipplayerDef: AudioModuleDef = {
               lanes[L].loopCount = 0; // peer-adopted switch → play-every counts from 0 (peers converge)
               lanes[L].autoStarted = false; // re-entry → next step-0 glides
               lanes[L].nextStepTime = ctx.currentTime + 0.01;
+              // The steps still in the lookahead are the OLD clip's. Left here
+              // they would read as the new clip's playhead for up to
+              // LOOKAHEAD_S, and a take counting steps would end early.
+              lanes[L].sched = [];
               captureSources[L]!.push({ slot: sv, at: sv === null ? ctx.currentTime : lanes[L].nextStepTime });
               // Recorded-layer hook — peer-driven switches take the same path a
               // local immediate switch does.

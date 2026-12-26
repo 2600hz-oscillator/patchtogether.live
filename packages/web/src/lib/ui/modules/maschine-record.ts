@@ -18,12 +18,12 @@
 // recorded here plays back exactly like one recorded there:
 //
 //   start      a new 16-step clip in the lane's first empty slot, in the lane's
-//              key, and the record state ARMED.
-//   first note transport stopped: the lane goes onto the new clip, the
-//              transport starts at beat 1, and the note lands on step 1.
-//              Transport running: the take starts on the note's own step.
+//              key, and the record state ARMED. What the lane plays goes on.
+//   first note the lane goes onto the new clip, from its top, and the note
+//              lands on step 1. A stopped transport starts at beat 1.
 //   one pass   a plain take stops itself after the clip's length in steps.
 //   overdub    loops until it is switched off, then stops at the loop end.
+//   no notes   a take that ends with nothing in it takes its empty clip away.
 //
 // Recording only ADDS notes (owner-locked for every surface): nothing is
 // replaced. Only the take this session started is serviced here; a take the
@@ -38,6 +38,7 @@ import {
   doubleNoteClip,
   halveNoteClip,
   clampStepCount,
+  defaultNoteClip,
   type ClipPlayerData,
   type NoteClipRecord,
   type NoteRecState,
@@ -47,13 +48,12 @@ import { RATE_LABELS, RATE_MULTS, clipDivIndex } from '$lib/audio/modules/clip-c
 import { recordNoteAt, extendRecordedNote } from '$lib/audio/modules/clip-record';
 import { captureStep, captureGateLength, RECORD_GRID_STEPS_DEFAULT } from '$lib/audio/modules/clip-record-capture';
 import { overdubToggle, recPhase } from '$lib/audio/modules/clip-record-machine';
-import { getLanePlayhead } from '$lib/audio/modules/clip-playhead';
-import { getLanePhase } from '$lib/audio/modules/clip-lane-phase';
+import { getLanePlayhead, setLanePlayhead } from '$lib/audio/modules/clip-playhead';
+import { getLanePhase, setLanePhase } from '$lib/audio/modules/clip-lane-phase';
 import { reconcileClipRemoval } from '$lib/audio/modules/clip-reconcile';
 import {
   clipplayerClipAt,
   clipplayerData,
-  ensureClipplayerClip,
   queueClipplayerLane,
   writeClipplayerClip,
   writeClipplayerData,
@@ -124,6 +124,12 @@ export class MaschineRecorder {
       this.forget();
       return null;
     }
+    if (!this.data(node)?.clips?.[String(clipIndex(t.slot, t.lane))]) {
+      // The take's clip was deleted: there is nothing to record into.
+      this.writeRec(node, null);
+      this.forget();
+      return null;
+    }
     return rec;
   }
 
@@ -141,8 +147,13 @@ export class MaschineRecorder {
     });
   }
 
-  /** The lane goes onto the take's clip now, and nothing queued can take it off. */
+  /** The lane goes onto the take's clip now, from its top, and nothing queued
+   *  can take it off. The step published for the lane is still the old clip's
+   *  until the clip player's next tick, so it is cleared: a chord's other notes
+   *  land on step 1 with the first. */
   private activate(node: string, lane: number, slot: number): void {
+    setLanePlayhead(node, lane, -1);
+    setLanePhase(node, lane, null);
     writeClipplayerData(node, (d) => {
       const playing: (number | null)[] = new Array(CLIP_LANES).fill(null);
       if (Array.isArray(d.playing)) for (let i = 0; i < d.playing.length && i < CLIP_LANES; i++) playing[i] = d.playing[i];
@@ -162,29 +173,34 @@ export class MaschineRecorder {
   // ── what the modes ask for ──
 
   /** Arm a new clip in `slot` of `lane`, in the key of the clip the lane is
-   *  on; an overdub take (SHIFT+REC) keeps going round until switched off. */
+   *  on; an overdub take (SHIFT+REC) keeps going round until switched off. The
+   *  lane goes on playing what it plays until the first note (owner,
+   *  2026-12-26). The empty clip is not an edit, so it is not on the undo. */
   start(lane: number, slot: number, key: { root: number; scale: NoteClipRecord['scale'] } | null, overdub = false): void {
     const node = this.node();
     if (!node) return;
     this.stop(); // one take at a time
     const index = clipIndex(slot, lane);
     if (this.data(node)?.clips?.[String(index)]) return; // the modes pick an EMPTY slot
-    ensureClipplayerClip(node, index);
-    const fresh = clipplayerClipAt(node, index);
-    if (fresh && key && (fresh.root !== key.root || fresh.scale !== key.scale)) {
-      const next: NoteClipRecord = { ...fresh, root: key.root };
-      if (key.scale) next.scale = key.scale;
-      else delete next.scale;
-      writeClipplayerClip(node, index, next);
+    const fresh: NoteClipRecord = defaultNoteClip();
+    if (key) {
+      fresh.root = key.root;
+      if (key.scale) fresh.scale = key.scale;
+      else delete fresh.scale;
     }
+    writeClipplayerData(node, (d) => {
+      const k = String(index);
+      if (!d.clips) d.clips = {};
+      d.clips[k] = fresh;
+      if (d.audio?.[k] != null) delete d.audio[k];
+      if (d.auto && d.auto[k] !== undefined && d.auto[k] !== null) delete d.auto[k];
+    });
     this.take = { lane, slot };
     this.writeRec(node, { lane, slot, armed: true, recording: false, overdub });
-    // With the clock running the new clip plays now, so the screen can follow
-    // where the take will land; it starts recording on the first note.
-    if (this.seams.transportRunning()) this.activate(node, lane, slot);
   }
 
-  /** End the take now. Notes still held get their length. */
+  /** End the take now. Notes still held get their length; a take with no notes
+   *  takes its empty clip away. */
   stop(): void {
     const node = this.node();
     if (!node || !this.take) {
@@ -195,30 +211,31 @@ export class MaschineRecorder {
     if (rec) {
       this.finishOnsets(node, rec);
       this.writeRec(node, null);
+      this.dropEmptyClip(node, rec.lane, rec.slot);
     }
     this.forget();
   }
 
+  /** The take's clip goes when nothing was recorded in it; one with notes
+   *  stays. A lane that was put on it, or waits for it, stops. */
+  private dropEmptyClip(node: string, lane: number, slot: number): void {
+    const index = clipIndex(slot, lane);
+    if (clipplayerClipAt(node, index)?.steps.length !== 0) return;
+    const d = this.data(node);
+    if (lanePlaying(d, lane) === slot || laneQueued(d, lane) === slot) queueClipplayerLane(node, lane, 'stop', true);
+    writeClipplayerData(node, (dd) => {
+      if (dd.clips) delete dd.clips[String(index)];
+    });
+  }
+
   /** The take is still waiting for its first note: move it to `slot` of
-   *  `lane` (a lane button, review accepted 2026-12-24). The empty clip it was
-   *  waiting in goes, so nothing is left behind; one with notes stays. */
+   *  `lane` (a lane button, review accepted 2026-12-24). */
   move(lane: number, slot: number, key: { root: number; scale: NoteClipRecord['scale'] } | null): void {
     const node = this.node();
     if (!node || !this.take) return;
     const rec = this.rec(node);
     if (!rec || rec.recording) return;
-    const old = this.take;
     this.stop();
-    const index = clipIndex(old.slot, old.lane);
-    if (clipplayerClipAt(node, index)?.steps.length === 0) {
-      const d = this.data(node);
-      if (lanePlaying(d, old.lane) === old.slot || laneQueued(d, old.lane) === old.slot) {
-        queueClipplayerLane(node, old.lane, 'stop', true);
-      }
-      writeClipplayerData(node, (dd) => {
-        if (dd.clips) delete dd.clips[String(index)];
-      });
-    }
     this.start(lane, slot, key, rec.overdub);
   }
 
@@ -249,32 +266,26 @@ export class MaschineRecorder {
       const clip = clipplayerClipAt(node, index);
       const off = this.captureAt(node, lane, at);
       if (clip && off >= 0) {
-        const next = extendRecordedNote(clip, onset.step, midi, off, captureGateLength(onset.onMs, at, onset.laneDur));
+        const next = extendRecordedNote(clip, onset.step, midi, off, captureGateLength(onset.onMs, at, onset.laneDur ?? getLanePhase(node, lane)?.laneDur));
         if (next !== clip) writeClipplayerClip(node, index, next);
       }
       return;
     }
     let step: number;
     if (rec.armed && !rec.recording) {
-      // The first note starts the take.
-      const running = this.seams.transportRunning();
+      // The first note starts the take: the lane goes onto its clip, from the
+      // top, and the note is step 1, with the clock stopped or running.
       this.activate(node, lane, rec.slot);
       rec = { ...rec, armed: false, recording: true };
       this.writeRec(node, rec);
       this.advanced = 0;
-      if (!running) {
-        // From the top: the note is step 1.
-        this.seams.startTransport();
-        this.prevStep = -1;
-        step = 0;
-      } else {
-        step = this.captureAt(node, lane, at);
-        this.prevStep = getLanePlayhead(node, lane);
-      }
+      this.prevStep = -1;
+      if (!this.seams.transportRunning()) this.seams.startTransport();
+      step = 0;
     } else {
       step = this.captureAt(node, lane, at);
-      // The transport started on this take's first note and the lane has not
-      // sounded a step yet: the note is still on step 1.
+      // The lane has not sounded a step of the take's clip yet: the note is
+      // still on step 1.
       if (step < 0 && this.prevStep < 0) step = 0;
     }
     const clip = clipplayerClipAt(node, index);
