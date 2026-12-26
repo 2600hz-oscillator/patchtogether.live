@@ -31,6 +31,23 @@ async function emptyFixture(page: Page): Promise<void> {
   await page.waitForLoadState('networkidle');
 }
 
+/** Has this module reached the saved copy? Writes land a moment after the edit,
+ *  and leaving the page first drops them: the front page then rightly finds an
+ *  empty rack. Module ids are stored as plain text, so look for the text. */
+const savedCopyHas = (page: Page, nodeId: string): Promise<boolean> =>
+  page.evaluate((id) => new Promise<boolean>((resolve, reject) => {
+    const req = indexedDB.open(`pt-rack-v1-${localStorage.getItem('pt:local-scratch-id')}`);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const all = req.result.transaction('updates', 'readonly').objectStore('updates').getAll();
+      all.onsuccess = () => {
+        req.result.close();
+        resolve((all.result as Uint8Array[]).some((row) => new TextDecoder().decode(row).includes(id)));
+      };
+      all.onerror = () => reject(all.error);
+    };
+  }), nodeId);
+
 /** Two modules and a cable, with settings worth losing. */
 async function twoModules(page: Page): Promise<void> {
   await spawnPatch(
@@ -223,7 +240,8 @@ test.describe('the NEW RACK tile on the front page', () => {
     const second = await savedId();
     expect(second).not.toBe(untouched);
 
-    await spawnPatch(page, [{ id: 'mine', type: 'noise', position: { x: 140, y: 140 } }]);
+    await spawnPatch(page, [{ id: 'my-own-noise', type: 'noise', position: { x: 140, y: 140 } }]);
+    await expect.poll(() => savedCopyHas(page, 'my-own-noise')).toBe(true);
     await page.goto('/');
     await page.waitForLoadState('networkidle');
     await page.getByTestId('tile-new-rack').click();
@@ -236,7 +254,7 @@ test.describe('the NEW RACK tile on the front page', () => {
     await page.getByTestId('tile-new-rack').click();
     await page.getByTestId('rack-dialog-extra').click();
     await page.waitForURL('**/rack');
-    await expect.poll(() => nodeIds(page), { timeout: BOOT_MS }).toContain('mine');
+    await expect.poll(() => nodeIds(page), { timeout: BOOT_MS }).toContain('my-own-noise');
   });
 });
 
