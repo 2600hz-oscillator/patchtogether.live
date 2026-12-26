@@ -292,7 +292,7 @@ describe('help pages fit the screens', () => {
     expect(right).toEqual(expect.arrayContaining(['Pad', 'SELECT + pad', 'DUPLICATE + 2 pads', 'SCENE + pad', 'PATTERN + pad']));
     // on later pages, still each on its own side
     const side = (i: 0 | 1) => helpOf(CONTEXTS[0]!).flatMap((p) => p.screens[i].lines.map((l) => l.keys));
-    expect(side(0)).toEqual(expect.arrayContaining(['TEMPO + turn', 'TAP', 'VOLUME + turn', 'A - H']));
+    expect(side(0)).toEqual(expect.arrayContaining(['TEMPO + turn', 'TAP', 'VOLUME + turn', 'A - H', 'Dark A - H']));
     expect(side(1)).toEqual(expect.arrayContaining(['SHIFT + pad', 'MUTE + lane button', 'SOLO + lane button', 'FIXED VEL']));
     // buttons above: the lanes, the picked one marked
     expect(page!.screens[0].above).toEqual(['Lane 1', 'Lane 2', 'Lane 3, empty', 'Lane 4, empty']);

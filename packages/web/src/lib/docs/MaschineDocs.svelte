@@ -2,12 +2,15 @@
   import { MASCHINE_DIAGRAM_SPOTS } from './MaschineDiagram.svelte';
   import { MASCHINE_DOCS_VIEWS, maschineDocsHelp, type MaschineDocsView } from './maschine-docs-rig';
   import { maschineHelpPresses } from '$lib/control/maschine/maschine-help';
+  import { MASCHINE_SCENE_BUTTONS } from '$lib/control/maschine/maschine-modes';
   import { MaschineButton } from '$lib/control/maschine/maschine-protocol';
 
   /** Buttons no view gives anything to do, worked out from the help itself. */
   export function maschineUnusedButtons(): string[] {
     const used = [
       MaschineButton.IDEAS,
+      // A-H work wherever there is a scene; the sample rack has five.
+      ...MASCHINE_SCENE_BUTTONS,
       ...MASCHINE_DOCS_VIEWS.flatMap((v) => maschineHelpPresses(maschineDocsHelp(v.id).map((screens) => ({ screens }))).flat()),
     ];
     return MASCHINE_DIAGRAM_SPOTS.map(([name]) => name).filter(

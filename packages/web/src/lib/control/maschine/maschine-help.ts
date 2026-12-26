@@ -110,6 +110,8 @@ export interface MaschineHelpContext {
   /** The lane has a volume on the mixer, for VOLUME + turn. */
   laneVolume: boolean;
   fixedVelocity: boolean;
+  /** Scenes 1-8: there is one to launch, so A-H does something. */
+  scenes: readonly boolean[];
   /** NOTE REPEAT's rate, "1/16". */
   repeatRate: string;
   /** What PATTERN would paste, "clip 3, lane 1" or "a clip", or null. */
@@ -128,6 +130,7 @@ export interface StepMark {
 }
 
 const B = MaschineButton;
+const A_TO_H: readonly number[] = [B.A, B.B, B.C, B.D, B.E, B.F, B.G, B.H];
 const RED = '#ff2020';
 const GREEN = '#20ff40';
 const PURPLE = '#a040ff';
@@ -192,7 +195,9 @@ function leftLines(c: MaschineHelpContext): MaschineHelpLine[] {
   out.push(line('TEMPO + turn', c.bpm ? `The tempo, now ${c.bpm} (SHIFT: finely)` : 'The tempo (there is no clock)', [B.TEMPO, HELP_TURN]));
   out.push(line('TAP', 'Tap the tempo, two taps or more', [B.TAP]));
   if (c.laneVolume) out.push(line('VOLUME + turn', 'This lane’s volume; the knobs: all 8', [B.VOLUME, HELP_TURN]));
-  out.push(line('A - H', 'Scenes 1-8 (twice quickly: now)', [B.A], [B.B], [B.C], [B.D], [B.E], [B.F], [B.G], [B.H]));
+  const lit = A_TO_H.filter((_, i) => c.scenes[i]);
+  if (lit.length) out.push(line('A - H', 'Scenes 1-8 (twice quickly: now)', ...lit.map((b) => [b])));
+  if (lit.length < A_TO_H.length) out.push(line('Dark A - H', 'No scene there: does nothing'));
   return out;
 }
 
@@ -268,7 +273,7 @@ function rightLines(c: MaschineHelpContext): MaschineHelpLine[] {
     return [
       line('Pad', 'Launch that scene at the loop end', [HELP_PAD]),
       line('Pad twice quickly', 'Launch it now'),
-      line('Dark pad', 'Stop everything at the loop end'),
+      line('Dark pad', 'Stop all at the loop end; scene flashes'),
       ...laneTilts(),
       line('PAD MODE … STEP', 'Back to play mode, with those pads', ...VIEW_BUTTONS),
       ...everywhereLines(c),

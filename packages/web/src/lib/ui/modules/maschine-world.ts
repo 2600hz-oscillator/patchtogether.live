@@ -305,6 +305,7 @@ export function maschineWorld(stepSlots: ReadonlyArray<number | null> = []): Mas
     scenes,
     scenePlaying: commonSlot(lanes.map((l) => l.playing)) ?? (nothingPlays ? lookOnly(lookPlaying) : null),
     sceneQueued: commonSlot(lanes.map((l) => l.queued)) ?? lookOnly(lookQueued),
+    stopping: !nothingPlays && lanes.every((l) => l.playing === null || l.queued === 'stop'),
     looks: Array.from({ length: MASCHINE_PADS }, (_, slot) => (data ? hasVideoLook(data, slot) : false)),
     lookPlaying,
     lookQueued,

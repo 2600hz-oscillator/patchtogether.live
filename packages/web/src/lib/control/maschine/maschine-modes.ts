@@ -15,8 +15,9 @@
 //
 // SCENES ON A-H (owner, 2026-12-23): the eight group buttons, lower left,
 // launch scenes 1-8 in every mode, the scene's video look with it, as the
-// scene pads do. A row is a scene by the app's own rule (`sceneLaunchPlan`):
-// a clip in any lane, or a video look.
+// scene pads do; one with no scene does nothing (owner, 2026-12-26). A row is a
+// scene by the app's own rule (`sceneLaunchPlan`): a clip in any lane, or a
+// video look.
 //
 // RECORD (owner, 2026-12-23; REC alone since 2026-12-24): REC records a new
 // clip once through, SHIFT+REC records it as an overdub. It arms the lane on
@@ -71,6 +72,7 @@ import {
   MASCHINE_PALETTE,
   MASCHINE_PALETTE_WHITE,
   MASCHINE_SCREEN_BUTTONS,
+  MASCHINE_TITLE_MAX,
   MaschineButton,
   MaschineLed,
   MaschineLedState,
@@ -284,6 +286,8 @@ export interface MaschineWorld {
   scenes: readonly boolean[];
   scenePlaying: number | null;
   sceneQueued: number | null;
+  /** Every playing lane waits to stop (a stop-all): the playing scene flashes. */
+  stopping?: boolean;
   /** 16 flags: the video look on that pad is saved. */
   looks: readonly boolean[];
   lookPlaying: number | null;
@@ -524,6 +528,8 @@ interface HelpFocus {
 
 /** The colour of a take: the screens' accent and the overlays. */
 export const MASCHINE_RECORD_HEX = '#ff2020';
+/** Scene mode: its name and the screens' titles. */
+const SCENE_HEX = '#20ff40';
 /** A chance knob detent: 5%. */
 export const MASCHINE_CHANCE_STEP = 0.05;
 /** "every loop", "every 2nd" … for a play-every of 1..8. */
@@ -1049,7 +1055,9 @@ export class MaschineModes {
       const t = this.lastSceneTap;
       const double = t !== null && t.scene === sceneButton && now - t.at <= MASCHINE_DOUBLE_TAP_MS;
       this.lastSceneTap = double ? null : { scene: sceneButton, at: now };
-      return this.launchScene(sceneButton, double, world);
+      // With no scene there it does nothing (owner, 2026-12-26); a dark scene
+      // pad, in scene mode, is what stops everything.
+      return world.scenes[sceneButton] ? [{ kind: 'launchScene', slot: sceneButton, immediate: double }] : [];
     }
     // PLAY starts the clock, and stops it when it runs (Maschine's own).
     if (id === MaschineButton.PLAY) return [{ kind: 'transport', running: !world.running }];
@@ -1073,7 +1081,7 @@ export class MaschineModes {
       this.goTo(order[(order.indexOf(this.mode) + (this.shiftDown ? order.length - 1 : 1)) % order.length]!, this.padView);
       this.lastTap = null;
       if (this.mode === 'video') this.setVideo(this.video, world);
-      const name = this.mode === 'play' ? `Play · ${VIEW_NAMES[this.padView]}` : this.mode === 'video' ? 'Video' : 'Scenes';
+      const name = this.mode === 'play' ? `Play - ${VIEW_NAMES[this.padView]}` : this.mode === 'video' ? 'Video' : 'Scenes';
       this.show([name, name], this.modeColour(world), now);
       return [];
     }
@@ -1325,7 +1333,7 @@ export class MaschineModes {
       this.lastTap !== null && this.lastTap.pad === pad && this.lastTap.mode === this.mode && now - this.lastTap.at <= MASCHINE_DOUBLE_TAP_MS;
     this.lastTap = double ? null : { pad, at: now, mode: this.mode };
 
-    if (this.mode === 'scene') return this.launchScene(pad, double, world);
+    if (this.mode === 'scene') return this.launchScene(pad, double, world, now);
     if (this.mode === 'video') {
       return world.looks[pad] ? [{ kind: 'launchLook', slot: pad, immediate: double }] : [];
     }
@@ -1372,11 +1380,13 @@ export class MaschineModes {
     }
   }
 
-  /** A scene pad or A-H: launch the scene; an empty one stops every lane at
-   *  the end of its clip. */
-  private launchScene(slot: number, immediate: boolean, world: MaschineWorld): MaschineAction[] {
-    if (!world.scenes[slot]) return [{ kind: 'stopAll' }];
-    return [{ kind: 'launchScene', slot, immediate }];
+  /** A scene pad: launch the scene; an empty one stops every lane at the end
+   *  of its clip, and says so. */
+  private launchScene(slot: number, immediate: boolean, world: MaschineWorld, now: number): MaschineAction[] {
+    if (world.scenes[slot]) return [{ kind: 'launchScene', slot, immediate }];
+    const something = world.lanes.some((l) => l.playing !== null || l.queued !== null);
+    this.show([something ? 'Stop all at loop end' : 'Nothing is playing', null], this.modeColour(world), now);
+    return [{ kind: 'stopAll' }];
   }
 
   private padUp(pad: number, world?: MaschineWorld): MaschineAction[] {
@@ -1496,7 +1506,7 @@ export class MaschineModes {
 
   private modeColour(world: MaschineWorld): string {
     if (this.mode === 'video') return '#a040ff';
-    if (this.mode === 'scene') return '#20ff40';
+    if (this.mode === 'scene') return SCENE_HEX;
     return this.laneWorld(world).colorHex;
   }
 
@@ -1543,7 +1553,7 @@ export class MaschineModes {
     const lane = this.laneWorld(world);
     if (this.helpUp) return this.helpView(world, lane);
     const volume = this.holding.has(MaschineButton.VOLUME);
-    const screens = volume ? this.volumeScreens(lane) : this.mode === 'video' ? this.videoScreens(world) : this.laneScreens(world, lane);
+    const screens = volume ? this.volumeScreens(world) : this.mode === 'video' ? this.videoScreens(world) : this.laneScreens(world, lane);
     this.heldOverlays(world, lane, screens);
     const o = this.overlay && now < this.overlay.until ? this.overlay : null;
     if (!o) this.overlay = null;
@@ -1634,6 +1644,7 @@ export class MaschineModes {
       bpm: world.bpm === null || world.bpm === undefined ? null : bpmText(world.bpm),
       laneVolume: !!lane.volume,
       fixedVelocity: this.fixedVelocity,
+      scenes: world.scenes.slice(0, MASCHINE_SCENE_BUTTONS.length),
       repeatRate: MASCHINE_REPEAT_RATES[this.repeatRate]!.label,
       clipboard: cb && cb.slot !== null && cb.lane !== null ? `clip ${cb.slot + 1}, lane ${cb.lane + 1}` : cb ? 'a clip' : null,
       recordMark: mark(recordColour(laneColour)),
@@ -1697,9 +1708,10 @@ export class MaschineModes {
     screen.mode = MaschineScreenMode.Legends;
     screen.sourceId = null;
     screen.accentHex = MASCHINE_RECORD_HEX;
-    // An overdub take (SHIFT+REC) says so from the start.
-    const armed = where ? `ARMED${rec.overdub ? ' OVERDUB' : ''}${where}` : `${rec.overdub ? 'OVERDUB' : 'ARMED'} - PLAY A NOTE`;
-    screen.title = rec.phase === 'armed' ? armed : `${rec.phase === 'overdubbing' ? 'OVERDUB' : 'REC'}${where}`;
+    const lane = `LANE ${rec.lane + 1}`;
+    // An overdub take (SHIFT+REC) says so from the start. Both are 24 long.
+    const armed = rec.overdub ? `OVERDUB ${lane} PLAY NOTE` : `ARMED ${lane} PLAY A NOTE`;
+    screen.title = rec.phase === 'armed' ? armed : `${rec.phase === 'overdubbing' ? 'OVERDUB' : 'REC'} ${lane}${where}`;
     const red = MASCHINE_RECORD_HEX;
     fixed[4] = { label: 'Division', text: rec.divLabel, frac: rec.div / Math.max(1, rec.divCount - 1), colorHex: red };
     fixed[5] = { label: 'Length', text: `${rec.length} steps`, frac: rec.length / MAX_CLIP_STEPS, colorHex: red };
@@ -1725,8 +1737,8 @@ export class MaschineModes {
     screen.sourceId = null;
     screen.title =
       edit.steps.length === 1
-        ? `STEP ${first + 1} ${maschineNoteName(this.stepNote)}`
-        : `${edit.steps.length} STEPS ${maschineNoteName(this.stepNote)}`;
+        ? `LANE ${this.lane + 1} STEP ${first + 1} ${maschineNoteName(this.stepNote)}`
+        : `LANE ${this.lane + 1} ${edit.steps.length} STEPS ${maschineNoteName(this.stepNote)}`;
     fixed[4] = { label: 'Chance', text: `${Math.round(chance * 100)}%`, frac: chance, colorHex: lane.colorHex };
     fixed[5] = { label: 'Every', text: everyText(every), frac: (every - 1) / 7, colorHex: lane.colorHex };
     fixed[6] = { label: 'Velocity', text: String(velocity), frac: velocity / 127, colorHex: lane.colorHex };
@@ -1739,27 +1751,28 @@ export class MaschineModes {
   }
 
   private laneScreens(world: MaschineWorld, lane: MaschineLaneWorld): [MaschineScreenSpec, MaschineScreenSpec] {
-    const laneName = `LANE ${this.lane + 1}`;
-    const spec = (m: MaschineModuleView | null): MaschineScreenSpec =>
-      m
-        ? {
-            mode: m.picture ? MaschineScreenMode.Video : MaschineScreenMode.Legends,
-            title: m.title,
-            accentHex: lane.colorHex,
-            sourceId: m.picture ? m.id : null,
-            overlay: null,
-          }
-        : { mode: MaschineScreenMode.Legends, title: laneName, accentHex: lane.colorHex, sourceId: null, overlay: null };
+    // "LANE 2 MUTED FILTER", and in scene mode "SCENES LANE 2 FILTER" in green
+    // (owner, 2026-12-26). The module's name comes last, so that is what a
+    // title too long for the screen loses.
+    const scenes = this.mode === 'scene';
+    const where = `${scenes ? 'SCENES ' : ''}LANE ${this.lane + 1}${lane.muted ? ' MUTED' : ''}`;
+    const spec = (m: MaschineModuleView | null): MaschineScreenSpec => ({
+      mode: m?.picture ? MaschineScreenMode.Video : MaschineScreenMode.Legends,
+      title: (m ? `${where} ${m.title}` : where).slice(0, MASCHINE_TITLE_MAX).trimEnd(),
+      accentHex: scenes ? SCENE_HEX : lane.colorHex,
+      sourceId: m?.picture ? m.id : null,
+      overlay: null,
+    });
     const [l, r] = this.screenModules(world);
     return [spec(l), spec(r)];
   }
 
   /** VOLUME held: the eight lane volumes on the knobs. */
-  private volumeScreens(lane: MaschineLaneWorld): [MaschineScreenSpec, MaschineScreenSpec] {
+  private volumeScreens(world: MaschineWorld): [MaschineScreenSpec, MaschineScreenSpec] {
     const spec = (title: string): MaschineScreenSpec => ({
       mode: MaschineScreenMode.Legends,
-      title,
-      accentHex: lane.colorHex,
+      title: `${this.mode === 'scene' ? 'SCENES ' : ''}${title}`,
+      accentHex: this.mode === 'scene' ? SCENE_HEX : this.laneWorld(world).colorHex,
       sourceId: null,
       overlay: null,
     });
@@ -1936,7 +1949,8 @@ function played(colour: number, defined: boolean, playing: boolean, queued: bool
 
 /** Scene `slot`'s light, the same on a scene pad and on A-H. */
 function sceneLed(slot: number, world: MaschineWorld): number {
-  return played(MaschineColour.Green, !!world.scenes[slot], world.scenePlaying === slot, world.sceneQueued === slot);
+  const playing = world.scenePlaying === slot;
+  return played(MaschineColour.Green, !!world.scenes[slot], playing, world.sceneQueued === slot || (playing && !!world.stopping));
 }
 
 /** A step note plays only some loops or at a chance below 100%. */

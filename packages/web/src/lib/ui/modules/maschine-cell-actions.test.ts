@@ -263,7 +263,7 @@ describe('maschineConnect — the live rack', () => {
     await connect(sim);
     const def = getModuleDef(SRC_TYPE)!.params.find((p) => p.id === SRC_PARAM)!;
     expect(sim.slots.get(KNOB)?.label).toBe(def.label.slice(0, 16));
-    expect(sim.screens.get(0)?.title).toBe(getModuleDef(SRC_TYPE)!.label!.toUpperCase());
+    expect(sim.screens.get(0)?.title).toBe(`LANE 1 ${getModuleDef(SRC_TYPE)!.label!.toUpperCase()}`);
     expect([...sim.slots.keys()].every((k) => k < 4)).toBe(true);
     expect(maschineModeLine()).toBe('Play · Pad · Lane 1');
   });
