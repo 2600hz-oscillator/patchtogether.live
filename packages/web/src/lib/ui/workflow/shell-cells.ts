@@ -2199,7 +2199,7 @@ const SHELL_CELLS: Record<string, Record<string, ShellCell>> = {
       label: 'tap',
       mode: 'trigger',
       title:
-        'Tap twice in time to set the tempo (Space taps it too while TIMELORDE is selected). '
+        'Tap twice in time to set the tempo. '
         + 'Inactive while an external clock is patched into CLOCK IN — the measured tempo owns the BPM then.',
       probe: { presses: 2, effect: { kind: 'param', paramId: 'bpm', expect: 'changed' } },
       onFire: (nodeId) => { timelordeFaceTap(nodeId); },

@@ -2,20 +2,18 @@
 //
 //   1. TAP button locks the BPM: two clicks ~500 ms apart set bpm ≈ 120 (the
 //      same `bpm` param the knob drives). Tapping ~375 ms apart re-locks ≈ 160.
-//   2. Spacebar taps it WHEN SELECTED: select TIMELORDE, press Space twice at a
-//      known interval → bpm locks to ~that tempo. (Space is otherwise unbound.)
-//   3. Space does NOT tap when TIMELORDE is NOT selected (no bpm change).
-//   4. External-clock DISABLE: with a cable patched into CLOCK IN the TAP button
-//      is `disabled` and BOTH clicking it AND pressing Space are no-ops.
+//   2. Space does NOT tap, even with TIMELORDE selected: it plays and stops the
+//      rack (it used to tap; workflow-topbar-controls.spec.ts covers what it does now).
+//   3. An external clock OWNS the BPM: taps never stick, and come back when the
+//      cable is removed.
 //
 // The tap-tempo MATH (2-tap lock, rolling/median, ~2s timeout reset, outlier
 // rejection, BPM clamp) is exhaustively unit-tested in
 // src/lib/electra/tap-tempo.test.ts — the shared pure core the card reuses.
-// This spec only proves the BUTTON + SPACE-WHEN-SELECTED + DISABLE wiring drives
-// that core through the real card.
+// This spec only proves the TAP button drives that core through the real card.
 
 import { test, expect, type Page } from '@playwright/test';
-import { spawnPatch, type SpawnNode, type SpawnEdge, canvasPane} from './_helpers';
+import { spawnPatch, type SpawnNode, type SpawnEdge } from './_helpers';
 // ⚠ THE MODULE'S OWN MATH, IMPORTED RATHER THAN RESTATED. `clampBpm` and
 // `median` are the exact functions `TapTempo` runs, and `TAP_HISTORY` is the
 // ring depth the eviction argument below depends on. Re-implementing any of the
@@ -251,10 +249,9 @@ async function tapInPage(
   nodeId: string,
   n: number,
   gapMs: number,
-  input: 'pointer' | 'space' = 'pointer',
 ): Promise<{ taps: TapBracket[]; clockQuantumMs: number }> {
   return page.evaluate(
-    async ({ id, count, gap, input }) => {
+    async ({ id, count, gap }) => {
       const btn = document.querySelector<HTMLButtonElement>(
         '[data-testid="shell-cell-timelorde-tap"]',
       );
@@ -296,23 +293,15 @@ async function tapInPage(
         // (Button.svelte's onpointerdown) — a synthetic click never reaches
         // it. pointerup follows so the button's press state does not latch.
         const before = performance.now();
-        if (input === 'space') {
-          document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }));
-        } else {
-          btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-        }
+        btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
         const after = performance.now();
-        if (input === 'space') {
-          document.body.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', code: 'Space', bubbles: true }));
-        } else {
-          btn.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
-        }
+        btn.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
         taps.push({ before, after });
       }
       proto.setPointerCapture = origCapture;
       return { taps, clockQuantumMs };
     },
-    { id: nodeId, count: n, gap: gapMs, input },
+    { id: nodeId, count: n, gap: gapMs },
   );
 }
 
@@ -327,14 +316,6 @@ function intervalsOf(taps: readonly TapBracket[], quantumMs: number): IntervalEs
       uncMs: uncOf(t, quantumMs) + uncOf(prev, quantumMs),
     };
   });
-}
-
-/** Press Space N times with `gapMs` between presses. */
-async function pressSpace(page: Page, n: number, gapMs: number): Promise<void> {
-  for (let i = 0; i < n; i++) {
-    if (i > 0) await page.waitForTimeout(gapMs);
-    await page.keyboard.press('Space');
-  }
 }
 
 test.describe('TIMELORDE tap tempo', () => {
@@ -423,44 +404,29 @@ test.describe('TIMELORDE tap tempo', () => {
     expect(errors).toEqual([]);
   });
 
-  test('Spacebar taps the tempo ONLY when TIMELORDE is selected', async ({ page }) => {
-    const errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-
+  test('Space leaves the tempo alone, TIMELORDE selected or not', async ({ page }) => {
     await page.goto('/rack?seed=none');
     await page.waitForLoadState('networkidle');
     await spawnPatch(
       page,
-      [{ id: TL, type: 'timelorde', position: { x: 200, y: 80 }, domain: 'audio', params: { bpm: 50 } }],
+      [{ id: TL, type: 'timelorde', position: { x: 200, y: 80 }, domain: 'audio', params: { bpm: 50, running: 1 } }],
       [],
     );
+    const running = () => page.evaluate((id) => {
+      const w = globalThis as unknown as { __patch: { nodes: Record<string, { params: Record<string, number> }> } };
+      return w.__patch.nodes[id]?.params.running;
+    }, TL);
 
-    // NOT selected yet: Space must NOT change the tempo.
-    // (Click empty canvas to ensure nothing is selected.)
-    await canvasPane(page).click({ position: { x: 5, y: 5 } });
-    const before = await readBpm(page, TL);
-    await pressSpace(page, 2, 500);
-    await page.waitForTimeout(300);
-    expect(
-      await readBpm(page, TL),
-      'space does nothing while unselected',
-    ).toBe(before);
-
-    // SELECT TIMELORDE, then two Space taps CHANGE the bpm off the 50 spawn (same
-    // change-not-absolute rationale as the TAP-button test — CI click latency).
     await selectTimelorde(page, TL);
-    await pressSpace(page, 2, 500);
-    await expect
-      .poll(() => readBpm(page, TL), { timeout: 3000, message: 'space taps when selected (bpm changes off spawn)' })
-      .not.toBe(50);
-    const bpmSpace = (await readBpm(page, TL))!;
-    expect(bpmSpace, 'space-tapped bpm within clamp').toBeGreaterThan(20);
-    expect(bpmSpace, 'space-tapped bpm within clamp').toBeLessThan(300);
-
-    expect(errors).toEqual([]);
+    // Two presses, each seen by the transport, would have been a two-tap lock.
+    await page.keyboard.press('Space');
+    await expect.poll(running, { message: 'Space stops the rack' }).toBe(0);
+    await page.keyboard.press('Space');
+    await expect.poll(running, { message: 'Space plays the rack' }).toBe(1);
+    expect(await readBpm(page, TL)).toBe(50);
   });
 
-  test('external clock OWNS the BPM — tap and Space tempos never stick', async ({ page }) => {
+  test('external clock OWNS the BPM — tapped tempos never stick', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
 
@@ -487,21 +453,15 @@ test.describe('TIMELORDE tap tempo', () => {
       timeout: 8000, message: 'the 2 Hz external source owns the tempo',
     }).toBeCloseTo(120, 1);
 
-    await tapInPage(page, TL, 4, 200);
-    await expect.poll(() => readBpm(page, TL), {
-      timeout: 8000, message: 'TAP cannot replace a steady external tempo',
-    }).toBeCloseTo(120, 1);
-
-    await selectTimelorde(page, TL);
-    const space = await tapInPage(page, TL, TAP_HISTORY, 200, 'space');
-    const intervals = intervalsOf(space.taps, space.clockQuantumMs);
+    const taps = await tapInPage(page, TL, TAP_HISTORY, 200);
+    const intervals = intervalsOf(taps.taps, taps.clockQuantumMs);
     const tapped: IntervalEstimate = {
       ms: median(intervals.map((v) => v.ms)),
       uncMs: Math.max(...intervals.map((v) => v.uncMs)),
     };
     expect(bpmMatch(120, tapped).ok, 'the measured tap challenge differs from the external clock').toBe(false);
     await expect.poll(() => readBpm(page, TL), {
-      timeout: 8000, message: 'Space cannot replace a steady external tempo',
+      timeout: 8000, message: 'TAP cannot replace a steady external tempo',
     }).toBeCloseTo(120, 1);
 
     // Removing the cable restores the player's tapped tempo. This also rules
@@ -514,7 +474,7 @@ test.describe('TIMELORDE tap tempo', () => {
       const bpm = await readBpm(page, TL);
       return bpm !== null && bpmMatch(bpm, tapped).ok;
     }, {
-      timeout: 8000, message: 'unpatch restores the tempo of the actual measured Space taps',
+      timeout: 8000, message: 'unpatch restores the tempo of the actual measured taps',
     }).toBe(true);
     const restored = (await readBpm(page, TL))!;
     expectBpmMatchesInterval(restored, tapped, 'unpatch restores the tapped tempo');

@@ -61,7 +61,9 @@
   import CameraSurface from './CameraSurface.svelte';
   import type { ModuleNode } from '$lib/graph/types';
   import { nativeAvailable, exitNative } from '$lib/platform/native';
-  import { GLOBAL_HOTKEY_HINTS } from '$lib/graph/workflow-pins';
+  import { GLOBAL_HOTKEY_HINTS, ADD_MODULE_HOTKEY } from '$lib/graph/workflow-pins';
+  import { isTransportRunning, transportBpm } from '$lib/graph/rack-transport';
+  import type { LocalSaveState } from '$lib/multiplayer/local-replica';
 
   interface Props {
     appVersion: string;
@@ -135,6 +137,15 @@
     cameraNodes?: ModuleNode[];
     /** True when one more camera would exceed cameraInput.maxInstances. */
     cameraAtCap?: boolean;
+    // ---- the hotkeys, as buttons ----
+    /** Is the thing this key opens open, and is it there to open? */
+    hotkeyState?: (key: string) => { open: boolean; available: boolean };
+    /** Do what this key does (Canvas runs the same code for the key). */
+    onHotkey?: (key: string) => void;
+    /** Play / stop the rack: what Space does. */
+    onToggleTransport?: () => void;
+    /** Is this browser keeping a copy of the rack? Undefined = not known. */
+    localSave?: LocalSaveState;
   }
   let {
     appVersion,
@@ -169,7 +180,27 @@
     currentUserId = null,
     cameraNodes = [],
     cameraAtCap = false,
+    hotkeyState = () => ({ open: false, available: false }),
+    onHotkey = () => {},
+    onToggleTransport = () => {},
+    localSave = undefined,
   }: Props = $props();
+
+  const lineHints = GLOBAL_HOTKEY_HINTS.filter((h) => h.place === 'line');
+
+  let running = $derived(isTransportRunning(timelordeNode));
+  /** EXT: the tempo belongs to whatever is clocking the rack. */
+  let tempoText = $derived(
+    !timelordeNode ? '–' : externallyClocked ? 'EXT' : String(transportBpm(timelordeNode)),
+  );
+
+  /** A button clicked with the mouse gives focus back, so the next key goes to
+   *  the rack (the tutorial's arrows, for one, stay away from a focused
+   *  button). Reached with the keyboard, it keeps focus. */
+  function press(e: MouseEvent, action: () => void): void {
+    if (e.detail > 0) (e.currentTarget as HTMLElement).blur();
+    action();
+  }
 
   /**
    * How many camera rows actually hold a DEVICE.
@@ -185,7 +216,7 @@
   );
 
   // ---- Topbar menu state: ONE menu open at a time ----
-  type MenuId = 'file' | 'clock' | 'din' | 'io' | 'assets' | 'cameras';
+  type MenuId = 'file' | 'clock' | 'din' | 'io' | 'assets' | 'cameras' | 'keys';
   let openMenu = $state<MenuId | null>(null);
   let fileOpen = $derived(openMenu === 'file');
   /** Which File.. submenu section is expanded ('quicksave' | 'quickload' |
@@ -558,6 +589,17 @@
 
   {#if exitError}<span role="alert">{exitError}</span>{/if}
 
+  <!-- ADD MODULE: the right-click menu, for people who have not found the
+       right click. `a` does the same. -->
+  <button
+    class="file-trigger add-module"
+    data-testid="workflow-add-module"
+    aria-haspopup="dialog"
+    aria-expanded={hotkeyState(ADD_MODULE_HOTKEY).open}
+    onclick={(e) => press(e, () => { closeMenus(); onHotkey(ADD_MODULE_HOTKEY); })}
+    title="Add a module in the middle of the view. Right-click in a lane to add one to that lane."
+  >Add module <span class="key">[{ADD_MODULE_HOTKEY}]</span></button>
+
   <!-- Toolbar slots, in the owner's left→right order: P3 placeholders,
        then the LIVE P2 surfaces (clock / DIN / audio I/O), then the P4
        cameras placeholder. See the header comment. -->
@@ -588,18 +630,35 @@
       {/if}
     </div>
 
-    <!-- 🕐 CLOCK — TIMELORDE's workflow face (BPM / knob / tap / patch-out). -->
+    <!-- PLAY / STOP — the same write as the clip player's play button and
+         Space. It stays live under an external clock: the state still has to
+         be readable there, and a stopped rack still has to be startable. -->
+    <button
+      class="slot-trigger"
+      class:active={running}
+      data-testid="workflow-transport"
+      data-running={running ? 'true' : 'false'}
+      disabled={!timelordeNode}
+      onclick={(e) => press(e, onToggleTransport)}
+      title={running ? 'Stop (Space)' : 'Play (Space)'}
+      aria-label={running ? 'Stop' : 'Play'}
+    >{running ? '■' : '▶'}</button>
+
+    <!-- 🕐 CLOCK — TIMELORDE's workflow face (BPM / knob / tap / patch-out),
+         with the tempo on the button. -->
     <div class="slot-anchor" data-wf-anchor="clock">
       <button
-        class="slot-trigger"
+        class="slot-trigger clock-trigger"
         class:open={openMenu === 'clock'}
         data-testid="workflow-topbar-slot-clock"
         onclick={() => toggleMenu('clock')}
         aria-haspopup="menu"
         aria-expanded={openMenu === 'clock'}
-        title="Clock — tempo, tap tempo, and TIMELORDE patch-out"
+        title={externallyClocked
+          ? 'Clock. The tempo is coming from outside the rack.'
+          : 'Clock. Set the tempo, tap it in, or patch the clock out.'}
         aria-label="Clock (TIMELORDE surface)"
-      >🕐</button>
+      >🕐 <span class="tempo" data-testid="workflow-topbar-tempo">{tempoText}</span></button>
       {#if openMenu === 'clock'}
         <ClockSurface
           timelorde={timelordeNode}
@@ -687,16 +746,53 @@
 
   <span class="spacer"></span>
 
-  <!-- GLOBAL HOTKEYS hint (owner 2026-12-19): right-justified, two lines,
-       small type. It is sized to sit inside the bar's existing 26px control
-       height, so the bar does not grow ("i don't want to expand that bar").
-       The keys are read from the bindings (GLOBAL_HOTKEY_HINTS), never typed
-       here, so a rebind cannot leave this lying. -->
-  <div class="hotkey-hints" data-testid="workflow-hotkey-hints">
-    <span class="hk-title">Global Hotkeys:</span>
-    <span class="hk-list">
-      {#each GLOBAL_HOTKEY_HINTS as h (h.key)}
-        <span class="hk" data-testid={`workflow-hotkey-hint-${h.key}`}>[{h.key}] - {h.label}</span>
+  <!-- GLOBAL HOTKEYS (owner 2026-12-19): right-justified, two lines, small
+       type. It is sized to sit inside the bar's existing 26px control height,
+       so the bar does not grow ("i don't want to expand that bar"). The keys
+       are read from the bindings (GLOBAL_HOTKEY_HINTS), never typed here, so a
+       rebind cannot leave this lying.
+
+       Each one is a button that does what its key does. The save chip uses the
+       empty half of the first line. On a narrow window the list folds into a
+       "Hotkeys" menu: ONE set of buttons, moved by CSS, never two. -->
+  <div class="hotkey-hints" data-testid="workflow-hotkey-hints" data-wf-anchor="keys">
+    <div class="hk-top">
+      {#if localSave}
+        <span
+          class="save-chip"
+          class:blocked={localSave === 'blocked'}
+          data-testid="workflow-save-chip"
+          data-save={localSave}
+          role="status"
+          title={localSave === 'saved'
+            ? 'This browser keeps a copy of the rack, on this computer only. To keep one somewhere else, use File, then Save performance.'
+            : 'This browser will not let the site store anything, so it keeps no copy of this rack. To keep one, use File, then Save performance.'}
+        >{localSave === 'saved' ? 'Saved in this browser' : 'Not saved: storage is blocked'}</span>
+      {/if}
+      <span class="hk-title">Global Hotkeys:</span>
+    </div>
+    <button
+      class="slot-trigger hk-toggle"
+      class:open={openMenu === 'keys'}
+      data-testid="workflow-hotkey-toggle"
+      onclick={() => toggleMenu('keys')}
+      aria-expanded={openMenu === 'keys'}
+      title="Open the clip editor, the mixer and more"
+    >Hotkeys ▾</button>
+    <span class="hk-list" class:unfolded={openMenu === 'keys'}>
+      {#each lineHints as h (h.key)}
+        {@const st = hotkeyState(h.key)}
+        <button
+          class="hk"
+          class:lit={st.open}
+          data-testid={`workflow-hotkey-hint-${h.key}`}
+          aria-pressed={st.open}
+          disabled={!st.available}
+          title={st.available
+            ? `${st.open ? 'Close' : 'Open'} the ${h.label}`
+            : `There is no ${h.label} in this rack`}
+          onclick={(e) => press(e, () => { closeMenus(); onHotkey(h.key); })}
+        >[{h.key}] - {h.label}</button>
       {/each}
     </span>
   </div>
@@ -738,6 +834,14 @@
   }
   .file-trigger:hover {
     background: #353a47;
+  }
+  .add-module {
+    white-space: nowrap;
+  }
+  .add-module .key {
+    color: var(--text-dim);
+    font-family: ui-monospace, monospace;
+    font-size: 0.65rem;
   }
   .file-menu {
     position: absolute;
@@ -865,8 +969,25 @@
     font-size: 0.8rem;
     cursor: pointer;
   }
-  .slot-trigger:hover {
+  .slot-trigger:hover:not(:disabled) {
     background: #353a47;
+  }
+  .slot-trigger:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .clock-trigger {
+    width: auto;
+    padding: 0 7px;
+    white-space: nowrap;
+  }
+  /* Three characters wide whatever it says, so 99 to 100 to EXT moves nothing. */
+  .tempo {
+    display: inline-block;
+    min-width: 3ch;
+    font-family: ui-monospace, monospace;
+    font-size: 0.75rem;
+    text-align: right;
   }
   .slot-trigger.open {
     border-color: var(--cable-gate, #f97316);
@@ -889,14 +1010,120 @@
     white-space: nowrap;
     user-select: none;
   }
+  .hk-top {
+    display: flex;
+    justify-content: space-between;
+    align-self: stretch;
+    gap: 1.5em;
+  }
+  .hk-title {
+    margin-left: auto;
+  }
+  .save-chip.blocked {
+    color: var(--cable-gate, #f97316);
+  }
+  .hk-toggle {
+    display: none;
+  }
   .hk-list {
     display: flex;
     gap: 0.9em;
   }
-  /* No room beside the slot row on a narrow window: the hint goes before the
-     controls do. */
-  @media (max-width: 900px) {
+  .hk {
+    position: relative;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  /* The text is 12px tall; the click area reaches into the bar's own padding. */
+  .hk::after {
+    content: '';
+    position: absolute;
+    inset: 0 -0.4em -6px;
+  }
+  .hk:hover:not(:disabled) {
+    color: var(--text);
+  }
+  .hk.lit {
+    color: var(--text);
+    box-shadow: 0 1px 0 var(--cable-gate, #f97316);
+  }
+  .hk:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  /* No room for the line beside the controls: it folds into a menu. The chip
+     then wraps to two short lines, which still fit the 26px control height. */
+  @media (max-width: 1140px) {
     .hotkey-hints {
+      position: relative;
+      flex-direction: row;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .hk-title {
+      display: none;
+    }
+    .save-chip {
+      width: min-content;
+      min-width: 13ch;
+      white-space: normal;
+      text-align: right;
+    }
+    .save-chip.blocked {
+      min-width: 18ch;
+    }
+    .hk-toggle {
+      display: block;
+      width: auto;
+      padding: 0 8px;
+      white-space: nowrap;
+    }
+    .hk-list {
+      display: none;
+    }
+    .hk-list.unfolded {
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 0;
+      z-index: 60;
+      min-width: 170px;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      padding: 4px;
+      background: #14171c;
+      border: 1px solid #404652;
+      border-radius: 4px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      font-size: 0.75rem;
+    }
+    .hk {
+      padding: 7px 10px;
+      border-radius: 3px;
+      text-align: left;
+    }
+    .hk::after {
+      content: none;
+    }
+    .hk:hover:not(:disabled) {
+      background: #2a2f3a;
+    }
+    .hk.lit {
+      box-shadow: inset 2px 0 0 var(--cable-gate, #f97316);
+    }
+  }
+  @media (max-width: 820px) {
+    .workflow-topbar {
+      gap: 0.4rem;
+      padding-inline: 0.5rem;
+    }
+    .app-version,
+    .add-module .key {
       display: none;
     }
   }

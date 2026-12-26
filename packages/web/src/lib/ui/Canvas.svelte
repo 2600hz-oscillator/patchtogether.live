@@ -376,13 +376,13 @@
   // rack shell, so the fork that used to gate every branch here is gone.
   import WorkflowTopbar from '$lib/ui/workflow/WorkflowTopbar.svelte';
   import HelpOverlays from '$lib/ui/help/HelpOverlays.svelte';
-  import { handleHelpKey } from '$lib/ui/help/help-overlay.svelte';
+  import { handleHelpKey, helpOverlay } from '$lib/ui/help/help-overlay.svelte';
+  import { isTransportRunning, setTransportRunning } from '$lib/graph/rack-transport';
   import {
     resolveWorkflowTimelorde,
     hasExternalClock as hasWorkflowExternalClock,
     isDinAssigned,
   } from '$lib/ui/workflow/workflow-surfaces';
-  import { timelordeFaceTap } from '$lib/ui/modules/timelorde/face-tap';
   import {
     listWorkflowCameras,
     workflowCameraAtCap,
@@ -437,6 +437,10 @@
     WORKFLOW_DEFAULT_WIRE_LATCH,
     DOCK_KEY_TO_PINNED,
     SYNESTHESIA_HOTKEY,
+    ADD_MODULE_HOTKEY,
+    WIRING_KEY_HOTKEY,
+    TUTORIAL_HOTKEY,
+    isTransportKey,
     planPinnedSpawns,
     planPinnedIdentityRepairs,
     planDefaultWires,
@@ -540,6 +544,9 @@
     // The seeding effects wait on it (rack-load-gate.ts): before it, a
     // newcomer wrote its fresh defaults over the room's own.
     roomRackLoaded?: boolean;
+    // Is this browser keeping a copy of the rack? Shown as a chip in the top
+    // bar. Undefined while unknown, and then no chip.
+    localSave?: import('$lib/multiplayer/local-replica').LocalSaveState;
   }
   let {
     currentUserId,
@@ -550,6 +557,7 @@
     scratchSeeded = undefined,
     sharedRoom = false,
     roomRackLoaded = undefined,
+    localSave = undefined,
   }: Props = $props();
 
   /** `?seed=none` — A TEST-ONLY EMPTY RACK. Suppresses the four one-shot
@@ -2211,37 +2219,87 @@
   // (input/textarea/select/contenteditable — isTypingTarget) and under any
   // modifier. Plain listener (not capture) so capture-phase ESC consumers
   // (pickup-cancel, lasso, the File.. menu) win first.
-  // SPACE = TAP TEMPO for the SELECTED TIMELORDE — the shell's port of the
-  // card-only Space shortcut. The tap cell's own title promises it ("Space
-  // taps it too while TIMELORDE is selected"), but the handler lived in
-  // TimelordeCard's window listener, whose headless-host copy reads xyflow
-  // selection as never-selected — so on the default shell the promise held on
-  // NO shipping surface (S2 parity port). Same guards as the card: no
-  // modifiers, no auto-repeat, not while typing. The external-clock stance is
-  // the face's (face-tap.ts): a tap under an external clock is overwritten by
-  // the follower's next measurement rather than refused here.
+  // SPACE = PLAY / STOP for the rack, the same write the clip player's play
+  // button makes. Tap tempo is on the TAP buttons. (Space used to tap while a
+  // TIMELORDE was selected.)
+  //
+  // A control that uses Space itself (a toggle, a game screen) has already
+  // called preventDefault by the time the key gets here, and keeps it. A plain
+  // <button> has not: it would be pressed when Space comes up, so clicking
+  // "mixer" and then hitting Space would stop the rack AND close the mixer.
+  // Both halves of the key are taken so that only the transport moves.
+  function toggleRackTransport(): void {
+    const clock = workflowTimelordeNode;
+    if (clock) setTransportRunning(clock.id, !isTransportRunning(clock));
+  }
   $effect(() => {
-    function onTapKey(e: KeyboardEvent) {
-      if (e.code !== 'Space' && e.key !== ' ') return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.repeat) return;
+    let ours = false;
+    function onSpaceDown(e: KeyboardEvent) {
+      if (!isTransportKey(e) || e.defaultPrevented) return;
       if (isTypingTarget(e.target)) return;
-      // ⚠ Selection lives in XYFLOW's internal store (Canvas dropped
-      // bind:nodes) — `flowNodes` objects never learn `.selected`, so the
-      // authoritative read is `flowApi.getNodes()`, same as the lasso.
-      const sel = flowApi
-        ?.getNodes()
-        .find(
-          (n) =>
-            n.selected && (n.data as { node?: { type?: string } })?.node?.type === 'timelorde',
-        );
-      if (!sel) return;
       e.preventDefault();
-      timelordeFaceTap(sel.id);
+      if (e.repeat) return;
+      ours = true;
+      toggleRackTransport();
     }
-    window.addEventListener('keydown', onTapKey);
-    return () => window.removeEventListener('keydown', onTapKey);
+    function onSpaceUp(e: KeyboardEvent) {
+      if (!ours || (e.key !== ' ' && e.code !== 'Space')) return;
+      ours = false;
+      e.preventDefault();
+    }
+    window.addEventListener('keydown', onSpaceDown);
+    window.addEventListener('keyup', onSpaceUp);
+    return () => {
+      window.removeEventListener('keydown', onSpaceDown);
+      window.removeEventListener('keyup', onSpaceUp);
+    };
   });
+
+  /** What one of the advertised keys does. The key handler below and the top
+   *  bar's buttons both come here. False: nothing to open, key not ours. */
+  function runGlobalHotkey(key: string): boolean {
+    if (key === ADD_MODULE_HOTKEY) {
+      openPaletteAtCentre();
+      return true;
+    }
+    if (key === SYNESTHESIA_HOTKEY) {
+      // S = the rack's SYNESTHESIA as a full-view PANE (owner 2026-12-19),
+      // the same surface `c` gives the clip player, so the two can sit side
+      // by side. Synesthesia is a deletable default, not a pinned singleton:
+      // resolve it now, and do nothing when the rack has none.
+      const target = resolveSynesthesiaHotkeyTarget(snapshot.nodes);
+      if (!target) return false;
+      dockStore.toggleFullView(target);
+      return true;
+    }
+    const spec = DOCK_KEY_TO_PINNED.get(key);
+    // Only toggle once the pinned node exists (the ensure above lands it
+    // within the same tick on an empty rack; pre-sync there's nothing to
+    // show yet).
+    if (!spec || !patch.nodes[spec.id]) return false;
+    // M / E / C = EXPAND. Each pinned singleton is a REAL node
+    // (`pinned-mixmstrs`, `pinned-electraControl`, `pinned-clipplayer`), so
+    // it rides the same fullViewNodeIds machinery as any module: same
+    // faceplate, same per-pane ✕ and zoom, and the flip key (Tab) turns it
+    // round with its neighbours. Toggling is idempotent by construction
+    // (openFullView de-dupes), so two presses can never stack two panes for
+    // one node.
+    dockStore.toggleFullView(spec.id);
+    return true;
+  }
+
+  /** For the top bar's buttons: is the thing this key opens open, and is it
+   *  there to open at all? */
+  function hotkeyState(key: string): { open: boolean; available: boolean } {
+    if (key === ADD_MODULE_HOTKEY) return { open: paletteOpen, available: true };
+    if (key === WIRING_KEY_HOTKEY) return { open: helpOverlay.wiringOpen, available: true };
+    if (key === TUTORIAL_HOTKEY) return { open: helpOverlay.tutorialOpen, available: true };
+    const id =
+      key === SYNESTHESIA_HOTKEY
+        ? resolveSynesthesiaHotkeyTarget(snapshot.nodes)
+        : snapshot.nodes.find((n) => n.id === DOCK_KEY_TO_PINNED.get(key)?.id)?.id;
+    return { open: !!id && dockStore.fullViewNodeIds.includes(id), available: !!id };
+  }
 
   $effect(() => {
     function onDockKey(e: KeyboardEvent) {
@@ -2285,32 +2343,7 @@
         }
         return;
       }
-      if (e.key.toLowerCase() === SYNESTHESIA_HOTKEY) {
-        // S = the rack's SYNESTHESIA as a full-view PANE (owner 2026-12-19),
-        // the same surface `c` gives the clip player, so the two can sit side
-        // by side. Synesthesia is a deletable default, not a pinned singleton:
-        // resolve it now, and do nothing when the rack has none.
-        const target = resolveSynesthesiaHotkeyTarget(snapshot.nodes);
-        if (!target) return;
-        e.preventDefault();
-        dockStore.toggleFullView(target);
-        return;
-      }
-      const spec = DOCK_KEY_TO_PINNED.get(e.key.toLowerCase());
-      if (!spec) return;
-      // Only toggle once the pinned node exists (the ensure above lands it
-      // within the same tick on an empty rack; pre-sync there's nothing to
-      // show yet).
-      if (!patch.nodes[spec.id]) return;
-      e.preventDefault();
-      // M / E / C = EXPAND. Each pinned singleton is a REAL node
-      // (`pinned-mixmstrs`, `pinned-electraControl`, `pinned-clipplayer`), so
-      // it rides the same fullViewNodeIds machinery as any module: same
-      // faceplate, same per-pane ✕ and zoom, and the flip key (Tab) turns it
-      // round with its neighbours. Toggling is idempotent by construction
-      // (openFullView de-dupes), so two presses can never stack two panes for
-      // one node.
-      dockStore.toggleFullView(spec.id);
+      if (runGlobalHotkey(e.key.toLowerCase())) e.preventDefault();
     }
     window.addEventListener('keydown', onDockKey);
     return () => window.removeEventListener('keydown', onDockKey);
@@ -6196,6 +6229,24 @@
     spawnFlowPos = flowApi
       ? flowApi.screenToFlowPosition({ x: me.clientX, y: me.clientY })
       : { x: me.clientX, y: me.clientY };
+    paletteFromTopbar = false;
+    paletteOpen = true;
+  }
+
+  /** The palette was opened from the top bar or its key, not at a spot someone
+   *  pointed to (see spawnFromPalette for what that changes). */
+  let paletteFromTopbar = false;
+
+  /** "Add module" / `a`: the same palette, hung under the top bar's button. The
+   *  module goes to the middle of the view. If the middle is in a lane it joins
+   *  that lane, wired in, exactly as a right-click there would. */
+  function openPaletteAtCentre(): void {
+    const btn = document.querySelector('[data-testid="workflow-add-module"]')?.getBoundingClientRect();
+    palettePos = btn ? { x: btn.left, y: btn.bottom + 6 } : { x: 16, y: 48 };
+    const r = (flowEl ?? document.documentElement).getBoundingClientRect();
+    const mid = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    spawnFlowPos = flowApi ? flowApi.screenToFlowPosition(mid) : mid;
+    paletteFromTopbar = true;
     paletteOpen = true;
   }
 
@@ -8217,7 +8268,29 @@
     // new card into the cable (delete original, add src→new + new→dst).
     // Falls back to a plain spawn-at-cursor on no match. Suppressed for an
     // in-band workflow-column drop.
-    const splice = wcolDrop ? null : tryFindInsertSpliceTarget(spawnFlowPos, def);
+    // Nobody aimed at a cable from the top bar, so that never splices either.
+    const splice =
+      wcolDrop || paletteFromTopbar ? null : tryFindInsertSpliceTarget(spawnFlowPos, def);
+    // From the top bar, on open canvas: sit in the middle of the view, or in the
+    // nearest gap if something is there. Adding three modules in a row would
+    // otherwise pile them up in one spot.
+    if (paletteFromTopbar && !wcolDrop && type !== 'cadillac') {
+      const size = { w: wcolCardWidthPx(type), h: wcolCardHeightPx(type) };
+      const others: RackRect[] = snapshot.nodes
+        .filter((n) => n.type !== 'cadillac' && !isCanvasHiddenNode(n))
+        .map((n) => {
+          const p = currentNodePosition(n.id) ?? n.position;
+          const s = nodeFootprintPx(n.id);
+          return { x: p.x, y: p.y, w: s.w, h: s.h };
+        });
+      const free = findFreeRackSlot(
+        { x: pos.x - size.w / 2, y: pos.y - size.h / 2 },
+        size,
+        others,
+      );
+      pos.x = free.x;
+      pos.y = free.y;
+    }
 
     ydoc.transact(() => {
       patch.nodes[id] = {
@@ -9320,6 +9393,10 @@
     currentUserId={currentUserId ?? null}
     cameraNodes={workflowCameraNodes}
     cameraAtCap={workflowCameraAtCapNow}
+    {hotkeyState}
+    onHotkey={(key) => { if (!handleHelpKey({ key })) runGlobalHotkey(key); }}
+    onToggleTransport={toggleRackTransport}
+    {localSave}
   />
 
   {#if error}
@@ -9744,7 +9821,10 @@
   isRackOwner={localIsRackOwner}
   onselect={spawnFromPalette}
   onorganize={organizeModules}
-  onclose={() => (paletteOpen = false)}
+  onclose={() => {
+    paletteOpen = false;
+    paletteFromTopbar = false;
+  }}
 />
 
 <NodeContextMenu

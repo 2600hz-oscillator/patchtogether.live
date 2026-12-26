@@ -110,6 +110,63 @@ test.describe('topbar: Global Hotkeys hint', () => {
   });
 });
 
+test.describe('the hints are buttons', () => {
+  test('each one opens and closes what its key does, and is lit while it is open', async ({ page }) => {
+    await gotoRack(page);
+    for (const [key, target] of [
+      ['c', paneFor(page, CLIP_ID)],
+      ['m', paneFor(page, MIX_ID)],
+      ['s', paneFor(page, SYN_ID)],
+      ['t', page.getByTestId('tutorial-card')],
+    ] as const) {
+      const btn = page.getByTestId(`workflow-hotkey-hint-${key}`);
+      await expect(btn, key).toHaveAttribute('aria-pressed', 'false');
+      await btn.click();
+      await expect(target, key).toBeVisible();
+      await expect(btn, key).toHaveAttribute('aria-pressed', 'true');
+      // The key closes what the button opened: one switch, two ways to reach it.
+      await page.keyboard.press(key);
+      await expect(target, key).toHaveCount(0);
+      await expect(btn, key).toHaveAttribute('aria-pressed', 'false');
+    }
+    // The wiring key covers the rack, so only the opening click is checked.
+    await page.getByTestId('workflow-hotkey-hint-k').click();
+    await expect(page.getByTestId('wiring-key')).toBeVisible();
+    await expect(page.getByTestId('workflow-hotkey-hint-k')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('a hint with nothing to open is off', async ({ page }) => {
+    await gotoRack(page);
+    const btn = page.getByTestId('workflow-hotkey-hint-s');
+    await expect(btn).toBeEnabled();
+    await page.evaluate((id) => {
+      const w = globalThis as unknown as {
+        __patch: { nodes: Record<string, unknown> };
+        __ydoc: { transact: (fn: () => void) => void };
+      };
+      w.__ydoc.transact(() => { delete w.__patch.nodes[id]; });
+    }, SYN_ID);
+    await expect(btn).toBeDisabled();
+  });
+
+  test('on a narrow window they fold into a menu, and the bar stays the same height', async ({ page }) => {
+    await gotoRack(page);
+    const bar = page.getByTestId('workflow-topbar');
+    const wide = (await bar.boundingBox())!.height;
+    await page.setViewportSize({ width: 860, height: 720 });
+    const btn = page.getByTestId('workflow-hotkey-hint-m');
+    await expect(btn).toBeHidden();
+    expect((await bar.boundingBox())!.height).toBe(wide);
+    expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+
+    await page.getByTestId('workflow-hotkey-toggle').click();
+    await btn.click();
+    await expect(paneFor(page, MIX_ID)).toBeVisible();
+    // Picking one closes the menu.
+    await expect(btn).toBeHidden();
+  });
+});
+
 test.describe('`s` opens the rack\'s synesthesia', () => {
   test('toggles its full-view pane: open, closed, open — never two', async ({ page }) => {
     await gotoRack(page);
