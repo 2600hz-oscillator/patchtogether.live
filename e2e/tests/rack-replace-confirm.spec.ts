@@ -238,6 +238,30 @@ test.describe('the NEW RACK tile on the front page', () => {
     await page.waitForURL('**/rack');
     await expect.poll(() => nodeIds(page), { timeout: BOOT_MS }).toContain('mine');
   });
+
+  // The browser drops saves still queued when a page goes, and a quick run of
+  // edits queues plenty. The module added last must still raise the question,
+  // and still be there afterwards.
+  test('asks about a module added in the moment before leaving', async ({ page }) => {
+    await page.goto('/rack');
+    await expect.poll(() => nodeIds(page), { timeout: BOOT_MS }).toContain('workflow-recorderbox');
+    await page.evaluate(() => {
+      type W = { __patch: { nodes: Record<string, unknown> }; __ydoc: { transact(fn: () => void): void; getMap(n: string): { set(k: string, v: unknown): void } } };
+      const w = window as unknown as W;
+      for (let i = 0; i < 200; i++) w.__ydoc.getMap('test-knob').set('turn', i);
+      w.__ydoc.transact(() => {
+        w.__patch.nodes['last-moment'] = { id: 'last-moment', type: 'noise', domain: 'audio', position: { x: 140, y: 140 }, params: {} };
+      });
+      window.location.assign('/');
+    });
+    await page.waitForURL((u) => u.pathname === '/');
+    await page.waitForLoadState('networkidle');
+    await page.getByTestId('tile-new-rack').click();
+    await expect(dialog(page)).toContainText('Your last rack will be gone');
+    await page.getByTestId('rack-dialog-extra').click();
+    await page.waitForURL('**/rack');
+    await expect.poll(() => nodeIds(page), { timeout: BOOT_MS }).toContain('last-moment');
+  });
 });
 
 test('the menu says what New rack does without mentioning accounts', async ({ page }) => {

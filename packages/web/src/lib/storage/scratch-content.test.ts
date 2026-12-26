@@ -2,9 +2,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { useFakeIndexedDB } from '../__fixtures__/fake-indexeddb';
-import { seedLocalReplica } from '../multiplayer/local-replica';
+import { attachLocalReplica, seedLocalReplica } from '../multiplayer/local-replica';
 import { localScratchStorageKey, scratchReplicaDbName } from './local-scratch';
 import { scratchRackHasContent } from './scratch-content';
+import { keepUnsavedEdits, readUnsavedEdits } from './unsaved-edits';
 
 useFakeIndexedDB();
 
@@ -50,6 +51,43 @@ describe('scratchRackHasContent', () => {
   it('a saved rack with a module in it does', async () => {
     await save(useScratch(), { mine: { type: 'analogVco' } });
     expect(await scratchRackHasContent()).toBe(true);
+  });
+
+  it('a module that was not saved before the page went still counts', async () => {
+    const id = useScratch();
+    await save(id, { 'pinned-mixmstrs': { type: 'mixmstrs', data: { pinned: true } } });
+    const page = new EventTarget();
+    vi.stubGlobal('addEventListener', page.addEventListener.bind(page));
+    vi.stubGlobal('removeEventListener', page.removeEventListener.bind(page));
+    const doc = new Y.Doc();
+    const kept = keepUnsavedEdits(id, doc, () => false); // no database yet, so nothing is confirmed
+    doc.getMap('nodes').set('mine', new Y.Map([['id', 'mine'], ['type', 'analogVco']]));
+    page.dispatchEvent(new Event('pagehide'));
+    kept.stop();
+    expect(await scratchRackHasContent()).toBe(true);
+
+    // Opening the rack puts it back, saves it, and lets go of the spare copy.
+    const next = new Y.Doc();
+    const replica = attachLocalReplica(id, next, { keepUnsaved: true });
+    expect(await replica.whenSeeded).toBe('seeded');
+    expect(Object.keys(next.getMap('nodes').toJSON()).sort()).toEqual(['mine', 'pinned-mixmstrs']);
+    await vi.waitFor(() => expect(readUnsavedEdits(id)).toBeNull());
+    await replica.destroy();
+    expect(await scratchRackHasContent()).toBe(true);
+  });
+
+  it('edits left by a rack that has been replaced are ignored', () => {
+    const page = new EventTarget();
+    vi.stubGlobal('addEventListener', page.addEventListener.bind(page));
+    vi.stubGlobal('removeEventListener', page.removeEventListener.bind(page));
+    const old = useScratch();
+    const doc = new Y.Doc();
+    const kept = keepUnsavedEdits(old, doc, () => false);
+    doc.getMap('nodes').set('mine', new Y.Map());
+    useScratch();
+    page.dispatchEvent(new Event('pagehide'));
+    kept.stop();
+    expect(readUnsavedEdits(old)).toBeNull();
   });
 
   it('a rack id with no saved copy has nothing, and looking leaves no database behind', async () => {
