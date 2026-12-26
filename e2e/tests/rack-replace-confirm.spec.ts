@@ -31,23 +31,6 @@ async function emptyFixture(page: Page): Promise<void> {
   await page.waitForLoadState('networkidle');
 }
 
-/** Has this module reached the saved copy? Writes land a moment after the edit,
- *  and leaving the page first drops them: the front page then rightly finds an
- *  empty rack. Module ids are stored as plain text, so look for the text. */
-const savedCopyHas = (page: Page, nodeId: string): Promise<boolean> =>
-  page.evaluate((id) => new Promise<boolean>((resolve, reject) => {
-    const req = indexedDB.open(`pt-rack-v1-${localStorage.getItem('pt:local-scratch-id')}`);
-    req.onerror = () => reject(req.error);
-    req.onsuccess = () => {
-      const all = req.result.transaction('updates', 'readonly').objectStore('updates').getAll();
-      all.onsuccess = () => {
-        req.result.close();
-        resolve((all.result as Uint8Array[]).some((row) => new TextDecoder().decode(row).includes(id)));
-      };
-      all.onerror = () => reject(all.error);
-    };
-  }), nodeId);
-
 /** Two modules and a cable, with settings worth losing. */
 async function twoModules(page: Page): Promise<void> {
   await spawnPatch(
@@ -240,8 +223,7 @@ test.describe('the NEW RACK tile on the front page', () => {
     const second = await savedId();
     expect(second).not.toBe(untouched);
 
-    await spawnPatch(page, [{ id: 'my-own-noise', type: 'noise', position: { x: 140, y: 140 } }]);
-    await expect.poll(() => savedCopyHas(page, 'my-own-noise')).toBe(true);
+    await spawnPatch(page, [{ id: 'mine', type: 'noise', position: { x: 140, y: 140 } }]);
     await page.goto('/');
     await page.waitForLoadState('networkidle');
     await page.getByTestId('tile-new-rack').click();
@@ -254,7 +236,31 @@ test.describe('the NEW RACK tile on the front page', () => {
     await page.getByTestId('tile-new-rack').click();
     await page.getByTestId('rack-dialog-extra').click();
     await page.waitForURL('**/rack');
-    await expect.poll(() => nodeIds(page), { timeout: BOOT_MS }).toContain('my-own-noise');
+    await expect.poll(() => nodeIds(page), { timeout: BOOT_MS }).toContain('mine');
+  });
+
+  // The browser drops saves still queued when a page goes, and a quick run of
+  // edits queues plenty. The module added last must still raise the question,
+  // and still be there afterwards.
+  test('asks about a module added in the moment before leaving', async ({ page }) => {
+    await page.goto('/rack');
+    await expect.poll(() => nodeIds(page), { timeout: BOOT_MS }).toContain('workflow-recorderbox');
+    await page.evaluate(() => {
+      type W = { __patch: { nodes: Record<string, unknown> }; __ydoc: { transact(fn: () => void): void; getMap(n: string): { set(k: string, v: unknown): void } } };
+      const w = window as unknown as W;
+      for (let i = 0; i < 200; i++) w.__ydoc.getMap('test-knob').set('turn', i);
+      w.__ydoc.transact(() => {
+        w.__patch.nodes['last-moment'] = { id: 'last-moment', type: 'noise', domain: 'audio', position: { x: 140, y: 140 }, params: {} };
+      });
+      window.location.assign('/');
+    });
+    await page.waitForURL((u) => u.pathname === '/');
+    await page.waitForLoadState('networkidle');
+    await page.getByTestId('tile-new-rack').click();
+    await expect(dialog(page)).toContainText('Your last rack will be gone');
+    await page.getByTestId('rack-dialog-extra').click();
+    await page.waitForURL('**/rack');
+    await expect.poll(() => nodeIds(page), { timeout: BOOT_MS }).toContain('last-moment');
   });
 });
 

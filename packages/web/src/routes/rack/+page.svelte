@@ -170,6 +170,7 @@
     if (!replicaEnabled) return; // ephemeral /rack (test harness, no opt-in)
     localSave = undefined;
     const replica = attachLocalReplica(id, ydoc, {
+      keepUnsaved: true,
       onSaveState: (s) => { localSave = isScratchIdRemembered(id) ? s : 'blocked'; },
     });
     let cancelled = false;

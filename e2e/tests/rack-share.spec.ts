@@ -119,11 +119,27 @@ async function open(
 const badge = (p: Peer) => p.page.getByTestId('role-badge');
 
 /** The "click anywhere to enable audio" sheet may or may not be up, depending on
- *  what the browser allows; click it away whenever it is in the way. */
-const clickThroughAudioGate = (p: Peer): Promise<void> => {
-  const gate = p.page.getByTestId('audio-gate');
-  return p.page.addLocatorHandler(gate, () => gate.click());
-};
+ *  what the browser allows; click it away whenever it is in the way, and start
+ *  from a page where it is gone. The sheet can also go by itself, when audio
+ *  starts without a click. A locator click then waits for it to come BACK, for
+ *  the whole test; a click on the element that was there fails at once, and
+ *  there is nothing left to do. (Same handler, with the longer story:
+ *  rack-stale-rig-stays-in-browser.spec.ts.) */
+async function clickThroughAudioGate({ page }: Peer): Promise<void> {
+  const gate = page.getByTestId('audio-gate');
+  await page.addLocatorHandler(gate, async () => {
+    const sheet = await page.$('[data-testid="audio-gate"]');
+    if (!sheet) return;
+    try {
+      await sheet.click({ position: { x: 12, y: 12 } });
+    } catch (e) {
+      if (!/not attached to the DOM/.test(String(e))) throw e;
+    } finally {
+      await sheet.dispose();
+    }
+  });
+  await expect(gate).toHaveCount(0, { timeout: SYNC_BUDGET_MS });
+}
 
 /** Open the link and wait until the rendezvous service has given a seat. */
 async function join(browser: Browser, url: string, role: 'collaborator' | 'observer'): Promise<Peer> {

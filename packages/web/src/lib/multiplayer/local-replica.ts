@@ -57,6 +57,7 @@
 
 import { IndexeddbPersistence, PREFERRED_TRIM_SIZE, storeState } from 'y-indexeddb';
 import * as Y from 'yjs';
+import { keepUnsavedEdits } from '../storage/unsaved-edits';
 
 /** Versioned DB-name prefix: bump to orphan every existing replica if the
  *  storage layout ever changes incompatibly. */
@@ -90,7 +91,10 @@ export type ReplicaSeedResult =
 
 /** Is this browser keeping a copy of the rack? The top bar's chip says so.
  *    'saved'    the database opened, loaded, and is taking writes
- *    'blocked'  it never opened, never answered, or has refused a write */
+ *    'blocked'  it never opened, never answered, or has refused a write
+ *  'saved' is about the browser, not about each edit: the newest edits may still
+ *  be on their way to the database. On the private rack, those are kept if the
+ *  page goes first (`keepUnsaved`). */
 export type LocalSaveState = 'saved' | 'blocked';
 
 export interface LocalReplicaHandle {
@@ -158,6 +162,9 @@ interface AttachOptions {
    *  Never called after destroy(). */
   onSaveState?: (state: LocalSaveState) => void;
   log?: (msg: string) => void;
+  /** The private rack only: edits not yet saved when the page goes are kept for
+   *  the next one (see storage/unsaved-edits). */
+  keepUnsaved?: boolean;
 }
 
 /**
@@ -194,6 +201,9 @@ export function attachLocalReplica(
   const dbName = replicaDbName(rackspaceId);
   let persistence: IndexeddbPersistence | null = null;
   let stopCompaction: (() => void) | null = null;
+  const unsaved = options.keepUnsaved
+    ? keepUnsavedEdits(rackspaceId, ydoc, (origin) => origin !== null && origin === persistence)
+    : null;
 
   const whenSeeded: Promise<ReplicaSeedResult> = (async () => {
     // 1. Pre-flight: read + decode-validate the stored rows OURSELVES.
@@ -266,13 +276,23 @@ export function attachLocalReplica(
       // rather than duplicating them.
       log(`[replica] seed timed out after ${options.seedTimeoutMs ?? SEED_TIMEOUT_MS}ms — releasing the gate: rack=${rackspaceId}`);
       reportSave('blocked');
+      const late = persistence;
+      void late.whenSynced.then(() => {
+        if (!destroyed && late.db) unsaved?.saved(late.db);
+      });
       return 'seed-timeout';
     }
+    const db = persistence.db;
+    const putBack = !destroyed && db != null && unsaved?.saved(db) === true;
     if (verdict === 'corrupt') return 'cleared-corrupt';
+    if (putBack) return 'seeded';
     return verdict === 'valid' ? 'seeded' : 'fresh';
   })().catch(() => 'disabled' as const);
   void whenSeeded.then((result) => {
-    if (result === 'disabled') reportSave('blocked');
+    if (result !== 'disabled') return;
+    reportSave('blocked');
+    // Nothing is being saved, so nothing would ever be confirmed.
+    unsaved?.stop();
   });
 
   return {
@@ -282,6 +302,7 @@ export function attachLocalReplica(
       await whenSeeded; // never rejects; guarantees no half-built attach
       stopCompaction?.();
       stopCompaction = null;
+      unsaved?.stop();
       if (persistence) {
         const p = persistence;
         persistence = null;
