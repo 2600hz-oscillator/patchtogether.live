@@ -152,6 +152,70 @@ test('one message at a time: the newer of Deleted and Rack cleared stays, and it
   await expect(toast).toHaveCount(0);
 });
 
+test('Deleted does not cover the save chip, with a pane open or without; Space on its Undo is still play and stop', async ({ page }) => {
+  // Test runs normally keep no saved copy, and so show no chip; ask for one.
+  await page.addInitScript(() => {
+    (window as unknown as { __ptScratchReplica?: boolean }).__ptScratchReplica = true;
+  });
+  await page.goto('/rack');
+  const chip = page.getByTestId('workflow-save-chip');
+  await expect(chip).toHaveText('Saved in this browser', { timeout: BOOT_MS });
+  await page.waitForFunction((id) => !!(globalThis as unknown as Partial<W>).__patch?.nodes[id], CLIP, {
+    timeout: BOOT_MS,
+  });
+  await page.evaluate((id) => {
+    const w = globalThis as unknown as W;
+    const clip = () => ({ kind: 'note', lengthSteps: 16, root: 60, steps: [] });
+    w.__ydoc.transact(() => {
+      const n = w.__patch.nodes[id]!;
+      if (!n.data) n.data = {};
+      n.data.clips = { '0': clip(), '1': clip(), '2': clip(), '3': clip() };
+    });
+  }, CLIP);
+  const pane = page.locator(`[data-testid="dock-fullview-pane"][data-pane-node="${CLIP}"]`);
+  const toast = page.getByTestId('dock-toast');
+  const undo = toast.getByTestId('dock-toast-action');
+  /** Is the middle of this element really the element, or something over it? */
+  const onTop = (id: string) =>
+    page.evaluate((id) => {
+      const el = document.querySelector(`[data-testid="${id}"]`)!;
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    }, id);
+  const apart = async (what: string) => {
+    const [t, c] = [await toast.boundingBox(), await chip.boundingBox()];
+    if (!t || !c) throw new Error(`${what}: the message or the chip is not laid out`);
+    const over = t.x < c.x + c.width && c.x < t.x + t.width && t.y < c.y + c.height && c.y < t.y + t.height;
+    expect(over, `${what}: message ${JSON.stringify(t)}, chip ${JSON.stringify(c)}`).toBe(false);
+    expect(await onTop('dock-toast-action'), `${what}: Undo can be pressed`).toBe(true);
+  };
+
+  let slot = 0;
+  for (const width of [1280, 1024, 860]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.keyboard.press('c');
+    const pad = pane.getByTestId(`clipplayer-pad-${slot++}`);
+    await pad.click({ button: 'right' });
+    await page.getByTestId(`clipplayer-clip-prob-menu-${CLIP}`).getByRole('menuitem', { name: /^clear/i }).click();
+    await expect(toast).toContainText('Deleted');
+    await apart(`${width}px, pane open`);
+    await page.keyboard.press('c');
+    await expect(pane).toHaveCount(0);
+    await apart(`${width}px, no pane`);
+  }
+
+  // Space belongs to the rack even here; Undo is pressed by a click or Enter.
+  const running = () =>
+    page.evaluate(() => {
+      const n = (globalThis as unknown as W).__patch.nodes['pinned-timelorde'] as { params?: Record<string, number> } | undefined;
+      return n?.params?.running ?? 1;
+    });
+  await undo.focus();
+  await page.keyboard.press('Space');
+  await expect.poll(running).toBe(0);
+  expect(await clips(page), 'the last clear stands').not.toContain('2');
+});
+
 test('Organize modules is one undo step', async ({ page }) => {
   await page.goto('/rack?seed=none');
   await spawnPatch(page, [

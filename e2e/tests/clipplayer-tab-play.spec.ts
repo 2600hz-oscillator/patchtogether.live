@@ -329,6 +329,57 @@ test.describe('clip player: the Play tab', () => {
     return [((d.queued ?? []) as unknown[])[0] ?? null, ((d.queuedImmediate ?? []) as unknown[])[0] ?? false];
   };
 
+  test('Space with focus in the pane plays or stops the rack once, and presses nothing in the pane', async ({ page }) => {
+    const pane = await openClipPlayer(page);
+    await writeClipData(page, { clips: { '0': NOTE_CLIP } });
+    await expect(pane.getByTestId('clipplayer-pad-0')).toHaveAttribute('data-state', 'loaded');
+    // Every click in the pane, and every write to the clock's `running`.
+    await page.evaluate((id) => {
+      type Doc = { on: (e: 'update', fn: () => void) => void };
+      const w = globalThis as unknown as {
+        __patch: { nodes: Record<string, { params?: Record<string, number> }> };
+        __ydoc: Doc;
+        __space: { clicks: number; flips: number };
+      };
+      const seen = (w.__space = { clicks: 0, flips: 0 });
+      const running = () => w.__patch.nodes['pinned-timelorde']!.params?.running ?? 1;
+      let last = running();
+      w.__ydoc.on('update', () => {
+        if (running() !== last) seen.flips++;
+        last = running();
+      });
+      document
+        .querySelector(`[data-testid="dock-fullview-pane"][data-pane-node="${id}"]`)!
+        .addEventListener('click', () => seen.clicks++, true);
+    }, CLIP);
+    const seen = () => page.evaluate(() => (globalThis as unknown as { __space: { clicks: number; flips: number } }).__space);
+
+    let flips = 0;
+    for (const id of [
+      'clipplayer-pad-0',
+      'clipplayer-pad-1', // empty
+      'clipplayer-stop-0',
+      `clipplayer-stopall-${CLIP}`,
+      'clipplayer-mute-0',
+      'clipplayer-bank-1',
+      `clipplayer-now-${CLIP}`,
+      `clipplayer-transport-${CLIP}`, // the pane's own play button
+      'faceplate-tab-edit',
+    ]) {
+      const el = pane.getByTestId(id);
+      await el.focus();
+      await expect(el, id).toBeFocused();
+      await page.keyboard.press('Space');
+      flips++;
+      await expect.poll(seen, { message: id }).toEqual({ clicks: 0, flips });
+    }
+
+    // The control: the same count sees a real press, by Enter.
+    await pane.getByTestId('clipplayer-mute-0').focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(seen).toEqual({ clicks: 1, flips });
+  });
+
   test('the first click launches at once; a double-click opens the clip and leaves the lane alone', async ({ page }) => {
     const pane = await openClipPlayer(page);
     await writeClipData(page, { clips: { '0': NOTE_CLIP, '1': NOTE_CLIP } });
