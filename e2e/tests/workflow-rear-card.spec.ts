@@ -467,9 +467,8 @@ test('clicking holes patches through the shipped carry seam (pickup ghost, compa
   await expect(rearJack(page, 'attack', 'input')).toHaveAttribute('data-patched', 'true');
   await expect(rearJack(page, 'attack', 'input').locator('.ep')).toBeVisible();
 
-  // ESC drops a carry without writing (pick up the un-patched SUSTAIN CV
-  // input — grabbing a PATCHED input would intentionally detach it, the
-  // one-motion rewire — then drop it).
+  // ESC drops a carry without writing (patch-rewire.spec.ts covers the same
+  // for an input that already has a cable).
   await rearJack(page, 'sustain', 'input').click();
   expect((await pickup(page)).mode).toBe('pickup');
   await page.keyboard.press('Escape');

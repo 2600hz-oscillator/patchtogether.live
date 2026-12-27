@@ -50,7 +50,7 @@ describe('paintMaschineHelp', () => {
     expect(r.rects[0]).toMatchObject({ x: 0, y: 0, w: MASCHINE_VIDEO.width, h: MASCHINE_VIDEO.height });
     expect(r.texts.some((t) => t.text.includes('HELP PAD'))).toBe(false);
     const head = r.texts.filter((t) => t.y < MASCHINE_HELP_LAYOUT.headerH);
-    expect(head.map((t) => t.text)).toEqual(['1 of 2 · turn the encoder for more']);
+    expect(head.map((t) => t.text)).toEqual(['1 of 2 · turn for more · IDEAS: close']);
   });
 
   it('puts each button label under its own button, and the picked lane in the accent', () => {
@@ -84,7 +84,7 @@ describe('paintMaschineHelp', () => {
     expect(one.texts.some((t) => t.text === 'More on the other screen')).toBe(false);
   });
 
-  it('writes the knobs along the bottom; no page line with one page; long text is cut to fit', () => {
+  it('writes the knobs along the bottom; one page still says how to close the help; long text is cut to fit', () => {
     const r = recorder();
     paintMaschineHelp(r.ctx, screen({ pages: 1, below: { cells: ['Chance', 'How often', null, null] } }));
     const bottom = r.texts.filter((t) => t.y > MASCHINE_HELP_LAYOUT.belowY);
@@ -92,7 +92,7 @@ describe('paintMaschineHelp', () => {
       ['Chance', 60],
       ['How often', 180],
     ]);
-    expect(r.texts.some((t) => t.y < MASCHINE_HELP_LAYOUT.headerH)).toBe(false);
+    expect(r.texts.filter((t) => t.y < MASCHINE_HELP_LAYOUT.headerH).map((t) => t.text)).toEqual(['IDEAS: close']);
     expect(fitText(r.ctx, 'a'.repeat(100), 70)).toBe(`${'a'.repeat(9)}…`);
     expect(fitText(r.ctx, 'short', 70)).toBe('short');
   });

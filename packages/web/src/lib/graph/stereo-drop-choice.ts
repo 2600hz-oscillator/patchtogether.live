@@ -67,7 +67,7 @@ export interface DropChoice {
    *  For `mono-to-stereo` these are TARGET inputs; for `stereo-to-mono` they
    *  are SOURCE outputs. */
   pair: { left: string; right: string };
-  /** The rows, in display order: L, R, then BOTH where BOTH is offered. */
+  /** The rows, in display order: BOTH first where BOTH is offered, then L, R. */
   options: DropChoiceOption[];
   /** TRUE when ANY option would evict a live edge — the "this jack is already
    *  patched" headline. Derived from the options, never counted separately. */
@@ -75,10 +75,12 @@ export interface DropChoice {
 }
 
 /**
- * The order the rows render. L and R first because they are the question being
- * asked; BOTH last because it is the answer that declines to choose a side.
+ * The order the rows render. The FIRST row is the one the menu focuses, so it is
+ * what Enter picks. For mono → stereo that is BOTH (owner, 2026-12-26): it used
+ * to be L, and accepting the default put the sound on one side only. The
+ * question is still always asked; only the default moved.
  */
-const MONO_TO_STEREO_MODES: readonly ChannelMode[] = ['left', 'right', 'both'];
+const MONO_TO_STEREO_MODES: readonly ChannelMode[] = ['both', 'left', 'right'];
 const STEREO_TO_MONO_MODES: readonly ChannelMode[] = ['left', 'right'];
 
 /**

@@ -62,6 +62,7 @@ export const holidayCheerDef: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'Plays Christmas carols as notes for a synth voice',
     explanation:
       "A melody player that plays classic Christmas carols as a PITCH + GATE pair, so it drops straight onto any synth voice: patch PITCH into an oscillator's pitch input and GATE into an envelope's gate. By default it plays a MEDLEY of every song in its book (Jingle Bells, Deck the Halls, Good King Wenceslas, Joy to the World, Silent Night and We Wish You a Merry Christmas), with one silent bar between songs, and loops forever; pick a single song with SONG to loop just that one. It is a player rather than a sequencer — the notes are fixed and the controls only set which song, how fast, which key and how detached the notes are. It runs on its own TEMPO until you patch a CLOCK, at which point every rising clock edge advances one 16th note (TIMELORDE's 4x output follows the rack tempo) and the TEMPO knob is ignored. Every song is a public-domain carol.",
     inputs: {

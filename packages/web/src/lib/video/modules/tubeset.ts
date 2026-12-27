@@ -201,6 +201,7 @@ export const tubesetDef: VideoModuleDef = {
   },
 
   docs: {
+    blurb: 'Earlier TV screen effect, replaced by Virtual CRT',
     explanation:
       'TUBESET turns any video into a picture on a simulated cathode-ray television. The input is encoded into a composite signal, carried through a tape / RF transport where it can tear, roll, drop out, ghost and be circuit-bent, then decoded by a modelled receiver with its own sync and colour lock. The decoded picture is drawn by a scanning beam onto a phosphor screen — slot, grille, dot, fine or grid mask — with persistence, bloom, convergence error, curved glass, vignette and an optional camera-filmed-screen model (shutter bands, moiré, rainbow). Each of the nine group pages has a macro knob: centre leaves the group as set, down fades it to clean, up pushes it harder. Preset recalls a full look in one undoable edit. Quality picks the internal raster: SD is the cheapest and most period-correct, SOURCE the sharpest and heaviest.',
     inputs: {

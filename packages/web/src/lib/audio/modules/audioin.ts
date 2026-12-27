@@ -252,6 +252,7 @@ export const audioInDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Brings in sound from a microphone or audio interface',
     explanation:
       "Brings system audio INTO the patch: it streams from a microphone, line-in, or USB interface you pick on the module and exposes the signal as a stereo L/R pair you can patch into the rack. Mental model: a live external source — sing, plug in a guitar/synth, or capture another app — and treat it like any oscillator output, sending it through filters, effects, and out to AUDIO OUT. Pick the device and switch it on from the module itself, on the rack tile or in the expanded view; permission is requested only when you enable it, not on patch load, so loading a patch never pops a mic prompt. Once granted, opening the same rack again re-opens the input on its own. The input belongs to the module, not to the panel you opened it from, so collapsing or closing that panel never stops the capture — only stopping it yourself, or deleting the module, does. Stereo handling is automatic: a stereo device feeds L and R separately, a mono source is duplicated to both sides. (Browser capture caps at a stereo pair — more than two channels per device is native-only — so only L/R are exposed.)",
     inputs: {},

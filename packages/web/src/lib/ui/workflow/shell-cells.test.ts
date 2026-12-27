@@ -492,7 +492,8 @@ describe('shell cells — ACTION cells declare the handler their MODE needs', ()
   it('an action whose words follow an outcome says its own caption at rest', () => {
     // `words` may replace the caption only after a press (ShellActionCell). On
     // a fresh plate, with no session started, it must say exactly `label` and
-    // `title`, colour nothing, and so paint nothing the caption does not.
+    // `title`, colour nothing, and so paint nothing the caption does not. (A
+    // `note` may stand under it: ShellActionCell.words says when.)
     const withWords: string[] = [];
     const problems: string[] = [];
     for (const type of typesWithShellCells()) {

@@ -100,6 +100,7 @@ export const vstInstrumentDef: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'Plays an instrument plugin installed on your Mac',
     explanation:
       "Plays one of YOUR installed instrument plugins — the AU builds of your VSTs (Arturia, Serum, Apple's built-in DLS synth, …) — as a first-class rack voice, through the vst-bridge native helper app (macOS, ws://127.0.0.1:9309). Drop it in a channel lane and it behaves exactly like an internal instrument: the lane's clip player auto-wires its pitch, gate and velocity outputs here, the faceplate\'s stereo output auto-wires into the lane chain, and the worklet converts poly CV to sample-accurate MIDI (0.0 pitch CV = C4 = MIDI 60, 1.0 = one octave; gate threshold 0.5; tied steps become legato NoteOff+NoteOn pairs; velocity 0..1 maps to MIDI 1..127, default 100 when vel is unpatched). Pick a plugin on the faceplate, mount it, and OPEN EDITOR raises the plugin's own native window on your machine. One module = one plugin instance (the helper caps at 16); a page refresh re-adopts the running instance, so the plugin and its state survive reloads. Requires the vst-bridge helper running locally (Chromium/Firefox; the faceplate shows status) — without it the module sits silent and harmless. In a shared patch, audio renders only on the machine running the helper with the plugin installed; collaborators see the module but hear this voice only through your machine's contribution.",
     inputs: {

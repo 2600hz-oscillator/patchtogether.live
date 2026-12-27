@@ -54,7 +54,7 @@ the file number (`004_*.sql`) and are applied to each branch in order. Ops guide
 applies a migration to a Neon tier. CI does run `scripts/apply-db-schema.sh`, but
 only against its own ephemeral Postgres (`patchtogether_test`, in `ci.yml`,
 `collab-nightly.yml` and the flake-purge workflows) — never a Neon branch;
-`deploy.yml` and the nightly prod deploy ship code only. So
+`deploy.yml`, the only workflow that ships prod today, ships code only. So
 applying a migration to an existing tier is a **manual, operator-run step** per
 Neon branch. Apply only the new migration with `psql -X -v ON_ERROR_STOP=1
 --single-transaction -f db/schema/<new-migration>.sql`, using that tier's connection.

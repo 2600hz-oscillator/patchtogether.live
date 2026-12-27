@@ -15,7 +15,10 @@
   // black/blue/white.
   import '$lib/styles/house.css';
   import { onMount } from 'svelte';
+  import RackDialog from '$lib/ui/RackDialog.svelte';
+  import { newRackFromLandingQuestion } from '$lib/ui/canvas/replace-rack';
   import {
+    peekLocalScratchId,
     resolveLastScratchRack,
     resetLocalScratchId,
     type LastScratchRack,
@@ -87,17 +90,39 @@
    * full-page navigation that follows binds an EMPTY doc under a new replica DB
    * name instead of rehydrating the previous rack.
    *
-   * We do NOT preventDefault — the <a href> still performs the navigation (and
-   * still does so as a full page load via data-sveltekit-reload, which the
-   * isolation boundary requires). This only re-points which doc it lands on.
+   * With no rack saved in this browser we do NOT preventDefault: the <a href>
+   * performs the navigation (as a full page load, via data-sveltekit-reload,
+   * which the isolation boundary requires). This only re-points which doc it
+   * lands on.
    *
-   * ⚠ Like File → New rack, this ORPHANS the previous scratch rack's replica:
-   * "Return to last rack" will then offer the new empty one. That is the same
-   * semantics the existing New-rack primitive has always had, deliberately kept
-   * identical rather than inventing a second, subtly-different meaning of new.
+   * ⚠ Like File → New rack, this leaves the previous rack's saved copy where
+   * nothing can reach it. So when that rack has anything in it, ask first. It is
+   * looked at on the CLICK, not on load: Back can bring this page back as it was
+   * before the rack was made.
    */
-  function startFreshScratch(): void {
+  let askNewRack = $state(false);
+  let checking = false;
+  async function startFreshScratch(e: MouseEvent): Promise<void> {
+    if (!peekLocalScratchId()) {
+      resetLocalScratchId();
+      return;
+    }
+    e.preventDefault();
+    if (checking) return;
+    checking = true;
+    try {
+      const hasContent = await import('$lib/storage/scratch-content')
+        .then((m) => m.scratchRackHasContent())
+        .catch(() => true); // could not look: ask
+      if (hasContent) askNewRack = true;
+      else openFreshRack();
+    } finally {
+      checking = false;
+    }
+  }
+  function openFreshRack(): void {
     resetLocalScratchId();
+    window.location.assign('/rack');
   }
 
   const tiles: Tile[] = [
@@ -147,6 +172,15 @@
   <link rel="preload" as="image" type="image/webp" href="/landing/sun.webp" />
   <link rel="preload" as="image" href="/landing/logo-256.png" />
 </svelte:head>
+
+{#if askNewRack}
+  <RackDialog
+    {...newRackFromLandingQuestion()}
+    onConfirm={openFreshRack}
+    onCancel={() => (askNewRack = false)}
+    onExtra={() => window.location.assign('/rack')}
+  />
+{/if}
 
 <div class="docs-root landing">
   <div class="shell">

@@ -51,6 +51,7 @@
   import PatchPanel from '$lib/ui/PatchPanel.svelte';
   import VideoTileThumb from './VideoTileThumb.svelte';
   import { Button, ColorField, HueWheel, KnobConic, NeonFader, ParamGrid, ScopeScreen, Segmented, Selector, TextEntry, Toggle, VuMeter, XyPad } from '$lib/ui/controls';
+  import SignalLamp from '$lib/ui/controls/SignalLamp.svelte';
   import {
     curatedFace,
     dockFacePlan,
@@ -786,6 +787,12 @@
       ? bareCaptionParamIds(def as { face?: { bareCells?: readonly string[] } } | undefined)
       : new Set<string>(),
   );
+  /** Fader param id → channel index, for a face that declares `signalLamps`.
+   *  Dock only: the lane tile has no room for a lamp per channel. */
+  let lampChannels = $derived.by<Map<string, number>>(() => {
+    const decl = (def as { face?: { signalLamps?: readonly string[] } } | undefined)?.face?.signalLamps;
+    return new Map(faceplateView ? (decl ?? []).map((pid, ch) => [pid, ch]) : []);
+  });
   /** The declared 2-D pads, keyed by their ANCHOR (x) param id. */
   let xyPads = $derived(xyPadsByAnchor(def as DeclaringDefLike | undefined));
 
@@ -1212,6 +1219,9 @@
           {@const ovr = paramOverrideBadge(node.type, pd.id)}
           {@const ovrActive = !!ovr && edgesVersion() >= 0 && ovr.isActive(id)}
           <div class="kcol ms-cell-fader" class:ms-cell-overridden={ovrActive} data-cell-kind="param" data-cell-control="fader" data-cell-key={ctl.key} style:--ka={ka}>
+            {#if lampChannels.has(pd.id)}
+              <SignalLamp nodeId={id} channel={lampChannels.get(pd.id)!} />
+            {/if}
             <NeonFader
               value={params.paramVal(pd.id)}
               min={pd.min}
@@ -1336,6 +1346,14 @@
             onGate={(high) => cell.onGate?.(id, high, cellEnv())}
             testid={cellTestId(ctl)}
           />
+          {#if faceplateView && words?.note}
+            <span class="cell-note" data-testid={`${cellTestId(ctl)}-note`}>
+              {words.note}
+              {#if words.guide}
+                <a class="nodrag" href={words.guide} target="_blank" rel="noopener">Setup guide</a>
+              {/if}
+            </span>
+          {/if}
         </div>
       {:else if cell?.kind === 'file'}
         <div class="kcol ms-cell-act" data-cell-kind={ctl.kind} data-cell-control="file" data-cell-key={ctl.key} style:--ka={ka}>
@@ -2059,6 +2077,18 @@
     min-width: 0;
   }
   /* An action cell whose words follow a live outcome (ShellActionCell.words). */
+  .ms-cell-act .cell-note {
+    max-width: 260px;
+    font-size: 0.62rem;
+    line-height: 1.35;
+    color: #9aa3b2;
+    white-space: normal;
+  }
+  .ms-cell-act .cell-note a {
+    color: inherit;
+    text-decoration: underline;
+    white-space: nowrap;
+  }
   .ms-cell-act[data-tone='ok'] :global(.btn) {
     border-color: #2f7d55;
     color: #bff0d4;

@@ -51,7 +51,8 @@ name: Deploy
 # deploy → the runtime beta gate turned itself off → prod served HTTP 200 with
 # NO auth (silently open). Set every var via Dashboard → project → Settings →
 # Variables and Secrets → "Encrypt" (or `wrangler pages secret put`, which is
-# always secret_text). The "Verify beta gate is up"
+# always secret_text). BETA_GATE_PASS on dev, autotest and PR previews is set
+# from repo secrets by scripts/cf-set-beta-gate.sh. The "Verify beta gate is up"
 # step after each gated deploy below asserts HTTP 401 at `/` and FAILS the deploy
 # if the gate is down — a safety net for exactly this class of regression.
 #
@@ -94,6 +95,12 @@ on:
 concurrency:
   group: deploy-${{ github.workflow }}-${{ github.ref }}-${{ github.event.inputs.target || github.event_name }}
   cancel-in-progress: true
+
+env:
+  # The pre-release gate's username: the one place this workflow sets it. The
+  # gate steps (scripts/cf-set-beta-gate.sh) store it on each gated site and
+  # smoke-live logs in with it, so the two cannot differ. Not a secret.
+  BETA_GATE_USER: alpha
 
 jobs:
   # Manual deploys require THIS COMMIT's CI run to be green — not the branch's
@@ -355,14 +362,15 @@ jobs:
       # `wrangler pages deploy` does NOT clear it (the #742 plain_text-wipe bug).
       # Idempotent + tolerant: a no-op if PREVIEW_BETA_GATE_PASS is unset or the
       # token lacks Pages:Edit (the post-deploy assert is the real gate). Runs
-      # BEFORE deploy so the new deployment picks the secret up. User `beta`
-      # (hooks.server.ts default) + this pass = the `beta:2600hz` preview cred.
+      # BEFORE deploy so the new deployment picks the secret up. The
+      # username (workflow env) is set in the same call; the password is only in
+      # the repo secret.
       - name: Ensure preview beta gate (secret_text, Preview scope)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PREVIEW_BETA_GATE_PASS: ${{ secrets.PREVIEW_BETA_GATE_PASS }}
-        run: flox activate -- bash scripts/cf-set-preview-beta-gate.sh
+        run: flox activate -- bash scripts/cf-set-beta-gate.sh patchtogether-live-autotest preview PREVIEW_BETA_GATE_PASS
       - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -374,8 +382,8 @@ jobs:
           command: pages deploy .svelte-kit/cloudflare --project-name=patchtogether-live-autotest --branch=pr-${{ github.event.pull_request.number }} --commit-message=deploy-${{ github.sha }}
       # Post-deploy beta-gate assertion for the PR preview (see deploy-prod for
       # the rationale + secret_text requirement). Previews are gated with
-      # `beta:2600hz` (same as dev) via the Preview-scope BETA_GATE_PASS set in
-      # the step above. This asserts HTTP 401 at `/` with NO creds — i.e. the
+      # the PREVIEW_BETA_GATE_PASS secret, via the Preview-scope BETA_GATE_PASS
+      # set in the step above. This asserts HTTP 401 at `/` with NO creds — i.e. the
       # gate is UP. If the preview secret was never provisioned (repo secret
       # PREVIEW_BETA_GATE_PASS unset AND the one-time Dashboard step skipped),
       # this fails loudly the same way it would for a wiped persistent-tier gate.
@@ -488,6 +496,16 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_RELEASE: ${{ steps.appver.outputs.v }}
         run: flox activate -- bash scripts/sentry-release.sh
+      # Set this tier's gate login (password from the repo secret, username from
+      # the workflow env) BEFORE the deploy, so the deployed gate and whatever has
+      # to get past it use one login.
+      # Tolerant: a no-op if the secret is unset (scripts/cf-set-beta-gate.sh).
+      - name: Set beta gate login (autotest)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          AUTOTEST_BETA_GATE_PASS: ${{ secrets.AUTOTEST_BETA_GATE_PASS }}
+        run: flox activate -- bash scripts/cf-set-beta-gate.sh patchtogether-live-autotest production AUTOTEST_BETA_GATE_PASS
       - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -574,6 +592,16 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_RELEASE: ${{ steps.appver.outputs.v }}
         run: flox activate -- bash scripts/sentry-release.sh
+      # Set this tier's gate login (password from the repo secret, username from
+      # the workflow env) BEFORE the deploy, so the deployed gate and whatever has
+      # to get past it use one login.
+      # Tolerant: a no-op if the secret is unset (scripts/cf-set-beta-gate.sh).
+      - name: Set beta gate login (dev)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DEV_BETA_GATE_PASS: ${{ secrets.DEV_BETA_GATE_PASS }}
+        run: flox activate -- bash scripts/cf-set-beta-gate.sh patchtogether-live-dev production DEV_BETA_GATE_PASS
       - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -605,8 +633,8 @@ jobs:
     env:
       E2E_BASE_URL: https://autotest.patchtogether.live
       # Beta gate is on for autotest; smoke needs to pass through. Picked up
-      # by playwright.config.ts → use.httpCredentials.
-      BETA_GATE_USER: beta
+      # by playwright.config.ts → use.httpCredentials. The username is the
+      # workflow-level BETA_GATE_USER.
       BETA_GATE_PASS: ${{ secrets.AUTOTEST_BETA_GATE_PASS }}
     steps:
       - uses: actions/checkout@v7

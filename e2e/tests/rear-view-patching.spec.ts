@@ -168,18 +168,18 @@ test('rear view: clicking the INPUT jack first then the OUTPUT jack still commit
   expect(edges[0]!.target).toEqual({ nodeId: 'vca', portId: 'cv' });
 });
 
-// ── (3) an INVALID rear-view pairing (output→output) is silently discarded ────
+// ── (3) an INVALID rear-view pairing (output→output) writes nothing, says why ─
 
-test('rear view: an invalid jack pairing writes no edge and ends the carry', async ({ page }) => {
+test('rear view: an invalid jack pairing writes no edge, ends the carry and says why', async ({ page }) => {
   await spawnAdsrVca(page);
   await enterRearView(page);
 
   // Pick up from adsr.env (OUTPUT) then click vca's OUTPUT jack (audio) —
-  // output→output is invalid, so it silently discards (no edge written).
+  // output→output is invalid, so no edge is written and a message explains it.
   await backJack(page, 'adsr', 'env', 'output').click();
   await backJack(page, 'vca', 'audio', 'output').click();
 
-  // Give the (silent) reject path a beat, then confirm nothing was written.
+  await expect(page.getByTestId('dock-toast')).toHaveText("An output can't go into another output");
   await expect(page.getByTestId('pickup-cable')).toHaveCount(0);
   expect(await readEdges(page)).toHaveLength(0);
 });

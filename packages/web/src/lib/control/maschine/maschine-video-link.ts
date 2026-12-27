@@ -72,10 +72,12 @@ const WS_OPEN = 1;
  * Chrome's local-network prompt wants a user gesture behind it.
  *
  * `onClosed` fires once if an OPEN link later closes (unplugged, daemon
- * stopped), so the session can fall back to SysEx.
+ * stopped), so the session can fall back to SysEx. Aborting `signal` gives up
+ * on a socket that has not opened yet (it can hang for as long as the prompt
+ * is up, or the address does not answer); it does nothing to an open link.
  */
 export function openWebSocketVideoLink(
-  opts: { url?: string; WebSocket?: WebSocketCtor | null; onClosed?: () => void } = {},
+  opts: { url?: string; WebSocket?: WebSocketCtor | null; onClosed?: () => void; signal?: AbortSignal } = {},
 ): Promise<MaschineVideoLink | null> {
   const Ctor =
     opts.WebSocket !== undefined
@@ -115,6 +117,7 @@ export function openWebSocketVideoLink(
       },
     };
     ws.onopen = () => {
+      if (closed) return; // given up on
       opened = true;
       resolve(link);
     };
@@ -126,5 +129,15 @@ export function openWebSocketVideoLink(
     };
     ws.onerror = fail;
     ws.onclose = fail;
+    opts.signal?.addEventListener('abort', () => {
+      if (opened || closed) return;
+      closed = true;
+      resolve(null);
+      try {
+        ws.close();
+      } catch {
+        /* already gone */
+      }
+    });
   });
 }

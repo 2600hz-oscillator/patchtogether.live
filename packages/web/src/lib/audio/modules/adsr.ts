@@ -179,6 +179,7 @@ export const adsrDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Envelope that shapes how a sound starts, holds and fades',
     explanation: "A classic gate-driven envelope generator: a held gate ramps the level from 0 up to peak (1.0) over the attack time, falls to the sustain level over the decay time, holds there for as long as the gate stays high, then fades back to zero over the release time when the gate drops. All the timed stages are straight linear ramps, and if the gate falls early (mid-attack or mid-decay) the level freezes where it is and the release fades from there. It outputs a unipolar 0..1 control signal (env) plus its inverse (env_inv = 1 - env) for ducking; patch either into any CV input (a VCA's gain, a filter's cutoff) to shape that destination over the life of each note.",
     inputs: {
       gate: "The note signal that drives the whole envelope: a rising edge (gate goes high) starts the attack stage, the level then decays to and holds at the sustain level WHILE the gate stays high (this input is level-sensitive, not just edge-triggered), and the falling edge (gate goes low) starts the release stage back to 0 — from wherever the level currently is, even mid-attack. Re-gating is a hard retrigger: a new rising edge snaps the output back to 0 and ramps the attack again from zero, it does NOT continue from the level it was at.",

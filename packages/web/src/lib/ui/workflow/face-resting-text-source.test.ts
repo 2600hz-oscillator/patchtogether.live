@@ -232,6 +232,10 @@ const FACE_FIELDS: Readonly<Record<string, FaceFieldRule>> = {
     role: 'none',
     why: 'A per-channel hue for console bands. Colour, not text.',
   },
+  signalLamps: {
+    role: 'none',
+    why: 'Which faders carry a lamp for sound arriving. A dot that is lit or dark: its words are an accessible name and a hover title, never painted.',
+  },
   tabbed: {
     role: 'section-label',
     why: 'Forces the dock TAB RAIL on below the band threshold. It adds no text of its own — the rail paints each band\'s own LABEL, which is a section label and already a permitted role; the flag only decides whether those labels appear as a rail or as headers down a column. ⚠ OWNER-INSTRUCTION ONLY per module: the named FACE_TAB_OPT_IN registry in dock-tabs-model.test.ts carries the instruction verbatim and refuses an undeclared adopter.',
@@ -432,7 +436,7 @@ const CELL_KINDS: Readonly<Record<string, CellKindRule>> = {
   },
   action: {
     role: 'control-caption',
-    why: 'A <Button>. Its text is the button\'s own name (STRIKE, REC, Save table) — a control caption. Its observable is the audition ledger or a node.data key, never a printed result. ⚠ A cell with `words` (MASCHINE CONTROL\'s CONNECT, owner ruling 2026-12-22 "Yes, wording as shown") swaps its caption for an outcome once pressed — "Connecting…", "Connected", "No Maschine found". Like the file cell\'s status line that is a RESULT that exists only after the player acts; at rest the words ARE the caption, which shell-cells.test.ts pins.',
+    why: 'A <Button>. Its text is the button\'s own name (STRIKE, REC, Save table) — a control caption. Its observable is the audition ledger or a node.data key, never a printed result. ⚠ A cell with `words` (MASCHINE CONTROL\'s CONNECT, owner ruling 2026-12-22 "Yes, wording as shown") swaps its caption for an outcome once pressed — "Connecting…", "Connected", "No Maschine found". Like the file cell\'s status line that is a RESULT that exists only after the player acts; at rest the words ARE the caption, which shell-cells.test.ts pins. ⚠ ITS `note` IS A RESTING SENTENCE, the one exception: MASCHINE CONTROL names under its idle button the two things the browser is about to ask, because after the press is too late (a usability change the owner accepted, relayed 2026-12-26). It says what a press will do and carries no state or value.',
   },
   file: {
     role: 'control-caption',

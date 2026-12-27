@@ -278,7 +278,7 @@ Release health ties to `VITE_APP_VERSION` (already baked per tier in
 3. Configure the `Default` on-call schedule.
 4. Create + attach the `Default escalation` policy (email → 5 min SMS → 10 min
    phone) to all monitors (§3).
-5. Add `live-smoke-alert.yml` repo secret `DEV_BETA_GATE_PASS` (the `beta:…` dev pass per memory `reference_beta_gate_creds.md`).
+5. Add `live-smoke-alert.yml` repo secret `DEV_BETA_GATE_PASS` (the dev gate password; ask the owner).
 6. Deploy **`fly-log-shipper`** + create the **Fly relay** Logs source → set
    `LOGTAIL_SOURCE_TOKEN` (+ a Fly org-read `ACCESS_TOKEN`) on the shipper (§A).
 7. Create the two **log-based alert rules** (`[relay-alarm] CRIT`; `relay_uncaught_exception`/`relay_unhandled_rejection`) → `Default escalation` (§B). **This is the rule that actually pages on an OOM.**

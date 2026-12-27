@@ -182,6 +182,7 @@ export const drummergirlDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Drum synth for kicks, toms, snares and hats',
     explanation:
       "A one-shot synth drum voice: fire a gate and it plays a single percussion hit. Mental model — a pitched body oscillator crossfaded against a noise/transient layer, gain-shaped by an internal attack/decay envelope, so one module covers everything from a tuned tom or kick to a noisy snare or hat. There is no separate trigger and tone path to wire: pitch, tone, shape, level, and decay are all on the faceplate (and CV-modulatable), and the gate edge is the only thing you have to patch.",
     inputs: {

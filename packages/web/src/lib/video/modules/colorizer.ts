@@ -128,6 +128,7 @@ export const colorizerDef: VideoModuleDef = {
   },
 
   docs: {
+    blurb: 'Tints video with one color',
     explanation: "colorizer tints a mono (single-channel) video signal into a solid color. Each incoming pixel is reduced to a single brightness value by averaging its R, G and B channels, and that brightness then scales a tint color you set with the R/G/B faders: the output pixel is (mono x R, mono x G, mono x B). The result reads as a one-color image whose intensity follows the input's luma, so dark areas stay black and bright areas hit the full tint. Feed it a luma key, an oscilloscope-style mono shape or any video, then dial the three faders to recolor it; with no input connected the output is solid black.",
     inputs: {
       in: "The source frame to tint. It is treated as mono: the shader averages the pixel's R, G and B into one brightness value, so plugging in a full RGB video upcasts to its luma before tinting.",

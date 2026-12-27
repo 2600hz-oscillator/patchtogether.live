@@ -199,12 +199,11 @@ test.describe('AI smoke check', () => {
     await expect(page.locator('.svelte-flow__edge'), 'still 1 edge after replace').toHaveCount(1);
   });
 
-  test('detach-on-grab: jack-clicking a patched input removes the existing cable', async ({ page, rack }) => {
+  test('grab: jack-clicking a patched input keeps the cable until a new one lands', async ({ page, rack }) => {
     // Redesign: cable dragging is retired. The "grab a patched input to
-    // rewire it" gesture is now a jack-click on the patched INPUT row — it
-    // detaches the existing cable + picks it up for re-patching. We assert
-    // the detach half here (the cable is removed the moment the input row is
-    // clicked); Esc then drops the carried cable so no new edge forms.
+    // rewire it" gesture is now a jack-click on the patched INPUT row. The old
+    // cable stays in the patch while the new one is carried, so Esc leaves the
+    // rack as it was. The commit half is in patch-rewire.spec.ts.
     await spawnPatch(
       page,
       [
@@ -218,7 +217,7 @@ test.describe('AI smoke check', () => {
     await expect(page.locator('.svelte-flow__edge')).toHaveCount(1);
 
     // Open the AudioOut menu + drill into INPUT, then jack-click the L input
-    // row (the patched input) — this detaches e1 + carries the cable.
+    // row (the patched input) — this fades e1 + carries a cable.
     await page
       .locator('.svelte-flow__node:has([data-shell-type="audioOut"]) [data-testid="patch-trigger"]')
       .click();
@@ -235,24 +234,25 @@ test.describe('AI smoke check', () => {
       .locator('[data-testid="patch-panel-port-row"][data-port-id="L"]')
       .click();
 
-    // The existing cable is detached the moment the patched input is grabbed.
-    await expect(page.locator('.svelte-flow__edge'), 'edge detached on grab').toHaveCount(0);
+    const edge = page.locator('.svelte-flow__edge');
+    await expect(edge, 'the grabbed cable is drawn faded, not removed').toHaveClass(/cable-lifted/);
 
-    // Esc drops the carried cable — no new edge re-forms.
+    // Esc drops the carried cable: same cable, drawn normally again.
     await page.keyboard.press('Escape');
-    await expect(page.locator('.svelte-flow__edge')).toHaveCount(0);
+    await expect(edge).not.toHaveClass(/cable-lifted/);
+    await expect(edge).toHaveCount(1);
   });
 
-  test('delete: selecting an edge + Backspace removes it from the patch', async ({ page, rack }) => {
+  for (const key of ['Backspace', 'Delete'] as const) test(`delete: selecting an edge + ${key} removes it from the patch`, async ({ page, rack }) => {
     // Headless Playwright can't reliably click Svelte Flow's thin SVG edge
     // (the visible stroke is 3 px; the wider invisible interaction band has
     // subtle pointer-events semantics). Instead of a brittle SVG click, we
     // select the edge the way the app's own runtime does — by setting xyflow's
     // real `selected` flag via the dev-mode `__flow.setEdgeSelected` hook
     // (which calls useSvelteFlow().updateEdge under the hood) — then press the
-    // REAL Backspace deleteKey. That exercises xyflow's genuine KeyHandler →
+    // REAL delete key. That exercises xyflow's genuine KeyHandler →
     // deleteElements → ondelete path, which Canvas's handleDelete mirrors back
-    // into the patch graph. So this asserts the full select→Backspace→teardown
+    // into the patch graph. So this asserts the full select→key→teardown
     // behaviour, just with a deterministic selection step.
     await spawnPatch(
       page,
@@ -288,11 +288,11 @@ test.describe('AI smoke check', () => {
       });
     }, 'edge e1 should become selected').toPass({ timeout: 10_000 });
 
-    // Real Backspace → xyflow KeyHandler deletes the selected edge.
-    await page.keyboard.press('Backspace');
+    // Real key press → xyflow KeyHandler deletes the selected edge.
+    await page.keyboard.press(key);
 
     // Edge gone from the DOM…
-    await expect(edge, 'edge should be removed from DOM after Backspace').toHaveCount(0);
+    await expect(edge, `edge should be removed from DOM after ${key}`).toHaveCount(0);
     // …AND from the underlying patch graph (handleDelete mirrored the teardown).
     await expect
       .poll(

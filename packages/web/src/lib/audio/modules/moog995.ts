@@ -54,6 +54,7 @@ export const moog995Def: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'Three knobs that turn signals down',
     explanation:
       "A clean-room recreation of the Moog 995 Attenuators — a passive panel of three independent 'turn it down' knobs. Each channel takes one input, scales it by a level pot from full mute (0) up to unity (1), and sends it to its own output — never boosting (a passive panel can only attenuate). There is no mixing, no summing, and no CV: three parallel, fully independent attenuators with no cross-talk. Mental model: three volume trims in one module, used to tame a hot oscillator, set a modulation depth (attenuate an LFO/envelope before it reaches a destination), or balance a signal — exactly what you reach for when a modulation is too strong.",
     inputs: {

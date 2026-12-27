@@ -91,7 +91,6 @@ import { canConnectToPort } from '$lib/graph/types';
 import {
   isVideoShape,
   refusalReason,
-  REFUSAL_TEXT,
   type RefusalReason,
 } from '$lib/graph/signal-lattice';
 
@@ -132,15 +131,6 @@ export type DropDirection = 'downstream' | 'upstream';
  * every-text-is-reachable assertion vacuous, since no video pair can produce it.
  */
 export type DropRefusal = RefusalReason | 'different-domain';
-
-/** One place for the refusal wording, so the modal and any future tooltip
- *  cannot word the same rule two ways. Extends the lattice's own table rather
- *  than restating it. */
-export const DROP_REFUSAL_TEXT: Readonly<Record<DropRefusal, string>> = {
-  ...REFUSAL_TEXT,
-  'different-domain':
-    'different signal domain — this jack does not take a video signal at all',
-};
 
 /** The refusal reason for any ordered pair, video or not. */
 export function dropRefusal(src: string, dst: string): DropRefusal {

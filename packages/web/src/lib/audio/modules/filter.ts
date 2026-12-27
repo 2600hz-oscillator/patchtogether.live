@@ -284,6 +284,7 @@ export const filterDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Low-pass, high-pass or band-pass filter with resonance',
     explanation:
       "The bread-and-butter subtractive-synthesis filter: patch it between an oscillator and a VCA, sweep the cutoff, and a bright harmonic-rich tone turns into a musical gesture. Three characters share one panel — LOWPASS (mode 0) keeps the lows and rolls off above cutoff, HIGHPASS (mode 1) does the reverse, BANDPASS (mode 2) keeps only a slice around cutoff. All three are two-pole (12 dB/octave) Faust sections that run in parallel on the input; the mode control simply picks which one you hear, so switching is instantaneous and un-crossfaded (it can click under a loud signal). Resonance emphasises the corner rather than lifting the whole passband: it maps to Q = res × 20 + 0.7, so at maximum the response peaks about 26 dB above the passband — loud enough to overdrive whatever comes next, but this design never self-oscillates, so it is a filter, not a sine source. Both CV jacks are trimmed by their own attenuverter knob and then smoothed by the DSP's ~7 Hz one-pole, which makes envelope and LFO sweeps click-free and rules out audio-rate FM through the cutoff jack.",
     inputs: {

@@ -2,7 +2,7 @@
   // A small copy of one Maschine screen (owner ruling 2026-12-22, "Yes, add
   // it"): the exact picture last sent to the device, or a rough drawing of the
   // title and legends it shows (four, or all eight in two rows). Dark while not
-  // connected.
+  // connected, and says so.
   //
   // The session ($lib/ui/modules/maschine-cell-actions) keeps what each screen
   // was sent whether or not this is mounted; this only reads it. The picture is
@@ -50,6 +50,8 @@
         </div>
       {/each}
     </div>
+  {:else if view.kind === 'dark'}
+    <div class="mc-thumb-off" aria-hidden="true">Not connected</div>
   {/if}
   {#if view.overlay}
     <div class="mc-thumb-overlay" style:color={hex(view.accentHex)} data-testid={`maschine-control-screen-overlay-${screen}`}>
@@ -74,6 +76,14 @@
     inset: 0;
     width: 100%;
     height: 100%;
+  }
+  .mc-thumb-off {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: 10px;
+    color: #9aa3b2;
   }
   .mc-thumb-title {
     position: absolute;

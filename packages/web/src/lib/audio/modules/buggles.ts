@@ -485,6 +485,7 @@ export const bugglesDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Random control signals, both smooth and stepped',
     explanation:
       "A chaotic random-voltage source in the Buchla / Make Noise wogglebug tradition. One roll of the dice, five correlated views of it. An internal 'woggle clock' fires at the Rate you set (with Chaos adding timing jitter), and each tick rolls a fresh random voltage that sprays out across five outputs at once: a slowly-slewing SMOOTH voltage, a jumpy sample-and-held STEPPED voltage, a CLOCK gate pulsing on every woggle event, an occasional BURST of clustered triggers, and a RING output that ring-modulates the smooth voltage against a sub-oscillator. Patch SMOOTH into pitch or filter CV for warbling drift, STEPPED for brittle melodic randomness, CLOCK to clock a sequencer, and BURST for stuttered fills — and because all five come from the same roll, everything you patch drifts together. RING is the odd one out: it is typed as audio so it reaches the audio path, but its carrier is a quarter of the woggle rate and therefore SUB-AUDIO at every knob position (0.025 Hz at the bottom of Rate, 12.5 Hz at the top), so it is a slow shuddering product to modulate with, not a tone to listen to. You can also feed it an external clock to lock the chaos to your tempo.",
     inputs: {

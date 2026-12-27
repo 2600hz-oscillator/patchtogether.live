@@ -203,6 +203,7 @@ export const faderDef: VideoModuleDef = {
   },
 
   docs: {
+    blurb: 'Fades between two videos, with an effects loop',
     explanation: "A two-source video mixer with a built-in send/return FX loop, made of two stacked crossfaders. The first fader crossfades IN A and IN B into a mix that is also copied out the SEND jack (patch it through external video FX and return it); the second fader then blends that dry mix against the wet RETURN into the main OUT. Each fader has its own transition-shape dropdown so the crossfade can be a uniform fade or a wipe/dissolve/star/checkerboard sweep, and the whole thing renders as two GPU passes (pass 1 = A/B mix = SEND, pass 2 = dry/wet = OUT).",
     inputs: {
       fader: "CV modulation of the A/B fade, centered on the manual A/B slider. Effective position = slider + CV × 0.5, clamped to 0..1. With the slider at 0.5, a bipolar -1..+1 signal sweeps fully from A to B. Changes both SEND and the dry mix feeding OUT. Unplugging restores the manual slider position.",

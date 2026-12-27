@@ -16,7 +16,7 @@
 //     hides the dangling cable visually but RETAINS carry/source state for the
 //     eventual commit, and shows the patch-to picker (the module/port list).
 //   * A valid commit makes the patch + closes. An invalid attempt discards the
-//     cable + closes SILENTLY. Esc discards.
+//     cable + closes; Canvas shows why. Esc discards.
 //
 // This reducer owns ONLY the view/side/carrying bookkeeping — the actual edge
 // write, validity check (validateEdge), and cable-ghost lifecycle live in the
@@ -100,7 +100,7 @@ export function commit(): PatchMenuState {
 }
 
 /** An invalid carry-commit attempt (item 5) — cable goes away, menus close, NO
- *  patch is made, SILENTLY. Same terminal close as commit; the distinction
+ *  patch is made. Canvas shows the reason. Same terminal close as commit; the distinction
  *  (write-an-edge vs. not) is the caller's, not the reducer's. */
 export function invalidDiscard(): PatchMenuState {
   return CLOSED;

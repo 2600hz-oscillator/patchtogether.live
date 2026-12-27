@@ -50,10 +50,16 @@ export const MASCHINE_PROTOCOL_VERSION = 2;
  *  "PT Maschine" is kept for a daemon that names its own gadget. */
 export const MASCHINE_PORT_NAMES: readonly string[] = ['MASCHINE Plus', 'PT Maschine'];
 
-/** How long CONNECT waits for the HELLO reply before saying no daemon answered.
- *  The session keeps listening afterwards, so a daemon that starts late still
+/** How long the app waits for the HELLO reply before saying no daemon answered.
+ *  It goes on saying HELLO afterwards, so a daemon that starts late still
  *  connects. */
 export const MASCHINE_HELLO_TIMEOUT_MS = 2000;
+/** While nothing answers, HELLO goes out this often for the first
+ *  MASCHINE_HELLO_QUICK_MS … */
+export const MASCHINE_HELLO_EVERY_MS = 1000;
+export const MASCHINE_HELLO_QUICK_MS = 10_000;
+/** … and this often after that, for as long as the port is there. */
+export const MASCHINE_HELLO_SLOW_EVERY_MS = 5000;
 
 export const MASCHINE_MIDI_CHANNEL = 0; // channel 1, zero-based
 

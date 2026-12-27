@@ -81,6 +81,7 @@ export const cvBuddyMiniDef: AudioModuleDef = {
   face: CV_BUDDY_FACE,
 
   docs: {
+    blurb: 'Sends pitch and gate to Eurorack through an ES-9',
     explanation:
       "CV BUDDY MINI is the two-jack version of CV BUDDY: it takes a note's PITCH and GATE from a clip lane and hands them to the ES-9's physical DC-coupled outputs, where pitch becomes 1 V/oct and the gate becomes a +5 V pulse — so a rack sequence plays a real Eurorack voice. What it drops is VELOCITY, and that is the entire point: the full CV BUDDY spends three of the ES-9's eight outputs per voice, so two of them fill the device. A mini spends two. Three minis fit in outputs 1-6 and leave jacks 7 and 8 doing RUN and CLOCK, so you can drive three voices and still clock a Pam's. A single mini occupies 1, 2, 7 and 8 and leaves four outputs free for audio sends and returns. Slots are handed out automatically in node-id order and shared with any full CV BUDDYs on the rack — the two kinds draw from one pool, so they can never claim the same physical jack. The id-smallest instance of either kind owns RUN (a gate held high while the transport plays) and CLOCK (PPQN pulses locked to the rack transport); every other instance just plays notes. If there are not enough free outputs left, the faceplate says so rather than silently doing nothing.",
     inputs: {

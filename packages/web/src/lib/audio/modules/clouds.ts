@@ -333,6 +333,7 @@ export const cloudsDef: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'Grain effect that turns sound into textures and drones',
     explanation:
       "A granular texture processor after Mutable Instruments' Clouds. It continuously records the incoming stereo audio into a short ring buffer, then sprays overlapping grains — tiny windowed snippets — out of that buffer to recombine the sound into a shimmering cloud, a smeared pad, a pitch-shifted drone, or a frozen ambient texture. POSITION picks where in the buffer the grains read from, SIZE sets each grain's length, DENSITY sets how many grains overlap, TEXTURE morphs the grain window from soft to hard, PITCH transposes the grains, and FREEZE latches the buffer so the texture keeps playing with no fresh input. BLEND crossfades the grain cloud against the dry signal. Mental model: it turns any source into a controllable swarm of micro-loops. IT IS SILENT WHEN YOU PATCH IT, and that is the module rather than a fault: the ring is empty at spawn, a grain always starts at least one grain-length behind the write head, and until the head has written that far there is nothing to read — so the wet path is bit-zero for exactly one grain length (300 ms at the shipped SIZE, 60 ms at SIZE 0, 1500 ms at the top) and then runs about 12 dB below its steady level until the whole 2-second ring has been written. Full level arrives at 2.0 s plus one more grain. The same silence recurs on every FREEZE taken before anything was recorded.",
     inputs: {

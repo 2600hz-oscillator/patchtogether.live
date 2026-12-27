@@ -1,12 +1,17 @@
 <script lang="ts">
   // MASCHINE CONTROL — what the Maschine+ is doing: one line naming the mode,
-  // the pad view and the lane, and a small copy of each screen
-  // (./MaschineScreenThumb). The knobs, pads and screens follow the modes
+  // the pad view and the lane, how fast its video screens are going, a way to
+  // disconnect, and a small copy of each screen (./MaschineScreenThumb). The knobs, pads and screens follow the modes
   // ($lib/control/maschine/maschine-modes.ts); nothing on the device is
   // assigned by hand any more (owner ruling 2026-12-23).
 
   import { MASCHINE_SCREENS } from '$lib/graph/maschine-control';
-  import { maschineModeLine } from '$lib/ui/modules/maschine-cell-actions';
+  import {
+    maschineCanDisconnect,
+    maschineDisconnect,
+    maschineFrameRate,
+    maschineModeLine,
+  } from '$lib/ui/modules/maschine-cell-actions';
   import MaschineScreenThumb from './MaschineScreenThumb.svelte';
   import type { ShellExtensionFullViewBodyProps } from '$lib/ui/workflow/shell-extensions';
 
@@ -16,11 +21,27 @@
 
   const screens = Array.from({ length: MASCHINE_SCREENS }, (_, i) => i);
   let line = $derived(maschineModeLine());
+  let fps = $derived(maschineFrameRate());
+  let canDisconnect = $derived(maschineCanDisconnect());
 </script>
 
 <div class="mc-board nodrag" data-testid="maschine-control-board" role="group" aria-label="Maschine screens">
-  {#if line}
-    <div class="mc-line" data-testid="maschine-control-mode-line">{line}</div>
+  {#if line || canDisconnect}
+    <div class="mc-line">
+      {#if line}<span data-testid="maschine-control-mode-line">{line}</span>{/if}
+      {#if fps !== null}
+        <span class="mc-fps" title="Pictures a second on the Maschine screens" data-testid="maschine-control-fps">{fps} fps</span>
+      {/if}
+      {#if canDisconnect}
+        <button
+          class="mc-off nodrag"
+          type="button"
+          data-testid="maschine-control-disconnect"
+          onpointerdown={(e) => e.stopPropagation()}
+          onclick={maschineDisconnect}>Disconnect</button
+        >
+      {/if}
+    </div>
   {/if}
   <div class="mc-screens">
     {#each screens as s (s)}
@@ -39,10 +60,28 @@
     max-width: 100%;
   }
   .mc-line {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
     font-size: 0.66rem;
     color: var(--text, #e8eaed);
     letter-spacing: 0.02em;
-    pointer-events: none;
+  }
+  .mc-fps {
+    color: #9aa3b2;
+  }
+  .mc-off {
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: #9aa3b2;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .mc-off:hover {
+    color: var(--text, #e8eaed);
   }
   .mc-screens {
     display: flex;

@@ -193,7 +193,7 @@ test.describe('a width-mismatched drop asks which channel', () => {
     // Nothing may be written while the question is open. A dialog that commits
     // first and asks second would pass every "the L leg exists" assertion.
     expect(await readEdges(page), 'no edge may exist before the user answers').toEqual([]);
-    expect(await offeredModes(page)).toEqual(['left', 'right', 'both']);
+    expect(await offeredModes(page)).toEqual(['both', 'left', 'right']);
 
     await chooserRow(page, 'left').click();
     await expect(chooser(page)).toHaveCount(0);
@@ -217,6 +217,14 @@ test.describe('a width-mismatched drop asks which channel', () => {
     await spawnRig(page);
     await dropConnect(page, { nodeId: 'vco', portId: 'saw' }, { nodeId: 'cld', portId: 'in_l' });
     await chooserRow(page, 'both').click();
+    await expectGraph(page, ['vco.saw -> cld.in_l', 'vco.saw -> cld.in_r']);
+  });
+
+  test('mono → stereo: Enter takes the default, and the default is BOTH', async ({ page, rack }) => {
+    await spawnRig(page);
+    await dropConnect(page, { nodeId: 'vco', portId: 'saw' }, { nodeId: 'cld', portId: 'in_l' });
+    await expect(chooserRow(page, 'both')).toBeFocused();
+    await page.keyboard.press('Enter');
     await expectGraph(page, ['vco.saw -> cld.in_l', 'vco.saw -> cld.in_r']);
   });
 

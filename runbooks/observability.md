@@ -104,9 +104,18 @@ e2e (`task ci:smoke:live`) against the live URL. (It used to run
 web and relay; that script was deleted with the relay.) See
 [deployment.md](deployment.md).
 
+To run it by hand, set `BETA_GATE_PASS` (ask the owner); the task fills in the
+username. Any other Playwright run against a gated site needs
+`BETA_GATE_USER=alpha` as well, because `e2e/playwright.config.ts` still defaults
+to the old username. That file is in the WebGL attest basis, so change its default
+the next time the attestation is re-run for another reason.
+
 ## Chaos fuzzing
 
-`chaos-24-7.yml` runs hourly against autotest via an invite link (log-only
+> **Disabled.** The workflow is `disabled_manually` in GitHub (last run
+> 2026-05-26).
+
+When enabled, `chaos-24-7.yml` runs hourly against autotest via an invite link (log-only
 invariants mode — findings are uploaded as artifacts, the job doesn't fail).
 Review the `chaos-findings-<run-id>` artifact for invariant violations.
 

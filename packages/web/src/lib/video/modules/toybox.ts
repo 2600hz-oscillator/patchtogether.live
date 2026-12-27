@@ -333,6 +333,7 @@ export const toyboxDef: VideoModuleDef = {
   palette: { top: 'Video modules', sub: 'Sources' },
   domain: 'video',
   label: 'toybox',
+  docs: { blurb: 'Layers shaders, 3D objects, pictures and video' },
   category: 'sources',
   // Fix E Phase 2 — TOYBOX's pure-GL layers (shader/gen/frag/obj) run in the
   // render worker when the flag is EXPLICITLY on. The worker-side

@@ -12,6 +12,7 @@
 // there is ONE doc-index builder, no second source of truth.
 
 import type { AudioModuleDef } from '$lib/audio/module-registry';
+import { hasProse } from './has-authored-docs';
 import { buildDocIndex, type DocIndex } from './doc-index';
 import type { ManifestModule, ManifestPort, ManifestParam } from './module-manifest';
 
@@ -28,7 +29,7 @@ import type { ManifestModule, ManifestPort, ManifestParam } from './module-manif
  * with only those fields populated and let buildDocIndex do the rest.
  */
 export function buildDocIndexFromDef(def: AudioModuleDef | undefined): DocIndex | null {
-  if (!def?.docs) return null;
+  if (!def || !hasProse(def.docs)) return null;
 
   const inputs: ManifestPort[] = def.inputs.map((p) => ({
     id: p.id,

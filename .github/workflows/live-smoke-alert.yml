@@ -45,7 +45,7 @@ name: Live Smoke Alert
 #
 # Required repo SECRETS:
 #   DEV_BETA_GATE_PASS    — basic-auth pass for dev.patchtogether.live's gate
-#                           (per memory `reference_beta_gate_creds.md`: user `beta`)
+#                           (user `alpha`)
 #
 # NOTE: the alert state now lives in the ISSUES THEMSELVES (first-seen /
 # last-seen / consecutive-failure count in the body's stats block), not in a
@@ -84,7 +84,7 @@ jobs:
       RELAY_URL: ${{ vars.LIVE_SMOKE_RELAY_URL || 'https://patchtogether-server-dev.fly.dev' }}
       RELAY_MEM_CRIT_MB: ${{ vars.LIVE_SMOKE_CRIT_MB || '480' }}
       BETA_GATE_PASS: ${{ secrets.DEV_BETA_GATE_PASS }}
-      BETA_GATE_USER: beta
+      BETA_GATE_USER: alpha
     steps:
       - uses: actions/checkout@v7
 

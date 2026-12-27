@@ -22,6 +22,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   audioEdgeId,
+  cablesOnInput,
   expandLegGroups,
   findStereoSibling,
   legChannelOfEdge,
@@ -531,6 +532,27 @@ describe('siblingLegIds / expandLegGroups', () => {
 
   it('expandLegGroups keeps the seeds first and drops unknown ids gracefully', () => {
     expect(expandLegGroups(['nope', 'R'], stereoPair, defForNode)).toEqual(['nope', 'R', 'L']);
+  });
+});
+
+describe('rewiring an input moves the whole cable', () => {
+  const stereoPair = {
+    L: edge('L', ['src', 'out_l'], ['dst', 'inL']),
+    R: edge('R', ['src', 'out_r'], ['dst', 'inR']),
+  };
+  const lifted = () => cablesOnInput('dst', 'inL', stereoPair, defForNode);
+  const oneSide = (liftedEdgeIds?: string[]) =>
+    plan({ fromNodeId: 'osc', fromPortId: 'out', fromDef: monoOsc, edges: stereoPair, channelMode: 'left', liftedEdgeIds });
+
+  it('cablesOnInput names both legs from either hole, and nothing on an empty one', () => {
+    expect(lifted().sort()).toEqual(['L', 'R']);
+    expect(cablesOnInput('dst', 'inR', stereoPair, defForNode).sort()).toEqual(['L', 'R']);
+    expect(cablesOnInput('mono', 'audio', stereoPair, defForNode)).toEqual([]);
+  });
+
+  it('a lifted cable is replaced whole; a cable dropped ON a jack stays leg-level', () => {
+    expect(oneSide(lifted()).replaceEdgeIds).toEqual(['L', 'R']);
+    expect(oneSide().replaceEdgeIds).toEqual(['L']);
   });
 });
 

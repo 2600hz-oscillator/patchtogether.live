@@ -79,6 +79,7 @@ export const joystickDef: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'Pad you drag to send left-right and up-down control signals',
     explanation:
       "A manual XY controller: drag the stick anywhere inside the square pad and its position comes out as four bipolar CV signals. The pad's center is (0, 0) and the four corners reach (±1, ±1); dragging UP gives +Y (screen-y is flipped so 'up' reads positive). Two raw outputs (X, Y) plus two pre-inverted outputs (NX = −X, NY = −Y) let you drive mirrored or quadrature modulation from one hand without wiring an external inverter. Mental model: a hands-on two-axis modulation source — sweep filter cutoff and resonance together, pan a sound while changing its tone, or steer a video param. The stick STAYS WHERE YOU PUT IT: releasing the pointer leaves the position untouched, and the position is stored in the patch like any knob, so it survives a reload. To re-centre it, double-click the pad. A value that is not a finite number (an automation or MIDI source emitting NaN or Infinity) snaps to CENTER rather than to a rail.",
     inputs: {},

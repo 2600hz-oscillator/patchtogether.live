@@ -83,8 +83,8 @@ const setCoopCoepHeaders: Handle = async ({ event, resolve }) => {
 
 // Username is fixed (just for the basic-auth dialog UX); the password is
 // the only secret. Contributors should set BETA_GATE_USER too if they want
-// a non-default username, but `beta` is fine in 99% of cases.
-const BETA_GATE_USER_DEFAULT = 'beta';
+// a non-default username, but `alpha` is fine in 99% of cases.
+const BETA_GATE_USER_DEFAULT = 'alpha';
 // Carve-outs:
 //   - /                 — the prerendered public landing / front door (the
 //                        canvas moved to /rack in the landing-page overhaul).

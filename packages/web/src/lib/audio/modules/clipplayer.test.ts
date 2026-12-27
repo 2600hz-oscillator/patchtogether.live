@@ -768,6 +768,21 @@ describe('clipplayer: per-lane clock rate (mult/div) + reset', () => {
     expect(handle.read!('activeLane:0')).toBe(0); // still playing
   });
 
+  it('a playing change written from outside (a take, a peer) starts at step 1: the old clip’s looked-ahead step is not its playhead', async () => {
+    seedRated([3, 3, 3, 3, 3, 3, 3, 3]);
+    const d = livePatch.nodes[NODE_ID]!.data as { clips: Record<string, NoteClipRecord>; playing: (number | null)[] };
+    d.clips[String(clipIndex(1, 0))] = denseClip();
+    const ctx = new FakeAudioContext();
+    const handle = await build(ctx);
+    run(ctx, 0, 1.2);
+    expect(cs(handle, 0)).toBeGreaterThanOrEqual(3);
+    d.playing = [1, ...d.playing.slice(1)];
+    // the old clip's next step was already scheduled inside this window
+    run(ctx, 1.2, 1.3);
+    expect(handle.read!('activeLane:0')).toBe(1);
+    expect(cs(handle, 0)).toBe(0);
+  });
+
   it('reset with nothing active is a no-op (stopped lanes stay stopped)', async () => {
     seed({ stepDiv: 1, quantize: 1, octave: 0, gateLength: 0.9 }, { clips: {} });
     seedTimelorde(1, 120);

@@ -100,6 +100,7 @@ export const noiseDef: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'White, pink and brown noise',
     explanation:
       "A pure noise source with three independent spectral flavors on three separate outputs: white (flat), pink (1/f, -3 dB/oct) and brown (leaky-integrated white). Each flavor is a 2-second table generated ONCE when the module spawns and looped forever after, so the colour is baked into the table — there is no filter and no morph, and every jack is live the instant the module appears. Mental model: patch any combination into different channels to layer timbres — white for brightness, pink for warmth, brown for rumble. TWO THINGS WORTH KNOWING BEFORE YOU MIX. First, the taps are NOT level-matched: one LEVEL knob drives all three, but brown leaves 7.1 dB and pink 12.3 dB below white, so equal channel gains do not give equal loudness. Second, brown is a one-pole low-pass rather than a pure slope — it is flat below about 77 Hz (at a 48 kHz interface; the corner scales with the sample rate) and only -6 dB/oct above that, which is why it reads as rumble rather than as a tilt.",
     inputs: {},

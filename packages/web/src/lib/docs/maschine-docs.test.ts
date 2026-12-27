@@ -2,7 +2,7 @@
 // control lists come from the real modes running on a sample rack
 // (maschine-docs-rig.ts), so these tests hold the page to that: every line
 // IDEAS shows in a view is on the page for that view, the panel lights are
-// the modes' own, and the "not used yet" list is what no view uses.
+// the modes' own, and the "not used" list is what no view uses.
 import { describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -70,8 +70,8 @@ describe('the Maschine+ guide', () => {
     expect(light(rec.leds, MaschineLed.REC)).toMatchObject({ bright: false, flash: true });
     expect(rec.line).toContain('Armed');
     const keys = new MaschineDocsRig('keyboard').snapshot();
-    // The bottom-left pad is C4, the key's root: red.
-    expect(light(keys.leds, MASCHINE_LED_PAD + 12).hex).toBe('#ff2020');
+    // The bottom-left pad is C4, the key's root: cyan.
+    expect(light(keys.leds, MASCHINE_LED_PAD + 12).hex).toBe('#20ffff');
   });
 
   it('a click looks the control up the way IDEAS does, and a held button combines with the next one', () => {
@@ -94,10 +94,10 @@ describe('the Maschine+ guide', () => {
     expect(rig.snapshot()).toMatchObject({ help: null, holding: [] });
   });
 
-  it('“not used yet” is every button no view gives anything to do, and the page says so', () => {
+  it('“not used” is every button no view gives anything to do, and the page says so', () => {
     expect(maschineUnusedButtons()).toEqual([
       'PLUGIN', 'MIXER', 'BROWSER', 'SAMPLING', 'FILE', 'SETTINGS', 'AUTO', 'MACRO',
-      'SWING', 'LOCK', 'PITCH', 'MOD', 'PERFORM', 'NOTES', 'ERASE', 'FOLLOW', 'EVENTS', 'VARIATION',
+      'SWING', 'PITCH', 'MOD', 'PERFORM', 'NOTES', 'ERASE', 'FOLLOW', 'EVENTS', 'VARIATION',
     ]);
     const unused = page().split('data-testid="maschine-unused"')[1]!.split('</p>')[0]!;
     expect(unused).toContain('PLUG-IN, MIXER');
@@ -109,7 +109,7 @@ describe('the Maschine+ guide', () => {
     expect(html).toContain('data-testid="maschine-shift-grid"');
     for (const f of MASCHINE_SHIFT_PADS) expect(html).toContain(`>${esc(f.name)}</strong>`);
     const grid = html.slice(html.indexOf('data-testid="maschine-shift-grid"'), html.indexOf('id="record"'));
-    expect((grid.match(/Not used yet/g) ?? []).length).toBe(MASCHINE_SHIFT_PADS.filter((f) => !f.used).length);
+    expect((grid.match(/Not used here/g) ?? []).length).toBe(MASCHINE_SHIFT_PADS.filter((f) => !f.used).length);
   });
 
   it('the drawing has every button on the panel, by the names the protocol uses', () => {

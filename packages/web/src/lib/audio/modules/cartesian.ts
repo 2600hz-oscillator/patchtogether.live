@@ -145,6 +145,7 @@ export const cartesianDef: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'Sequencer that moves around a 4 by 4 grid of notes',
     explanation:
       "A 4×4 grid sequencer (16 pads) that picks notes by their X/Y position rather than by a single playhead line. Each pad holds a note plus an on/off gate and an optional chord (mono / major / minor); whichever pad is currently selected is what plays. There are two ways to move across the grid, and THE CABLE CHOOSES BETWEEN THEM — there is no mode switch. Leave CLOCK IN unpatched and you are in FREEFORM: the X and Y CV inputs steer the cursor continuously, and a gate fires whenever the selected pad changes. Patch anything into CLOCK IN and you are CLOCKED: each rising edge advances the cursor one step, and an axis with no CV patched auto-increments around its 0..3 lane. Built in is a clock-locked LFO with two outputs 90° apart — patch lfo_x → x_cv and lfo_y → y_cv and the cursor draws a circle/Lissajous around the grid. The pitch output is a poly chord cable, so a polyphonic voice can play a pad's whole chord while a mono pitch input still hears just the root.",
     inputs: {

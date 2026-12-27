@@ -8,7 +8,8 @@
 // It answers HELLO like the daemon, keeps what each encoder, screen and LED was
 // told, reassembles and counts video frames per screen, and acknowledges each
 // frame on the control plane (immediately, on demand, or never). Its panel can
-// be turned, pressed and hit, sending what the daemon sends.
+// be turned, pressed and hit, sending what the daemon sends. It can also be
+// unplugged and plugged back in, and its daemon can stop and start again.
 
 import type { MidiFullAccessLike } from '$lib/electra/broker';
 import type { MidiEventLike, MidiInputLike } from '$lib/audio/modules/midi-cv-buddy';
@@ -69,10 +70,16 @@ export function createSimulatedMaschine(opts: SimulatedMaschineOptions = {}) {
     acknowledge(screen, seq, MaschineFrameResult.Dropped);
   });
   let midiBytes = 0;
+  let hellos = 0;
+  /** The daemon is running (the port is there either way). */
+  let running = opts.answersHello !== false;
+  let socketOpens = opts.socketOpens !== false;
+  let version = opts.version ?? MASCHINE_PROTOCOL_VERSION;
   let sockets = 0;
 
   const input: MidiInputLike = { id: 'in', name, state: 'connected', onmidimessage: null };
   const toApp = (bytes: number[] | Uint8Array) => {
+    if (input.state !== 'connected') return;
     const ev: MidiEventLike = { data: Uint8Array.from(bytes), timeStamp: 0 };
     input.onmidimessage?.(ev);
   };
@@ -98,15 +105,19 @@ export function createSimulatedMaschine(opts: SimulatedMaschineOptions = {}) {
     name,
     state: 'connected',
     send(data) {
+      if (output.state !== 'connected') throw new Error('InvalidStateError: the port is disconnected');
       const bytes = Uint8Array.from(data);
       midiBytes += bytes.length;
       const msg = decodeMaschineSysex(bytes);
       if (!msg) throw new Error('device received an undecodable frame');
       if (msg.cmd === 'hello') {
-        if (opts.answersHello === false) return;
+        hellos++;
+        if (!running) return;
         leds.fill(0);
         overlays.clear();
-        toApp(frameMaschineSysex(MaschineCmd.HelloReply, [opts.version ?? MASCHINE_PROTOCOL_VERSION]));
+        toApp(frameMaschineSysex(MaschineCmd.HelloReply, [version]));
+      } else if (!running) {
+        return; // nothing reads the port
       } else if (msg.cmd === 'slotLegend') {
         slots.set(msg.slot, { ...slots.get(msg.slot), label: msg.label, rgb: msg.rgb });
       } else if (msg.cmd === 'slotValue') {
@@ -152,7 +163,8 @@ export function createSimulatedMaschine(opts: SimulatedMaschineOptions = {}) {
       sockets++;
       live.add(this);
       queueMicrotask(() => {
-        if (opts.socketOpens === false) {
+        if (this.readyState !== 0) return; // closed before it opened
+        if (!socketOpens || !running) {
           this.readyState = 3;
           this.onerror?.({});
           this.onclose?.({});
@@ -177,6 +189,13 @@ export function createSimulatedMaschine(opts: SimulatedMaschineOptions = {}) {
     }
   }
   const live = new Set<SimSocket>();
+  function dropSockets(): void {
+    for (const s of [...live]) {
+      s.readyState = 3;
+      live.delete(s);
+      s.onclose?.({});
+    }
+  }
 
   return {
     access,
@@ -196,12 +215,44 @@ export function createSimulatedMaschine(opts: SimulatedMaschineOptions = {}) {
     /** Sockets the app has open right now. */
     openSockets: () => [...live].filter((s) => s.readyState === 1).length,
     /** Unplug USB Ethernet: every open socket closes. */
-    dropSockets(): void {
-      for (const s of [...live]) {
-        s.readyState = 3;
-        live.delete(s);
-        s.onclose?.({});
-      }
+    dropSockets,
+    /** HELLOs the app has sent, answered or not. */
+    hellos: () => hellos,
+    /** Let the video socket open, or refuse it, from now on. */
+    setSocketOpens(on: boolean): void {
+      socketOpens = on;
+    },
+    /** Every open socket stops taking bytes without closing, as after a sleep. */
+    jamSockets(): void {
+      for (const s of live) s.bufferedAmount = 1;
+    },
+    /** Pull the cable, as Web MIDI reports it: one event per port. */
+    unplug(): void {
+      input.state = 'disconnected';
+      access.onstatechange?.({ port: input });
+      output.state = 'disconnected';
+      access.onstatechange?.({ port: output });
+      dropSockets();
+    },
+    plugIn(): void {
+      input.state = 'connected';
+      access.onstatechange?.({ port: input });
+      output.state = 'connected';
+      access.onstatechange?.({ port: output });
+    },
+    /** The daemon stops: the port stays, nothing answers, it forgets. */
+    stopDaemon(): void {
+      running = false;
+      slots.clear();
+      screens.clear();
+      overlays.clear();
+      leds.fill(0);
+      dropSockets();
+    },
+    /** The daemon starts. It says nothing until it hears HELLO. */
+    startDaemon(v = version): void {
+      version = v;
+      running = true;
     },
     /** Send every held ack ('manual' mode). */
     /** SysEx frames given up incomplete (each acked as Dropped). */

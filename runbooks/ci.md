@@ -15,8 +15,8 @@ thanks to DSP-artifact deduplication.
 | **Flake check 3×** | `flake-check-3x.yml` | `workflow_dispatch` | run ONE test 3× with `retries=0` to prove stability |
 | **Behavioral flake purge** | `behavioral-flake-purge.yml` | push to `behavioral-purge/**`, dispatch | shard×pass matrix to find unstable behavioral tests |
 | **E2E flake purge** | `e2e-flake-purge.yml` | push to `e2e-purge/**`, dispatch | shard×pass matrix to find unstable e2e specs |
-| **Chaos 24/7** | `chaos-24-7.yml` | cron (hourly), dispatch | fuzz autotest via invite link; findings → artifact |
-| **Deploy video branch** | `deploy-video-branch.yml` | push to `feat/video-domain` | stable dev-only URL for the long-lived video branch |
+| **Chaos 24/7** | `chaos-24-7.yml` | **disabled in GitHub** (was: cron hourly, dispatch) | fuzz autotest via invite link; findings → artifact |
+| **Deploy video branch** | `deploy-video-branch.yml` | **disabled in GitHub** (was: push to `feat/video-domain`, dispatch) | stable dev-only URL for the long-lived video branch |
 | **Pages** | `pages.yml` | push to main (when VRT/pages sources change) | publish VRT gallery + ART gallery |
 
 ## The CI gate (`ci.yml`)
@@ -84,8 +84,9 @@ not success/skipped/null). Owner ruling: *"[anything] that is not gating, is
 worthless"*.
 
 ⚠ **Merge latency did not change.** None of them was in the umbrella; time to
-merge is still pinned by the `e2e` shard matrix. The payoff is that main stops
-reporting `cancelled` and the nightly PROD deploy unblocks.
+merge is still pinned by the `e2e` shard matrix. The payoff was that main
+stopped reporting `cancelled`, which had been blocking the nightly prod deploy
+(now disabled in GitHub).
 
 What this costs, plainly: full-canvas VRT baselines are still AUTHORED
 (`vrt-update.yml`, `task vrt:commit`, `FULL_MATCH` — all untouched) but only the

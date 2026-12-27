@@ -550,6 +550,8 @@ test.describe('workflow shell', () => {
     const slot1 = page.getByTestId('workflow-quickload-1');
     await expect(slot1).toBeEnabled();
     await slot1.click();
+    // The rack has a module in it, so the load asks first.
+    await page.getByTestId('rack-dialog-confirm').click();
     await expect(page.locator('.svelte-flow__node[data-id="wf-marker"]')).toHaveCount(0, {
       timeout: 15_000,
     });

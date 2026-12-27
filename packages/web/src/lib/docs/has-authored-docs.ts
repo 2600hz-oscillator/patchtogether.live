@@ -14,13 +14,20 @@
 // If a later build step strips `docs` out of the client defs (the larger
 // "split doc prose out of the defs" idea), this check must move with it, to a
 // small generated set of documented type ids, or every "Annotate" entry vanishes.
+// `docs.blurb` must stay in the client either way: the module palette shows it.
 
 import { getModuleDef } from '$lib/audio/module-registry';
 import { getVideoModuleDef } from '$lib/video/module-registry';
 import { getMetaModuleDef } from '$lib/meta/module-registry';
+import type { ModuleDocs } from '$lib/graph/types';
+
+/** Does this `docs` block hold more than the palette's one-line `blurb`? */
+export function hasProse(docs: ModuleDocs | undefined): docs is ModuleDocs {
+  return !!(docs?.explanation || docs?.inputs || docs?.outputs || docs?.controls);
+}
 
 export function hasAuthoredDocs(type: string | null | undefined): boolean {
   if (!type) return false;
   const def = getModuleDef(type) ?? getVideoModuleDef(type) ?? getMetaModuleDef(type);
-  return !!(def as { docs?: unknown } | undefined)?.docs;
+  return hasProse(def?.docs);
 }

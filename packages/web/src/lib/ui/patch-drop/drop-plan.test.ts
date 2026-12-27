@@ -23,7 +23,6 @@ import {
   videoPortsOf,
   dropRefusal,
   dropEdgeKey,
-  DROP_REFUSAL_TEXT,
   type DropDefLike,
 } from './drop-plan';
 
@@ -241,7 +240,7 @@ describe('THE COLLAPSE INVARIANT — nothing is ever silently absent', () => {
       for (const [kb, b] of ALL) {
         const p = buildDropPlan(A(a), B(b), 'downstream');
         for (const r of p.rows.filter((x) => x.state === 'refused')) {
-          if (!r.reason || !DROP_REFUSAL_TEXT[r.reason]) mute.push(`${ka}->${kb}.${r.portId}`);
+          if (!r.reason) mute.push(`${ka}->${kb}.${r.portId}`);
         }
       }
     }
@@ -261,7 +260,6 @@ describe('dropRefusal — the fourth case the lattice deliberately does not own'
     // different domain, and the lattice returns undefined for it by design.
     expect(dropRefusal('video', 'cv')).toBe('different-domain');
     expect(dropRefusal('cv', 'video')).toBe('different-domain');
-    expect(DROP_REFUSAL_TEXT['different-domain'].length).toBeGreaterThan(20);
   });
 });
 

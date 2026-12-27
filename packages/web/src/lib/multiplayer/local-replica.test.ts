@@ -546,3 +546,80 @@ describe('attachLocalReplica — compaction while writes never pause', () => {
     expect(peakRows).toBeGreaterThan(ROW_BOUND);
   });
 });
+
+describe('onSaveState — what the "Saved in this browser" chip is told', () => {
+  const quiet = { log: () => {} };
+
+  it("says 'saved' once the copy is loaded", async () => {
+    const doc = new Y.Doc();
+    const seen: string[] = [];
+    const replica = attachLocalReplica(freshRackId(), doc, { ...quiet, onSaveState: (s) => seen.push(s) });
+    await replica.whenSeeded;
+    await settle();
+    expect(seen).toEqual(['saved']);
+    await replica.destroy();
+    doc.destroy();
+  });
+
+  it("says 'blocked' when there is no IndexedDB", async () => {
+    const original = globalThis.indexedDB;
+    // @ts-expect-error — simulating an environment without IndexedDB
+    delete globalThis.indexedDB;
+    try {
+      const doc = new Y.Doc();
+      const seen: string[] = [];
+      attachLocalReplica(freshRackId(), doc, { ...quiet, onSaveState: (s) => seen.push(s) });
+      expect(seen).toEqual(['blocked']);
+      doc.destroy();
+    } finally {
+      globalThis.indexedDB = original;
+    }
+  });
+
+  it("says 'blocked' when the browser refuses to open the database", async () => {
+    const open = indexedDB.open;
+    indexedDB.open = () => { throw new DOMException('denied', 'SecurityError'); };
+    try {
+      const doc = new Y.Doc();
+      const seen: string[] = [];
+      const replica = attachLocalReplica(freshRackId(), doc, { ...quiet, onSaveState: (s) => seen.push(s) });
+      expect(await replica.whenSeeded).toBe('disabled');
+      await settle();
+      expect(seen).toEqual(['blocked']);
+      doc.destroy();
+    } finally {
+      indexedDB.open = open;
+    }
+  });
+
+  it("goes from 'saved' to 'blocked' when a later write is refused", async () => {
+    const rackId = freshRackId();
+    const doc = new Y.Doc();
+    const seen: string[] = [];
+    const attached: IDBDatabase[] = [];
+    const proto = Object.getPrototypeOf(await new Promise<IDBDatabase>((resolve) => {
+      const req = indexedDB.open(`${rackId}-probe`);
+      req.onsuccess = () => { req.result.close(); resolve(req.result); };
+    })) as IDBDatabase;
+    const transaction = proto.transaction;
+    proto.transaction = function (this: IDBDatabase, ...args: Parameters<IDBDatabase['transaction']>) {
+      attached.push(this);
+      return transaction.apply(this, args);
+    };
+    try {
+      const replica = attachLocalReplica(rackId, doc, { ...quiet, onSaveState: (s) => seen.push(s) });
+      await replica.whenSeeded;
+      await settle();
+      expect(seen).toEqual(['saved']);
+      // The disk fills up: the browser aborts the write's transaction.
+      const db = attached.at(-1)!;
+      db.transaction(['custom'], 'readwrite').abort();
+      await settle();
+      expect(seen).toEqual(['saved', 'blocked']);
+      await replica.destroy();
+    } finally {
+      proto.transaction = transaction;
+      doc.destroy();
+    }
+  });
+});

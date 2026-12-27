@@ -172,6 +172,7 @@ export const unityscalemathematikDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Scales, flips and curves three control signals',
     explanation:
       "A bipolar CV-shaping utility with three independent channels. UNITY is a plain attenuverter — out = in · atten, with atten swinging -1..+1 so it can scale, attenuate, OR invert a signal. A and B are the same attenuverter PLUS a curve morph: each adds a knob that bends the response from linear toward exponential. The shaping math preserves the sign of the input and raises its magnitude to a power: y = sign(x)·|x|^k·atten where k = 1 + 2·curve runs from 1 (linear) to 3 (steep expo). A steep curve PIVOTS the response about a magnitude of 1: below it small signals are pushed further down (0.5 in leaves at 0.125 at full curve, 0.25 in at 0.0156), and ABOVE it the same curve EXPANDS — a ±2 input leaves at ±8, a ±3 at ±27. So it tames a hot LFO whose peaks sit at or under 1, and it is a gain stage for anything hotter; the crossover is exactly |1|, and unity is the only magnitude the curve leaves alone. The map is continuous through the bipolar zero crossing (no kink). Each atten and each curve also has its own CV input. There is a DSP worklet for the per-sample math.",
     inputs: {

@@ -82,6 +82,18 @@ describe('buildDocIndexFromDef — undocumented module', () => {
     expect(buildDocIndexFromDef(undocumented)).toBeNull();
   });
 
+  it('returns null when the only docs are the palette line', () => {
+    const blurbOnly = {
+      type: 'synthetic-blurb-only',
+      label: 'synthetic',
+      inputs: [],
+      outputs: [],
+      params: [],
+      docs: { blurb: 'Simple room reverb' },
+    } as unknown as AudioModuleDef;
+    expect(buildDocIndexFromDef(blurbOnly)).toBeNull();
+  });
+
   it('returns null for an undefined def', () => {
     expect(buildDocIndexFromDef(undefined)).toBeNull();
   });

@@ -59,6 +59,7 @@
     pasteClipboardIntoClipplayer,
     writeClipplayerClip,
   } from './clipplayer-face-actions';
+  import { announceDeleted } from '$lib/control/edit-undo';
   import type { ClipplayerMenuAt } from './clipplayer-face-model';
 
   interface Props {
@@ -237,6 +238,7 @@
     const idx = at.idx;
     closeMenu();
     deleteClipplayerClip(nodeId, idx);
+    announceDeleted();
     ondeleted?.(fromNote);
   }
 </script>

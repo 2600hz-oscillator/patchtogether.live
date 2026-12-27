@@ -186,6 +186,7 @@ export const moog923Def: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Noise source plus a low-pass and a high-pass filter',
     explanation:
       "A recreation of the Moog 923 Filters / Noise Source — a dual-purpose utility panel from the System 35. It does two unrelated jobs at once. First, a NOISE SOURCE: white and pink noise generators on two independent outputs, both scaled by one LEVEL knob — the raw material for percussion, wind, snare bodies, and sample-and-hold. Second, a simple FIXED FILTER section: one external audio input fanned into a low-pass and a high-pass filter, each with its own frequency knob and its own output, so you can split a signal into low and high bands or just tame one end. The noise and the filter share no signal path — they are bundled on one panel for convenience, and the LEVEL knob is the noise half's alone. TWO THINGS WORTH KNOWING BEFORE YOU PATCH IT. First, the two noise taps are NOT level-matched: one knob drives both, but pink lands 12.3 dB below white at every setting, so equal channel gains do not give equal loudness. Second, the frequency a filter knob sets is where that filter is +1.0 dB, not where it is -3 dB: both filters run at the Web Audio default resonance, which puts a 2.0 dB hump about a third of an octave inside each passband and moves the real -3 dB point to 1.33x the knob's frequency on the low-pass and 0.75x on the high-pass. The faceplate prints the real ones. It is pure Web Audio (looping noise buffers + two biquads), no worklet.",
     inputs: {

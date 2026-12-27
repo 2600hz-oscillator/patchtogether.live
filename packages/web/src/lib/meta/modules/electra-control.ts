@@ -62,6 +62,7 @@ export const electraControlDef: MetaModuleDef = {
   palette: { top: 'Hybrid', sub: 'Hybrid' }, // sits beside CONTROL SURFACE
   domain: 'meta',
   label: 'electra control',
+  docs: { blurb: 'Assigns module controls to knobs on an Electra One' },
   category: 'tools',
   inputs: [],
   outputs: [],

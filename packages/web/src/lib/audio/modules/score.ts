@@ -130,6 +130,7 @@ export const scoreDef: AudioModuleDef = {
   exposesSequence: true,
 
   docs: {
+    blurb: 'Sequencer that plays notes you write on sheet music',
     explanation:
       "A sheet-music sequencer — you write notes onto an actual staff and SCORE plays it back as pitch + gate + envelope CV. The page is up to 4 pages of four rows by four bars in 4/4; click on the staff to place notes with the toolbar's note-value tools (whole down to sixteenth, plus eighth-note triplets), add sharps/flats, tie notes together to hold them across beats, and drop dynamic markings (pp..ff) that scale the envelope's loudness. A playhead walks the score from its own BPM (or from an external clock patched into CLOCK IN, one rising edge per 16th); notes sound on the full 48-tick-per-bar grid, so triplets land between the 16ths rather than being rounded onto them. It carries a built-in ADSR envelope (the A/D/S/R knobs and CV inputs) that shapes the ENV output for each note; tied notes hold a single envelope across the whole tie. An optional stop-music marker ends or (with loop on) wraps the piece. The four pitch/gate/env/clock outputs drive a voice exactly like the step SEQUENCER, but the pattern is real notation rather than a step grid.",
     inputs: {

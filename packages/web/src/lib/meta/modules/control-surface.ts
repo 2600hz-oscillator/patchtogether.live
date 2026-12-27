@@ -26,6 +26,7 @@ export const controlSurfaceDef: MetaModuleDef = {
   palette: { top: 'Hybrid', sub: 'Hybrid' },
   domain: 'meta',
   label: 'control surface',
+  docs: { blurb: 'Panel for knobs you collect from other modules' },
   category: 'tools',
   inputs: [],
   outputs: [],

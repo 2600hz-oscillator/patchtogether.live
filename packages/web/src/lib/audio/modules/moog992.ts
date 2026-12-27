@@ -62,6 +62,7 @@ export const moog992Def: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'Mixes four control signals into one',
     explanation:
       "A clean-room recreation of the Moog 992 Control Voltage Panel — a passive 4-into-1 CV mixer/attenuator. Each of the four CV inputs passes through its own attenuator (0 = off, 1 = unity) and the four are summed onto a single CV OUT. Channel 4 is signal-INVERTING: its attenuator subtracts from the sum, so the panel can both add and subtract control voltages — handy for offsetting one CV by another, blending modulation sources, or building a difference (cv1 − cv4). Mental model: a small CV mixing desk — set how much of each source reaches the output, with channel 4 wired backwards so it cancels rather than adds. CV-only (no audio in or out).",
     inputs: {

@@ -49,6 +49,15 @@ export function queuePosition(me: Member, roster: readonly Member[]): number | n
   return ahead + 1;
 }
 
+/** Whether `me` has been here longest of those who can edit. `seq` is the
+ *  room's join order, so when the first person leaves this passes to the next
+ *  by itself. Someone watching is never first: a free seat always goes to the
+ *  head of the line at once, so nobody waiting arrived before anyone seated. */
+export function isFirstIn(me: Member, roster: readonly Member[]): boolean {
+  return me.role === 'collaborator'
+    && !roster.some((m) => m.role === 'collaborator' && m.seq < me.seq);
+}
+
 // ---------------------------------------------------------------------------
 // Passing presence on
 //

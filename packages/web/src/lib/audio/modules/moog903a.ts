@@ -54,6 +54,7 @@ export const moog903aDef: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'White and pink noise',
     explanation:
       "A clean-room recreation of the Moog 903A Random Signal Generator — the System 55/35 noise source. It generates two independent flavours of noise on two outputs at once: full-spectrum WHITE noise (equal energy per Hz, bright and hissy) and PINK noise (-3 dB/octave, equal energy per octave, darker and more natural-sounding). It has no inputs and no CV — just a single LEVEL knob that scales both taps together. Mental model: an analog noise panel; patch WHITE into a filter for percussion and S&H, or PINK for wind/rumble textures. (As CV, slow random noise into a sample & hold makes random voltages.)",
     inputs: {},

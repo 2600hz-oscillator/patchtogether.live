@@ -188,8 +188,10 @@ Three tiers, fan-out from this repo:
 | tier     | URL                              | trigger                                  | beta gate         |
 |----------|----------------------------------|------------------------------------------|-------------------|
 | prod     | `patchtogether.live`             | `package.json:.version` bump on `main`   | off               |
-| autotest | `autotest.patchtogether.live`    | every push to `main`                     | `beta:robotsonly` |
-| dev      | `dev.patchtogether.live`         | every push to `main`                     | `beta:2600hz`     |
+| autotest | `autotest.patchtogether.live`    | every push to `main`                     | on                |
+| dev      | `dev.patchtogether.live`         | every push to `main`                     | on                |
+
+The sites with the beta gate on, PR previews included, need a login; ask the owner for it.
 
 PR previews land at `pr-N.patchtogether-live-autotest.pages.dev` (the autotest project). Each tier has its own Cloudflare Pages project and its own rendezvous Worker (`packages/signal`), deployed by the same job. Production ships when a merge to `main` changes the version in `package.json`, or by a manual dispatch of the same workflow; the old nightly prod deploy (`daily-prod-deploy.yml`) is turned off. See `.github/workflows/deploy.yml`, `runbooks/deployment.md` and `/docs/deploy`.
 

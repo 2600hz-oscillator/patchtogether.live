@@ -257,6 +257,7 @@ export const meowboxDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Synth voice that meows like a cat',
     explanation:
       "A gate-held cat-vocal synth voice: hold a gate and it sings one 'meow' at the patched pitch. Under the hood it's a formant synth — four harmonic sines (F, 2F, 3F, 4F) crossfaded against white noise, pushed through three parallel resonant band-passes, with the right channel a short delayed copy of the left so the result spreads across the L/R outputs. MORPH crossfades FIVE CAT ANCHORS — kitten, adult meow, purr, yowl, hiss — and it is far more than a tone control: one fader moves all three formant frequencies, all three resonances, their three weights, the voiced/noise balance, the pitch contour and the decay scale together, interpolating linearly between whichever two anchors you are between. Decay sets the release, but the anchor multiplies it (0.6x at hiss, 2.0x at yowl), so the same dial is a different number of seconds at every morph position. Pitch tracks a true 1V/oct input so you can play it from a keyboard or sequencer like any other oscillator, with the Pitch knob acting as a transposition on top — though the voice's own contour settles slightly SHARP of the note you ask for, by an amount MORPH decides.",
     inputs: {

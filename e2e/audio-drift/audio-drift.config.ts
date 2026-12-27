@@ -33,7 +33,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
     httpCredentials: process.env.BETA_GATE_PASS
       ? {
-          username: process.env.BETA_GATE_USER || 'beta',
+          username: process.env.BETA_GATE_USER || 'alpha',
           password: process.env.BETA_GATE_PASS,
         }
       : undefined,

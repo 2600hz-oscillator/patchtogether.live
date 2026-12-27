@@ -12,7 +12,7 @@ import {
   coerceArrangeData,
   type ArrangeBlock,
 } from '$lib/audio/modules/clip-arrange';
-import { CLIP_LANES, CLIP_SLOTS, type ClipPlayerData } from '$lib/audio/modules/clip-types';
+import { CLIP_LANES, SCREEN_CLIP_SLOTS, type ClipPlayerData } from '$lib/audio/modules/clip-types';
 import {
   sceneRepeatCount,
   sceneRepeatFlair,
@@ -123,7 +123,7 @@ export interface SceneChainItem {
   label: string;
 }
 
-/** The eight scenes with their repeat counts, and progress on the one that is
+/** The sixteen scenes with their repeat counts, and progress on the one that is
  *  counting. A scene set to repeat forever never counts, whatever `counting`
  *  says: there is nothing to count down to. */
 export function sceneChainItems(
@@ -131,7 +131,7 @@ export function sceneChainItems(
   counting: SceneCounting | null,
 ): SceneChainItem[] {
   const out: SceneChainItem[] = [];
-  for (let slot = 0; slot < CLIP_SLOTS; slot++) {
+  for (let slot = 0; slot < SCREEN_CLIP_SLOTS; slot++) {
     const count = sceneRepeatCount(data, slot);
     const isCounting = !!counting && counting.slot === slot && count > 0;
     out.push({

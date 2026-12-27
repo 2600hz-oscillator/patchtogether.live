@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  backoffDelay, deriveLinkSecrets, fragment, keyFromHash, linksToAsk, noLongerHeard, planLinks,
+  backoffDelay, deriveLinkSecrets, fragment, isFirstIn, keyFromHash, linksToAsk, noLongerHeard, planLinks,
   presenceToPassOn, queuePosition, randomToken, Reassembler, shouldLink, waitingForRack, FRAME_PAYLOAD,
   type AskState, type Member,
 } from './rtc-wire';
@@ -28,6 +28,20 @@ describe('topology', () => {
     expect(queuePosition(room[4], room)).toBe(1);
     expect(queuePosition(room[5], room)).toBe(2);
     expect(queuePosition(room[0], room)).toBeNull();
+  });
+
+  it('the first person in is the one here longest, and it passes on when they leave', () => {
+    const first = (r: Member[]) => r.filter((m) => isFirstIn(m, r)).map((m) => m.id);
+    expect(first(room)).toEqual(['peer-1']);
+    expect(first(room.slice(1))).toEqual(['peer-2']);
+    // Coming back is arriving again: a new place at the end, not the old one.
+    expect(first([...room.slice(1, 4), M(7, 'collaborator')])).toEqual(['peer-2']);
+    expect(first([])).toEqual([]);
+  });
+
+  it('someone watching is never first, whatever the numbers say', () => {
+    expect(isFirstIn(M(1, 'observer'), [M(1, 'observer'), M(2, 'collaborator')])).toBe(false);
+    expect(isFirstIn(M(1, 'observer'), [M(1, 'observer')])).toBe(false);
   });
 });
 

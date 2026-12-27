@@ -13,11 +13,13 @@
   //  - When the user TYPES, the menu collapses to a flat filtered list so
   //    `Reverb` <Enter> still picks Reverb without drilling. Existing
   //    palette E2E tests rely on this search-mode flatness.
+  //  - Every module row is two lines: the name, then the def's own `docs.blurb`.
   import { listModuleDefs } from '$lib/audio/module-registry';
   import { listVideoModuleDefs } from '$lib/video/module-registry';
   import { listMetaModuleDefs } from '$lib/meta/module-registry';
   import { patch } from '$lib/graph/store';
   import { groupDefs, subSlug, TOP_ORDER, type TopCategory } from '$lib/ui/module-categories';
+  import { searchModules, type SearchableModule } from '$lib/ui/module-search';
   import { canAddModule } from '$lib/doom/doom-gating';
 
   interface Props {
@@ -91,29 +93,9 @@
   );
 
   // Search mode: flat filtered list, RANKED so the most relevant match is
-  // first (Enter picks filtered[0]). Without ranking a plain substring filter
-  // returns defs in registry/alphabetical order, so typing a module's exact
-  // name could surface an alphabetically-earlier substring match first (e.g.
-  // "Reverb" → "moogafakkin 905 Spring Reverb" before the module literally
-  // named "Reverb"). We score exact > prefix > substring (label or type),
-  // stable within each tier so the prior order is otherwise preserved.
-  function searchRank(d: { label: string; type: string }, q: string): number {
-    const label = d.label.toLowerCase();
-    const type = d.type.toLowerCase();
-    if (label === q || type === q) return 0; // exact name/type
-    if (label.startsWith(q) || type.startsWith(q)) return 1; // prefix
-    if (label.includes(q) || type.includes(q)) return 2; // substring
-    return -1; // no match
-  }
-  let filtered = $derived.by(() => {
-    if (!search) return allDefs;
-    const q = search.toLowerCase();
-    return allDefs
-      .map((d, i) => ({ d, i, rank: searchRank(d, q) }))
-      .filter((x) => x.rank >= 0)
-      .sort((a, b) => a.rank - b.rank || a.i - b.i) // stable: keep input order within a tier
-      .map((x) => x.d);
-  });
+  // first (Enter picks filtered[0]). Name matches come before description
+  // matches; see $lib/ui/module-search.ts.
+  let filtered = $derived(searchModules(allDefs, search));
 
   // Nested mode: top → sub → defs. Unknown modules surface in an
   // Uncategorized bucket so newly-landed modules from parallel agents
@@ -178,6 +160,24 @@
   }
 </script>
 
+<!-- One module: its name, and under it the def's own `docs.blurb`. The name alone
+     stays the button's accessible name; the blurb is its description. -->
+{#snippet moduleRow(def: SearchableModule, indent: string)}
+  {@const blurb = def.docs?.blurb}
+  <button
+    class="item {indent}"
+    onclick={() => pick(def.type)}
+    data-testid="palette-item-{def.type}"
+    aria-label={def.label}
+    aria-describedby={blurb ? `palette-blurb-${def.type}` : undefined}
+  >
+    <span class="name">{def.label}</span>
+    {#if blurb}
+      <span class="blurb" id="palette-blurb-{def.type}">{blurb}</span>
+    {/if}
+  </button>
+{/snippet}
+
 {#if open}
   <div class="palette-overlay" onclick={onclose} role="presentation"></div>
   <div
@@ -213,9 +213,7 @@
           <div class="empty">no matches</div>
         {/if}
         {#each filtered as def (def.type)}
-          <button class="item" onclick={() => pick(def.type)} data-testid="palette-item-{def.type}">
-            {def.label}
-          </button>
+          {@render moduleRow(def, '')}
         {/each}
       {:else}
         <!-- Nested mode: Audio / Video / Hybrid / (Uncategorized). -->
@@ -246,13 +244,7 @@
               {@const flat = sub.name === g.top}
               {#if flat}
                 {#each sub.defs as def (def.type)}
-                  <button
-                    class="item indented"
-                    onclick={() => pick(def.type)}
-                    data-testid="palette-item-{def.type}"
-                  >
-                    {def.label}
-                  </button>
+                  {@render moduleRow(def, 'indented')}
                 {/each}
               {:else}
                 {@const subExpanded = openSub === sub.name}
@@ -269,13 +261,7 @@
                 </button>
                 {#if subExpanded}
                   {#each sub.defs as def (def.type)}
-                    <button
-                      class="item indented-2"
-                      onclick={() => pick(def.type)}
-                      data-testid="palette-item-{def.type}"
-                    >
-                      {def.label}
-                    </button>
+                    {@render moduleRow(def, 'indented-2')}
                   {/each}
                 {/if}
               {/if}
@@ -296,7 +282,8 @@
   .module-palette {
     position: fixed;
     z-index: 101;
-    width: 280px;
+    width: 380px;
+    max-width: calc(100vw - 12px);
     max-height: 60vh;
     display: flex;
     flex-direction: column;
@@ -393,10 +380,19 @@
     border: none;
     color: var(--text);
     text-align: left;
-    padding: 6px 12px;
+    padding: 4px 12px;
     font-size: 0.85rem;
     font-family: inherit;
     cursor: pointer;
+  }
+  .item .name,
+  .item .blurb {
+    display: block;
+    line-height: 1.25;
+  }
+  .item .blurb {
+    color: var(--text-dim);
+    font-size: 0.7rem;
   }
   .item.indented {
     padding-left: 24px;
@@ -410,6 +406,7 @@
     outline: none;
   }
   .item.tool {
+    padding: 6px 12px;
     color: var(--text);
   }
   .empty {

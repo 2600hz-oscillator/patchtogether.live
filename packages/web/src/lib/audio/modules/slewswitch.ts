@@ -277,6 +277,7 @@ export const slewSwitchDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Smooths four control signals and switches between them',
     explanation:
       "Two CV utilities in one: a four-channel SLEW LIMITER and a 4-to-1 sequential SWITCH. The slew side smooths each of the four CV inputs independently — its per-channel slew time is the TIME CONSTANT of a one-pole glide, so the output covers 63% of the distance to a new value in that time and settles (99%) in about five times it (a portamento / lag for pitch, an envelope-rounder for gates, a smoother for any steppy CV). The switch side scans those same four slewed channels one at a time: each rising edge at the CLOCK input advances the selection, and the SWITCHED output carries whichever channel is currently chosen (with an equal-gain crossfade between channels, so the hand-off moves straight from one level to the other without overshooting either). The scan can run forward, pendulum (ping-pong) or random, over a settable length of 1-4 steps; a STEP IDX output and an end-of-cycle pulse round it out. The four direct OUT jacks are always live regardless of the switch. The slew + switch math runs in a DSP worklet.",
     inputs: {

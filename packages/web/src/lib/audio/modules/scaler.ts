@@ -83,6 +83,7 @@ export const scalerDef: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'Makes a signal up to ten times bigger or smaller',
     explanation:
       "A one-knob signal multiplier — a clean gain trim that can both CUT and BOOST. The single AMOUNT knob multiplies whatever passes through by a factor from ×0.1 (a tenth) up to ×10 (ten times): out = in · amount. Unlike a passive attenuator (which only cuts, 0..1), SCALER can also amplify, and unlike a VCA it has no CV input — it is a fixed, set-and-forget trim. It works on EITHER signal class: the input accepts audio, CV, pitch or gate cables, and the output adopts the cable type of whatever is patched in, so scaling a CV stays CV through the system — it patches into CV inputs, and the knob actually scales what arrives there. Patch the input FIRST: with nothing upstream there is no type to adopt, so the output reads as audio and a CV-only jack will refuse it. There is no DSP worklet — it is a single Web Audio GainNode, sample-accurate.",
     inputs: {

@@ -130,6 +130,7 @@ export const dockscopeDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Slim oscilloscope that shows one signal',
     explanation:
       "A slim one-channel oscilloscope built for the workflow dock rails — a single horizontal trace in a 1u face that stays crisp at every dock zoom step, because the trace is re-drawn as vectors at the faceplate's live on-screen resolution instead of stretching a fixed bitmap (the reason the full SCOPE looks soft when docked). Patch any signal into CH1 to see it: the input is typed audio but also accepts CV, pitch, and gate cables, so it doubles as a rail-side LFO/envelope/gate monitor. A TIME knob sets how wide a window fills the trace, SCALE zooms the amplitude, and RANGE switches the display between audio (±1) and Eurorack CV (±5V) conventions. It is a terminal visualiser: the signal is only observed, never passed through — there are no outputs, so patch the full SCOPE instead when you need an inline probe, dual channels, XY mode, or the tuner. DOCKSCOPE is dockable by default and works as an ordinary canvas card too. Display-only — nothing here touches the audio path.",
     inputs: {

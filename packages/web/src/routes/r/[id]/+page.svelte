@@ -6,8 +6,8 @@
   import { createAudioGate } from '$lib/audio/audio-gate.svelte';
   import { ydoc, patch, bindRackspace, unbindRackspace } from '$lib/graph/store';
   import { attachProvider } from '$lib/multiplayer/provider';
-  import { keyFromHash, type Member, type Role } from '$lib/multiplayer/rtc-wire';
-  import { attachLocalReplica } from '$lib/multiplayer/local-replica';
+  import { isFirstIn, keyFromHash, type Member, type Role } from '$lib/multiplayer/rtc-wire';
+  import { attachLocalReplica, type LocalSaveState } from '$lib/multiplayer/local-replica';
   import { createCarlController, type CarlController } from '$lib/carl/controller';
   import { buildCatalogFromRegistry } from '$lib/carl/catalog';
   import {
@@ -102,7 +102,15 @@
   let role = $state<Role | null>(null);
   let queuePosition = $state<number | null>(null);
   let roster = $state<readonly Member[]>([]);
+  let firstIn = $state(false);
   const canEdit = $derived(role === 'collaborator');
+  // Owner ruling 2026-12-26: "clear rack should ony be for the first person in,
+  // if the first person leaves then that falls to the next person".
+  const clearBlocked = $derived(
+    role === null
+      ? 'You can use this once you have joined the rack'
+      : firstIn ? null : 'Only the first person here can clear the rack',
+  );
   const collaboratorCount = $derived(roster.filter((m) => m.role === 'collaborator').length);
   const observerCount = $derived(roster.length - collaboratorCount);
 
@@ -126,6 +134,9 @@
   // the rack. A creator alone holds it at its welcome, so a new room still
   // gets its defaults at once.
   let localCopyLoaded = $state(false);
+  /** The top bar's "Saved in this browser" chip: this browser's own copy only,
+   *  nothing to do with the other people in the room. */
+  let localSave = $state<LocalSaveState | undefined>(undefined);
   let providerHoldsRack = $state(false); // latched, like `providerSynced`
   const roomRackLoaded = $derived(localCopyLoaded && providerHoldsRack);
 
@@ -144,7 +155,10 @@
     localCopyLoaded = false;
     providerHoldsRack = false;
     let current = true;
-    const replica = attachLocalReplica(data.rackspace.id, ydoc);
+    localSave = undefined;
+    const replica = attachLocalReplica(data.rackspace.id, ydoc, {
+      onSaveState: (s) => { localSave = s; },
+    });
     // P1: only a real prior local copy ('seeded') clears "restoring" locally.
     // A 'fresh' / 'disabled' / 'cleared-corrupt' replica has nothing to
     // restore yet, so the page keeps waiting on the relay (the exact cold-
@@ -177,6 +191,7 @@
       role = e.you.role;
       queuePosition = e.queuePosition;
       roster = e.peers;
+      firstIn = isFirstIn(e.you, e.peers);
     };
     p.on('roster', onRoster as (payload: never) => void);
     p.on('rack', () => { providerHoldsRack = true; });
@@ -190,6 +205,7 @@
       role = null;
       queuePosition = null;
       roster = [];
+      firstIn = false;
       // Detach the replica listeners; the stored data STAYS (it must
       // survive navigation/reload — that's the whole point).
       void replica.destroy();
@@ -722,7 +738,9 @@
           {audioGate}
           rackspaceId={data.rackspace.id}
           sharedRoom
+          {clearBlocked}
           {roomRackLoaded}
+          {localSave}
         />
       {/key}
     </div>

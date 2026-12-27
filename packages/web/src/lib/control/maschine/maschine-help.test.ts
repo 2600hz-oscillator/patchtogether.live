@@ -110,7 +110,7 @@ const CONTEXTS: Context[] = [
   {
     name: 'STEP asking "Delete clip?"',
     world: (r) => richWorld({ running: r }),
-    // "Anything else: No, keep them" — every other press says no.
+    // "Anything else: No: keep it" — every other press says no.
     anythingElse: STEP_CONTEXT,
     setup: (m, w) => {
       tap(m, w, MaschineButton.STEP, 0);
@@ -132,6 +132,12 @@ const CONTEXTS: Context[] = [
   { name: 'a take waiting for its first note', world: (r) => richWorld({ running: r, record: 'armed' }), setup: (m, w) => tap(m, w, MaschineButton.KEYBOARD, 0) },
   { name: 'a take waiting, in video mode', world: (r) => richWorld({ running: r, record: 'armed' }), setup: (m, w) => tap(m, w, MaschineButton.CHANNEL, 0) },
 ];
+
+// The stage lock (owner, 2026-12-26), on top of the ones it changes.
+for (const name of ['PAD', 'KEYBOARD', 'CHORDS', 'STEP', 'video', 'scene', 'recording', 'a take waiting for its first note']) {
+  const c = CONTEXTS.find((x) => x.name === name)!;
+  CONTEXTS.push({ name: `${name}, locked`, world: c.world, setup: (m, w) => { c.setup(m, w); tap(m, w, MaschineButton.LOCK, 0); } });
+}
 
 /** Buttons that only change what the next press does while held. */
 const HOLDS = [
@@ -292,7 +298,7 @@ describe('help pages fit the screens', () => {
     expect(right).toEqual(expect.arrayContaining(['Pad', 'SELECT + pad', 'DUPLICATE + 2 pads', 'SCENE + pad', 'PATTERN + pad']));
     // on later pages, still each on its own side
     const side = (i: 0 | 1) => helpOf(CONTEXTS[0]!).flatMap((p) => p.screens[i].lines.map((l) => l.keys));
-    expect(side(0)).toEqual(expect.arrayContaining(['TEMPO + turn', 'TAP', 'VOLUME + turn', 'A - H']));
+    expect(side(0)).toEqual(expect.arrayContaining(['TEMPO + turn', 'TAP', 'VOLUME + turn', 'A - H', 'Dark A - H']));
     expect(side(1)).toEqual(expect.arrayContaining(['SHIFT + pad', 'MUTE + lane button', 'SOLO + lane button', 'FIXED VEL']));
     // buttons above: the lanes, the picked one marked
     expect(page!.screens[0].above).toEqual(['Lane 1', 'Lane 2', 'Lane 3, empty', 'Lane 4, empty']);

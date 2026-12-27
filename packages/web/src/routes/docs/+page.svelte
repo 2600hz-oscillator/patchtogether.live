@@ -81,17 +81,21 @@
 <ul>
   <li>
     <strong>prod</strong> — <code>patchtogether.live</code>. Ships when a merge to
-    <code>main</code> changes the version in <code>package.json</code>.
+    <code>main</code> changes the version in <code>package.json</code>, or by a manual deploy.
+    Open to everyone, no password.
   </li>
   <li>
     <strong>autotest</strong> — <code>autotest.patchtogether.live</code>. Auto-deploys on every
-    push to <code>main</code>. Beta-gated (basic-auth <code>beta:robotsonly</code>).
+    push to <code>main</code>. Needs a login.
   </li>
   <li>
     <strong>dev</strong> — <code>dev.patchtogether.live</code>. Same as autotest, with its own
-    Pages project and rendezvous Worker. Beta-gated (<code>beta:2600hz</code>).
+    Pages project and rendezvous Worker. Needs a login.
   </li>
 </ul>
+<p>
+  The pre-release sites (autotest, dev and PR previews) need a login. Ask the owner for it.
+</p>
 <p>
   Each tier has its own Cloudflare Pages project and its own rendezvous Worker, which introduces
   the browsers in a shared rack to each other. See <a href="/docs/deploy">deploy</a> for the

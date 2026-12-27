@@ -25,7 +25,7 @@ WEB_URL="${WEB_URL:-https://dev.patchtogether.live}"
 RELAY_URL="${RELAY_URL:-https://patchtogether-server-dev.fly.dev}"
 MEM_CRIT_MB="${RELAY_MEM_CRIT_MB:-480}"
 DRY_RUN=false
-BETA_GATE_USER="${BETA_GATE_USER:-beta}"
+BETA_GATE_USER="${BETA_GATE_USER:-alpha}"
 BETA_GATE_PASS="${BETA_GATE_PASS:-}"
 
 while [[ $# -gt 0 ]]; do

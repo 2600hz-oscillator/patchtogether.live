@@ -448,8 +448,13 @@ export interface ShellActionCell {
    * other wording is the RESULT of a press, absent on a fresh plate; the
    * resting-text ruling governs the fresh plate, and the shell-cells test pins
    * the resting words to the caption.
+   *
+   * `note` is one line painted under the button in the dock, and `guide` a link
+   * after it. MASCHINE CONTROL's idle note names what the browser is about to
+   * ask (a usability change the owner accepted, relayed 2026-12-26): the one resting
+   * sentence, because after the press is too late to say it.
    */
-  words?: () => { label: string; title: string; tone?: 'ok' | 'warn' };
+  words?: () => { label: string; title: string; tone?: 'ok' | 'warn'; note?: string; guide?: string };
   /** Press semantics. Omitted = 'trigger' (the one-shot shape). */
   mode?: 'trigger' | 'gate';
   /** REQUIRED — how the parity sweep proves the press was not a no-op. */
@@ -2199,7 +2204,7 @@ const SHELL_CELLS: Record<string, Record<string, ShellCell>> = {
       label: 'tap',
       mode: 'trigger',
       title:
-        'Tap twice in time to set the tempo (Space taps it too while TIMELORDE is selected). '
+        'Tap twice in time to set the tempo. '
         + 'Inactive while an external clock is patched into CLOCK IN — the measured tempo owns the BPM then.',
       probe: { presses: 2, effect: { kind: 'param', paramId: 'bpm', expect: 'changed' } },
       onFire: (nodeId) => { timelordeFaceTap(nodeId); },
@@ -2252,22 +2257,19 @@ const SHELL_CELLS: Record<string, Record<string, ShellCell>> = {
     // instruction that made the face tabbed (see the def), because a hero
     // paints above every tab.
     //
-    // ⚠ THE PROBE CLICKS AN EMPTY PAD, WHICH IS THE ONE GESTURE GUARANTEED TO
-    // WRITE. `launchPad` on an empty slot CREATES the clip and arms the lane
-    // (`ensureClip` then `queueLane`), so `clips` gains a key on a node that
-    // has none — a `data` probe, not the weaker `data-rev`. A LOADED pad would
-    // only toggle a queue, and a fresh player has no clips at all. The 220 ms
-    // single-vs-double-click debounce is why the effect must be POLLED rather
-    // than read once; the sweep polls by construction.
+    // ⚠ THE PROBE CLICKS A MUTE, NOT A PAD. A fresh player has no clips, and a
+    // click on an empty pad only selects it, which is a view of your own and
+    // writes nothing. The mute above lane 1 writes `muted` with no setup. What
+    // a pad does on one click and on two is clipplayer-tab-play.spec.ts.
     'clipplayer-pad-{n}': {
       kind: 'panel',
       label: 'launch grid, mutes and stops',
       component: ClipplayerLaunchPanel,
       minWidth: CLIPPLAYER_TAB_W,
       probe: {
-        testid: 'clipplayer-pad-0',
+        testid: 'clipplayer-mute-0',
         action: 'click',
-        effect: { kind: 'data', key: 'clips', expect: 'changed' },
+        effect: { kind: 'data', key: 'muted', expect: 'changed' },
       },
     },
 
@@ -2279,9 +2281,8 @@ const SHELL_CELLS: Record<string, Record<string, ShellCell>> = {
     //
     // ⚠ THE PROBE CLICKS A CELL AND IT WORKS IN BOTH STATES, which is the
     // ordering hazard this had to be designed around: the sweep drives every
-    // cell of one node in RANK ORDER, so by the time it reaches this panel the
-    // pad probe above has already created clip 0. A probe aimed at an
-    // empty-state button would fire on a state that no longer exists. Clicking
+    // cell of one node in RANK ORDER, so a probe must not depend on whether an
+    // earlier one made clip 0. Clicking
     // cell (0,0) CREATES the clip when the slot is empty and TOGGLES a note
     // when it is not — `clips` changes either way, so the probe is independent
     // of what ran before it.

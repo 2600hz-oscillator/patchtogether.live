@@ -156,6 +156,7 @@ export const ptzcamDef: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'Pans, tilts and zooms a motorized camera',
     explanation:
       'Drives a physical PTZ camera from the patch. It sends MIDI sysex to the PT-PTZ helper ' +
       'app running on the same machine, which translates into USB camera control — the camera ' +

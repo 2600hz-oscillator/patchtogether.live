@@ -1,0 +1,164 @@
+// One undo for the screen, against the live store's real Y.Doc: the canvas
+// manager and the per-clip-player managers in one order.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as store from '$lib/graph/store';
+import { removePatchNode } from '$lib/graph/mutate';
+import { getNodePosition, setNodePosition } from '$lib/multiplayer/layouts';
+import type { ModuleNode } from '$lib/graph/types';
+import { __test_resetClipUndo, clipCanRedo, clipUndo, clipUndoTransact } from './clip-undo';
+import { announceDeleted, latestEdit, onDeleted, onEditUndoChange, redoLatestEdit, undoLatestEdit } from './edit-undo';
+
+const CP = 'cp-one-undo';
+const node = (id: string, type = 'clipplayer') =>
+  ({ id, type, domain: 'audio', position: { x: 0, y: 0 }, params: {}, data: {} }) as unknown as ModuleNode;
+
+const clip = (v: number, id = CP) =>
+  clipUndoTransact(id, () => {
+    (store.patch.nodes[id]!.data as { v?: number }).v = v;
+  });
+const readClipV = (id = CP) => (store.patch.nodes[id]?.data as { v?: number } | undefined)?.v;
+const canvas = (x: number) =>
+  store.ydoc.transact(() => {
+    store.patch.nodes[CP]!.params.x = x;
+  }, store.LOCAL_ORIGIN);
+const readCanvasX = () => store.patch.nodes[CP]?.params.x;
+
+let rack = 0;
+beforeEach(() => {
+  __test_resetClipUndo();
+  store.bindRackspace(`edit-undo-${rack++}`);
+  store.patch.nodes[CP] = node(CP);
+});
+afterEach(() => vi.useRealTimers());
+
+describe('one undo for the screen', () => {
+  it('undoes the most recent edit, clip or canvas, and redoes in the same order', () => {
+    canvas(1);
+    clip(1);
+    expect(undoLatestEdit()).toBe(true);
+    expect([readCanvasX(), readClipV()], 'the clip edit was last').toEqual([1, undefined]);
+    expect(undoLatestEdit()).toBe(true);
+    expect([readCanvasX(), readClipV()]).toEqual([undefined, undefined]);
+    expect(undoLatestEdit(), 'nothing left').toBe(false);
+
+    expect(redoLatestEdit()).toBe(true);
+    expect([readCanvasX(), readClipV()]).toEqual([1, undefined]);
+    expect(redoLatestEdit()).toBe(true);
+    expect([readCanvasX(), readClipV()]).toEqual([1, 1]);
+    expect(redoLatestEdit()).toBe(false);
+  });
+
+  it('canvas, clip, canvas made in one burst are three steps, not two', () => {
+    canvas(1);
+    clip(1);
+    canvas(2);
+    undoLatestEdit();
+    expect([readCanvasX(), readClipV()]).toEqual([1, 1]);
+    undoLatestEdit();
+    expect([readCanvasX(), readClipV()]).toEqual([1, undefined]);
+  });
+
+  it('a new edit anywhere ends redo, and leaves a clip player its own redo', () => {
+    clip(1);
+    undoLatestEdit();
+    canvas(5);
+    expect(redoLatestEdit(), 'the clip edit was undone before the new edit').toBe(false);
+    expect(readClipV()).toBeUndefined();
+    expect(clipCanRedo(CP), 'its own redo button still has it').toBe(true);
+  });
+
+  it('a step the clip player undid with its own button is not undone twice', () => {
+    canvas(1);
+    clip(1);
+    clipUndo(CP);
+    undoLatestEdit();
+    expect(readCanvasX()).toBeUndefined();
+    redoLatestEdit();
+    redoLatestEdit();
+    expect([readCanvasX(), readClipV()]).toEqual([1, 1]);
+  });
+
+  it('comes back through a deleted clip player: the module, then its clip edit', () => {
+    clip(7);
+    removePatchNode(CP);
+    expect(store.patch.nodes[CP]).toBeUndefined();
+    undoLatestEdit();
+    expect(readClipV(), 'the module is back with its clip').toBe(7);
+    undoLatestEdit();
+    expect(readClipV(), 'and the clip edit undoes on the restored module').toBeUndefined();
+    redoLatestEdit();
+    expect(readClipV()).toBe(7);
+  });
+
+  it('forgets the rack that was left', () => {
+    clip(1);
+    canvas(1);
+    store.bindRackspace(`edit-undo-${rack++}`);
+    expect(undoLatestEdit()).toBe(false);
+    store.patch.nodes[CP] = node(CP);
+    canvas(3);
+    expect(undoLatestEdit(), 'the new rack has its own').toBe(true);
+    expect(readCanvasX()).toBeUndefined();
+  });
+
+  it('a move into a signed-in user’s layout undoes when it is tagged as an edit, and only then', () => {
+    const at = () => getNodePosition(store.ydoc, 'me', CP, { x: 0, y: 0 });
+    setNodePosition(store.ydoc, 'me', CP, { x: 10, y: 10 }); // an ordinary drag
+    expect(undoLatestEdit()).toBe(false);
+    store.ydoc.transact(() => setNodePosition(store.ydoc, 'me', CP, { x: 99, y: 99 }), store.LOCAL_ORIGIN);
+    expect(at()).toEqual({ x: 99, y: 99 });
+    undoLatestEdit();
+    expect(at()).toEqual({ x: 10, y: 10 });
+  });
+
+  it('clearing the rack or swapping a cable undoes to exactly what was there, layouts included', () => {
+    const { ydoc, patch, LOCAL_ORIGIN } = store;
+    const cable = (id: string, from: string) =>
+      ({ id, source: { nodeId: from, portId: 'out' }, target: { nodeId: CP, portId: 'in' }, sourceType: 'cv', targetType: 'cv' }) as never;
+    ydoc.transact(() => {
+      patch.nodes['cp-other'] = node('cp-other');
+      patch.edges['old'] = cable('old', 'cp-other');
+    });
+    setNodePosition(ydoc, 'me', CP, { x: 10, y: 20 });
+    setNodePosition(ydoc, 'you', CP, { x: 30, y: 40 });
+    const all = () => ['nodes', 'edges', 'layouts'].map((m) => ydoc.getMap(m).toJSON());
+    const before = all();
+
+    ydoc.transact(() => {
+      delete patch.edges['old'];
+      patch.edges['new'] = cable('new', CP);
+    }, LOCAL_ORIGIN);
+    expect(all()).not.toEqual(before);
+    undoLatestEdit();
+    expect(all()).toEqual(before);
+
+    store.undoManager.stopCapturing();
+    ydoc.transact(() => {
+      for (const id of Object.keys(patch.edges)) delete patch.edges[id];
+      for (const id of Object.keys(patch.nodes)) delete patch.nodes[id];
+    }, LOCAL_ORIGIN);
+    // Dragged by a rack-mate after the clear: theirs, so undo leaves it.
+    setNodePosition(ydoc, 'you', CP, { x: 50, y: 60 });
+    undoLatestEdit();
+    const [nodes, edges] = all();
+    expect([nodes, edges]).toEqual(before.slice(0, 2));
+    expect(getNodePosition(ydoc, 'me', CP, { x: 0, y: 0 })).toEqual({ x: 10, y: 20 });
+    expect(getNodePosition(ydoc, 'you', CP, { x: 0, y: 0 })).toEqual({ x: 50, y: 60 });
+  });
+
+  it('latestEdit names the step the message’s Undo button is for, until something else is edited', () => {
+    const seen: unknown[] = [];
+    const off = onDeleted(() => seen.push(latestEdit()));
+    clip(1);
+    announceDeleted();
+    off();
+    expect(seen).toEqual([latestEdit()]);
+    let changes = 0;
+    const stop = onEditUndoChange(() => changes++);
+    canvas(1);
+    stop();
+    expect(changes).toBeGreaterThan(0);
+    expect(latestEdit()).not.toBe(seen[0]);
+  });
+});

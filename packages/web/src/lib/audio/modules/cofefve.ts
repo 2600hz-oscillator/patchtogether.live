@@ -255,6 +255,7 @@ export const cofefveDelayDef: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'Stereo delay with a worn tape sound',
     explanation: "A clean-room, own-code analog BBD/tape-style stereo delay (the replacement for the retired Cocoa Delay — its own DSP, no GPL lineage). Audio is written into a 10-second stereo delay line and read back at a fractional, modulated position with 4-point Catmull-Rom cubic interpolation. The read time is the base delay (free-running TIME, or a musical division of a clock beat when SYNC is on), warped per-sample by a WOW sine LFO and a slow random FLUTTER drift, with bipolar feedback feeding the echoes back through an in-loop multi-mode TONE filter and a stateful tanh DRIVE saturator; a STEREO offset skews the L/R read times to widen the image, PAN modes spread the wet signal, DUCKING sidechains the wet level off the dry input, and DRY/WET set the final mix. Mental model: one tape/bucket-brigade echo where almost every knob is also voltage-controllable, and where a patched CLK pulse or the rack/MIDI tempo can lock the delay to the beat. The read pointer eases toward its target so TIME changes glide like a tape motor rather than clicking.",
     inputs: {
       inL: "Left audio into the delay — together with inR this is the dry signal that is written to the delay line, tapped through the wet path, and summed back into the output.",

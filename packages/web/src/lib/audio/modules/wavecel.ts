@@ -329,6 +329,7 @@ export const wavecelDef: AudioModuleDef = {
   },
 
   docs: {
+    blurb: 'Stereo wavetable oscillator with layered copies',
     explanation:
       "A stereo WAVETABLE oscillator: it scans through a stack of single-cycle waveforms (a wavetable) and plays back the one MORPH points at, smoothly cross-fading between adjacent frames so turning MORPH sweeps the timbre. SPREAD layers several copies of the voice reading NEIGHBOURING frames of the table across the stereo field for a wide, shimmering image (a wavetable spread, not a pitch detune — one shared phase, several frames), and FOLD runs the result through a wavefolder to fold the peaks back on themselves and add bright harmonics. It is polyphonic: patch a poly chord bus into POLY and it renders one wavetable voice per gated lane at that lane's pitch and sums them (the morph/spread/fold timbre is shared across all voices); with nothing in POLY it plays the single mono PITCH. A per-voice amplitude ADSR (A/D/S/R) shapes each note once a poly lane or the TRIG gate fires, riding on top of a BASE-volume floor: at the default BASE of 0 the envelope has full control of each note, and turning BASE up floors the voice so the envelope only swells it the rest of the way. With nothing patched into POLY or TRIG there is no note to shape and WAVECEL free-runs as a continuous full-level drone. Load one of the factory wavetables, pick a built-in preset, or upload your own WAV, and watch the faceplate\'s screen as either an oscilloscope trace or an animated 3D view of the whole table.",
     inputs: {

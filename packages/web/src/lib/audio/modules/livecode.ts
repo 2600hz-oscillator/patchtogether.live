@@ -51,6 +51,7 @@ export const livecodeDef: AudioModuleDef = {
   ],
 
   docs: {
+    blurb: 'Code editor that builds and patches the rack with JavaScript',
     explanation:
       "A live-coding module: a small JavaScript sandbox that builds and patches the rack from text. Its faceplate is a code editor with an output log and a RUN control; the script can spawn modules, set parameters, and wire cables, and it can register clocked(division, fn) callbacks that run in time with the rack clock (each one spawns its own CLOCKED runner module, which then keeps firing on its own whether or not anything is open). It has no audio jacks of its own — it's a side tool that mutates the patch graph, and its changes sync to other people in the rackspace through the shared document like any other edit. The script itself and the last run's outcome are saved with the patch, so reopening a rack shows you both. It's registered in the audio domain only because the rack already has an audio engine; its factory does no audio work.",
     controls: {
