@@ -8,11 +8,11 @@
 // these rows resolve on some runs and not others; some never have. Suspect the sweep
 // first: four CYMBAL rows sat here because it was playing the wrong voice.
 //
-// Taken from CI runs 52048485136, 52052050565, 52054848072 and 52074747516 (twenty
-// passes, nine captures): a row is here if any pass failed to resolve it. One exception:
-// warrensspectrum.partials_cv missed once in 25. Listed, it resolves often enough to
-// turn a night red; off the list, the retry covers it. The rules are in
-// _behavioral-verdict.ts and behavioral-unresolved.test.ts:
+// Taken from thirty CI passes at nine captures (runs 52048485136, 52052050565,
+// 52054848072, 52074747516, 52125913001, 52132366733). Rows that missed at most once
+// are left off: the nightly run's one retry covers them, and listed they would
+// resolve often enough to turn it red. The rules are in _behavioral-verdict.ts and
+// behavioral-unresolved.test.ts:
 //   * adding a row needs a reason, and never one of the six modules CI requires;
 //   * a listed row that resolves turns the nightly run red until it is deleted.
 //
@@ -28,7 +28,7 @@ export const UNRESOLVED_ROWS: Readonly<Record<string, string>> = {
     'drummergirl.tone', 'karplus.burst_cv', 'karplus.level_cv', 'karplus.pitch',
     'luma.contrast', 'meowbox.morph', 'moog904b.cutoff_cv', 'moog960.clock', 'moog960.start',
     'ninelives.reset', 'peakstate.speed_cv', 'qbrt.L', 'rasterize.samplesPerFrame',
-    'shapegen.raster_b', 'snaredrum.accent_in', 'snaredrum.ceiling_cv', 'snaredrum.drive_cv',
+    'shapegen.raster_b', 'snaredrum.accent_in', 'rings.pitch', 'snaredrum.drive_cv',
     'swolevco.fm',
   ]),
   ...because('A free-running sequencer strikes this voice, so captures land at different points of the decay and differ more than the control moves them. Needs captures locked to the strike.', [
