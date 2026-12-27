@@ -26,8 +26,10 @@
 // DOOM is excluded by name (owner approval only). It is a whole-module exemption
 // in the sweep, so it has no rows here, and the unit test keeps it that way.
 
-/** Decisive measurements in a row before a listed input counts as resolved. */
-export const RESOLVED_AFTER = 5;
+/** Decisive measurements in a row before a listed input counts as resolved. They
+ *  share one machine and one moment, so they are not independent: at 5, inputs that
+ *  fail on other nights were called resolved in 5 of 30 CI jobs. */
+export const RESOLVED_AFTER = 10;
 
 export type RowVerdict = 'PASS' | 'INCONCLUSIVE' | 'IDENTICAL' | 'FAIL';
 
