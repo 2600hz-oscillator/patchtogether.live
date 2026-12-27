@@ -68,7 +68,7 @@ describe('scratchRackHasContent', () => {
 
     // Opening the rack puts it back, saves it, and lets go of the spare copy.
     const next = new Y.Doc();
-    const replica = attachLocalReplica(id, next, { keepUnsaved: true });
+    const replica = attachLocalReplica(id, next, { keepUnsaved: 'private' });
     expect(await replica.whenSeeded).toBe('seeded');
     expect(Object.keys(next.getMap('nodes').toJSON()).sort()).toEqual(['mine', 'pinned-mixmstrs']);
     await vi.waitFor(() => expect(readUnsavedEdits(id)).toBeNull());
@@ -109,7 +109,7 @@ describe('scratchRackHasContent', () => {
       const id = useScratch();
       const doc = new Y.Doc();
       const w = watch(id);
-      const replica = attachLocalReplica(id, doc, { keepUnsaved: true });
+      const replica = attachLocalReplica(id, doc, { keepUnsaved: 'private' });
       try {
         await replica.whenSeeded;
         await vi.waitFor(() => expect(w.keptAsSaved).toHaveLength(1)); // the first save of all
@@ -131,7 +131,7 @@ describe('scratchRackHasContent', () => {
       const id = useScratch();
       const doc = new Y.Doc();
       const w = watch(id);
-      const replica = attachLocalReplica(id, doc, { keepUnsaved: true });
+      const replica = attachLocalReplica(id, doc, { keepUnsaved: 'private' });
       const add = IDBObjectStore.prototype.add;
       let aborted = 0;
       try {
@@ -182,7 +182,7 @@ describe('scratchRackHasContent', () => {
       before.getMap('nodes').set('mine', new Y.Map());
       w.page.dispatchEvent(new Event('pagehide'));
       kept.stop();
-      const replica = attachLocalReplica(id, new Y.Doc(), { keepUnsaved: true });
+      const replica = attachLocalReplica(id, new Y.Doc(), { keepUnsaved: 'private' });
       try {
         // The start of the saved copy itself, then the edits put back.
         await vi.waitFor(() => expect(w.keptAsSaved).toHaveLength(2));
