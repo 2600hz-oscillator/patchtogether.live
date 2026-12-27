@@ -67,16 +67,13 @@
 //     file-conditional get a whole-module skip in BEHAVIORAL_MODULE_EXEMPT.
 //     The existing `inputs-accept` dim still pins wire-up for them.
 //
-// CI sharding: this spec emits ~100 tests (one per module with at
-// least one non-exempt input). Each test internally iterates its
-// module's inputs. Wall-time at 4 workers ~30-50 min total — too
-// heavy to roll into the main 8-way e2e shard matrix without
-// regressing per-shard wall-time from ~4 min to ~10 min. Excluded
-// from the main e2e matrix via --grep-invert "BEHAVIORAL input
-// coverage" + runs on its own dedicated `behavioral-coverage` CI job
-// (see .github/workflows/ci.yml). Locally: `flox activate -- npx
-// --workspace e2e playwright test per-module-per-port-behavioral
-// .spec.ts --workers=4` reproduces the same sweep.
+// WHERE IT RUNS: pull requests run six modules of it (ci.yml `behavioral-smoke`,
+// required). The whole sweep runs once a night on main, on 6 shards
+// (.github/workflows/behavioral-flake-purge.yml), and by hand from the same
+// workflow. The e2e shards exclude it.
+//
+// WHAT FAILS A ROW: anything but a PASS, unless UNRESOLVED_ROWS names the row.
+// See _behavioral-verdict.ts.
 
 import { test, expect, type Page } from '@playwright/test';
 import { spawnPatch, buildKriaData, type SpawnNode, type SpawnEdge } from './_helpers';
@@ -1780,7 +1777,7 @@ const steadyCv = (level: 'high' | 'low'): InputSource => ({
 
 /** Rows driven by a steady level, in the direction that gives the control the
  *  longer travel from its default. Every row here read INCONCLUSIVE on CI under
- *  the random walk (run 52028866026, five passes). */
+ *  the random walk (run 52028866026, five passes), or was within a hair of it. */
 const STEADY_ROWS: Record<string, 'high' | 'low'> = {
   'adsr.decay': 'low',
   'beads.blend_cv': 'low', 'beads.density_cv': 'high', 'beads.feedback_cv': 'high',
@@ -2074,8 +2071,9 @@ const BEHAVIORAL_PORT_TEST_SOURCE: Record<string, InputSource> = {
   //   lfo.shape (type=cv) -> phase0 (type=cv): NO observable delta
   //   C(rms=0.223+/-0.097 crest=1.66+/-0.89)  P(rms=0.216+/-0.106 crest=1.67+/-0.75)
   //
-  // The retry did not detect shape either: it read INCONCLUSIVE, which this
-  // sweep prints and accepts. Across 80 CI jobs shape was a PASS in 2.
+  // The retry did not detect shape either: it read INCONCLUSIVE, which the sweep
+  // printed and accepted until _behavioral-verdict.ts. Across 80 CI jobs shape was
+  // a PASS in 2.
   //   * THE STIMULUS was the BUGGLES walk, a few percent of the morph range.
   //   * THE OBSERVABLE was a fragment of a 1 Hz cycle. Off the clock row,
   //     the context sequencer patched into `clock` also keeps resetting the
@@ -2590,6 +2588,12 @@ const BEHAVIORAL_PORT_PARAMS: Record<string, Record<string, number>> = {
   // −1 V source in BEHAVIORAL_PORT_TEST_SOURCE['adsr.release']; sustain 0.6
   // remains because a taller tail still makes the collapse-to-zero bigger.
   'adsr.release': { sustain: 0.6 },
+  // DESTROY is transparent at its defaults (16 bits, no decimation), so WET
+  // blends two identical signals and a few bits less cannot be heard.
+  'destroy.wet': { bits: 2 },
+  // The modulator has a pitch of its own only when RATIO is 0.
+  'swolevco.mod_pitch': { ratio: 0 },
+  'destroy.bits': { bits: 8 },
   // outlines.collide — the COLLIDE gate is a LIVE inter-shape ELASTIC-bounce
   // mode: HIGH → shapes knock each other around, LOW → they pass through. For
   // the behavioral sweep to see a delta, collisions must actually HAPPEN in the
@@ -2995,6 +2999,10 @@ const BEHAVIORAL_OBSERVED_OUTPUT_BY_PORT: Record<string, { out: string; why: str
   ...Object.fromEntries(Object.entries(RIGHT_CHANNEL_ROWS).map(([row, out]) => [row, {
     out, why: 'The right input feeds the right output. Measuring the left one would assert crosstalk.',
   }])),
+  ...Object.fromEntries(['cursor', 'samplesPerFrame', 'gain', 'wrap'].map((port) => [`rasterize.${port}`, {
+    out: 'out', why: 'These shape the painted picture. `thru` is the audio input passed on untouched.',
+  }])),
+  'moog923.audio': { out: 'lp', why: 'The audio input feeds the two filters. `white` is the module\'s own noise.' },
   'moog994.b_in': { out: 'b1', why: 'The B multiple copies b_in to b1..b3; a1 belongs to a_in.' },
   'seqtris.clock': { out: 'piece', why: '`line` needs a completed row. `piece` moves on every gravity step.' },
   'stereovca.in_r': {
@@ -3302,8 +3310,9 @@ interface DeltaResult {
    * but not enough to clear its OWN measured noise — i.e. the measurement is
    * INCONCLUSIVE, not negative.
    *
-   * ⚠ "no effect" and "could not resolve the effect" are different findings,
-   * and a REQUIRED gate must not fail on the second. Measured on CI: adsr.decay
+   * ⚠ "no effect" and "could not resolve the effect" are different findings, so
+   * they are reported apart. BOTH fail the row unless UNRESOLVED_ROWS names it:
+   * accepting the second hid controls nobody had ever measured. Measured on CI: adsr.decay
    * moved rms by 0.088 (8.8x its universal floor) and still read 4.6σ against
    * its own scatter; lfo.depth_cv reads ~1σ because rms over a 50 ms window of
    * a SLOW oscillator is dominated by capture phase, not amplitude. Neither is

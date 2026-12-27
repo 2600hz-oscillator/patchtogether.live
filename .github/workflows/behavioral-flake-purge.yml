@@ -20,8 +20,8 @@ name: behavioral-flake-purge
 
 on:
   schedule:
-    # 07:30 UTC, 02:30 or 03:30 in New York. See the PR for the CI hours this
-    # avoids; chaos (02:00), the prod deploy (04:00) and collab (09:00) are clear.
+    # 07:30 UTC, 02:30 or 03:30 in New York: the quietest hour for CI (2 of 400 runs
+    # started in it). Clear of chaos (02:00), the deploy (04:00), collab (09:00).
     - cron: '30 7 * * *'
   workflow_dispatch:
     inputs:
@@ -212,7 +212,7 @@ jobs:
             --shard=${{ matrix.shard }}/6 \
             --workers=4 \
             --retries=1 \
-            --reporter=blob
+            --reporter=blob,github
       - name: Upload blob report (behavioral shard ${{ matrix.shard }} pass ${{ matrix.pass }})
         if: always()
         uses: actions/upload-artifact@v7

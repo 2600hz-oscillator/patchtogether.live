@@ -2005,13 +2005,12 @@ jobs:
 
   # -----------------------------------------------------------------------
   # behavioral-smoke — the FAST, REQUIRED pre-merge SUBSET of the behavioral
-  # input-coverage sweep, and SINCE 2026-08-17 THE ONLY LANE THAT RUNS ANY OF
-  # IT. The full per-module-per-port-behavioral lane (`behavioral-coverage`, 6
-  # shards, push/label-only, continue-on-error) was deleted with the other
+  # input-coverage sweep, and since 2026-08-17 the only part of it a PR runs.
+  # The WHOLE sweep runs nightly on main (behavioral-flake-purge.yml). The old
+  # full lane on pushes (`behavioral-coverage`, 6 shards, push/label-only, continue-on-error) was deleted with the other
   # informational jobs: it could not block a merge, and at a 125-minute cap it
-  # was reporting `cancelled` on main. The modules outside this subset therefore
-  # have NO dead-input detection on CI — that is the known, accepted cost, and
-  # the reason to widen THIS subset rather than resurrect that one.
+  # was reporting `cancelled` on main. A dead input outside this subset therefore
+  # shows up the morning after a merge, not before it.
   # This job runs on EVERY PR a small hand-picked subset of rock-solid CORE
   # signal-path modules — adsr,
   # analogVco, filter, lfo, noise, vca, stereovca — whose behavioral deltas are
@@ -2051,10 +2050,7 @@ jobs:
       # arms ≈ 0.72 s/row — so 4 extra captures ≈ 72 s on a job that runs ~4
       # min against a 15 min timeout.
       #
-      # The FULL sweep (informational, ~100 modules) deliberately stays at 5:
-      # the same raise there is the ~+50% on a 30-50 min lane that is a real
-      # budget decision, recorded in the spec under "WHAT THIS MODEL STILL
-      # CANNOT SEE" rather than absorbed here.
+      # The nightly full sweep uses the same 9, so both lanes judge a row alike.
       BEHAVIORAL_AUDIO_CAPTURES: '9'
     steps:
       - name: Checkout (no LFS — serves the prebuilt bundle)
