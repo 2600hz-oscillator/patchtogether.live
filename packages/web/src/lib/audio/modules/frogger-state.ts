@@ -687,7 +687,39 @@ export function stepFroggerState(
   return state;
 }
 
-/** Rising-edge detector helper (also used by tests). */
-export function detectRisingEdge(prev: number, curr: number, threshold = 0.5): boolean {
-  return prev < threshold && curr >= threshold;
+/** How many trigger pulses each input received since the last tick. */
+export type FroggerInputCounts = Record<keyof FroggerInputs, number>;
+
+/** One scheduler tick of the game, applying EVERY counted pulse. Two pulses can
+ *  land in one tick (or several, after the main thread was busy), and
+ *  `stepFroggerState` takes at most one of each input: so the first step takes
+ *  the elapsed time and one of each, and the rest run with no time passing. The
+ *  events of all of them are returned together, and the tick count goes up by
+ *  one however many pulses there were.
+ *
+ *  START wins its tick, as it does in `stepFroggerState`: hops that arrived in
+ *  the same tick belong to the game it ended. */
+export function stepFroggerCounted(
+  prev: FroggerState,
+  counts: FroggerInputCounts,
+  params: FroggerParams,
+  dtSeconds: number,
+): FroggerState {
+  const start = counts.start > 0;
+  const steps = start ? 1 : Math.max(1, ...Object.values(counts));
+  let state = prev;
+  const events = emptyEvents();
+  for (let i = 0; i < steps; i++) {
+    state = stepFroggerState(state, {
+      up: counts.up > i,
+      down: counts.down > i,
+      left: counts.left > i,
+      right: counts.right > i,
+      start,
+    }, params, i === 0 ? dtSeconds : 0);
+    events.homesScored += state.events.homesScored;
+    events.died ||= state.events.died;
+    events.levelComplete ||= state.events.levelComplete;
+  }
+  return { ...state, events, tick: prev.tick + 1 };
 }
