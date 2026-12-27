@@ -23,11 +23,11 @@
   // scale leaves 100%. A parked card has always had the transformed box, so it
   // does not pass through.
   //
-  // THE GESTURE. Cmd/Ctrl+wheel over the frame steps the zoom, EXCEPT over a
-  // control that uses the wheel itself (`zoomWheelStep`). Leave `onStepScale`
+  // THE GESTURE. Cmd/Ctrl+wheel over the frame steps the zoom, EXCEPT when a
+  // focused control took the event (`zoomWheelStep`). Leave `onStepScale`
   // out and the frame ignores the gesture entirely.
   import type { Snippet } from 'svelte';
-  import { ZOOM_WHEEL_CONTROL_SELECTOR, zoomWheelStep } from './dock-zoom';
+  import { zoomWheelStep } from './dock-zoom';
 
   interface Props {
     /** Discrete content scale (a ZOOM_STEPS member). */
@@ -65,8 +65,7 @@
 
   function onFrameWheel(e: WheelEvent): void {
     if (!onStepScale) return;
-    const t = e.target as Element | null;
-    const dir = zoomWheelStep(e, !!t?.closest(ZOOM_WHEEL_CONTROL_SELECTOR));
+    const dir = zoomWheelStep(e, e.defaultPrevented);
     if (dir === 0) return;
     e.preventDefault();
     onStepScale(dir);

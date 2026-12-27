@@ -200,4 +200,54 @@ test.describe('Preset slots + portable .set', () => {
 
     expect(errors, `page errors: ${errors.join('\n')}`).toEqual([]);
   });
+
+  test('Load set asks before it replaces slots with something in them', async ({ page }) => {
+    const errors = await setup(page);
+    await spawnPatch(page, [{ id: PRESET_NODE, type: 'analogVco', position: { x: 120, y: 120 } }]);
+    const presetB64 = await capturePerfZipB64(page);
+    await putSlotFromB64(page, 0, presetB64, 'a.ptperf.zip');
+    const setB64 = await page.evaluate(async () => {
+      const w = globalThis as unknown as { __presetSet: { buildSet: () => Promise<Uint8Array> } };
+      let bin = '';
+      for (const b of await w.__presetSet.buildSet()) bin += String.fromCharCode(b);
+      return btoa(bin);
+    });
+    const file = { name: 'mine.set', mimeType: 'application/zip', buffer: Buffer.from(setB64, 'base64') };
+    const loadSet = async () => {
+      await openFileMenu(page);
+      const chooser = page.waitForEvent('filechooser');
+      await page.getByTestId('workflow-file-load-set').click();
+      await (await chooser).setFiles(file);
+    };
+    const occupied = async (slot: number, want: boolean) => {
+      await openFileMenu(page);
+      await page.getByTestId('workflow-file-quickload').click();
+      await expect(page.getByTestId(`workflow-quickload-${slot}`)).toHaveAttribute('data-occupied', String(want));
+      await page.keyboard.press('Escape');
+    };
+    // The set has slot 1 only. Slot 2 is what would be lost.
+    await putSlotFromB64(page, 1, presetB64, 'b.ptperf.zip');
+
+    await loadSet();
+    await expect(page.getByTestId('rack-dialog')).toContainText('your five slots, and your MIDI mappings');
+    await page.getByTestId('rack-dialog-cancel').click();
+    await occupied(2, true);
+
+    await loadSet();
+    await page.getByTestId('rack-dialog-confirm').click();
+    await expect(page.getByTestId('dock-toast')).toHaveText('Set loaded into the slots');
+    await occupied(2, false);
+    await occupied(1, true);
+
+    // Nothing in the way: no question.
+    await page.evaluate(async () => {
+      const w = globalThis as unknown as { __presetSet: { clearSlot: (i: number) => Promise<void> } };
+      await w.__presetSet.clearSlot(0);
+    });
+    await occupied(1, false);
+    await loadSet();
+    await occupied(1, true);
+    await expect(page.getByTestId('rack-dialog')).toHaveCount(0);
+    expect(errors, `page errors: ${errors.join('\n')}`).toEqual([]);
+  });
 });

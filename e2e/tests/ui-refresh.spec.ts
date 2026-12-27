@@ -197,7 +197,7 @@ test.describe('Undo / redo', () => {
     // input must suppress canvas undo.
     await page
       .locator('.svelte-flow__node[data-id="vd-vca"] [data-testid="tile-name-label-button"]')
-      .click();
+      .dblclick();
     const note = page.locator('[data-testid="tile-name-label-input"]').first();
     await expect(note).toBeVisible();
     await note.click();

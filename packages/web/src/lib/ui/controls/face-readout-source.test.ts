@@ -154,9 +154,18 @@ const PRIMITIVE_VALUE_LADDERS: Readonly<
   'KnobConic.svelte': {
     value: /\bspokenValue\b/,
     aria: /aria-valuetext/,
+    transient: {
+      line: /class="value"/,
+      guard: /\{#if\s+dragging\s*\|\|\s*hovering\s*\|\|\s*input\.keyFocused\s*\}/,
+      why:
+        'the VALUE TAG, up only while the dial is dragged, hovered or used from the keyboard. It '
+        + 'has always been there, but it printed a bare number of its own through another variable, '
+        + 'so this gate never saw it. It now prints the module\'s wording, the same string '
+        + 'aria-valuetext carries, and its guard is asserted here.',
+    },
     why:
       'role="slider": `knobValueReadout` derives the numeric ladder in the script and the markup '
-      + 'references it ONLY as `spokenValue`, bound to aria-valuetext. The `.readout` div beside '
+      + 'references it as `spokenValue`, bound to aria-valuetext and to the transient tag. The `.readout` div beside '
       + 'it is a different variable (`readout`, from `knobNameReadout`) and paints an option / '
       + 'landmark NAME, which is permitted resting text — a name disambiguates otherwise '
       + 'identical dial positions, a number restates the dial.',
@@ -166,10 +175,10 @@ const PRIMITIVE_VALUE_LADDERS: Readonly<
     aria: /aria-valuetext/,
     transient: {
       line: /class="value-tag"/,
-      guard: /\{#if\s+dragging\s*\|\|\s*hovering\s*\}/,
+      guard: /\{#if\s+dragging\s*\|\|\s*hovering\s*\|\|\s*input\.keyFocused\s*\}/,
       why:
-        'the drag/hover VALUE TAG. It is not resting text — it requires a pointer on the control '
-        + 'and vanishes when the pointer leaves — and it is the documented survivor of the '
+        'the drag/hover/keyboard VALUE TAG. It is not resting text — it requires a pointer or the '
+        + 'keyboard on the control and vanishes when they leave — and it is the documented survivor of the '
         + '2026-08-17 removal ("the value is speakable, assertable, and visible WHILE YOU SET IT '
         + '— it just does not sit on the panel at rest"). The guard is asserted rather than '
         + 'trusted: an unguarded `.value-tag` is exactly the resting decimal that was deleted.',
