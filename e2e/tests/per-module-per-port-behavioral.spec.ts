@@ -2591,6 +2591,13 @@ const BEHAVIORAL_PORT_PARAMS: Record<string, Record<string, number>> = {
   // DESTROY is transparent at its defaults (16 bits, no decimation), so WET
   // blends two identical signals and a few bits less cannot be heard.
   'destroy.wet': { bits: 2 },
+  // TRIG plays the voice VOICE selects, a closed hat by default. These controls
+  // belong to the other two, so play the one each control shapes.
+  'cymbal.open_decay_cv': { voice: 1 },
+  'cymbal.crash_decay_cv': { voice: 2 },
+  'cymbal.crash_tune_cv': { voice: 2 },
+  'cymbal.bloom_cv': { voice: 2 },
+  'cymbal.wash_cv': { voice: 2 },
   // The modulator has a pitch of its own only when RATIO is 0.
   'swolevco.mod_pitch': { ratio: 0 },
   'destroy.bits': { bits: 8 },

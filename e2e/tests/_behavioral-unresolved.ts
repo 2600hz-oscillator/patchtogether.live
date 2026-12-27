@@ -4,6 +4,10 @@
 // does: a listed input that is really dead looks the same as one that is only
 // hard to measure. Each reason names what a fix needs.
 //
+// The reasons are a diagnosis for a GROUP of rows, not a proof for each one. Most of
+// these rows resolve on some runs and not others; some never have. Suspect the sweep
+// first: four CYMBAL rows sat here because it was playing the wrong voice.
+//
 // Taken from CI runs 52048485136, 52052050565, 52054848072 and 52074747516 (twenty
 // passes, nine captures): a row is here if any pass failed to resolve it. The rules
 // are in _behavioral-verdict.ts and behavioral-unresolved.test.ts:
@@ -18,21 +22,21 @@ const because = (reason: string, rows: string[]): Record<string, string> =>
 
 export const UNRESOLVED_ROWS: Readonly<Record<string, string>> = {
   ...because('Detected on most runs, but too close to its own noise to hold a nightly run green. Needs a stronger stimulus or more captures.', [
-    'beads.blend_cv', 'cymbal.choke_in', 'cymbal.level_cv', 'drummergirl.shape',
-    'drummergirl.tone', 'karplus.burst_cv', 'karplus.level_cv', 'karplus.pitch',
-    'luma.contrast', 'meowbox.morph', 'moog904b.cutoff_cv', 'moog960.clock', 'moog960.start',
-    'ninelives.reset', 'peakstate.speed_cv', 'qbrt.L', 'rasterize.samplesPerFrame',
+    'beads.blend_cv', 'clouds.position_cv', 'cymbal.choke_in', 'cymbal.level_cv',
+    'drummergirl.shape', 'drummergirl.tone', 'karplus.burst_cv', 'karplus.level_cv',
+    'karplus.pitch', 'luma.bias', 'luma.contrast', 'meowbox.morph', 'moog904b.cutoff_cv',
+    'moog960.clock', 'moog960.start', 'ninelives.reset', 'peakstate.speed_cv', 'qbrt.L',
+    'qbrt.ping', 'rasterize.samplesPerFrame', 'rings.in', 'rings.level_cv', 'rings.pitch',
     'shapegen.raster_b', 'snaredrum.accent_in', 'snaredrum.ceiling_cv', 'snaredrum.drive_cv',
     'swolevco.fm',
   ]),
   ...because('A free-running sequencer strikes this voice, so captures land at different points of the decay and differ more than the control moves them. Needs captures locked to the strike.', [
     'cymbal.accent_in', 'cymbal.air_cv', 'cymbal.bloom_cv', 'cymbal.body_cv',
-    'cymbal.closed_in', 'cymbal.crash_decay_cv', 'cymbal.crash_tune_cv', 'cymbal.drive_cv',
-    'cymbal.hpf_cv', 'cymbal.noise_cv', 'cymbal.open_decay_cv', 'cymbal.reso_cv',
-    'cymbal.ring_cv', 'cymbal.snap_cv', 'cymbal.spread_cv', 'cymbal.tune_cv', 'cymbal.wash_cv',
-    'cymbal.width_cv', 'karplus.position_cv', 'karplus.stiff_cv', 'macrooscillator.trig',
-    'meowbox.decay', 'qbrt.pingDecay', 'qbrt.resonance', 'snaredrum.body_decay_cv',
-    'snaredrum.bounce_cv', 'snaredrum.crack_cv', 'snaredrum.crack_tone_cv', 'snaredrum.damp_cv',
+    'cymbal.closed_in', 'cymbal.drive_cv', 'cymbal.hpf_cv', 'cymbal.noise_cv', 'cymbal.reso_cv',
+    'cymbal.ring_cv', 'cymbal.snap_cv', 'cymbal.spread_cv', 'cymbal.tune_cv', 'cymbal.width_cv',
+    'karplus.position_cv', 'karplus.stiff_cv', 'macrooscillator.trig', 'meowbox.decay',
+    'qbrt.pingDecay', 'qbrt.resonance', 'snaredrum.body_decay_cv', 'snaredrum.bounce_cv',
+    'snaredrum.crack_cv', 'snaredrum.crack_tone_cv', 'snaredrum.damp_cv',
     'snaredrum.damping_cv', 'snaredrum.hard_cv', 'snaredrum.head_decay_cv',
     'snaredrum.humanize_cv', 'snaredrum.pitch_amt_cv', 'snaredrum.pitch_cv',
     'snaredrum.pitch_time_cv', 'snaredrum.spread_cv', 'snaredrum.tone_cv', 'snaredrum.tune_cv',
