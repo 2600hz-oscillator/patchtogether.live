@@ -20,11 +20,11 @@ import {
   COLUMN_COUNT,
   columnFlushPositions,
   insertBottom,
-  removeFrom,
   reorder,
   sendFlushPositions,
   videoAreaBand,
 } from './channel-columns';
+import { writeOrder } from './lane-order';
 import { PINNED_MIXER_ID, WCOL_EDGE_PREFIX, settleColumns, type ColumnDefResolver } from './column-reconcile';
 import { assignAutomationLane } from './automation-assign';
 import { canonicalClipPlayerId } from './lane-colors';
@@ -100,14 +100,14 @@ export function laneOrder(rack: RackGraph, lane: LaneRef): string[] {
   return map?.[String(lane.key)] ?? [];
 }
 
-/** Write ONE lane's order (single-key in-place, never a whole-map rebuild). */
+/** Write ONE lane's order, in place (lane-order.ts). */
 export function setLaneOrder(rack: RackGraph, lane: LaneRef, ids: string[]): void {
   const mixer = rack.nodes[PINNED_MIXER_ID];
   if (!mixer) return;
   if (!mixer.data) mixer.data = {};
   const d = mixer.data as LaneData;
   if (!d[lane.kind]) d[lane.kind] = {};
-  d[lane.kind]![String(lane.key)] = ids;
+  writeOrder(d[lane.kind]!, String(lane.key), ids);
 }
 
 /** Set or clear a module's lane, the membership truth the order arrays follow. */
@@ -544,7 +544,6 @@ function writeRackEdit(rack: RackGraph, edit: RackEdit, defs: RackEditDefs): voi
       writeLaneOrder(rack, edit.lane, edit.order);
       return;
     case 'remove':
-      dropFromLane(rack, edit.nodeId);
       removeNodeBridgingFrom(rack, edit.nodeId, defs as unknown as BridgeResolveDef);
       return;
     case 'connect':
@@ -554,16 +553,6 @@ function writeRackEdit(rack: RackGraph, edit: RackEdit, defs: RackEditDefs): voi
       for (const id of edit.edgeIds) unplugLeg(rack, id);
       return;
   }
-}
-
-/** Take a module's id out of its lane's order, as part of removing it. Left to
- *  the reconciler, that write is not undoable, and undoing the removal brings
- *  the module back at the end of its lane instead of where it was. */
-function dropFromLane(rack: RackGraph, nodeId: string): void {
-  const lane = laneOfNode(rack.nodes[nodeId]);
-  if (!lane) return;
-  const order = laneOrder(rack, lane);
-  if (order.includes(nodeId)) setLaneOrder(rack, lane, removeFrom(order, nodeId));
 }
 
 /** Is what the edit was planned from still true? */

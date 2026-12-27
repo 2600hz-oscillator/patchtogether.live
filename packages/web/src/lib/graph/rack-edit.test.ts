@@ -13,7 +13,7 @@ import { copyRack, type RackGraph } from './rack-graph';
 import { columnPitch, shellStackAnchorY, videoAreaBand } from './channel-columns';
 import { PINNED_CLIP_ID, PINNED_MIXER_ID, __resetColumnReconcileBudget, reconcileColumns, settleColumns, type ColumnDefResolver } from './column-reconcile';
 import { OUTPUT_SLOTS } from './device-slots';
-import { automationAssignmentFor } from './automation-assign';
+import { assignAutomationLane, automationAssignmentFor } from './automation-assign';
 import {
   addRefusal,
   applyRackEdit,
@@ -238,11 +238,7 @@ describe('remove', () => {
     expect(edges()).toEqual(wired);
   });
 
-  // The canvas deletes through removePatchNodeBridging, which leaves the lane's
-  // order to the reconciler, so undo puts a module from the middle back on top.
-  // That is being fixed on main. This goes red when it lands: then make it a plain
-  // `it`, and check that dropFromLane is still needed here.
-  it.fails('undoing a delete made on the canvas puts the module back in its slot too', () => {
+  it('undoing a delete made on the canvas puts the module back in its slot too', () => {
     const ids = [add('tidyVco', LANE3), add('filter', LANE3), add('cloudseed', LANE3)];
     undoManager.stopCapturing();
     removePatchNodeBridging(ids[1]!, defs as never);
@@ -251,6 +247,18 @@ describe('remove', () => {
     settle();
     expect(patch.nodes[ids[1]!]).toBeDefined();
     expect(laneOrder(rack(), LANE3)).toEqual(ids);
+  });
+
+  it('undo gives a module outside the lanes its automation lane back as well', () => {
+    node('free', 'filter');
+    assignAutomationLane(PINNED_CLIP_ID, 'free', 5);
+    const given = () => automationAssignmentFor(patch.nodes as never, 'free');
+    expect(applyRackEdit(edit(planRemove(rack(), 'free', defs)), defs)).toBe(true);
+    settle();
+    expect(given()).toBeNull();
+    undoManager.undo();
+    settle();
+    expect(given()).toEqual({ nodeId: PINNED_CLIP_ID, lane: 5 });
   });
 
   it('refuses the pinned modules, the reserved outputs and the clock', () => {
