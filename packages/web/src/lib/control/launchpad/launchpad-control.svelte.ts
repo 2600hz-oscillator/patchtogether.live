@@ -1143,8 +1143,9 @@ function liveData(nodeId: string): ClipPlayerData | undefined {
 }
 // ── UNDO/REDO. A PERSISTENT clip edit goes on the clip player's own stack
 // (control/clip-undo.ts), the one the screen's edits use, so Cmd-Z on the
-// screen and the undo button here see the same steps. A launch, a stop, a mute
-// or an arm is not an edit and is written without it. ──
+// screen and the undo button here see the same steps. A launch, a stop or an
+// arm is not an edit and is written without it. MUTE is the mixer's, and is
+// undone as the mixer's own button is. ──
 function lpDoUndo(nodeId: string): void {
   clipUndo(nodeId);
   renderLeds();
