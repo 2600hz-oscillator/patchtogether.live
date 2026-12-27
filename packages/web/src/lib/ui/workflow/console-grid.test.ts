@@ -190,6 +190,8 @@ describe('console grid — which SHIPPED bands it claims (derived membership)', 
       // One cluster per Out jack, class then range, so class sits above class.
       // The face is new, so no existing baseline moves.
       'mmbridge/jacks=2',
+      // One cluster per sync output: bars, phase, shape, level in every row.
+      'mmbridge/sync=4',
       // ⚠ THE FIRST MEMBER WHOSE CLUSTERS ARE A **WRAP**, NOT A CORRESPONDENCE —
       // and it is listed with that difference stated rather than blended in,
       // because the rule's stated property is "column j means the same thing in
@@ -304,7 +306,8 @@ describe('console grid — which SHIPPED bands it claims (derived membership)', 
     // es9 is the THIRD, at 4: with the ref toggle beside every class selector
     // (ADR-020) both jack bands are equal-cluster console grids of four, and a
     // class column sits above a class column, a ref above a ref.
-    expect(out.sort()).toEqual(['es9=4', 'mixmstrs=9', 'wavesculpt=3']);
+    // mmbridge joined when its `sync` band did: both bands have one row per Out jack.
+    expect(out.sort()).toEqual(['es9=4', 'mixmstrs=9', 'mmbridge=4', 'wavesculpt=3']);
   });
 
   it('NEGATIVE CONTROL: faces WITH a console band but only one keep their own ruler', () => {
@@ -330,8 +333,6 @@ describe('console grid — which SHIPPED bands it claims (derived membership)', 
       // statement moog984 and quadralogical make below: a lone console band has
       // nothing to align to.
       'kria',
-      // `jacks` is its only console band; `link` is two buttons and a knob.
-      'mmbridge',
       // moog960's `stepmode` is its only console band — the three row banks
       // carry no clusters (their eight knobs are one flat row) and `clock` /
       // `ranges` carry none either. So the FACE-WIDE ruler must not engage:

@@ -23,10 +23,17 @@ export function mmStatusLine(snap: MmLinkSnapshot): string {
     case 'no-answer':
       return `Sending to ${name}, but the bridge patch is not answering. Open PT Bridge 1 on the MetaModule and press play.`;
     case 'connected':
+      if (snap.syncPatch) return syncLine(snap, name);
       return `Sending eight voltages to ${name}. The bridge patch is playing.`;
     case 'lost':
       return 'Lost the MetaModule. Its jacks drop to 0 V. Plug it back in and it carries on by itself.';
   }
+}
+
+function syncLine(snap: MmLinkSnapshot, name: string): string {
+  if (snap.ramp === null) return `Connected to ${name}. The sync patch is playing. Looking for a ramp on In 2.`;
+  if (snap.ramp) return `Connected to ${name}. The sync patch is playing, and a ramp is reaching In 2.`;
+  return 'The sync patch is playing, but no ramp is reaching In 2, so its outputs are at 0 V. Patch a vertical ramp from the video rack into In 2.';
 }
 
 export const mmIsSending = (snap: MmLinkSnapshot): boolean =>
@@ -44,7 +51,15 @@ export function mmLinkDetail(snap: MmLinkSnapshot): string {
 
 export function mmPatchDetail(snap: MmLinkSnapshot): string {
   if (snap.state !== 'connected') return 'the bridge patch has not answered';
+  const which = snap.syncPatch ? 'the sync patch' : 'the bridge patch';
   return snap.roundTripMs === null
-    ? 'the bridge patch is answering'
-    : `the bridge patch answered in ${Math.round(snap.roundTripMs)} ms, there and back`;
+    ? `${which} is answering`
+    : `${which} answered in ${Math.round(snap.roundTripMs)} ms, there and back`;
 }
+
+/** The RAMP lamp is only there while the sync patch is. */
+export const mmShowsRamp = (snap: MmLinkSnapshot): boolean =>
+  snap.state === 'connected' && snap.syncPatch;
+
+export const mmRampDetail = (snap: MmLinkSnapshot): string =>
+  snap.ramp ? 'a ramp is running on In 2' : 'no ramp on In 2';

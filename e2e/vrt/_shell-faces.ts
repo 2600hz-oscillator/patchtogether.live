@@ -5930,11 +5930,11 @@ export const FACES = [
   // advances between frames.
   { type: 'chromaconsole', pages: 2 },
 
-  // METAMODULE: `link` and `to the rack`. Still, because MIDI is only asked for
+  // METAMODULE: `link`, `to the rack` and `still shapes`. Still, because MIDI is only asked for
   // when Connect is pressed and this suite presses nothing: the strip shows its
   // not-connected sentence and two dark lamps. The other states are in
   // e2e/tests/mmbridge.spec.ts and the status model's unit test.
-  { type: 'mmbridge', pages: 2 },
+  { type: 'mmbridge', pages: 3 },
 
   // ── TRAILS — the FOURTH binder baselined, and the first with a PICTURE ─────
   {

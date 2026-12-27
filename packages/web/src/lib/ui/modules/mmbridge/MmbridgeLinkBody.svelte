@@ -4,12 +4,14 @@
   // it ($lib/metamodule/link does). Numbers stay in the lamps' labels.
   import { StatusLed } from '$lib/ui/controls';
   import { MM_LINK_OFF, mmLinkFor, subscribeMmLink, type MmLinkSnapshot } from '$lib/metamodule/link';
-  import { BRIDGE_PATCH_FILE } from '$lib/metamodule/patch-file';
+  import { BRIDGE_PATCH_FILE, SYNC_PATCH_FILE } from '$lib/metamodule/patch-file';
   import {
     mmIsSending,
     mmLinkDetail,
     mmOffersPatch,
     mmPatchDetail,
+    mmRampDetail,
+    mmShowsRamp,
     mmStatusLine,
   } from './mmbridge-status-model';
 
@@ -26,7 +28,10 @@
 <div class="mm-link" data-testid="mmbridge-body-{nodeId}" data-state={snap.state}>
   <p role="status" data-testid="mmbridge-status-{nodeId}">{mmStatusLine(snap)}</p>
   {#if mmOffersPatch(snap)}
-    <a href="/metamodule/{BRIDGE_PATCH_FILE}" download>Download PT Bridge 1</a>
+    <span class="files">
+      <a href="/metamodule/{BRIDGE_PATCH_FILE}" download>Download PT Bridge 1</a>
+      <a href="/metamodule/{SYNC_PATCH_FILE}" download>Download PT Sync 1 (video)</a>
+    </span>
   {/if}
   <div class="row">
     {#if snap.outputs.length > 0}
@@ -55,6 +60,14 @@
         detail={mmPatchDetail(snap)}
         testid="mmbridge-led-patch-{nodeId}"
       />
+      {#if mmShowsRamp(snap)}
+        <StatusLed
+          caption="RAMP"
+          lit={snap.ramp === true}
+          detail={mmRampDetail(snap)}
+          testid="mmbridge-led-ramp-{nodeId}"
+        />
+      {/if}
     </span>
   </div>
 </div>
@@ -82,12 +95,14 @@
     color: inherit;
   }
   .row,
+  .files,
   label,
   .lamps {
     display: flex;
     align-items: center;
     gap: 12px;
   }
+  .files,
   .row {
     flex-wrap: wrap;
     row-gap: 6px;

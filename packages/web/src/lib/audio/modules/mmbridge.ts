@@ -6,6 +6,9 @@
 //
 //   cable -> mm-tap (audio thread) -> sender (timed MIDI) -> port -> the patch
 //
+// The `sync{n}_*` params are for the other patch, pt-sync-1.yml, which draws
+// shapes locked to the video rack's field ramp. They go to that patch only.
+//
 // The type id is `mmbridge` because "meta module" already means something else in
 // this codebase (meta/module-registry.ts). The label is the hardware's name.
 //
@@ -24,7 +27,15 @@ import type { ModuleFace, ParamOption } from '$lib/graph/types';
 import { closeMmLink, openMmLink } from '$lib/metamodule/link';
 import { browserDelayS, createDelaySmoother, es9DelayS } from '$lib/metamodule/output-delay';
 import { createMmSender, type MmChanges } from '$lib/metamodule/sender';
-import { MM_CLASS, MM_JACK_COUNT, MM_RANGE } from '$lib/metamodule/wire';
+import {
+  MM_CLASS,
+  MM_JACK_COUNT,
+  MM_RANGE,
+  MM_SYNC_BARS_MAX,
+  MM_SYNC_BARS_MIN,
+  MM_SYNC_CONTROLS,
+  MM_SYNC_OUTPUTS,
+} from '$lib/metamodule/wire';
 import workletUrl from '@patchtogether.live/dsp/dist/mm-tap.js?url';
 
 export const MMBRIDGE_TYPE = 'mmbridge';
@@ -44,6 +55,18 @@ const JACKS = Array.from({ length: MM_JACK_COUNT }, (_, j) => j + 1);
 
 /** The two range ids per jack, for the gates that list two-way switches. */
 export const MM_RANGE_PARAM_IDS: readonly string[] = JACKS.map((n) => `out${n}_range`);
+
+const SYNC_OUTS = Array.from({ length: MM_SYNC_OUTPUTS }, (_, o) => o + 1);
+
+/** Which sync control a param id is, or null. */
+function syncParam(paramId: string): { control: (typeof MM_SYNC_CONTROLS)[number]; output: number } | null {
+  for (const n of SYNC_OUTS) {
+    for (const control of MM_SYNC_CONTROLS) {
+      if (paramId === `sync${n}_${control}`) return { control, output: n - 1 };
+    }
+  }
+  return null;
+}
 
 /** Each jack's class and range, from the node's params. */
 export function mmTapConfig(params: Record<string, number> | undefined): {
@@ -80,6 +103,16 @@ function controlDocs(): Record<string, string> {
     docs[`out${n}_range`] =
       `How big the voltage is at Out ${n}. 0–1 V suits LZX video modules: cv below zero stays at 0 V, and a gate is 1 V. ±5 V suits Eurorack: cv spans −5 to +5 V and a gate is 5 V.`;
   }
+  for (const n of SYNC_OUTS) {
+    docs[`sync${n}_bars`] =
+      `How many bright bars Out ${n} draws from the top of the picture to the bottom, 1 to 32. Always a whole number, so the last bar meets the first.`;
+    docs[`sync${n}_phase`] =
+      `Slides Out ${n}'s bars down the picture. Zero to one is one whole bar, and then it starts again. Use it to move the bars back to where you want them, because everything from the MetaModule lands a little low.`;
+    docs[`sync${n}_shape`] =
+      `The edge of Out ${n}'s bars. Zero is a soft fade up and down. One is a hard edge.`;
+    docs[`sync${n}_level`] =
+      `How bright Out ${n}'s bars are, as volts at the jack: 0 to 1 V.`;
+  }
   return docs;
 }
 
@@ -97,6 +130,9 @@ export const MMBRIDGE_FACE: ModuleFace = {
     'out7_class', 'out7_range',
     'out8_class', 'out8_range',
     'delayMs',
+    'sync1_bars', 'sync1_phase', 'sync1_shape', 'sync1_level',
+    'sync2_bars', 'sync2_phase', 'sync2_shape', 'sync2_level',
+    'sync3_bars', 'sync3_phase', 'sync3_shape', 'sync3_level',
   ],
   pages: [
     {
@@ -132,6 +168,23 @@ export const MMBRIDGE_FACE: ModuleFace = {
         { label: 'out 6', controls: ['out6_class', 'out6_range'] },
         { label: 'out 7', controls: ['out7_class', 'out7_range'] },
         { label: 'out 8', controls: ['out8_class', 'out8_range'] },
+      ],
+    },
+    {
+      id: 'sync',
+      label: 'still shapes',
+      hint:
+        'For the PT Sync 1 patch, with a vertical ramp from the video rack in In 2. Each output '
+        + 'draws bars across the picture that stand still. The bridge patch ignores these.',
+      controls: [
+        'sync1_bars', 'sync1_phase', 'sync1_shape', 'sync1_level',
+        'sync2_bars', 'sync2_phase', 'sync2_shape', 'sync2_level',
+        'sync3_bars', 'sync3_phase', 'sync3_shape', 'sync3_level',
+      ],
+      clusters: [
+        { label: 'out 1', controls: ['sync1_bars', 'sync1_phase', 'sync1_shape', 'sync1_level'] },
+        { label: 'out 2', controls: ['sync2_bars', 'sync2_phase', 'sync2_shape', 'sync2_level'] },
+        { label: 'out 3', controls: ['sync3_bars', 'sync3_phase', 'sync3_shape', 'sync3_level'] },
       ],
     },
   ],
@@ -182,6 +235,20 @@ export const mmbridgeDef: AudioModuleDef = {
     { id: 'out8_class', label: 'Out 8 class', defaultValue: 0, min: 0, max: 2, curve: 'discrete', options: MM_CLASS_OPTIONS },
     { id: 'out8_range', label: 'Out 8 range', defaultValue: 0, min: 0, max: 1, curve: 'discrete', options: MM_RANGE_OPTIONS },
     { id: 'delayMs', label: 'Delay', defaultValue: 0, min: -50, max: 50, curve: 'linear', units: 'ms' },
+    // For the sync patch. Bars are whole bars down one field; phase is one bar's
+    // worth of travel; shape is soft to hard; level is volts.
+    { id: 'sync1_bars', label: 'Out 1 bars', defaultValue: 4, min: MM_SYNC_BARS_MIN, max: MM_SYNC_BARS_MAX, curve: 'discrete' },
+    { id: 'sync1_phase', label: 'Out 1 phase', defaultValue: 0, min: 0, max: 1, curve: 'linear' },
+    { id: 'sync1_shape', label: 'Out 1 shape', defaultValue: 0, min: 0, max: 1, curve: 'linear' },
+    { id: 'sync1_level', label: 'Out 1 level', defaultValue: 1, min: 0, max: 1, curve: 'linear', units: 'V' },
+    { id: 'sync2_bars', label: 'Out 2 bars', defaultValue: 4, min: MM_SYNC_BARS_MIN, max: MM_SYNC_BARS_MAX, curve: 'discrete' },
+    { id: 'sync2_phase', label: 'Out 2 phase', defaultValue: 0, min: 0, max: 1, curve: 'linear' },
+    { id: 'sync2_shape', label: 'Out 2 shape', defaultValue: 0, min: 0, max: 1, curve: 'linear' },
+    { id: 'sync2_level', label: 'Out 2 level', defaultValue: 1, min: 0, max: 1, curve: 'linear', units: 'V' },
+    { id: 'sync3_bars', label: 'Out 3 bars', defaultValue: 4, min: MM_SYNC_BARS_MIN, max: MM_SYNC_BARS_MAX, curve: 'discrete' },
+    { id: 'sync3_phase', label: 'Out 3 phase', defaultValue: 0, min: 0, max: 1, curve: 'linear' },
+    { id: 'sync3_shape', label: 'Out 3 shape', defaultValue: 0, min: 0, max: 1, curve: 'linear' },
+    { id: 'sync3_level', label: 'Out 3 level', defaultValue: 1, min: 0, max: 1, curve: 'linear', units: 'V' },
   ],
 
   face: MMBRIDGE_FACE,
@@ -194,7 +261,7 @@ export const mmbridgeDef: AudioModuleDef = {
   docs: {
     blurb: 'Sends eight voltages to a 4ms MetaModule over USB',
     explanation:
-      "Patch something into one of the eight jacks and it comes out of the same Out jack on a real 4ms MetaModule. It carries slow voltages, pitch and gates, not sound: use the es-9 module for sound and for anything that must be exactly in time. Load the PT Bridge 1 patch on the MetaModule, set its USB mode to Device and MIDI, and turn on 14-bit CC in its settings. Then press Connect. Without 14-bit CC it still works, but in coarse steps. A new jack starts at 0 to 1 V, the range LZX video modules use. If the USB cable is pulled, all eight jacks drop to 0 V, and they come back when it is plugged in again. Removing the module also puts them at 0 V.",
+      "Patch something into one of the eight jacks and it comes out of the same Out jack on a real 4ms MetaModule. It carries slow voltages, pitch and gates, not sound: use the es-9 module for sound and for anything that must be exactly in time. Load the PT Bridge 1 patch on the MetaModule, set its USB mode to Device and MIDI, and turn on 14-bit CC in its settings. Then press Connect. Without 14-bit CC it still works, but in coarse steps. A new jack starts at 0 to 1 V, the range LZX video modules use. If the USB cable is pulled, all eight jacks drop to 0 V, and they come back when it is plugged in again. Removing the module also puts them at 0 V. There is a second patch for video, PT Sync 1. Give it a vertical ramp from the video rack in In 2 and it draws bars on Out 1 to 3 that stand still on the screen. It can only draw shapes that change from the top of the picture to the bottom, never from left to right: the MetaModule is far too slow to draw inside a line. The full guide is linked from this page.",
     inputs: inputDocs(),
     outputs: {},
     controls: controlDocs(),
@@ -236,6 +303,10 @@ export const mmbridgeDef: AudioModuleDef = {
       setTimer: (fn, ms) => setTimeout(fn, ms),
       clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
     });
+    for (const p of mmbridgeDef.params) {
+      const sync = syncParam(p.id);
+      if (sync) sender.setSync(sync.control, sync.output, params[p.id] ?? p.defaultValue);
+    }
     const link = openMmLink(node.id, sender);
 
     tap.port.onmessage = (e: MessageEvent<{ type?: string } & MmChanges>) => {
@@ -261,6 +332,8 @@ export const mmbridgeDef: AudioModuleDef = {
         if (/^out\d+_(class|range)$/.test(paramId)) {
           tap.port.postMessage({ type: 'config', ...mmTapConfig(params) });
         }
+        const sync = syncParam(paramId);
+        if (sync) sender.setSync(sync.control, sync.output, value);
       },
       readParam: (paramId) => params[paramId],
       read: (key) => (key === 'stats' ? sender.stats() : undefined),

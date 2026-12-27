@@ -17,8 +17,10 @@ import {
   METAMODULE_OUT,
   grantMidiNow,
   installFakeMetaModule,
+  metaModuleCcVolts,
   metaModuleDo,
   metaModuleHistory,
+  metaModulePlayRamp,
   metaModuleVolts,
   midiAccessCallCount,
   readMidiOutCaptured,
@@ -429,6 +431,109 @@ test.describe('what the face says', () => {
     await metaModuleDo(page, 'start answering');
     await expect(state(page)).toHaveAttribute('data-state', 'connected', SETTLE);
     await expect(status(page)).toContainText('The bridge patch is playing');
+  });
+});
+
+test.describe('the sync patch, fed a pretend field ramp', () => {
+  const FIELD = 1600;
+  const status = (page: Page) => plate(page).getByTestId(`mmbridge-status-${MM}`);
+  const field = (page: Page) => metaModulePlayRamp(page, FIELD, 'running');
+  /** Out 1's level and bars, as the MetaModule has them. */
+  const LEVEL_CC = 29;
+  const BARS_CC = 107;
+
+  async function start(page: Page, params: Record<string, number>): Promise<void> {
+    await boot(page, [bridge(params)], [], { patch: 'sync' });
+    await pressConnect(page);
+    await expect(state(page)).toHaveAttribute('data-state', 'connected');
+    await expect.poll(() => metaModuleCcVolts(page, LEVEL_CC), SETTLE).toBeCloseTo(10 * (params.sync1_level ?? 1), 2);
+    // Line the ramp up, so that every later call starts at the top of a field.
+    await metaModulePlayRamp(page, 3 * FIELD - 1, 'running');
+  }
+
+  test('every field is the same, and a change waits for the next field', async ({ page, errorWatch }) => {
+    void errorWatch;
+    await start(page, {
+      sync1_bars: 3, sync1_phase: 0.2, sync1_shape: 0.5, sync1_level: 0.8,
+      sync2_bars: 7, sync2_shape: 1,
+      sync3_level: 0,
+    });
+    const first = await field(page);
+    expect(await field(page)).toEqual(first);
+    expect(await field(page)).toEqual(first);
+    expect(Math.max(...first[0]!)).toBeCloseTo(0.8, 2);
+    expect(Math.max(...first[1]!)).toBeCloseTo(1, 2);
+    expect(Math.max(...first[2]!)).toBe(0);
+
+    // Turn the controls with the field half drawn, and wait until they arrive.
+    const top = await metaModulePlayRamp(page, FIELD / 2, 'running');
+    expect(top[0]).toEqual(first[0]!.slice(0, FIELD / 2));
+    await setNodeParams(page, MM, { sync1_bars: 9, sync1_level: 0.4 });
+    await expect.poll(() => metaModuleCcVolts(page, LEVEL_CC), SETTLE).toBeCloseTo(4, 2);
+    await expect.poll(() => metaModuleCcVolts(page, BARS_CC), SETTLE).toBeCloseTo((34 * 10) / 127, 3);
+    const bottom = await metaModulePlayRamp(page, FIELD / 2, 'running');
+    expect(bottom[0], 'the field in progress is finished as it began').toEqual(first[0]!.slice(FIELD / 2));
+
+    const next = await field(page);
+    expect(Math.max(...next[0]!)).toBeCloseTo(0.4, 2);
+    const rises = next[0]!.filter((v, i, all) => v > 0.2 && all[i - 1]! <= 0.2).length;
+    expect(rises).toBe(9);
+    expect(next[1], 'the other output did not move').toEqual(first[1]);
+    expect(await field(page)).toEqual(next);
+  });
+
+  test('outputs stay inside 0 to 1 V, even for a saved rack with wild numbers', async ({ page, errorWatch }) => {
+    void errorWatch;
+    await start(page, {
+      sync1_bars: 900, sync1_phase: -7, sync1_shape: 40, sync1_level: 1,
+      sync2_bars: -3, sync2_level: 12, sync3_shape: -1, sync3_level: -5,
+    });
+    const drawn = await field(page);
+    for (const out of drawn) {
+      expect(Math.min(...out)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...out)).toBeLessThanOrEqual(1);
+    }
+    expect(Math.max(...drawn[1]!), 'too bright is held at 1 V').toBeCloseTo(1, 3);
+    expect(Math.max(...drawn[2]!), 'below zero is dark').toBe(0);
+  });
+
+  test('the ramp stops: 0 V and a plain word, then it comes back', async ({ page, errorWatch }) => {
+    void errorWatch;
+    await start(page, {});
+    const lamp = plate(page).getByTestId(`mmbridge-led-ramp-${MM}`);
+    // The first ping counts as 0, which cannot say whether there is a ramp.
+    await expect(status(page)).toContainText('a ramp is reaching In 2', SETTLE);
+    await expect(lamp).toBeVisible();
+
+    for (const ramp of ['stuck', 'unpatched'] as const) {
+      await metaModulePlayRamp(page, 48_000, ramp);
+      await expect(status(page)).toContainText('no ramp is reaching In 2', SETTLE);
+      const quiet = await metaModulePlayRamp(page, 24_000, ramp);
+      expect(quiet.flat().every((v) => v === 0), ramp).toBe(true);
+
+      await metaModulePlayRamp(page, 3 * FIELD, 'running');
+      await expect(status(page)).toContainText('a ramp is reaching In 2', SETTLE);
+      expect(Math.max(...(await field(page))[0]!)).toBeCloseTo(1, 2);
+    }
+  });
+
+  test('NEGATIVE CONTROL: the bridge patch gets no sync controls and says nothing of a ramp', async ({
+    page, errorWatch,
+  }) => {
+    void errorWatch;
+    await boot(page, [bridge({ sync1_level: 1 })], []);
+    await pressConnect(page);
+    await expect(state(page)).toHaveAttribute('data-state', 'connected');
+    await setNodeParams(page, MM, { sync1_bars: 9 });
+    // Two more pings, so there has been time for a wrong message.
+    const pings = async (): Promise<number> =>
+      (await readMidiOutCaptured(page, METAMODULE_OUT.id)).filter((m) => m.bytes[1] === 102).length;
+    const before = await pings();
+    await expect.poll(pings, SETTLE).toBeGreaterThan(before + 1);
+    expect(await metaModuleCcVolts(page, LEVEL_CC)).toBe(0);
+    expect(await metaModuleCcVolts(page, BARS_CC)).toBe(0);
+    await expect(status(page)).toContainText('The bridge patch is playing');
+    await expect(plate(page).getByTestId(`mmbridge-led-ramp-${MM}`)).toHaveCount(0);
   });
 });
 

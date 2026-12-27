@@ -51,6 +51,10 @@ export interface MmLinkSnapshot {
   roundTripMs: number | null;
   /** Changes that went out after their moment. */
   late: number;
+  /** The patch that answers is the sync patch, not the bridge. */
+  syncPatch: boolean;
+  /** The sync patch has a field ramp on In 2. Null until it has said. */
+  ramp: boolean | null;
 }
 
 export interface MmLink {
@@ -83,6 +87,8 @@ export const MM_LINK_OFF: MmLinkSnapshot = {
   outputs: [],
   roundTripMs: null,
   late: 0,
+  syncPatch: false,
+  ramp: null,
 };
 
 function livePorts(ports: MIDIAccessLike['outputs']): MmPort[] {
@@ -115,7 +121,7 @@ export function createMmLink(deps: MmLinkDeps): MmLink {
   let lastPublished = '';
 
   function snapshot(): MmLinkSnapshot {
-    const { missedInARow, roundTripMs, late } = sender.stats();
+    const { missedInARow, roundTripMs, late, syncPatch, ramp } = sender.stats();
     let state = idle;
     if (bound) {
       if (missedInARow >= MISSES_BEFORE_NO_ANSWER) state = 'no-answer';
@@ -127,6 +133,8 @@ export function createMmLink(deps: MmLinkDeps): MmLink {
       outputs: access ? livePorts(access.outputs) : [],
       roundTripMs,
       late,
+      syncPatch,
+      ramp,
     };
   }
 
@@ -139,8 +147,8 @@ export function createMmLink(deps: MmLinkDeps): MmLink {
   }
 
   function onMidi(ev: MidiEventLike): void {
-    if (!ev.data || !sender.receive(ev.data)) return;
-    answered = true;
+    if (!ev.data) return;
+    if (sender.receive(ev.data)) answered = true;
     publish();
   }
 

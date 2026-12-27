@@ -3,15 +3,29 @@
 // This file adds the MIDI bytes, built with the app's own CC encoder.
 
 import { cc14Messages, ccMessage } from '$lib/midi/cc-out';
-import { MM_CHANNEL, MM_ZERO_CC, coarseByte, jackCc } from '../../../../dsp/src/lib/mm-wire';
+import {
+  MM_CHANNEL,
+  MM_ZERO_CC,
+  coarseByte,
+  jackCc,
+  syncCc,
+  type MmSyncControl,
+} from '../../../../dsp/src/lib/mm-wire';
 
 export * from '../../../../dsp/src/lib/mm-wire';
 
-/** Which of the nine 14-bit numbers: a jack (0 to 7), or the zero line. */
-export type MmSlot = number | 'zero';
+/** One control of one of the sync patch's outputs. */
+export interface MmSyncSlot {
+  control: MmSyncControl;
+  output: number;
+}
+
+/** Which number: a jack (0 to 7), the zero line, or a sync control. */
+export type MmSlot = number | 'zero' | MmSyncSlot;
 
 export function slotCc(slot: MmSlot): number {
-  return slot === 'zero' ? MM_ZERO_CC : jackCc(slot);
+  if (slot === 'zero') return MM_ZERO_CC;
+  return typeof slot === 'number' ? jackCc(slot) : syncCc(slot.control, slot.output);
 }
 
 /**
@@ -25,6 +39,7 @@ export function slotCc(slot: MmSlot): number {
  */
 export function slotMessages(slot: MmSlot, n: number, lastN: number | null): Uint8Array[] {
   if (n === lastN) return [];
+  if (typeof slot === 'object' && slot.control === 'bars') return [plainCc(slotCc(slot), n)];
   const pair = cc14Messages(MM_CHANNEL, slotCc(slot), n);
   if (lastN !== null && coarseByte(lastN) === coarseByte(n)) return pair.slice(1);
   return pair;

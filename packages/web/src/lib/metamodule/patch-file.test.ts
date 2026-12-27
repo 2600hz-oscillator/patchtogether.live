@@ -19,9 +19,11 @@ import {
   BENCH_PATCH_FILE,
   BRIDGE_PATCH_FILE,
   CC_SOURCE_BASE,
-  RESERVED_PANEL_INS,
+  SYNC_PATCH_FILE,
+  SYNC_RAMP_PANEL_IN,
   benchPatch,
   bridgePatch,
+  syncPatch,
 } from './patch-file';
 import { createMmSender } from './sender';
 import {
@@ -30,8 +32,11 @@ import {
   MM_JACK_COUNT,
   MM_N_ZERO,
   MM_PING_CC,
-  MM_RESERVED_CCS,
   MM_STEP_V,
+  MM_SYNC_CONTROLS,
+  MM_SYNC_MARK_CC,
+  MM_SYNC_OUTPUTS,
+  MM_SYNC_RAMP_CC,
   MM_WIRE_VERSION,
   MM_ZERO_CC,
   jackCc,
@@ -39,6 +44,7 @@ import {
   plainCc,
   readCcs,
   slotMessages,
+  syncCc,
   voltsToNumber,
 } from './wire';
 
@@ -77,6 +83,7 @@ beforeAll(() => {
   mkdirSync(DIR, { recursive: true });
   writeFileSync(resolve(DIR, BRIDGE_PATCH_FILE), bridgePatch());
   writeFileSync(resolve(DIR, BENCH_PATCH_FILE), benchPatch());
+  writeFileSync(resolve(DIR, SYNC_PATCH_FILE), syncPatch());
 });
 
 /** The parts of the firmware these patches touch. Settled values only: the Slew
@@ -197,6 +204,7 @@ describe('the committed files', () => {
   it.each([
     [BRIDGE_PATCH_FILE, bridgePatch],
     [BENCH_PATCH_FILE, benchPatch],
+    [SYNC_PATCH_FILE, syncPatch],
   ])('%s is what the generator writes', (file, make) => {
     expect(read(file), 'run UPDATE_METAMODULE_PATCHES=1 task test:one -- patch-file').toBe(make());
   });
@@ -206,7 +214,7 @@ describe('the committed files', () => {
     expect(runPatch(read(BRIDGE_PATCH_FILE)).pd.patch_name).toBe(`PT Bridge ${MM_WIRE_VERSION}`);
   });
 
-  it.each([BRIDGE_PATCH_FILE, BENCH_PATCH_FILE])('%s asks only for what the firmware allows', (file) => {
+  it.each([BRIDGE_PATCH_FILE, BENCH_PATCH_FILE, SYNC_PATCH_FILE])('%s asks only for what the firmware allows', (file) => {
     const { pd } = runPatch(read(file));
     // audio_settings.hh ValidSampleRates and ValidBlockSizes.
     expect([24000, 32000, 48000, 96000]).toContain(pd.suggested_samplerate);
@@ -240,20 +248,24 @@ describe('the bridge patch', () => {
     expect(ids).toEqual([532, 533, 534, 535, 536, 537, 538, 539, 540, 614]);
   });
 
-  it('leaves alone everything held back for the frame-locked patch', () => {
+  it('does not listen to anything meant for the sync patch', () => {
     const { pd } = runPatch(text());
     const used = new Set([
       ...pd.mapped_ins.map((m) => m.panel_jack_id),
       ...pd.midi_maps.set.map((m) => m.panel_knob_id),
     ]);
+    const syncCcs = Array.from({ length: MM_SYNC_OUTPUTS }, (_, o) =>
+      MM_SYNC_CONTROLS.map((control) => syncCc(control, o)),
+    ).flat();
     for (const cc of [
-      ...MM_RESERVED_CCS.coarse14,
-      ...MM_RESERVED_CCS.coarse14.map((c) => c + MM_FINE_CC_OFFSET),
-      ...MM_RESERVED_CCS.plain7,
+      ...syncCcs,
+      ...syncCcs.map((c) => c + MM_FINE_CC_OFFSET),
+      MM_SYNC_RAMP_CC,
+      MM_SYNC_MARK_CC,
     ]) {
       expect(used.has(CC_SOURCE_BASE + cc)).toBe(false);
     }
-    for (const id of Object.values(RESERVED_PANEL_INS)) expect(used.has(id)).toBe(false);
+    expect(used.has(SYNC_RAMP_PANEL_IN)).toBe(false);
   });
 
   it('puts the asked-for volts on each jack, and on no other', () => {
@@ -367,5 +379,16 @@ describe('the bench patch', () => {
     mm.receive(plainCc(MM_PING_CC, 5));
     expect(mm.replies().get(103)).toBe(5);
     expect(mm.pd.mapped_outs).toEqual([]);
+  });
+});
+
+describe('the sync patch (what it draws is in sync-patch.test.ts)', () => {
+  it('listens to the ramp, the ping and its own controls, and to nothing else', () => {
+    const { pd } = runPatch(read(SYNC_PATCH_FILE));
+    const ids = pd.mapped_ins.map((m) => m.panel_jack_id).sort((a, b) => a - b);
+    // In 2, then CCs 14 to 19, 29 to 31, 102 and 107 to 109. Written out on purpose.
+    expect(ids).toEqual([1, 526, 527, 528, 529, 530, 531, 541, 542, 543, 614, 619, 620, 621]);
+    expect(pd.mapped_outs.map((m) => m.panel_jack_id)).toEqual([0, 1, 2]);
+    expect([pd.suggested_samplerate, pd.suggested_blocksize]).toEqual([96000, 16]);
   });
 });

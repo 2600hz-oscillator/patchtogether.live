@@ -195,6 +195,76 @@ describe('the patch', () => {
   });
 });
 
+describe('the sync patch', () => {
+  const RAMP = (t: number): number => (t % 1600) / 1600;
+  const syncRig = () => {
+    const r = rig();
+    r.mm.patch = 'sync';
+    /** Play a while and pass on what the patch says. */
+    const play = (ramp: (t: number) => number, samples = 32_000): void => {
+      for (const data of r.mm.play(samples, ramp).replies) r.input.onmidimessage?.({ data });
+    };
+    return { ...r, play };
+  };
+  const syncCcs = (sent: number[][]): number[] =>
+    sent.flat().filter((_, i, all) => i % 3 === 1 && (all[i]! < 20 || all[i]! >= 107));
+
+  it('gets its controls once it has said what it is, and the bridge never does', async () => {
+    const r = syncRig();
+    r.sender.setSync('level', 0, 1);
+    await r.link.connect();
+    expect(r.link.snapshot()).toMatchObject({ state: 'connected', syncPatch: true });
+    expect(syncCcs(r.out().sent)).toEqual(expect.arrayContaining([14, 19, 107, 109]));
+
+    const b = rig();
+    b.sender.setSync('level', 0, 1);
+    await b.link.connect();
+    b.sender.setSync('bars', 0, 9);
+    b.link.pushAll();
+    b.tick(4);
+    expect(b.link.snapshot()).toMatchObject({ syncPatch: false, ramp: null });
+    expect(syncCcs(b.out().sent)).toEqual([]);
+  });
+
+  it('says whether a ramp is running, at once when it stops and starts', async () => {
+    const r = syncRig();
+    await r.link.connect();
+    r.tick(2);
+    expect(r.link.snapshot().ramp).toBe(false);
+    r.play(RAMP);
+    expect(r.link.snapshot().ramp).toBe(true);
+    r.tick(6);
+    expect(r.link.snapshot().ramp).toBe(true);
+    r.play(() => 0.5);
+    expect(r.link.snapshot().ramp).toBe(false);
+  });
+
+  it('notices when the player opens the other patch', async () => {
+    const r = syncRig();
+    await r.link.connect();
+    r.mm.patch = 'bridge';
+    r.tick(8);
+    expect(r.link.snapshot()).toMatchObject({ state: 'connected', syncPatch: false, ramp: null });
+    r.mm.patch = 'sync';
+    r.tick(4);
+    expect(r.link.snapshot().syncPatch).toBe(true);
+  });
+
+  it('is left dark when the port is let go, and lit again when it is back', async () => {
+    const r = syncRig();
+    r.sender.setSync('level', 2, 1);
+    await r.link.connect();
+    const brightest = (): number =>
+      Math.max(...r.mm.play(4800, RAMP).outs.slice(3200).map((o) => o[2]!));
+    expect(brightest()).toBeCloseTo(1, 2);
+    r.link.choose(null);
+    expect(brightest()).toBe(0);
+    r.link.choose('out');
+    r.tick(3);
+    expect(brightest()).toBeCloseTo(1, 2);
+  });
+});
+
 describe('the cable', () => {
   it('pulled: stops at once. Back: carries on with the newest voltages', async () => {
     const r = rig();
@@ -307,13 +377,16 @@ describe('views', () => {
 
 describe('the words', () => {
   it('say what is connected and what to do, and carry no numbers that move', () => {
-    const at = (state: MmLinkSnapshot['state']): string =>
+    const at = (state: MmLinkSnapshot['state'], more: Partial<MmLinkSnapshot> = {}): string =>
       mmStatusLine({
         state,
         port: { id: 'out', name: 'MetaModule MIDI' },
         outputs: [],
         roundTripMs: 6,
         late: 3,
+        syncPatch: false,
+        ramp: null,
+        ...more,
       });
     expect(at('connected')).toContain('MetaModule MIDI');
     expect(at('connected')).not.toMatch(/\d/);
@@ -321,5 +394,9 @@ describe('the words', () => {
     expect(at('not-found')).toContain('USB');
     expect(at('lost')).toContain('drop to 0 V');
     expect(at('lost')).not.toContain('holding');
+    const sync = (ramp: boolean | null): string => at('connected', { syncPatch: true, ramp });
+    expect(sync(true)).toContain('a ramp is reaching In 2');
+    expect(sync(false)).toContain('no ramp is reaching In 2');
+    expect(sync(null)).toContain('Looking for a ramp');
   });
 });

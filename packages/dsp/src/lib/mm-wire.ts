@@ -50,17 +50,29 @@ export const MM_BENCH_KNOB_CC = 105;
 export const MM_BENCH_IN_CC = 106;
 
 /**
- * HELD BACK for the later patch that takes a once-a-field ramp from the video
- * rack and draws frame-locked shapes. Version 1 never sends these, and a
- * version-1 patch does not listen to them, so using them later breaks neither.
- *   coarse14: nine more 14-bit numbers (fine bytes at +32), for shape, position,
- *             width, phase and so on.
- *   plain7:   five 7-bit ones, for modes and "is the ramp there" replies.
+ * THE SYNC PATCH's controls. It takes a once-a-field ramp from the video rack on
+ * In 2 and draws up to three shapes from it, on Out 1 to Out 3. The bridge patch
+ * does not listen to these, and the app sends them only to a patch that has said
+ * it is the sync patch (MM_SYNC_MARK_CC).
+ *
+ * Phase, shape and level are 14-bit (fine bytes at +32). Bars is one plain CC.
  */
-export const MM_RESERVED_CCS = {
-  coarse14: [14, 15, 16, 17, 18, 19, 29, 30, 31],
-  plain7: [107, 108, 109, 110, 111],
-} as const;
+export const MM_SYNC_OUTPUTS = 3;
+export const MM_SYNC_CONTROLS = ['bars', 'phase', 'shape', 'level'] as const;
+export type MmSyncControl = (typeof MM_SYNC_CONTROLS)[number];
+/** The CC of Out 1's control; Out 2 and Out 3 are the next two numbers. */
+export const MM_SYNC_CC_BASE: Readonly<Record<MmSyncControl, number>> = {
+  phase: 14,
+  shape: 17,
+  level: 29,
+  bars: 107,
+};
+/** The ping's value again while a field ramp is running on In 2, else 0. */
+export const MM_SYNC_RAMP_CC = 110;
+/** The ping's value again, always: "I am the sync patch". */
+export const MM_SYNC_MARK_CC = 111;
+export const MM_SYNC_BARS_MIN = 1;
+export const MM_SYNC_BARS_MAX = 32;
 
 /** Largest number that still moves the jack: 127 << 7, exactly 10 V. */
 export const MM_N_MAX = 16256;
@@ -187,4 +199,27 @@ export function jackCc(jack: number): number {
     throw new RangeError(`jackCc: no jack ${jack} (0 to ${MM_JACK_COUNT - 1})`);
   }
   return MM_JACK_CC_BASE + jack;
+}
+
+/** The CC of one sync control, for output 0, 1 or 2. */
+export function syncCc(control: MmSyncControl, output: number): number {
+  if (!Number.isInteger(output) || output < 0 || output >= MM_SYNC_OUTPUTS) {
+    throw new RangeError(`syncCc: no output ${output} (0 to ${MM_SYNC_OUTPUTS - 1})`);
+  }
+  return MM_SYNC_CC_BASE[control] + output;
+}
+
+/**
+ * A sync control's value to its wire number, held inside its limits first. Not a
+ * number means the lowest value, which for level is dark.
+ *
+ * Phase, shape and level run 0 to 1 over 0 to MM_N_MAX. Bars is a whole number:
+ * the patch gives four CC steps to each, and this aims at the middle of the four.
+ */
+export function syncNumber(control: MmSyncControl, x: number): number {
+  if (control === 'bars') {
+    const bars = Number.isNaN(x) ? MM_SYNC_BARS_MIN : Math.round(x);
+    return 4 * (clamp(bars, MM_SYNC_BARS_MIN, MM_SYNC_BARS_MAX) - 1) + 2;
+  }
+  return Number.isNaN(x) ? 0 : Math.round(clamp(x, 0, 1) * MM_N_MAX);
 }

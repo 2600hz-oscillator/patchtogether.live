@@ -2315,6 +2315,18 @@ mmbridge param out7_class 0..2 discrete default=0
 mmbridge param out7_range 0..1 discrete default=0
 mmbridge param out8_class 0..2 discrete default=0
 mmbridge param out8_range 0..1 discrete default=0
+mmbridge param sync1_bars 1..32 discrete default=4
+mmbridge param sync1_level 0..1 linear default=1 unit=V
+mmbridge param sync1_phase 0..1 linear default=0
+mmbridge param sync1_shape 0..1 linear default=0
+mmbridge param sync2_bars 1..32 discrete default=4
+mmbridge param sync2_level 0..1 linear default=1 unit=V
+mmbridge param sync2_phase 0..1 linear default=0
+mmbridge param sync2_shape 0..1 linear default=0
+mmbridge param sync3_bars 1..32 discrete default=4
+mmbridge param sync3_level 0..1 linear default=1 unit=V
+mmbridge param sync3_phase 0..1 linear default=0
+mmbridge param sync3_shape 0..1 linear default=0
 mmbridge family mmbridge-connect kind=other prefix=mmbridge-connect
 mmbridge family mmbridge-pushall kind=other prefix=mmbridge-pushall
 modtris meta domain=audio

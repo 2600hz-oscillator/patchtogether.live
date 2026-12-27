@@ -1,6 +1,7 @@
 // THE METAMODULE PATCH FILES, written from the wire format.
 //
 //   pt-bridge-1.yml  the bridge: nine CCs in, eight voltages out, and a ping.
+//   pt-sync-1.yml    three voltages drawn from a once-a-field ramp on In 2.
 //   pt-bench-1.yml   for one bench step: knob A and In 1 sent back as CCs.
 //
 // The committed files live in packages/web/static/metamodule, where the app
@@ -21,8 +22,8 @@
 //
 // One SISM per jack because Mix adds up all four of its channels.
 //
-// MODULE NUMBERS ONLY GROW AT THE END. The later frame-locked patch adds its
-// modules after these, and takes In 2 and GateIn 1, which nothing here uses.
+// The sync patch is drawn above `syncPatch` below. MODULE NUMBERS ONLY GROW AT
+// THE END of each file.
 
 import {
   MM_BENCH_IN_CC,
@@ -31,19 +32,25 @@ import {
   MM_JACK_COUNT,
   MM_PING_CC,
   MM_PONG_CC,
+  MM_SYNC_MARK_CC,
+  MM_SYNC_OUTPUTS,
+  MM_SYNC_RAMP_CC,
   MM_WIRE_VERSION,
   MM_ZERO_CC,
   jackCc,
+  syncCc,
+  type MmSyncControl,
 } from './wire';
 
 export const BRIDGE_PATCH_FILE = `pt-bridge-${MM_WIRE_VERSION}.yml`;
+export const SYNC_PATCH_FILE = `pt-sync-${MM_WIRE_VERSION}.yml`;
 export const BENCH_PATCH_FILE = `pt-bench-${MM_WIRE_VERSION}.yml`;
 
 /** A CC as a jack or knob source: 512 plus its number, on any channel and port. */
 export const CC_SOURCE_BASE = 0x200;
 
-/** Panel ids left alone for the frame-locked patch. */
-export const RESERVED_PANEL_INS = { in2: 1, gateIn1: 6 } as const;
+/** Where the field ramp comes in: In 2 on the panel. The bridge leaves it alone. */
+export const SYNC_RAMP_PANEL_IN = 1;
 
 /**
  * SISM's Shift knob. Its label says -10 to +10 V, but the code multiplies by
@@ -60,7 +67,10 @@ export const BRIDGE_MODULES = {
   ping: 1 + 2 * MM_JACK_COUNT,
 } as const;
 
-const SISM = { slug: '4msCompany:SISM', in1: 0, in2: 1, out1: 0, out2: 1, mix: 7 } as const;
+// `mixRest` is the Mix of only those channels whose own Out has no cable.
+const SISM = {
+  slug: '4msCompany:SISM', in1: 0, in2: 1, in3: 2, out1: 0, out2: 1, out4: 3, mixRest: 6, mix: 7,
+} as const;
 const SLEW = { slug: '4msCompany:Slew' } as const;
 const CV_TO_CC = { slug: 'RackCore:CV-CC', cells: 16 } as const;
 
@@ -86,6 +96,7 @@ interface Patch {
   panelKnobs: KnobMap[];
   midiKnobs: KnobMap[];
   states: { module: number; json: string }[];
+  audio: { sampleRate: number; blockSize: number };
 }
 
 /** All eight SISM knobs. Every one must be set: an unset Shift reads as -9.5 V. */
@@ -153,7 +164,221 @@ export function bridgePatch(): string {
       { source: CC_SOURCE_BASE + MM_FEEDBACK_PING_CC, module: sism(0), param: 4, min: 0, max: 1 },
     ],
     states: [{ module: ping, json: cvToCcState([MM_PONG_CC]) }],
+    audio: { sampleRate: 48000, blockSize: 32 },
   });
+}
+
+// THE SYNC PATCH
+//
+//   In 2 (ramp, 0 to 1 V) -> size x3.33 -> size x3 --+--> phasor, 0 to 10 V down the field
+//                                                    +--> "near the top" -> holds, watchdog
+//
+//   once per output:
+//   CCs -> sample and hold (clocked by "near the top")
+//   phasor -> Substep Shape (bars, phase) -> Phasor to LFO (shape) -> VCA (level) -> Out
+//
+//   watchdog: a 1 ms pulse per field -> slow fall -> over 1 V? -> opens the levels
+//
+// EVERY output is worked out from where the ramp IS, never from a running clock,
+// so the same ramp gives the same voltage in every field and nothing can drift.
+//
+// The holds are what keeps a control from tearing a frame. "Near the top" goes
+// high when the ramp falls under about 0.19 V and low again past 0.22 V; the
+// hold's own trigger levels (0.1 and 0.2 V, SHCore.cc) make that gap.
+//
+// The watchdog is why no ramp means 0 V: without a pulse for about a fifth of a
+// second the levels close.
+//
+// Modules checked at firmware v2.4.3: 4ms SISM, SH and Slew; HetrickCV
+// Comparator, PhasorSubstepShape and PhasorToLFO; Audible Instruments Blinds;
+// RackCore CV-CC. All are built in, no plugin to install. The 4ms VCA Matrix is
+// not used: its gain follows a curve (vcam/Tables.h), and Blinds is a straight line.
+
+/** SHCore.cc samples the jack its panel calls Clock In when the one called
+ *  Sample In goes high. These follow the code. */
+const HOLD = { slug: '4msCompany:SH', trigger: [0, 2], value: [1, 3] } as const;
+const COMPARE = { slug: 'HetrickCV:Comparator', gateAbove: 0, pulseAbove: 1 } as const;
+const BARS = { slug: 'HetrickCV:PhasorSubstepShape', phasor: 0, steps: 1, shape: 2, out: 1 } as const;
+const SHAPER = { slug: 'HetrickCV:PhasorToLFO', phasor: 0, shape: 3, out: 0 } as const;
+const VCA = {
+  slug: 'AudibleInstruments:Blinds', channels: 4, in: 0, cv: 4, gain: 0, cvAmount: 4,
+} as const;
+
+const SYNC_OUTS = Array.from({ length: MM_SYNC_OUTPUTS }, (_, i) => i);
+
+/** Module numbers in the sync patch. */
+export const SYNC_MODULES = {
+  rampIn: 1,
+  phasor: 2,
+  fieldPulse: 3,
+  watchdog: 4,
+  running: 5,
+  open: 6,
+  hold: (output: number, pair: 0 | 1): number => 7 + 2 * output + pair,
+  bars: (output: number): number => 13 + output,
+  shaper: (output: number): number => 16 + output,
+  level: 19,
+  ping: 20,
+} as const;
+
+/** Which half of which hold each control sits in. */
+const HOLD_PLACE: Record<MmSyncControl, { pair: 0 | 1; side: 0 | 1 }> = {
+  bars: { pair: 0, side: 0 },
+  phase: { pair: 0, side: 1 },
+  shape: { pair: 1, side: 0 },
+  level: { pair: 1, side: 1 },
+};
+
+/** A knob position for a value on a knob that runs from `min` to `max`. */
+const knobAt = (value: number, min: number, max: number): number =>
+  Number(((value - min) / (max - min)).toFixed(6));
+const depthKnob = (depth: number): number => knobAt(depth, -1, 1);
+
+/** The Slew's fall knob for a time constant in ms (SlewCore.cc: 1 to 2000 ms
+ *  over 0 to 5, and the knob only reaches 1). */
+const slewKnob = (ms: number): number => knobAt(ms, 1, 1 + 1999 / 5);
+
+/** Bars: the patch adds 12.8 steps a volt times this depth, which has to come to
+ *  a quarter of a step for each step of a plain CC. */
+const BARS_CV_DEPTH = 0.25 / (12.8 * (10 / 127));
+
+export function syncPatch(): string {
+  const m = SYNC_MODULES;
+  const zeroVolts = shiftKnob(0);
+  const heldAt = (output: number, control: MmSyncControl): Jack => {
+    const { pair, side } = HOLD_PLACE[control];
+    return { module: m.hold(output, pair), jack: side };
+  };
+  const controls = Object.keys(HOLD_PLACE) as MmSyncControl[];
+  /** In 2's gain is 3 plus this channel's. A third makes the whole chain x10. */
+  const rampSize = { module: m.rampIn, param: 6 };
+
+  return toYaml({
+    name: `PT Sync ${MM_WIRE_VERSION}`,
+    description:
+      'Three still shapes for video. Patch a 0 to 1 V vertical ramp into In 2. Shapes on Out 1 to 3, 0 to 1 V. Knob A sets the ramp size. Use 96 kHz, block 16, and 14-bit CC on.',
+    modules: [
+      'HubMedium',
+      SISM.slug,
+      SISM.slug,
+      COMPARE.slug,
+      SLEW.slug,
+      COMPARE.slug,
+      VCA.slug,
+      ...SYNC_OUTS.flatMap(() => [HOLD.slug, HOLD.slug]),
+      ...SYNC_OUTS.map(() => BARS.slug),
+      ...SYNC_OUTS.map(() => SHAPER.slug),
+      VCA.slug,
+      CV_TO_CC.slug,
+    ],
+    cables: [
+      {
+        from: { module: m.rampIn, jack: SISM.mix },
+        to: [{ module: m.phasor, jack: SISM.in1 }, { module: m.phasor, jack: SISM.in3 }],
+      },
+      {
+        from: { module: m.phasor, jack: SISM.mixRest },
+        to: SYNC_OUTS.map((o) => ({ module: m.bars(o), jack: BARS.phasor })),
+      },
+      {
+        // "Near the top": channel 4, upside down and lifted.
+        from: { module: m.phasor, jack: SISM.out4 },
+        to: [
+          { module: m.fieldPulse, jack: 0 },
+          ...SYNC_OUTS.flatMap((o) =>
+            ([0, 1] as const).flatMap((pair) =>
+              HOLD.trigger.map((jack) => ({ module: m.hold(o, pair), jack })),
+            ),
+          ),
+        ],
+      },
+      { from: { module: m.fieldPulse, jack: COMPARE.pulseAbove }, to: [{ module: m.watchdog, jack: 0 }] },
+      { from: { module: m.watchdog, jack: 0 }, to: [{ module: m.running, jack: 0 }] },
+      {
+        from: { module: m.running, jack: COMPARE.gateAbove },
+        to: [0, 1, 2, 3].map((ch) => ({ module: m.open, jack: VCA.cv + ch })),
+      },
+      ...SYNC_OUTS.flatMap((o) => [
+        { from: heldAt(o, 'bars'), to: [{ module: m.bars(o), jack: BARS.steps }] },
+        { from: heldAt(o, 'phase'), to: [{ module: m.bars(o), jack: BARS.shape }] },
+        { from: heldAt(o, 'shape'), to: [{ module: m.shaper(o), jack: SHAPER.shape }] },
+        { from: heldAt(o, 'level'), to: [{ module: m.open, jack: VCA.in + o }] },
+        { from: { module: m.open, jack: o }, to: [{ module: m.level, jack: VCA.cv + o }] },
+        { from: { module: m.bars(o), jack: BARS.out }, to: [{ module: m.shaper(o), jack: SHAPER.phasor }] },
+        { from: { module: m.shaper(o), jack: SHAPER.out }, to: [{ module: m.level, jack: VCA.in + o }] },
+      ]),
+      { from: { module: m.open, jack: 3 }, to: [{ module: m.ping, jack: 1 }] },
+    ],
+    ins: [
+      {
+        source: SYNC_RAMP_PANEL_IN,
+        to: [{ module: m.rampIn, jack: SISM.in1 }, { module: m.rampIn, jack: SISM.in3 }],
+      },
+      ...SYNC_OUTS.flatMap((o) =>
+        controls.map((control) => ({
+          source: CC_SOURCE_BASE + syncCc(control, o),
+          to: [{
+            module: m.hold(o, HOLD_PLACE[control].pair),
+            jack: HOLD.value[HOLD_PLACE[control].side],
+          }],
+        })),
+      ),
+      {
+        source: CC_SOURCE_BASE + MM_PING_CC,
+        to: [
+          { module: m.ping, jack: 0 },
+          { module: m.ping, jack: 2 },
+          { module: m.open, jack: VCA.in + 3 },
+        ],
+      },
+    ],
+    outs: SYNC_OUTS.map((o) => ({ panel: o, from: { module: m.level, jack: o } })),
+    knobs: [
+      ...sismKnobs(m.rampIn, [1, 1, 1, knobAt(1 / 3, -1, 1)], [zeroVolts, zeroVolts, zeroVolts, zeroVolts]),
+      ...sismKnobs(m.phasor, [1, 1, 1, 0], [zeroVolts, zeroVolts, zeroVolts, shiftKnob(0.8333)]),
+      { module: m.fieldPulse, param: 0, value: knobAt(0.15, -5, 5) },
+      { module: m.fieldPulse, param: 1, value: depthKnob(0) },
+      { module: m.watchdog, param: 0, value: slewKnob(1) },
+      { module: m.watchdog, param: 1, value: slewKnob(80) },
+      { module: m.running, param: 0, value: knobAt(1, -5, 5) },
+      { module: m.running, param: 1, value: depthKnob(0) },
+      ...vcaKnobs(m.open, 0.5), // 10 V on the CV is a gain of 1
+      ...SYNC_OUTS.flatMap((o) => [
+        { module: m.bars(o), param: 0, value: 0 }, // one bar, before the CV
+        { module: m.bars(o), param: 1, value: depthKnob(BARS_CV_DEPTH) },
+        // The CV slides half a bar either way, so phase 0 puts the bright part
+        // in the middle of each bar.
+        { module: m.bars(o), param: 2, value: knobAt(-2.5, -5, 5) },
+        { module: m.bars(o), param: 3, value: depthKnob(0.5) },
+        { module: m.bars(o), param: 4, value: knobAt(4, 0, 9) }, // the "Shift" mode
+        { module: m.bars(o), param: 5, value: depthKnob(0) },
+      ]),
+      ...SYNC_OUTS.flatMap((o) =>
+        [
+          0.5, depthKnob(0), // skew: a triangle with even sides
+          0.5, depthKnob(0), // width: half bright, half dark
+          0, depthKnob(1), // shape: all from its CV
+          0, depthKnob(0), // curve: straight sides
+          0, // 0 to 10 V, not -5 to +5
+        ].map((value, param) => ({ module: m.shaper(o), param, value })),
+      ),
+      ...vcaKnobs(m.level, 0.05), // 10 V on the CV turns 10 V into 1 V
+    ],
+    panelKnobs: [{ source: 0, ...rampSize, min: knobAt(-0.2, -1, 1), max: 1 }],
+    midiKnobs: [],
+    states: [
+      { module: m.ping, json: cvToCcState([MM_PONG_CC, MM_SYNC_RAMP_CC, MM_SYNC_MARK_CC]) },
+    ],
+    audio: { sampleRate: 96000, blockSize: 16 },
+  });
+}
+
+/** Every channel shut until its CV opens it. */
+function vcaKnobs(module: number, cvAmount: number): Patch['knobs'] {
+  return Array.from({ length: VCA.channels }, (_, ch) => [
+    { module, param: VCA.gain + ch, value: depthKnob(0) },
+    { module, param: VCA.cvAmount + ch, value: depthKnob(cvAmount) },
+  ]).flat();
 }
 
 export function benchPatch(): string {
@@ -183,6 +408,7 @@ export function benchPatch(): string {
       { source: CC_SOURCE_BASE + MM_FEEDBACK_PING_CC, module: sism, param: 1, min: zeroVolts, max: 1 },
     ],
     states: [{ module: reply, json: cvToCcState([MM_PONG_CC, MM_BENCH_KNOB_CC, MM_BENCH_IN_CC]) }],
+    audio: { sampleRate: 48000, blockSize: 32 },
   });
 }
 
@@ -253,8 +479,8 @@ function toYaml(p: Patch): string {
     line(6, 'data: |-');
     line(8, s.json);
   });
-  line(2, 'suggested_samplerate: 48000');
-  line(2, 'suggested_blocksize: 32');
+  line(2, `suggested_samplerate: ${p.audio.sampleRate}`);
+  line(2, `suggested_blocksize: ${p.audio.blockSize}`);
   line(2, 'bypassed_modules: []');
   return `${out.join('\n')}\n`;
 }

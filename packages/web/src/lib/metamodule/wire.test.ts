@@ -15,8 +15,11 @@ import {
   MM_PONG_CC,
   MM_RANGE,
   MM_RANGE_VOLTS,
-  MM_RESERVED_CCS,
   MM_STEP_V,
+  MM_SYNC_CONTROLS,
+  MM_SYNC_MARK_CC,
+  MM_SYNC_OUTPUTS,
+  MM_SYNC_RAMP_CC,
   MM_ZERO_CC,
   coarseByte,
   fineByte,
@@ -26,6 +29,8 @@ import {
   packMessages,
   readCcs,
   slotMessages,
+  syncCc,
+  syncNumber,
   toMmClass,
   toMmRange,
   valueToNumber,
@@ -131,11 +136,12 @@ describe('what a jack is asked for', () => {
 });
 
 describe('CC numbers', () => {
-  it('no two uses share a CC, held-back ones included, and none is a channel-mode message', () => {
+  it('no two uses share a CC, those of the sync patch included, and none is a channel-mode message', () => {
+    const outputs = Array.from({ length: MM_SYNC_OUTPUTS }, (_, o) => o);
     const coarse = [
       ...Array.from({ length: MM_JACK_COUNT }, (_, j) => jackCc(j)),
       MM_ZERO_CC,
-      ...MM_RESERVED_CCS.coarse14,
+      ...outputs.flatMap((o) => [syncCc('phase', o), syncCc('shape', o), syncCc('level', o)]),
     ];
     const all = [
       ...coarse,
@@ -145,7 +151,9 @@ describe('CC numbers', () => {
       MM_FEEDBACK_PING_CC,
       MM_BENCH_KNOB_CC,
       MM_BENCH_IN_CC,
-      ...MM_RESERVED_CCS.plain7,
+      ...outputs.map((o) => syncCc('bars', o)),
+      MM_SYNC_RAMP_CC,
+      MM_SYNC_MARK_CC,
     ];
     expect(new Set(all).size).toBe(all.length);
     expect(coarse.every((c) => c < 32)).toBe(true);
@@ -224,5 +232,43 @@ describe('at the far end', () => {
     expect(mm.volts(0)).toBeCloseTo(5, 9);
     mm.unplug();
     expect(mm.volts(0)).toBe(0);
+  });
+});
+
+describe('the sync patch’s controls', () => {
+  // Written out, not computed: these are the protocol.
+  it.each([
+    ['phase', 0, 14, 0.5, 8128],
+    ['shape', 1, 18, 1, 16256],
+    ['level', 2, 31, 0, 0],
+    ['bars', 0, 107, 1, 2],
+    ['bars', 2, 109, 32, 126],
+  ] as const)('%s of output %d is CC %d, and %d is sent as %d', (control, output, cc, x, n) => {
+    expect(syncCc(control, output)).toBe(cc);
+    expect(syncNumber(control, x)).toBe(n);
+  });
+
+  it('are held inside their limits, and not a number is the lowest', () => {
+    for (const control of MM_SYNC_CONTROLS) {
+      const lowest = syncNumber(control, control === 'bars' ? 1 : 0);
+      const highest = syncNumber(control, control === 'bars' ? 32 : 1);
+      for (const x of [-Infinity, -3, NaN]) expect(syncNumber(control, x)).toBe(lowest);
+      for (const x of [Infinity, 1e9]) expect(syncNumber(control, x)).toBe(highest);
+    }
+    expect(syncNumber('bars', 7.4)).toBe(syncNumber('bars', 7));
+  });
+
+  it('bars goes as one plain CC, the others as a coarse and a fine byte', () => {
+    expect(slotMessages({ control: 'bars', output: 1 }, 14, null).map((m) => [...m])).toEqual([
+      [0xb0, 108, 14],
+    ]);
+    expect(slotMessages({ control: 'phase', output: 1 }, 8129, null).map((m) => [...m])).toEqual([
+      [0xb0, 15, 63],
+      [0xb0, 47, 65],
+    ]);
+  });
+
+  it('refuses an output that does not exist', () => {
+    expect(() => syncCc('bars', 3)).toThrow(RangeError);
   });
 });

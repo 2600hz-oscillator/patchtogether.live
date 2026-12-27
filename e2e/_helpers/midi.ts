@@ -31,6 +31,7 @@
 // getter/setter that stashes the handler so `__mockMidi.send([...])` can
 // invoke it directly.
 
+import { createFakeSyncPatch } from '../../packages/web/src/lib/metamodule/fake-sync-patch';
 import type { Page } from '@playwright/test';
 
 /**
@@ -917,7 +918,7 @@ export async function injectMidiDeviceIn(
   );
 }
 
-// THE PRETEND METAMODULE, playing our bridge patch.
+// THE PRETEND METAMODULE, playing our bridge patch or our sync patch.
 //
 // It sits on the far end of the device mock's port and turns the app's real
 // bytes into the voltage at each Out jack, the way 4ms's firmware v2.4.3 does
@@ -928,6 +929,9 @@ export async function injectMidiDeviceIn(
 //     line (CC 28) off every jack;
 //   * pulling the USB cable puts every CC back to 0;
 //   * the patch answers CC 102 on CC 103, but only when the value changed.
+// The sync patch draws from a ramp that a test plays in, as many samples at a
+// time as it likes; its maths is createFakeSyncPatch, held to the real patch file
+// by a unit test.
 //
 // The numbers here are typed out, not imported: a fake that shared the app's
 // encoder would agree with it however wrong it was.
@@ -941,10 +945,19 @@ export const METAMODULE_IN: FakeMidiInPort = { id: 'mm-in', name: 'MetaModule MI
 /** Where Out 1 (pitch) and Out 2 (gate) come back as notes, for the sound test. */
 export const METAMODULE_LOOP_IN: FakeMidiInPort = { id: 'mm-loop-in', name: 'Loop MIDI' };
 
+/** What is on In 2: a ramp, 1600 samples to the field, a voltage that does not
+ *  move, or no cable. */
+export type FieldRamp = 'running' | 'stuck' | 'unpatched';
+
 interface MetaModuleInPage {
   volts(): number[];
   history: number[][];
   answering: boolean;
+  patch: 'bridge' | 'sync';
+  /** The volts the MetaModule makes of one CC right now. */
+  ccVolts(cc: number): number;
+  /** Play this many samples on from the last ones. Out 1 to Out 3, each a list. */
+  play(samples: number, ramp: FieldRamp): number[][];
   unplug(): void;
   plug(): void;
 }
@@ -953,6 +966,7 @@ function metaModuleInPage(ids: { out: FakeMidiOutPort; in: FakeMidiInPort; loop:
   const w = window as unknown as {
     __onFakeMidiSend: (portId: string, bytes: number[], at?: number) => void;
     __metaModule: MetaModuleInPage;
+    __createFakeSyncPatch: typeof createFakeSyncPatch;
     __midiDeviceMock: {
       inject(id: string, bytes: number[]): boolean;
       plug(kind: string, spec: FakeMidiOutPort): void;
@@ -962,14 +976,27 @@ function metaModuleInPage(ids: { out: FakeMidiOutPort; in: FakeMidiInPort; loop:
   const cc = new Array<number>(128).fill(0);
   const coarse = new Array<number>(32).fill(0);
   let queue: { at: number; bytes: number[] }[] = [];
-  let lastPong = -1;
+  const sync = w.__createFakeSyncPatch(96000);
+  const lastReply = new Map<number, number>();
+  let ping: number | null = null;
+  let rampAt = 0;
   let note: number | null = null;
 
+  const ccVolts = (c: number): number => Math.min(10, (cc[c]! * 10) / 16256);
   const volts = (): number[] =>
-    Array.from({ length: 8 }, (_, j) => {
-      const toVolts = (n: number): number => Math.min(10, (n * 10) / 16256);
-      return toVolts(cc[20 + j]!) - toVolts(cc[28]!);
-    });
+    Array.from({ length: 8 }, (_, j) => ccVolts(20 + j) - ccVolts(28));
+
+  /** The patch's reply module: each number is said only when it changes. */
+  function reply(): void {
+    if (!me.answering || ping === null) return;
+    const says = [[103, ping]];
+    if (me.patch === 'sync') says.push([110, sync.hasRamp() ? ping : 0], [111, ping]);
+    for (const [c, v] of says as [number, number][]) {
+      if (lastReply.get(c) === v) continue;
+      lastReply.set(c, v);
+      w.__midiDeviceMock.inject(ids.in.id, [0xb0, c, v]);
+    }
+  }
 
   function loopBack(now: number[]): void {
     const high = now[1]! > 2.5;
@@ -991,9 +1018,12 @@ function metaModuleInPage(ids: { out: FakeMidiOutPort; in: FakeMidiInPort; loop:
         cc[c] = v * 128;
       } else if (c < 64) {
         cc[c - 32] = coarse[c - 32]! * 128 + v;
-      } else if (c === 102 && me.answering && v !== lastPong) {
-        lastPong = v;
-        w.__midiDeviceMock.inject(ids.in.id, [0xb0, 103, v]);
+      } else {
+        cc[c] = v * 128;
+        if (c === 102) {
+          ping = v;
+          reply();
+        }
       }
     }
     const now = volts();
@@ -1011,6 +1041,18 @@ function metaModuleInPage(ids: { out: FakeMidiOutPort; in: FakeMidiInPort; loop:
     volts,
     history: Array.from({ length: 8 }, () => []),
     answering: true,
+    patch: 'bridge',
+    ccVolts,
+    play(samples, ramp) {
+      const outs: number[][] = [[], [], []];
+      for (let i = 0; i < samples; i++) {
+        if (ramp === 'running') rampAt = (rampAt + 1) % 1600;
+        const v = ramp === 'running' ? rampAt / 1600 : ramp === 'stuck' ? 0.5 : 0;
+        sync.step(v, ccVolts).forEach((x, o) => outs[o]!.push(x));
+      }
+      reply();
+      return outs;
+    },
     unplug() {
       queue = [];
       cc.fill(0);
@@ -1037,7 +1079,7 @@ function metaModuleInPage(ids: { out: FakeMidiOutPort; in: FakeMidiInPort; loop:
 /** Install the device mock with a MetaModule on it. BEFORE `page.goto(...)`. */
 export async function installFakeMetaModule(
   page: Page,
-  opts: { grant?: MidiGrantMode; plugged?: boolean } = {},
+  opts: { grant?: MidiGrantMode; plugged?: boolean; patch?: 'bridge' | 'sync' } = {},
 ): Promise<void> {
   const plugged = opts.plugged ?? true;
   await installMidiDeviceMock(page, {
@@ -1045,11 +1087,38 @@ export async function installFakeMetaModule(
     inputs: plugged ? [METAMODULE_LOOP_IN, METAMODULE_IN] : [METAMODULE_LOOP_IN],
     grant: opts.grant,
   });
+  await page.addInitScript(`window.__createFakeSyncPatch = ${createFakeSyncPatch.toString()}`);
   await page.addInitScript(metaModuleInPage, {
     out: METAMODULE_OUT,
     in: METAMODULE_IN,
     loop: METAMODULE_LOOP_IN.id,
   });
+  if (opts.patch === 'sync') {
+    await page.addInitScript(() => {
+      (window as unknown as { __metaModule: MetaModuleInPage }).__metaModule.patch = 'sync';
+    });
+  }
+}
+
+/** Play a field ramp into the sync patch. Returns what Out 1 to Out 3 drew. */
+export async function metaModulePlayRamp(
+  page: Page,
+  samples: number,
+  ramp: FieldRamp,
+): Promise<number[][]> {
+  return page.evaluate(
+    ([samples, ramp]) =>
+      (window as unknown as { __metaModule: MetaModuleInPage }).__metaModule.play(samples, ramp),
+    [samples, ramp] as const,
+  );
+}
+
+/** The volts the MetaModule has made of one CC, whatever the patch does with it. */
+export async function metaModuleCcVolts(page: Page, cc: number): Promise<number> {
+  return page.evaluate(
+    (cc) => (window as unknown as { __metaModule: MetaModuleInPage }).__metaModule.ccVolts(cc),
+    cc,
+  );
 }
 
 /** Volts at Out 1 to Out 8 right now. */

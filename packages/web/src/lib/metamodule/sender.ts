@@ -24,11 +24,17 @@ import {
   MM_N_ZERO,
   MM_PING_CC,
   MM_PONG_CC,
+  MM_SYNC_CONTROLS,
+  MM_SYNC_MARK_CC,
+  MM_SYNC_OUTPUTS,
+  MM_SYNC_RAMP_CC,
   packMessages,
   plainCc,
   readCcs,
   slotMessages,
+  syncNumber,
   type MmSlot,
+  type MmSyncControl,
 } from './wire';
 
 /** Shortest time between two messages for one jack. A little under the tap's
@@ -45,6 +51,11 @@ const OFFSET_WINDOW_MS = 2000;
 
 /** A ping still unanswered after this long counts as missed. */
 export const PING_TIMEOUT_MS = 1000;
+
+/** Answers in a row that may lack the sync patch's mark, or its word about the
+ *  ramp, before we believe it. One can go missing: the patch's modules pass a
+ *  value on one sample later per cable. */
+const SYNC_SILENCE = 2;
 
 /** The tap's message, as it arrives. */
 export interface MmChanges {
@@ -85,6 +96,10 @@ export interface MmSenderStats {
   missedInARow: number;
   /** The last round trip, or null before the first answer. */
   roundTripMs: number | null;
+  /** The patch that answers is the sync patch. */
+  syncPatch: boolean;
+  /** It has a field ramp on In 2. Null until it has said. */
+  ramp: boolean | null;
 }
 
 export interface MmSender {
@@ -93,11 +108,15 @@ export interface MmSender {
   setPort(port: CcOutputPort | null): void;
   /** Take one message from the tap. */
   changes(report: MmChanges): void;
-  /** Send all nine numbers again: on connect, on reconnect, after the audio
-   *  engine resumes, and when the player asks. False if there is no port. */
+  /** Set one control of one sync output. Sent only while the sync patch answers;
+   *  otherwise remembered until it does. */
+  setSync(control: MmSyncControl, output: number, x: number): void;
+  /** Send all nine numbers again (and the sync controls, to the sync patch): on
+   *  connect, on reconnect, after the audio engine resumes, and when the player
+   *  asks. False if there is no port. */
   pushAll(): boolean;
-  /** Put jacks at 0 V before the port is let go. Where each jack should be is
-   *  not forgotten: the next `pushAll` brings it back. */
+  /** Put jacks at 0 V before the port is let go, and the sync outputs' levels
+   *  too. Where each should be is not forgotten: the next `pushAll` brings it back. */
   toZero(jacks: readonly number[]): void;
   /** Ask the patch whether it is there. */
   ping(): void;
@@ -107,8 +126,10 @@ export interface MmSender {
   dispose(): void;
 }
 
-interface JackState {
-  /** Where the jack should be: the newest number the tap reported. */
+/** A jack, or one sync control: anything with a number of its own. */
+interface Lane {
+  slot: MmSlot;
+  /** Where it should be: the newest number we were given. */
   want: number;
   /** The last number the port was given, or null if it may not know. */
   told: number | null;
@@ -121,13 +142,28 @@ interface JackState {
 
 export function createMmSender(deps: MmSenderDeps): MmSender {
   let port: CcOutputPort | null = null;
-  const jacks: JackState[] = Array.from({ length: MM_JACK_COUNT }, () => ({
-    want: MM_N_ZERO,
+  const lane = (slot: MmSlot, want: number): Lane => ({
+    slot,
+    want,
     told: null,
     toldAtMs: -Infinity,
     timer: null,
     wantAtMs: -Infinity,
-  }));
+  });
+  const jacks = Array.from({ length: MM_JACK_COUNT }, (_, j) => lane(j, MM_N_ZERO));
+  const syncLanes = Array.from({ length: MM_SYNC_OUTPUTS }, (_, output) =>
+    MM_SYNC_CONTROLS.map((control) => lane({ control, output }, syncNumber(control, 0))),
+  );
+  const allSync = syncLanes.flat();
+  const lanes = [...jacks, ...allSync];
+
+  let syncPatch = false;
+  let ramp: boolean | null = null;
+  /** Answers since the mark was last seen, and since the ramp was. */
+  let withoutMark = 0;
+  let withoutRamp = 0;
+  /** The value of the newest ping. */
+  let pinged = 0;
 
   const counts = { sent: 0, late: 0, worstLateMs: 0, merged: 0, failed: 0, pingsSent: 0, pongs: 0 };
   let missedInARow = 0;
@@ -172,15 +208,14 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
     }
   }
 
-  function dropTimer(jack: JackState): void {
+  function dropTimer(jack: Lane): void {
     if (jack.timer !== null) deps.clearTimer(jack.timer);
     jack.timer = null;
   }
 
-  function sendJack(slot: number, atMs: number): void {
-    const jack = jacks[slot]!;
+  function sendJack(jack: Lane, atMs: number): void {
     if (!port || jack.want === jack.told) return;
-    if (give(slotMessages(slot, jack.want, jack.told), atMs)) {
+    if (give(slotMessages(jack.slot, jack.want, jack.told), atMs)) {
       jack.told = jack.want;
       jack.toldAtMs = atMs;
     } else {
@@ -188,9 +223,7 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
     }
   }
 
-  function change(slot: number, n: number, targetMs: number, now: number): void {
-    const jack = jacks[slot];
-    if (!jack) return;
+  function change(jack: Lane, n: number, targetMs: number, now: number): void {
     if (jack.timer !== null) counts.merged += 1;
     jack.want = n;
     jack.wantAtMs = targetMs;
@@ -203,14 +236,14 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
     const atMs = Math.min(now + MAX_AHEAD_MS, Math.max(now, targetMs));
     const earliest = jack.toldAtMs + MIN_GAP_MS;
     if (atMs >= earliest) {
-      sendJack(slot, atMs);
+      sendJack(jack, atMs);
       return;
     }
     jack.timer = deps.setTimer(
       () => {
         jack.timer = null;
         const t = deps.nowMs();
-        sendJack(slot, Math.max(t, earliest, Math.min(t + MAX_AHEAD_MS, jack.wantAtMs)));
+        sendJack(jack, Math.max(t, earliest, Math.min(t + MAX_AHEAD_MS, jack.wantAtMs)));
       },
       // Wait out the shortfall, not until `earliest` itself: that keeps the head start.
       earliest - atMs,
@@ -220,20 +253,56 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
   /** A time no earlier than anything already handed over, so nothing queued can
    *  land after it. */
   function afterEverything(): number {
-    return jacks.reduce((t, jack) => Math.max(t, jack.toldAtMs), deps.nowMs());
+    return lanes.reduce((t, jack) => Math.max(t, jack.toldAtMs), deps.nowMs());
   }
 
-  function resend(slots: readonly MmSlot[], numberOf: (slot: MmSlot) => number): boolean {
+  function resend(which: readonly Lane[], numberOf: (lane: Lane) => number, zeroLine = false): boolean {
     const atMs = afterEverything();
-    const ok = give(slots.flatMap((slot) => slotMessages(slot, numberOf(slot), null)), atMs);
-    for (const slot of slots) {
-      if (slot === 'zero') continue;
-      const jack = jacks[slot]!;
-      dropTimer(jack);
-      jack.told = ok ? numberOf(slot) : null;
-      if (ok) jack.toldAtMs = atMs;
+    const messages = which.flatMap((one) => slotMessages(one.slot, numberOf(one), null));
+    // The zero line first. In one send with the rest, so the jacks spend as
+    // little time as possible without their other half.
+    if (zeroLine) messages.unshift(...slotMessages('zero', MM_N_ZERO, null));
+    const ok = give(messages, atMs);
+    for (const one of which) {
+      dropTimer(one);
+      one.told = ok ? numberOf(one) : null;
+      if (ok) one.toldAtMs = atMs;
     }
     return ok;
+  }
+
+  function forgetSyncPatch(): void {
+    syncPatch = false;
+    ramp = null;
+    withoutMark = 0;
+    withoutRamp = 0;
+    for (const one of allSync) {
+      dropTimer(one);
+      one.told = null;
+    }
+  }
+
+  /** The sync patch's two extra answers. Both repeat the ping's value; the ramp's
+   *  one is 0 while no ramp runs, so a ping of 0 says nothing about it. */
+  function hearSync(cc: number, value: number): void {
+    if (cc === MM_SYNC_RAMP_CC) {
+      if (value !== 0) {
+        ramp = true;
+        withoutRamp = 0;
+      } else if (pinged !== 0) {
+        ramp = false;
+      }
+    } else if (cc === MM_SYNC_MARK_CC) {
+      withoutMark = 0;
+      if (value !== 0) {
+        withoutRamp += 1;
+        if (ramp === null || withoutRamp > SYNC_SILENCE) ramp = false;
+      }
+      if (!syncPatch) {
+        syncPatch = true;
+        resend(allSync, (one) => one.want);
+      }
+    }
   }
 
   function checkPingTimeout(now: number): void {
@@ -245,11 +314,12 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
 
   return {
     setPort(next) {
-      for (const jack of jacks) {
-        dropTimer(jack);
-        jack.told = null;
-        jack.toldAtMs = -Infinity;
+      for (const one of lanes) {
+        dropTimer(one);
+        one.told = null;
+        one.toldAtMs = -Infinity;
       }
+      forgetSyncPatch();
       port = next;
       waiting = null;
       missedInARow = 0;
@@ -263,8 +333,10 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
       const trimMs = deps.delayMs();
       for (let i = 0; i < report.jacks.length; i++) {
         const heardAtS = report.frames[i]! / deps.sampleRate + delayS;
+        const jack = jacks[report.jacks[i]!];
+        if (!jack) continue;
         change(
-          report.jacks[i]!,
+          jack,
           report.numbers[i]!,
           audioTimeToPerformanceNow(heardAtS, offsetS) + trimMs,
           now,
@@ -272,17 +344,30 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
       }
     },
 
+    setSync(control, output, x) {
+      const one = syncLanes[output]?.[MM_SYNC_CONTROLS.indexOf(control)];
+      if (!one) return;
+      const n = syncNumber(control, x);
+      if (!syncPatch) {
+        one.want = n;
+        return;
+      }
+      // No audio clock behind this one: it is a knob, so it goes now.
+      const now = deps.nowMs();
+      change(one, n, now, now);
+    },
+
     pushAll() {
       forgetClock();
-      // The zero line first. In one send with the rest, so the jacks spend as
-      // little time as possible without their other half.
-      return resend(['zero', ...jacks.keys()], (slot) =>
-        slot === 'zero' ? MM_N_ZERO : jacks[slot]!.want,
-      );
+      return resend(syncPatch ? lanes : jacks, (one) => one.want, true);
     },
 
     toZero(which) {
-      if (which.length > 0) resend([...which], () => MM_N_ZERO);
+      const levels = syncPatch
+        ? allSync.filter((one) => typeof one.slot === 'object' && one.slot.control === 'level')
+        : [];
+      const going = [...which.map((j) => jacks[j]!), ...levels];
+      if (going.length > 0) resend(going, (one) => (levels.includes(one) ? 0 : MM_N_ZERO));
     },
 
     ping() {
@@ -294,6 +379,7 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
       if (waiting) return;
       const value = pingCount;
       waiting = { value, atMs: now };
+      pinged = value;
       if (!give([plainCc(MM_PING_CC, value)], now)) {
         waiting = null;
         return;
@@ -305,23 +391,27 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
     receive(bytes) {
       let answered = false;
       for (const { cc, value } of readCcs(bytes)) {
+        hearSync(cc, value);
         if (cc !== MM_PONG_CC || !waiting || value !== waiting.value) continue;
         roundTripMs = deps.nowMs() - waiting.atMs;
         waiting = null;
         missedInARow = 0;
         counts.pongs += 1;
         answered = true;
+        // Another patch was opened: the sync patch signs every answer.
+        withoutMark += 1;
+        if (syncPatch && withoutMark > SYNC_SILENCE) forgetSyncPatch();
       }
       return answered;
     },
 
     stats() {
       checkPingTimeout(deps.nowMs());
-      return { ...counts, missedInARow, roundTripMs };
+      return { ...counts, missedInARow, roundTripMs, syncPatch, ramp };
     },
 
     dispose() {
-      for (const jack of jacks) dropTimer(jack);
+      for (const one of lanes) dropTimer(one);
       port = null;
       waiting = null;
     },

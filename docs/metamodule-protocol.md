@@ -39,6 +39,7 @@ Everything goes out on channel 1. The patch listens on every channel.
 | 103 | | MetaModule to app | the same value back |
 | 104 | | both | a second kind of ping, for the bench: MIDI Feedback answers it |
 | 105, 106 | | MetaModule to app | knob A and In 1, bench patch only |
+| 14 to 19, 29 to 31, 107 to 111 | 46 to 51, 61 to 63 | | the sync patch only, see below |
 
 No SysEx, notes, Program Change or clock. (The bench page has a Program Change
 button; the bridge itself never sends one.)
@@ -109,12 +110,93 @@ second and speaks only when its value changes, so an answer can take 5 ms longer
 than the wire, and a ping that repeats the last value gets none. Count up, and do
 not read one missed answer as a missing patch.
 
-## Held back for later
+## The sync patch
 
-A later patch will take a once-a-field ramp from the video rack on In 2 and draw
-shapes locked to the frame. Version 1 leaves room for it and uses none of it:
+`pt-sync-1.yml` ("PT Sync 1") is a second patch. It takes a once-a-field ramp and
+draws bars that stand still on the screen, on Out 1 to Out 3. It does not listen
+to the jack numbers above, and the bridge patch does not listen to these.
 
-- 14-bit CCs 14 to 19 and 29 to 31 (fine bytes 46 to 51 and 61 to 63);
-- 7-bit CCs 107 to 111;
-- In 2 and GateIn 1 on the MetaModule's panel;
-- module numbers in the patch file, which only ever grow at the end.
+### The ramp
+
+A voltage that climbs from 0 to 1 V down each field, into **In 2**. An LZX DWO3 in
+a locked vertical range is the intended source. The MetaModule never sees video
+sync. Everything is worked out from where the ramp is at that moment, so the same
+ramp gives the same voltage in every field. Knob A on the panel makes up for a
+ramp between 0.83 and 1.19 V tall.
+
+### Controls, app to MetaModule
+
+| CC, for Out 1, 2, 3 | Fine byte | Control | App value | Number |
+|---|---|---|---|---|
+| 14, 15, 16 | 46, 47, 48 | phase | 0 to 1, one whole bar | value x 16256 |
+| 17, 18, 19 | 49, 50, 51 | shape | 0 soft to 1 hard | value x 16256 |
+| 29, 30, 31 | 61, 62, 63 | level | 0 to 1 V | value x 16256 |
+| 107, 108, 109 | | bars | 1 to 32, whole | 4 x (bars - 1) + 2 |
+
+The same clamping rule as the jacks: held inside the limits before it is turned
+into a number, and not-a-number becomes the lowest value, which for level is dark.
+There is no zero line, because nothing here goes below 0 V. A pulled cable reads
+as level 0.
+
+Bars takes one plain CC. The patch gives four CC steps to each whole number and
+the app aims at the middle of the four, so a small error cannot give a part bar.
+
+### The frame latch
+
+Every control goes through a sample and hold in the patch, clocked by the ramp
+falling back to the top: under about 0.19 V counts as a new field, and the ramp
+must pass 0.22 V before the next one can. A control that arrives mid-field waits.
+One case is left open: if the top of a field falls between the coarse byte and the
+fine byte of one change, that field is drawn with the coarse value, up to 1/127
+off. The next field is right.
+
+### No ramp
+
+With no new field for about 0.2 seconds the three outputs go to 0 V, whether
+nothing is plugged in or the ramp is stuck. They come back by themselves.
+
+### What it sends back
+
+| CC | What it is |
+|---|---|
+| 103 | the ping's value, as from the bridge |
+| 111 | the ping's value again: "I am the sync patch" |
+| 110 | the ping's value while a ramp is running, 0 while none is |
+
+The app sends the sync controls only after it has heard 111, and stops when the
+patch answers pings without it. A ping of 0 says nothing about the ramp. CC 110
+also speaks between pings, the moment the ramp stops or starts.
+
+### Which modules it uses
+
+Checked in the source of firmware v2.4.3 and of the plugin versions that tag pins.
+All are built in: 4ms SISM, SH and Slew; HetrickCV Comparator, PhasorSubstepShape
+and PhasorToLFO; Audible Instruments Blinds; RackCore CV-CC. The code of the 4ms
+SH samples "Clock In" when "Sample In" goes high, the opposite of the two labels.
+The patch follows the code. If a control never takes effect on the real thing,
+look there first.
+
+### What it cannot do, and where the picture lands
+
+It can only draw what changes from top to bottom. One NTSC line is about 6 samples
+at 96 kHz and 3 at 48 kHz, so nothing inside a line is possible.
+
+4ms measured the delay from an input jack to an output jack on a scope, with a
+simple mixer patch: 0.8 to 0.9 ms at 96 kHz with a block of 16, and about 3.9 ms at
+48 kHz with a block of 64 (their forum, 30 September 2025). Each cable inside a
+patch adds one sample; this one has four more than theirs or so, about 0.05 ms.
+
+| | Lines in 0.9 ms | Lines in 3.9 ms | Lines hidden at the top |
+|---|---|---|---|
+| NTSC | 14 | 61 | about 20 |
+| PAL | 14 | 61 | about 25 |
+| 720p at 60 | 41 | 176 | 30 |
+| 1080i at 60 | 30 | 132 | about 22 |
+
+Hence 96 kHz and a block of 16, which the patch file asks for. In HD the seam
+shows even then. Not yet measured with this patch.
+
+## Free numbers
+
+None are left of the CCs first held back. GateIn 1 is still unused. Module numbers
+in each patch file only ever grow at the end.
