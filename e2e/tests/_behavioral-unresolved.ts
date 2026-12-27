@@ -9,8 +9,10 @@
 // first: four CYMBAL rows sat here because it was playing the wrong voice.
 //
 // Taken from CI runs 52048485136, 52052050565, 52054848072 and 52074747516 (twenty
-// passes, nine captures): a row is here if any pass failed to resolve it. The rules
-// are in _behavioral-verdict.ts and behavioral-unresolved.test.ts:
+// passes, nine captures): a row is here if any pass failed to resolve it. One exception:
+// warrensspectrum.partials_cv missed once in 25. Listed, it resolves often enough to
+// turn a night red; off the list, the retry covers it. The rules are in
+// _behavioral-verdict.ts and behavioral-unresolved.test.ts:
 //   * adding a row needs a reason, and never one of the six modules CI requires;
 //   * a listed row that resolves turns the nightly run red until it is deleted.
 //
