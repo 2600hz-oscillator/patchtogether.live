@@ -80,20 +80,17 @@ import {
 /**
  * Frames driven per READ, once the pipeline is warm.
  *
- * ⚠ THIS IS A COST NUMBER AND IT WAS THE DIFFERENCE BETWEEN GREEN AND A CI
- * TIMEOUT. The first version used 8 per read — b3ntb0x.spec.ts's "well past
- * warm" figure — across a 3-tint sweep, i.e. ~136 full 4-pass renders in one
- * test. That is ~34 s on a dev machine and **exceeded the 180 s test timeout on
- * CI**, because CI is a 2-core VM measured at roughly 6x a dev machine
- * (`PENDING_FIRST_MEASUREMENT` in e2e-shard-plan.mjs carries the calibration:
- * backdraft-preview-toggle, 57.5 s local vs 358.2 CPU-s on CI).
+ * ONE, because a changed param is all there in the next frame. MEASURED under
+ * SwiftShader, three frames in a row after each change, 3 tints x 5 hue values:
+ * the first and third are identical, and the second differs from them by at most
+ * 0.03 degrees (the subcarrier alternates from frame to frame; it does not settle).
  *
- * The 8 was only ever needed to reach the FIRST measurable frame. `bootRig`
- * now pays that once via `warmUntilMeasurable`, and a param change settles in
- * ONE frame (measured), so 2 here is a frame of margin over the observation
- * rather than a guess with a factor of 4 in it.
+ * A frame here is two 8192x768 passes and ten smaller ones in software: 1.7 to
+ * 3 s on a CI machine, and 3 to 4 s on a slow one. At 2 per read the second test
+ * took 91 to 114 s on two green runs, and on a slow machine it ran out of its
+ * 180 s with frames still arriving (CI run 52160044219). At 8 it always did.
  */
-const STEPS = 2;
+const STEPS = 1;
 
 /** Held OFF so the only thing moving across a sweep is the uniform under test.
  *  tbc=1 is the shipped rock-steady setting; feedback and sub_drift are the two
