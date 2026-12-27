@@ -22,7 +22,8 @@
 // 4 and Electra control.
 //
 // PURE — no DOM, no Svelte.
-import { SYNESTHESIA_HOTKEY, WORKFLOW_PINNED_MODULES } from '$lib/graph/workflow-pins';
+import { shortcutLabel } from '$lib/graph/shortcuts';
+import { WORKFLOW_PINNED_MODULES } from '$lib/graph/workflow-pins';
 import { CLIP_LANES } from '$lib/audio/modules/clip-types';
 import { INK, cable, keycap, laneInk, line, rect, text, type HelpNode } from './help-svg';
 
@@ -47,8 +48,9 @@ export const WIRING_KEY_SIZE = { width: 1000, height: 470 } as const;
 
 /** The hotkey that opens a module's own panel, upper case, or '' if none. */
 function hotkeyFor(type: string): string {
-  if (type === 'synesthesia') return SYNESTHESIA_HOTKEY.toUpperCase();
-  return (WORKFLOW_PINNED_MODULES.find((s) => s.type === type)?.key ?? '').toUpperCase();
+  if (type === 'synesthesia') return shortcutLabel('synesthesia');
+  const spec = WORKFLOW_PINNED_MODULES.find((s) => s.type === type);
+  return spec ? shortcutLabel(spec.shortcut) : '';
 }
 
 /** Where each destination box sits, and what it says. */

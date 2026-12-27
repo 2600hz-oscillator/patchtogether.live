@@ -1,6 +1,6 @@
 // The help overlays' keys, and the rule for the tutorial opening by itself.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TUTORIAL_HOTKEY, WIRING_KEY_HOTKEY } from '$lib/graph/workflow-pins';
+import { shortcutKey } from '$lib/graph/shortcuts';
 import {
   TUTORIAL_SEEN_KEY,
   handleHelpKey,
@@ -20,14 +20,14 @@ beforeEach(() => helpOverlay.reset());
 
 describe('K: the wiring key', () => {
   it('opens and closes on K, either case', () => {
-    expect(press(WIRING_KEY_HOTKEY)).toBe(true);
+    expect(press(shortcutKey('wiring-key'))).toBe(true);
     expect(helpOverlay.wiringOpen).toBe(true);
-    expect(press(WIRING_KEY_HOTKEY.toUpperCase())).toBe(true);
+    expect(press(shortcutKey('wiring-key').toUpperCase())).toBe(true);
     expect(helpOverlay.wiringOpen).toBe(false);
   });
 
   it('closes on Esc', () => {
-    press(WIRING_KEY_HOTKEY);
+    press(shortcutKey('wiring-key'));
     expect(press('Escape')).toBe(true);
     expect(helpOverlay.wiringOpen).toBe(false);
   });
@@ -35,20 +35,20 @@ describe('K: the wiring key', () => {
 
 describe('T: the tutorial', () => {
   it('opens and hides on T, and comes back on the slide it was left on', () => {
-    press(TUTORIAL_HOTKEY);
+    press(shortcutKey('tutorial'));
     expect(helpOverlay.tutorialOpen).toBe(true);
     press('ArrowRight');
     press('ArrowRight');
     expect(helpOverlay.slide).toBe(2);
-    press(TUTORIAL_HOTKEY);
+    press(shortcutKey('tutorial'));
     expect(helpOverlay.tutorialOpen).toBe(false);
-    press(TUTORIAL_HOTKEY);
+    press(shortcutKey('tutorial'));
     expect(helpOverlay.tutorialOpen).toBe(true);
     expect(helpOverlay.slide).toBe(2);
   });
 
   it('the arrows stop at both ends', () => {
-    press(TUTORIAL_HOTKEY);
+    press(shortcutKey('tutorial'));
     expect(press('ArrowLeft')).toBe(true);
     expect(helpOverlay.slide).toBe(0);
     for (let i = 0; i < TUTORIAL_SLIDES.length + 5; i++) press('ArrowRight');
@@ -61,7 +61,7 @@ describe('T: the tutorial', () => {
   });
 
   it('leaves the arrows to a control that already uses them', () => {
-    press(TUTORIAL_HOTKEY);
+    press(shortcutKey('tutorial'));
     expect(press('ArrowRight', focusedIn('[role="slider"]'))).toBe(false);
     expect(press('ArrowRight', focusedIn('[role="grid"]'))).toBe(false);
     expect(press('ArrowRight', focusedIn('button'))).toBe(false);
@@ -69,7 +69,7 @@ describe('T: the tutorial', () => {
   });
 
   it('…but takes them from its own buttons', () => {
-    press(TUTORIAL_HOTKEY);
+    press(shortcutKey('tutorial'));
     expect(press('ArrowRight', focusedIn('button', '[data-help-overlay="tutorial"]'))).toBe(true);
     expect(helpOverlay.slide).toBe(1);
   });
@@ -77,8 +77,8 @@ describe('T: the tutorial', () => {
 
 describe('Esc closes one thing per press', () => {
   it('the wiring key first, then the tutorial, then it is not theirs', () => {
-    press(TUTORIAL_HOTKEY);
-    press(WIRING_KEY_HOTKEY);
+    press(shortcutKey('tutorial'));
+    press(shortcutKey('wiring-key'));
     expect(press('Escape')).toBe(true);
     expect([helpOverlay.wiringOpen, helpOverlay.tutorialOpen]).toEqual([false, true]);
     expect(press('Escape')).toBe(true);
@@ -88,8 +88,8 @@ describe('Esc closes one thing per press', () => {
   });
 
   it('the arrows do not move the tutorial under an open wiring key', () => {
-    press(TUTORIAL_HOTKEY);
-    press(WIRING_KEY_HOTKEY);
+    press(shortcutKey('tutorial'));
+    press(shortcutKey('wiring-key'));
     expect(press('ArrowRight')).toBe(false);
     expect(helpOverlay.slide).toBe(0);
   });

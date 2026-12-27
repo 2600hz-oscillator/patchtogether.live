@@ -5,6 +5,7 @@
 // gesture) and `DockZoomControls.svelte` (the − / % / + buttons). The rules
 // those two apply live here so they can be unit-tested against plain values
 // and so the rail card and the pane cannot drift apart.
+import { heldFor } from '$lib/graph/shortcuts';
 
 /**
  * Which way a wheel event steps the zoom: `1` in, `-1` out, `0` = not a zoom
@@ -18,7 +19,7 @@ export function zoomWheelStep(
   e: { ctrlKey: boolean; metaKey: boolean; deltaY: number },
   taken: boolean,
 ): 1 | -1 | 0 {
-  if (!e.ctrlKey && !e.metaKey) return 0;
+  if (!heldFor('pane-zoom', e)) return 0;
   if (taken) return 0;
   if (e.deltaY === 0) return 0;
   return e.deltaY < 0 ? 1 : -1;

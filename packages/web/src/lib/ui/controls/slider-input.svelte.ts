@@ -3,6 +3,7 @@
 //
 // The control keeps its own pointer drag; everything that needs FOCUS is here.
 
+import { isShortcut } from '$lib/graph/shortcuts';
 import { undoManager } from '$lib/graph/store';
 import { isRackKey, nudgeValue, takeControlWheel, valueForKey, type ControlRange } from './control-gestures';
 
@@ -87,7 +88,7 @@ export function makeSliderInput(args: SliderInputArgs): SliderInput {
         e.stopPropagation();
         return;
       }
-      if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (isShortcut('knob-type', e)) {
         e.preventDefault();
         e.stopPropagation();
         if (e.repeat) return;

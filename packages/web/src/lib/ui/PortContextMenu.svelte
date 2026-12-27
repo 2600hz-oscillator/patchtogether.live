@@ -142,6 +142,7 @@
     const onWindowKeydown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation(); // or the same Esc closes every pane
         onclose();
       }
     };
@@ -151,10 +152,10 @@
       if (menuEl && menuEl.contains(target)) return;
       onclose();
     };
-    window.addEventListener('keydown', onWindowKeydown);
+    window.addEventListener('keydown', onWindowKeydown, true);
     document.addEventListener('pointerdown', onDocPointerDown, true);
     return () => {
-      window.removeEventListener('keydown', onWindowKeydown);
+      window.removeEventListener('keydown', onWindowKeydown, true);
       document.removeEventListener('pointerdown', onDocPointerDown, true);
     };
   });

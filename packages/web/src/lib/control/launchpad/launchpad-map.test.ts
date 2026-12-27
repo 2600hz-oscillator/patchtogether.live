@@ -660,10 +660,10 @@ describe('Performance controls — LED frames', () => {
   it('deck frame lights RESET (blue) + MONO/MUTE/RATE per-lane + tempo nudge', () => {
     const d: ClipPlayerData = {
       mono: [true, false, false, false, false, false, false, false],
-      muted: [false, false, true, false, false, false, false, false],
+      muted: [true, false, false, false, false, false, false, false], // the clip player's own: not shown
       rate: [0, 3, 3, 3, 3, 3, 3, 5],
     } as ClipPlayerData;
-    const f = computeRDeckFrame({ data: d });
+    const f = computeRDeckFrame({ data: d, mutes: [false, false, true] });
     expect(eqRgb(at(f, padNote(DECK_RESET_COL, DECK_RESET_ROW)), RGB_RESET)).toBe(true);
     // lane 0 mono ON (teal), lane 1 mono OFF (dim).
     expect(eqRgb(at(f, padNote(0, DECK_MONO_ROW)), RGB_MONO_ON)).toBe(true);
@@ -689,8 +689,7 @@ describe('Performance controls — LED frames', () => {
     expect(eqRgb(at(od, CC_91), RGB_KEYS_OD_HOLD_ON)).toBe(true); // armed-OD = purple
   });
   it('PAIR unit-L top row lights the 8 per-lane MUTE pads (lTopMute)', () => {
-    const d: ClipPlayerData = { muted: [false, true, false, false, false, false, false, false] } as ClipPlayerData;
-    const f = computeLSessionFrame(d, { lTopMute: true });
+    const f = computeLSessionFrame({ clips: {} } as ClipPlayerData, { lTopMute: true, mutes: [false, true] });
     expect(eqRgb(at(f, colTopCc(0)), RGB_MUTE_OFF)).toBe(true); // lane 0 live
     expect(eqRgb(at(f, colTopCc(1)), RGB_MUTE_ON)).toBe(true); // lane 1 muted
   });
@@ -1297,13 +1296,14 @@ describe('Single mode — frame builders', () => {
   it('control: RESET + per-lane MONO/MUTE/RATE + STOP column + re-homed tempo/stop/rec/song', () => {
     const data: ClipPlayerData = {
       mono: [true, false, false, false, false, false, false, false],
-      muted: [false, false, true, false, false, false, false, false],
+      muted: [true, false, false, false, false, false, false, false], // the clip player's own: not shown
       rate: [0, 3, 3, 3, 3, 3, 3, 5],
       playing: [0, null, null, null, null, null, null, null],
     } as ClipPlayerData;
     const f = computeSingleControlFrame({
       top: mkTop('control'),
       data,
+      mutes: [false, false, true],
       recording: true,
       arrangeMode: true,
       blinkOn: true,

@@ -48,6 +48,7 @@
   // the operability sweep could prove on a fresh node (a serial port prompt;
   // a nonce bump with nothing playing).
 
+  import { heldFor, shortcutLabel } from '$lib/graph/shortcuts';
   import './_clipplayer-face.css';
   import { patch } from '$lib/graph/store';
   import { nodeVersion } from '$lib/graph/node-versions.svelte';
@@ -107,12 +108,12 @@
       class="cpf-cell rate"
       class:offgrid={l.rate !== RATE_DEFAULT_INDEX}
       style={`--lane-color:${l.color}`}
-      title={`Ch ${l.lane + 1} clock rate — ×/÷ the STEP grid (now ${l.rateLabel}). Click to cycle up, shift- or right-click to cycle down.`}
+      title={`Ch ${l.lane + 1} clock rate — ×/÷ the STEP grid (now ${l.rateLabel}). Click to cycle up, ${shortcutLabel('clip-rate-back')} or right-click to cycle down.`}
       aria-label={`channel ${l.lane + 1} clock rate ${l.rateLabel}`}
       data-lane={l.lane}
       data-rate={l.rate}
       data-testid={`clipplayer-rate-${l.lane}`}
-      onclick={(e) => cycle(l.lane, l.rate, e.shiftKey ? -1 : 1)}
+      onclick={(e) => cycle(l.lane, l.rate, heldFor('clip-rate-back', e) ? -1 : 1)}
       oncontextmenu={(e) => {
         e.preventDefault();
         cycle(l.lane, l.rate, -1);

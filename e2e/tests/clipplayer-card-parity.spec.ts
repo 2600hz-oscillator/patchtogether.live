@@ -2,9 +2,9 @@
 // the DEFAULT SHELL. These assert BEHAVIOUR (the synced node.data the engine
 // consumes), not just presence:
 //
-//   - a dock CONTROL-deck action (MUTE) writes the SAME node.data.muted[] field
-//     the real single-pad Launchpad control view writes (parity by construction),
-//     driven through the SAME simulated-device dispatch path hardware uses;
+//   - the dock's MUTE (M) is the clip player's own lane mute, and the MUTE pad of
+//     a simulated Launchpad is the mixer channel's (owner, 2026-12-27): neither
+//     touches the other;
 //   - VEL mode (the deck's VEL toggle, or a held Shift) makes a cell click CYCLE
 //     velocity instead of toggling the note;
 //   - the deck's undo/redo buttons revert and re-apply a note edit, and each
@@ -81,11 +81,20 @@ async function openDockPane(page: Page, id: string) {
 }
 
 
-test('parity: dock CONTROL-deck MUTE and the single-pad Launchpad MUTE write the SAME node.data.muted[]', async ({ page, rack }) => {
+test('the dock M mutes the lane in the clip player, the Launchpad MUTE mutes its mixer channel, and neither touches the other', async ({ page, rack }) => {
+  const MIX = 'pinned-mixmstrs';
   await spawnPatch(page, [
     { id: 'cp', type: 'clipplayer', position: { x: 80, y: 80 }, domain: 'audio' },
-    { id: 'tl', type: 'timelorde', position: { x: 520, y: 80 }, domain: 'audio', params: { running: 0, bpm: 120 } },
+    { id: MIX, type: 'mixmstrs', position: { x: 520, y: 80 }, domain: 'audio' },
   ]);
+  const mutes = () => page.evaluate((mix) => {
+    const { nodes } = (globalThis as unknown as W).__patch;
+    const lanes = [0, 1, 2, 3, 4, 5, 6, 7];
+    return {
+      clip: lanes.filter((l) => nodes['cp']?.data?.muted?.[l]),
+      mixer: lanes.filter((l) => nodes[mix]?.params?.[`ch${l + 1}_mute`] === 1),
+    };
+  }, MIX);
   const pane = await openDockPane(page, 'cp');
   await expect(pane.getByTestId('clipplayer-face-deck')).toBeVisible();
 
@@ -97,26 +106,18 @@ test('parity: dock CONTROL-deck MUTE and the single-pad Launchpad MUTE write the
   }, 'cp');
   expect(ok, 'single simulated Launchpad install hook present').toBe(true);
 
-  // Launchpad: select CONTROL (permanent top row CC 95), then press its MUTE pad
-  // for lane 0 (deck row 3, col 0) → node.data.muted[0] = true.
   await page.evaluate(() => {
     const s = (globalThis as unknown as W).__launchpadSingleSim!;
     s.cc(95, 127); s.cc(95, 0); // CONTROL view
-    s.press(0, 3); // MUTE lane 0
+    s.press(0, 3); // MUTE lane 1
   });
-  await expect.poll(async () => (await nodeData(page, 'cp'))?.muted?.[0] ?? false).toBe(true);
-
-  // Dock deck: click its MUTE for lane 0 → toggles the SAME muted[0] field the
-  // Launchpad just set → false. Same seam.
-  await pane.getByTestId('clipplayer-mute-0').click();
-  await expect.poll(async () => (await nodeData(page, 'cp'))?.muted?.[0] ?? true).toBe(false);
-
-  // And the reverse: the DOCK sets lane 2, the LAUNCHPAD clears it — proving the
-  // two surfaces share one muted[] state bidirectionally.
+  await expect.poll(mutes).toEqual({ clip: [], mixer: [0] });
   await pane.getByTestId('clipplayer-mute-2').click();
-  await expect.poll(async () => (await nodeData(page, 'cp'))?.muted?.[2] ?? false).toBe(true);
-  await page.evaluate(() => { (globalThis as unknown as W).__launchpadSingleSim!.press(2, 3); });
-  await expect.poll(async () => (await nodeData(page, 'cp'))?.muted?.[2] ?? true).toBe(false);
+  await expect.poll(mutes).toEqual({ clip: [2], mixer: [0] });
+  await page.evaluate(() => { (globalThis as unknown as W).__launchpadSingleSim!.press(0, 3); });
+  await expect.poll(mutes).toEqual({ clip: [2], mixer: [] });
+  await pane.getByTestId('clipplayer-mute-2').click();
+  await expect.poll(mutes).toEqual({ clip: [], mixer: [] });
 });
 
 test('VEL mode (deck toggle or held Alt) makes a cell click CYCLE velocity instead of toggling the note', async ({ page, rack }) => {

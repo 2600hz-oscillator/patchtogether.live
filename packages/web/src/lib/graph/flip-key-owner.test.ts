@@ -12,10 +12,10 @@ import {
   FLIP_KEY_CLAIMANTS,
   flipKeyOwner,
   setFlipKeyOccupancy,
-  isRackFlipKey,
   __resetFlipKeyOccupancy,
   type FlipKeyClaimant,
 } from './workflow-pins';
+import { isShortcut } from './shortcuts';
 
 /** Every claimant except the floor — derived, never re-typed. */
 const INNER = FLIP_KEY_CLAIMANTS.filter((c) => c !== 'canvas');
@@ -88,19 +88,19 @@ describe('occupancy is read live, not captured', () => {
 });
 
 describe('the key binding and the ownership question stay separate', () => {
-  it('isRackFlipKey still rejects every modifier, whoever owns the key', () => {
+  it('the flip row still rejects every modifier, whoever owns the key', () => {
     setFlipKeyOccupancy('drop-modal', () => true);
-    expect(isRackFlipKey({ key: 'Tab' })).toBe(true);
+    expect(isShortcut('flip', { key: 'Tab' })).toBe(true);
     // Shift-Tab is the one keyboard path deliberately left native (#1629).
-    expect(isRackFlipKey({ key: 'Tab', shiftKey: true })).toBe(false);
-    expect(isRackFlipKey({ key: 'Tab', metaKey: true })).toBe(false);
-    expect(isRackFlipKey({ key: 'Tab', ctrlKey: true })).toBe(false);
-    expect(isRackFlipKey({ key: 'Tab', altKey: true })).toBe(false);
+    expect(isShortcut('flip', { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(isShortcut('flip', { key: 'Tab', metaKey: true })).toBe(false);
+    expect(isShortcut('flip', { key: 'Tab', ctrlKey: true })).toBe(false);
+    expect(isShortcut('flip', { key: 'Tab', altKey: true })).toBe(false);
   });
 
   it('ownership says nothing about WHICH key — a non-flip key is still not a flip', () => {
     setFlipKeyOccupancy('drop-modal', () => true);
-    expect(isRackFlipKey({ key: 'f' })).toBe(false);
+    expect(isShortcut('flip', { key: 'f' })).toBe(false);
   });
 });
 

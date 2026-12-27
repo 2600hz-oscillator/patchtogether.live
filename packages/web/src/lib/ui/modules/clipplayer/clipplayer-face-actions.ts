@@ -716,13 +716,6 @@ export function clearClipplayerClipAuto(nodeId: string, index: number): void {
   });
 }
 
-/** Set every lane's mute at once (the Maschine's SOLO). */
-export function setClipplayerLaneMutes(nodeId: string, muted: readonly boolean[]): void {
-  writeClipplayerData(nodeId, (d) => {
-    d.muted = Array.from({ length: CLIP_LANES }, (_, i) => !!muted[i]);
-  });
-}
-
 /** Toggle one note on/off, honouring the lane's MONO (replace-on-add) rule, and
  *  reconcile the scheduler when the edit REMOVED a note. */
 export function toggleClipplayerNote(
