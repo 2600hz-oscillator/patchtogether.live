@@ -177,7 +177,7 @@ test.describe('CLIP PLAYER launch grid — stable geometry across a pad click', 
     await page.mouse.move(pad0.x, pad0.y);
     await page.mouse.down();
     await page.mouse.up();
-    await page.waitForTimeout(500); // past the 220ms single-click launch debounce
+    await page.waitForTimeout(500);
     const click = await readSampler(page);
 
     expect(click.samples, 'the in-page rAF sampler actually ran').toBeGreaterThan(10);

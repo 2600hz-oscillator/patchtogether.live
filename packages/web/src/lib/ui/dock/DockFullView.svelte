@@ -439,12 +439,25 @@
         </div>
         </DockZoomFrame>
       </div>
+      <!-- THE FOOT: a row a face wants in sight however far its page is
+           scrolled (the clip player's stop buttons). The panel that owns the
+           row moves it in here (`face-foot.ts`); with nothing in it the foot
+           takes no room. It is inside the pane's height, so the pane is no
+           taller for it: the scroll region above gives up the row. -->
+      <div
+        class="faceplate-foot"
+        class:fp-front-hidden={flipped && def}
+        data-face-foot
+        style:zoom={drawnScale === 1 ? undefined : drawnScale}
+      ></div>
     </div>
   {/key}
 </div>
 
 <style>
   .fixed-tabs { flex: 0 0 auto; min-width: 0; }
+  .faceplate-foot { flex: 0 0 auto; min-width: 0; overflow-x: auto; }
+  .faceplate-foot.fp-front-hidden { display: none; }
   /* The faceplate fills ONE pane of the pane dock (DockPanes.svelte owns the
      bottom overlay and the sideways-scrolling row). Each faceplate's
      .faceplate-scroll is its pane's OWN overflow container — both axes — so

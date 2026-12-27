@@ -17,6 +17,11 @@
 // gets a distinct per-node origin Symbol AND its own manager tracking only that
 // origin, so the stacks are fully independent.
 //
+// THE SCREEN'S Cmd-Z SEES THESE STEPS TOO (owner, 2026-12-26). Each manager joins
+// the shared order in edit-undo.ts, so Cmd-Z takes the most recent edit, clip or
+// canvas. ↶ ↷ on a clip player still undo that player alone. The paragraph below
+// is why the managers are separate; "never joins Cmd-Z" in it no longer holds.
+//
 // DECISION (owner Q1 — "launchpad-scoped lpUndo factored to shared, if clean;
 // else global — your judgment, note it"): the card gets the SAME KIND of scoped
 // undo as the launchpad, in this shared module, rather than the global app
@@ -32,6 +37,7 @@
 import * as Y from 'yjs';
 import { getYjsValue } from '@syncedstore/core';
 import { patch, ydoc } from '$lib/graph/store';
+import { joinEditUndo } from './edit-undo';
 
 /** Per-node undo state: a distinct origin Symbol (so the manager captures ONLY
  *  this card's edits — never a sibling card, a peer, or a transient launch) plus
@@ -41,6 +47,8 @@ interface NodeUndo {
   origin: symbol;
   mgr: Y.UndoManager | null;
   mgrYType: unknown;
+  /** Takes the manager out of the screen-wide order (edit-undo.ts). */
+  leave: (() => void) | null;
 }
 
 /** node id → its independent undo state. Created lazily on first use per card. */
@@ -49,7 +57,7 @@ const byNode = new Map<string, NodeUndo>();
 function slotFor(id: string): NodeUndo {
   let s = byNode.get(id);
   if (!s) {
-    s = { origin: Symbol(`clip-card-undo:${id}`), mgr: null, mgrYType: null };
+    s = { origin: Symbol(`clip-card-undo:${id}`), mgr: null, mgrYType: null, leave: null };
     byNode.set(id, s);
   }
   return s;
@@ -71,6 +79,8 @@ function ensureManager(id: string): Y.UndoManager | null {
   if (s.mgr && s.mgrYType === yNodes) return s.mgr;
   // A fresh doc (or first use) → drop the stale manager + build against this one.
   if (s.mgr) {
+    s.leave?.();
+    s.leave = null;
     try { s.mgr.destroy(); } catch { /* ignore */ }
     s.mgr = null;
   }
@@ -80,6 +90,7 @@ function ensureManager(id: string): Y.UndoManager | null {
       captureTimeout: 300,
     });
     s.mgrYType = yNodes;
+    s.leave = joinEditUndo(s.mgr);
   } catch {
     s.mgr = null;
     s.mgrYType = null;
@@ -131,6 +142,7 @@ export function clipUndoBreak(id: string): void {
  *  stacks. (The card never resets mid-session; e2e runs on a fresh page.) */
 export function __test_resetClipUndo(): void {
   for (const s of byNode.values()) {
+    s.leave?.();
     if (s.mgr) {
       try { s.mgr.destroy(); } catch { /* ignore */ }
     }

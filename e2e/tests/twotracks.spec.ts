@@ -99,6 +99,72 @@ test.describe('TWOTRACKS module', () => {
     expect(errors, errors.join('; ')).toEqual([]);
   });
 
+  // A growing tape used to be written into the rack on every report from the
+  // worklet, about 90 times a second, and a slow page stopped answering.
+  test('recording does not flood the rack, and the full length is there when it ends', async ({ page }) => {
+    await setupPage(page);
+    await spawnPatch(page, [{ id: 'tt', type: 'twotracks', position: { x: 200, y: 200 } }]);
+    const pane = await openTtPane(page);
+    await ttTab(pane, 'a-transport');
+
+    type W = {
+      __ydoc: { getMap(n: string): { observeDeep(fn: () => void): void } };
+      __patch: { nodes: Record<string, { data?: { bufLenA?: number; transportState_a?: string } }> };
+      __engine: () => { read(node: unknown, key: string): unknown };
+      __edits: number;
+    };
+    const look = () =>
+      page.evaluate(() => {
+        const w = globalThis as unknown as W;
+        const node = w.__patch.nodes.tt!;
+        return {
+          edits: w.__edits,
+          saved: node.data?.bufLenA ?? 0,
+          state: node.data?.transportState_a,
+          head: Number(w.__engine().read(node, 'playheadA') ?? 0),
+        };
+      });
+    // Where the blue playhead is painted on reel A's picture, or -1 for NO TAPE.
+    const paintedHead = () =>
+      pane.getByTestId('twotracks-face-canvas-a').evaluate((el) => {
+        const c = el as HTMLCanvasElement;
+        const row = c.getContext('2d')!.getImageData(0, 10, c.width, 1).data;
+        for (let x = 0; x < c.width; x++) {
+          const [r, g, b] = [row[x * 4]!, row[x * 4 + 1]!, row[x * 4 + 2]!];
+          if (b > 150 && b > g + 40 && b > r + 80) return x;
+        }
+        return -1;
+      });
+
+    await pane.getByTestId('shell-cell-twotracks-rec-a').click(); // arms the reel
+    await expect.poll(async () => (await look()).state).toBe('armed');
+    await page.evaluate(() => {
+      const w = globalThis as unknown as W;
+      w.__edits = 0;
+      w.__ydoc.getMap('nodes').observeDeep(() => void w.__edits++);
+    });
+    await pane.getByTestId('shell-cell-twotracks-play-a').click(); // and this records
+    // The head crosses a twentieth of the 20 s tape: a second of recording.
+    await expect.poll(async () => (await look()).head, { timeout: 30_000 }).toBeGreaterThan(0.05);
+    const during = await look();
+    expect(during.state).toBe('rec');
+    expect(during.saved, 'there is tape as soon as recording starts').toBeGreaterThan(0);
+    expect(during.edits, 'one for the state, one for the first length').toBeLessThanOrEqual(3);
+
+    // The picture still moves on while the saved length stands still: it is
+    // drawn from the worklet's own reports, not from the rack.
+    const painted = await paintedHead();
+    expect(painted, 'the reel shows tape, with a playhead').toBeGreaterThan(0);
+    await expect.poll(paintedHead, { timeout: 30_000 }).toBeGreaterThan(painted + 10);
+    const later = await look();
+    expect(later.state).toBe('rec');
+    expect(later.saved, 'the picture moved without the saved length').toBe(during.saved);
+
+    await pane.getByTestId('shell-cell-twotracks-stop-a').click();
+    await expect.poll(async () => (await look()).state).toBe('idle');
+    expect((await look()).saved, 'at least the second that was recorded').toBeGreaterThan(40_000);
+  });
+
   test('wires OSCILLATOR → twotracks → SCOPE and asserts module is alive', async ({ page }) => {
     const errors = await setupPage(page);
 

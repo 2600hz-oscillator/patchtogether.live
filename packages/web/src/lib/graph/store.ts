@@ -63,7 +63,11 @@ export function createPatch() {
  */
 export function createUndoManager(ydoc: Y.Doc): Y.UndoManager {
   const um = new Y.UndoManager(
-    [ydoc.getMap('nodes'), ydoc.getMap('edges')],
+    // `layouts` holds where each signed-in user has put the modules
+    // (multiplayer/layouts.ts). "Organize modules" writes there, tagged as this
+    // user's edit, and must come back in one undo. An ordinary drag is untagged
+    // and stays out of the stack, as before.
+    [ydoc.getMap('nodes'), ydoc.getMap('edges'), ydoc.getMap('layouts')],
     {
       captureTimeout: 500,
       trackedOrigins: new Set<unknown>([LOCAL_ORIGIN]),

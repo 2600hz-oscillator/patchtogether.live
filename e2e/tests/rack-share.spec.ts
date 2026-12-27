@@ -580,6 +580,57 @@ test.describe('@collab shared rack over WebRTC', () => {
     }
   });
 
+  test('undo in one browser leaves what the other person did, even when theirs is newer', async ({ browser }) => {
+    const peers: Peer[] = [];
+    const toast = (p: Peer) => p.page.getByTestId('dock-toast');
+    const deleteCard = async (p: Peer, id: string) => {
+      await p.page.evaluate((nodeId) => {
+        const w = window as unknown as {
+          __patch: { nodes: Record<string, RoomNode> };
+          __flow: { setViewport(v: { x: number; y: number; zoom: number }): void };
+        };
+        const at = w.__patch.nodes[nodeId].position;
+        w.__flow.setViewport({ x: 300 - at.x, y: 150 - at.y, zoom: 1 });
+      }, id);
+      await p.page.locator(`.svelte-flow__node[data-id="${id}"] .tile-name`).click({ button: 'right' });
+      await p.page.locator('[role="menu"][aria-label="Module actions"]').getByRole('menuitem', { name: /^delete/i }).click();
+      await expect.poll(() => hasNode(p, id), POLL).toBe(false);
+    };
+    try {
+      const { owner, url } = await shareFromScratch(browser);
+      peers.push(owner);
+      await addNode(owner, 'owners');
+      const guest = await join(browser, url, 'collaborator');
+      peers.push(guest);
+      await expectNode(guest, 'owners');
+      await clickThroughAudioGate(owner);
+      await clickThroughAudioGate(guest);
+
+      await deleteCard(owner, 'owners');
+      await expect(toast(owner)).toContainText('Deleted');
+      await expect.poll(() => hasNode(guest, 'owners'), POLL).toBe(false);
+      await expect(toast(guest)).toHaveCount(0);
+      await addNode(owner, 'guests');
+      await expectNode(guest, 'guests');
+      await deleteCard(guest, 'guests');
+      await expect(toast(guest)).toContainText('Deleted');
+      await expect.poll(() => hasNode(owner, 'guests'), POLL).toBe(false);
+
+      // The guest's delete is the newest edit in the room. It is not the owner's.
+      await owner.page.keyboard.press('ControlOrMeta+z');
+      await expectNode(owner, 'owners');
+      await expectNode(guest, 'owners');
+      expect([await hasNode(owner, 'guests'), await hasNode(guest, 'guests')]).toEqual([false, false]);
+
+      await guest.page.keyboard.press('ControlOrMeta+z');
+      await expectNode(guest, 'guests');
+      await expectNode(owner, 'guests');
+      expect([await hasNode(owner, 'owners'), await hasNode(guest, 'owners')]).toEqual([true, true]);
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
   test('sharing says the link was copied, or hands it over when the browser refuses', async ({ browser }) => {
     const peers: Peer[] = [];
     const stubClipboard = (ctx: BrowserContext, allow: boolean) =>
@@ -869,9 +920,10 @@ test.describe('@collab shared rack over WebRTC', () => {
       await expect(guest.page.getByTestId('room-waiting')).toHaveAttribute('data-waiting-for', 'nobody', { timeout: SYNC_BUDGET_MS });
       await expect(guest.page.getByTestId('member-count')).toContainText('1/4 collaborators');
       await expect(guest.page.getByTestId('carl-spawn-button')).toHaveCount(0);
-      for (const key of ['m', 'c', 'Tab', 'Space', 'ControlOrMeta+v']) await guest.page.keyboard.press(key);
+      for (const key of ['m', 'c', 'Tab', 'Space', 'Backspace', 'ControlOrMeta+v', 'ControlOrMeta+z', 'ControlOrMeta+Shift+z']) await guest.page.keyboard.press(key);
       await frames(guest, 3);
       expect(await guest.page.evaluate(() => (window as unknown as { __firstOwnWrite: unknown }).__firstOwnWrite)).toBeNull();
+      await expect(guest.page.getByTestId('dock-toast')).toHaveCount(0);
       await guest.page.getByTestId('room-waiting-own-rack').click();
       await guest.page.waitForURL(/\/rack$/);
     } finally {
