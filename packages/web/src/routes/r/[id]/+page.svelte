@@ -186,6 +186,7 @@
     };
     let attached: CollabProvider | null = null;
     const replica = attachLocalReplica(data.rackspace.id, ydoc, {
+      keepUnsaved: 'room',
       onSaveState: (s) => {
         localSave = s;
         // A copy that loads after the wait below was given up still counts.
@@ -219,15 +220,21 @@
         badLink = true;
       },
     });
+    // Someone who came back to a full room only watches: theirs wait for a seat.
+    const putKeptEditsBack = () => { if (p.holdsRack && role === 'collaborator') replica.roomReady(); };
     const onRoster = (e: { you: Member; peers: Member[]; queuePosition: number | null }) => {
       role = e.you.role;
       queuePosition = e.queuePosition;
       roster = e.peers;
       firstIn = isFirstIn(e.you, e.peers);
+      putKeptEditsBack();
     };
     p.on('roster', onRoster as (payload: never) => void);
     p.on('status', ((e: { status: string }) => { seated = e.status === 'connected'; }) as (payload: never) => void);
-    p.on('rack', () => { providerHoldsRack = true; });
+    p.on('rack', () => {
+      providerHoldsRack = true;
+      putKeptEditsBack();
+    });
     p.on('nobody', ((e: { nobody: boolean }) => { nobodyHasRack = e.nobody; }) as (payload: never) => void);
     attached = p;
     // Specs read seats and peer links off the live provider.

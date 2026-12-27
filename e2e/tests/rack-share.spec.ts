@@ -1287,6 +1287,106 @@ test.describe('@collab shared rack over WebRTC', () => {
     }
   });
 
+  test('a cursor outside the view is shown at the nearest edge, and becomes the cursor again when the view moves', async ({ browser }) => {
+    const peers: Peer[] = [];
+    const setView = (p: Peer, x: number, y: number) => p.page.evaluate(([vx, vy]) => {
+      (window as unknown as { __flow: { setViewport(v: { x: number; y: number; zoom: number }): void } })
+        .__flow.setViewport({ x: vx, y: vy, zoom: 1 });
+    }, [x, y] as const);
+    try {
+      const { owner, url } = await shareFromScratch(browser);
+      peers.push(owner);
+      await addNode(owner, 'pointed-at');
+      const guest = await join(browser, url, 'collaborator');
+      peers.push(guest);
+      await expectNode(guest, 'pointed-at');
+      await clickThroughAudioGate(owner);
+      await clickThroughAudioGate(guest);
+
+      await setView(owner, 300, 150);
+      await setView(guest, 300, 150);
+      await owner.page.locator('.svelte-flow__node[data-id="pointed-at"]').hover({ position: { x: 30, y: 12 } });
+      const cursor = guest.page.getByTestId('remote-cursor');
+      const edge = guest.page.getByTestId('remote-cursor-edge');
+      await expect(cursor).toHaveCount(1, POLL);
+      await expect(edge).toHaveCount(0);
+      const name = await cursor.innerText();
+
+      const layer = (await guest.page.getByTestId('awareness-layer').boundingBox())!;
+      for (const [x, side] of [[-5000, 'left'], [5000, 'right']] as const) {
+        await setView(guest, x, 150);
+        await expect(edge).toHaveCount(1, POLL);
+        await expect(cursor).toHaveCount(0);
+        await expect(edge).toHaveText(name);
+        const at = (await edge.boundingBox())!;
+        if (side === 'left') expect(at.x).toBeCloseTo(layer.x, 0);
+        else expect(at.x + at.width).toBeCloseTo(layer.x + layer.width, 0);
+      }
+
+      await setView(guest, 300, 150);
+      await expect(cursor).toHaveCount(1, POLL);
+      await expect(edge).toHaveCount(0);
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  test('edits not yet saved or sent when someone leaves are there when they come back, and undo nothing newer', async ({ browser }) => {
+    const peers: Peer[] = [];
+    type W = {
+      __provider: { disconnect(): void };
+      __patch: { nodes: Record<string, unknown> };
+      __ydoc: { transact(fn: () => void): void };
+    };
+    const levels = (p: Peer) => p.page.evaluate(() => {
+      const { params } = (window as unknown as { __patch: { nodes: Record<string, { params: Record<string, number> }> } })
+        .__patch.nodes['pinned-mixmstrs'];
+      return [params.ch1_volume, params.ch2_volume];
+    });
+    const setLevel = (p: Peer, channel: number, to: number) => p.page.evaluate(([c, v]) => {
+      const w = window as unknown as W;
+      w.__ydoc.transact(() => {
+        (w.__patch.nodes['pinned-mixmstrs'] as { params: Record<string, number> }).params[`ch${c}_volume`] = v;
+      });
+    }, [channel, to] as const);
+    try {
+      const { owner, url } = await shareFromScratch(browser);
+      peers.push(owner);
+      await defaultsIn(owner);
+      const guest = await join(browser, url, 'collaborator');
+      peers.push(guest);
+      await expectNode(guest, 'pinned-mixmstrs');
+
+      // Cut off from the room, and its browser saves nothing from here on: what
+      // a page that goes at once does to the edits still queued.
+      await guest.page.evaluate(() => {
+        (window as unknown as W).__provider.disconnect();
+        const add = IDBObjectStore.prototype.add;
+        IDBObjectStore.prototype.add = function (...args: Parameters<typeof add>) {
+          const request = add.apply(this, args);
+          this.transaction.abort();
+          return request;
+        };
+      });
+      await addNode(guest, 'last-moment');
+      await setLevel(guest, 1, 0.11);
+      await setLevel(guest, 2, 0.22);
+      expect(await replicaHolds(guest, 'last-moment'), 'not saved').toBe(false);
+      expect(await hasNode(owner, 'last-moment'), 'not sent').toBe(false);
+      await guest.page.goto('/');
+      await setLevel(owner, 1, 0.77); // newer than the guest's
+
+      await guest.page.goto(url);
+      await expect(badge(guest)).toHaveAttribute('data-role', 'collaborator', { timeout: SYNC_BUDGET_MS });
+      for (const p of [guest, owner]) {
+        await expectNode(p, 'last-moment');
+        await expect.poll(() => levels(p), POLL).toEqual([0.77, 0.22]);
+      }
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
   test('alone, a reload brings the rack back from this browser', async ({ browser }) => {
     const peers: Peer[] = [];
     try {

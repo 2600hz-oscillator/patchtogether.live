@@ -93,14 +93,17 @@ export type ReplicaSeedResult =
  *    'saved'    the database opened, loaded, and is taking writes
  *    'blocked'  it never opened, never answered, or has refused a write
  *  'saved' is about the browser, not about each edit: the newest edits may still
- *  be on their way to the database. On the private rack, those are kept if the
- *  page goes first (`keepUnsaved`). */
+ *  be on their way to the database. Those are kept if the page goes first
+ *  (`keepUnsaved`). */
 export type LocalSaveState = 'saved' | 'blocked';
 
 export interface LocalReplicaHandle {
   /** Resolves once the seed decision is made (see ReplicaSeedResult).
    *  Never rejects. */
   whenSeeded: Promise<ReplicaSeedResult>;
+  /** The room's rack is in the document and this person may edit: edits an
+   *  earlier page could not save go back in now, or once the seed is done. */
+  roomReady(): void;
   /** Stop persisting for this handle. KEEPS the stored data (normal
    *  unmount path — the replica must survive navigation/reload). */
   destroy(): Promise<void>;
@@ -162,9 +165,9 @@ interface AttachOptions {
    *  Never called after destroy(). */
   onSaveState?: (state: LocalSaveState) => void;
   log?: (msg: string) => void;
-  /** The private rack only: edits not yet saved when the page goes are kept for
-   *  the next one (see storage/unsaved-edits). */
-  keepUnsaved?: boolean;
+  /** Edits not yet saved when the page goes are kept for the next one (see
+   *  storage/unsaved-edits). In a room, call `roomReady` to get them back. */
+  keepUnsaved?: 'private' | 'room';
 }
 
 /**
@@ -195,14 +198,14 @@ export function attachLocalReplica(
 
   if (!isReplicaSupported()) {
     reportSave('blocked');
-    return { whenSeeded: Promise.resolve('disabled'), destroy: async () => {} };
+    return { whenSeeded: Promise.resolve('disabled'), roomReady: () => {}, destroy: async () => {} };
   }
 
   const dbName = replicaDbName(rackspaceId);
   let persistence: IndexeddbPersistence | null = null;
   let stopCompaction: (() => void) | null = null;
   const unsaved = options.keepUnsaved
-    ? keepUnsavedEdits(rackspaceId, ydoc, (origin) => origin !== null && origin === persistence)
+    ? keepUnsavedEdits(rackspaceId, ydoc, (origin) => origin !== null && origin === persistence, options.keepUnsaved === 'room')
     : null;
 
   const whenSeeded: Promise<ReplicaSeedResult> = (async () => {
@@ -297,6 +300,7 @@ export function attachLocalReplica(
 
   return {
     whenSeeded,
+    roomReady: () => unsaved?.roomReady(),
     async destroy() {
       destroyed = true;
       await whenSeeded; // never rejects; guarantees no half-built attach
