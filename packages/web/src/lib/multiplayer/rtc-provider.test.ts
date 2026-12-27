@@ -10,7 +10,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { createPatch } from '$lib/graph/store';
+import { undoLatestEdit } from '$lib/control/edit-undo';
+import { PINNED_MIXER_ID } from '$lib/graph/lane-order';
+import { removeAllPatchNodes, removePatchNode } from '$lib/graph/mutate';
+import { createPatch, patch, undoManager, ydoc } from '$lib/graph/store';
+import type { ModuleNode } from '$lib/graph/types';
 import { planPinnedSpawns, type PinnedNodeLike } from '$lib/graph/workflow-pins';
 import { RtcProvider } from './rtc-provider';
 import { Reassembler } from './rtc-wire';
@@ -279,7 +283,7 @@ function join(
   return tab;
 }
 
-interface LinkSnap { id: string; open: boolean; asked: boolean; synced: boolean; answerBytes: number }
+interface LinkSnap { id: string; open: boolean; asked: boolean; synced: boolean; docBytes: number }
 interface Snap { synced: boolean; holdsRack?: boolean; askedEveryone: number; links: LinkSnap[] }
 const snap = (t: Tab) => t.provider.debugSnapshot() as unknown as Snap;
 const linkTo = (t: Tab, other: Tab) => snap(t).links.find((l) => l.id === other.provider.localPeerId);
@@ -300,12 +304,12 @@ const seedRack = (doc: Y.Doc) => doc.getMap('rack').set('payload', RACK_MARKER +
  *  defaults its canvas writes at mount (measured ~6 KB on CI, PR #2473). */
 const seedOwn = (name: string) => (doc: Y.Doc) => doc.getMap(`own-${name}`).set('defaults', name.repeat(8_000 / name.length));
 
-/** The rule rack-share.spec.ts asserts: links whose answers were more than
- *  half the largest. */
-const bigAnswers = (t: Tab) => {
+/** The rule rack-share.spec.ts asserts: links that brought more than half of
+ *  what the busiest one did, as answers or as changes passed on. */
+const rackLinks = (t: Tab) => {
   const links = snap(t).links;
-  const largest = Math.max(...links.map((l) => l.answerBytes));
-  return links.filter((l) => l.answerBytes > largest / 2);
+  const largest = Math.max(...links.map((l) => l.docBytes));
+  return links.filter((l) => l.docBytes > largest / 2);
 };
 
 /** Owner plus `n` collaborators, each holding the rack, every link open. */
@@ -347,7 +351,7 @@ describe('asking for the rack, over a fake mesh', () => {
 
     expect(hasRack(x)).toBe(true);
     expect(snap(x).askedEveryone).toBe(0);
-    expect(bigAnswers(x).map((l) => l.id)).toEqual([c3.provider.localPeerId]);
+    expect(rackLinks(x).map((l) => l.id)).toEqual([c3.provider.localPeerId]);
     expect(net.rackCameFrom('x')).toEqual(['c3']);
   });
 
@@ -385,8 +389,67 @@ describe('asking for the rack, over a fake mesh', () => {
       hasRack(x) && snap(x).links.every((l) => l.asked && l.synced));
 
     expect(snap(x).askedEveryone).toBe(0);
-    expect(bigAnswers(x).map((l) => l.id)).toEqual([c3.provider.localPeerId]);
+    expect(rackLinks(x).map((l) => l.id)).toEqual([c3.provider.localPeerId]);
     expect(net.rackCameFrom('x')).toEqual(['c3']);
+  });
+
+  // What was wrong until 2026-12-27: a tab passes on every change it is sent to
+  // everyone else it is linked to, and the rack itself arrives as one such
+  // change. So each person who joined sent the whole rack back to everyone who
+  // already had it.
+  it('nobody who has the rack is sent it again by the people who join', async () => {
+    const tabs = await roomWith(3);
+    await until('everyone has heard from everyone', () => tabs.every((t) => snap(t).links.every((l) => l.asked && l.synced)));
+    expect(tabs.map((t) => net.rackCameFrom(t.name).length)).toEqual([0, 1, 1, 1]);
+  });
+
+  // CI run 52124099568: both of the watcher's first links were to people still
+  // fetching the rack. It waits on the one it asked, and only that one sends it.
+  it('a watcher linked to two people still fetching the rack is sent it once', async () => {
+    const [owner, c1] = await roomWith(1);
+    for (const c of [owner, c1]) { net.hold(c.name, 'c2'); net.hold(c.name, 'c3'); net.gate('x', c.name); }
+    const c2 = join('c2');
+    await until('c2 is linked to the holders', () => c2.provider.connectedPeers.length === 2);
+    const c3 = join('c3');
+    await until('c3 is linked to everyone', () => c3.provider.connectedPeers.length === 3);
+    net.gate('x', 'c2');
+    const x = join('x');
+    await until('c3 has answered x', () => x.provider.role === 'observer' && !!linkTo(x, c3)?.synced);
+    net.ungate('x', 'c2');
+    await until('x is linked to both', () => x.provider.connectedPeers.length === 2);
+    expect([c2, c3, x].some(hasRack)).toBe(false);
+
+    for (const c of [owner, c1]) { net.release(c.name, 'c2'); net.release(c.name, 'c3'); }
+    await until('x has the rack', () => hasRack(x) && x.provider.holdsRack);
+    for (const c of [owner, c1]) net.ungate('x', c.name);
+    await until('x has heard from everyone', () => snap(x).links.length === 4 && snap(x).links.every((l) => l.asked && l.synced));
+    expect(net.rackCameFrom('x')).toEqual(['c3']);
+    for (const t of [owner, c1, c2, c3]) expect(Y.encodeStateVector(x.doc)).toEqual(Y.encodeStateVector(t.doc));
+  });
+
+  // It is passed on only in part, so check that nothing goes missing: c3 can
+  // reach only c2, and comes back with an old copy.
+  it('someone who can reach only a person still fetching the rack gets all of it, deletions too', async () => {
+    const owner = join('owner', seedRack);
+    owner.doc.getMap('rack').set('old', 'deleted while c3 was away');
+    const old = new Y.Doc();
+    Y.applyUpdate(old, Y.encodeStateAsUpdate(owner.doc));
+    owner.doc.getMap('rack').delete('old');
+    owner.doc.getMap('rack').set('new', 'added while c3 was away');
+    await until('the owner holds the rack', () => owner.provider.synced);
+    net.hold('owner', 'c2');
+    net.gate('owner', 'c3');
+    const c2 = join('c2');
+    await until('c2 is linked to the owner', () => c2.provider.connectedPeers.length === 1);
+    const c3 = join('c3', undefined, old, () => false);
+    await until('c2 has answered c3', () => !!linkTo(c3, c2)?.synced);
+    net.release('owner', 'c2');
+    await until('c3 has caught up', () => c3.doc.getMap('rack').has('new'));
+    expect(c3.doc.getMap('rack').toJSON()).toEqual(owner.doc.getMap('rack').toJSON());
+    // It had the rack itself already, and was not sent that part again.
+    expect(net.rackCameFrom('c3')).toEqual([]);
+    c3.doc.getMap('rack').set('back', 1);
+    await until('its edits reach the owner through c2', () => owner.doc.getMap('rack').get('back') === 1);
   });
 
   it('two newcomers that reach each other first do not wait on each other', async () => {
@@ -608,6 +671,83 @@ describe('a newcomer\'s first writes, on the real store', () => {
     expect(masterVolume(s)).toBe(0.42);
     expect(wroteAnything(s.ydoc)).toBe(false);
     expect(room.ydoc.store.clients.has(s.ydoc.clientID)).toBe(false);
+  });
+});
+
+// ---- the order of a lane, handed over in part ---------------------------------
+//
+// Undoing a delete puts a module back in its place in its lane because the
+// lane's list is edited in place (graph/lane-order.ts, #2531). Someone who is
+// handed only the part they lacked must end with that same list, not a copy
+// that reads the same: a later undo works on the list itself. The owner here is
+// the app's own store, with its own delete, Clear rack and undo.
+
+describe('a lane order that reaches someone through a person still fetching the rack', () => {
+  const lane = (doc: Y.Doc) =>
+    (doc.getMap('nodes').toJSON() as Record<string, { data: { columns: Record<string, string[]> } }>)[PINNED_MIXER_ID]!.data.columns['1'];
+  const bytes = (doc: Y.Doc) => Buffer.from(Y.encodeStateAsUpdate(doc)).toString('hex');
+  /** What someone handed the owner's whole rack at once would hold. The owner's
+   *  own copy is larger: it keeps what it deleted, for its own undo. */
+  const handedWhole = () => {
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(ydoc));
+    return bytes(doc);
+  };
+  const step = (edit: () => void) => { undoManager.stopCapturing(); edit(); undoManager.stopCapturing(); };
+
+  beforeEach(() => {
+    const node = (id: string, type: string, data: Record<string, unknown>) =>
+      ({ id, type, domain: 'audio', position: { x: 0, y: 0 }, params: {}, data }) as ModuleNode;
+    ydoc.transact(() => {
+      patch.nodes[PINNED_MIXER_ID] = node(PINNED_MIXER_ID, 'mixmstrs', { pinned: true, columns: { '1': ['z-synth', 'a-fx', 'm-fx'] }, sends: {} });
+      patch.nodes['z-synth'] = node('z-synth', 'tidyVco', { channel: 1 });
+      for (const id of ['a-fx', 'm-fx']) patch.nodes[id] = node(id, 'filter', { channel: 1 });
+    });
+    undoManager.clear();
+  });
+  afterEach(() => {
+    for (const id of Object.keys(patch.nodes)) delete patch.nodes[id];
+    undoManager.clear();
+  });
+
+  it.each([
+    ['comes back lacking only a few edits', true],
+    ['has nothing yet', false],
+  ])('someone who %s ends with the same rack, and so do later undos', async (_who, cameBack) => {
+    const copy = new Y.Doc();
+    if (cameBack) Y.applyUpdate(copy, Y.encodeStateAsUpdate(ydoc));
+    // While they were away: one delete undone, one that stands.
+    step(() => removePatchNode('a-fx'));
+    undoLatestEdit();
+    step(() => removePatchNode('m-fx'));
+    expect(lane(ydoc)).toEqual(['z-synth', 'a-fx']);
+
+    const owner = join('owner', undefined, ydoc);
+    await until('the owner holds the rack', () => owner.provider.synced);
+    net.hold('owner', 'c2');
+    net.gate('owner', 'x');
+    const c2 = join('c2');
+    await until('c2 is linked to the owner', () => c2.provider.connectedPeers.length === 1);
+    const x = join('x', undefined, copy, () => false);
+    await until('c2, still without the rack, has answered x', () => !!linkTo(x, c2)?.synced);
+    expect(c2.provider.holdsRack).toBe(false);
+    net.release('owner', 'c2');
+
+    const everyoneHasIt = async (what: string) => {
+      await until(what, () => [c2, x].every((t) => bytes(t.doc) === handedWhole()));
+      for (const t of [c2, x]) expect(lane(t.doc)).toEqual(lane(ydoc));
+    };
+    await everyoneHasIt('the same rack, byte for byte');
+
+    // The rest of the undo stack still lands in the right places, for them too.
+    undoLatestEdit();
+    expect(lane(ydoc)).toEqual(['z-synth', 'a-fx', 'm-fx']);
+    await everyoneHasIt('the undo of the second delete');
+    step(() => removeAllPatchNodes());
+    await everyoneHasIt('Clear rack');
+    undoLatestEdit();
+    expect(lane(ydoc)).toEqual(['z-synth', 'a-fx', 'm-fx']);
+    await everyoneHasIt('the undo of Clear rack');
   });
 });
 

@@ -474,7 +474,8 @@
   import { buildDropPlan,
     startDirection, dropEdgeKey, type DropDefLike,
     type DropDirection, type DropEdge } from '$lib/ui/patch-drop/drop-plan';
-  import { removePatchNodeBridging, mutateNode } from '$lib/graph/mutate';
+  import { removeAllPatchNodes, removePatchNodeBridging, mutateNode } from '$lib/graph/mutate';
+  import { leaveLanes, writeOrder } from '$lib/graph/lane-order';
   import { planDeleteBridge } from '$lib/graph/delete-bridge';
   import DetachedDisplay from '$lib/ui/modules/DetachedDisplay.svelte';
   import {
@@ -4017,24 +4018,7 @@
   }
 
   function clearPatch() {
-    ydoc.transact(() => {
-      for (const id of Object.keys(patch.edges)) delete patch.edges[id];
-      for (const id of Object.keys(patch.nodes)) {
-        // PINNED workflow singletons survive Clear — they're structural to
-        // a workflow rack (the always-on M/E/C modules). Their edges still go
-        // (Clear = unpatch everything).
-        if (isPinnedNode(patch.nodes[id])) continue;
-        // RESERVED DEVICE SLOTS survive it too, and by their ID rather than a
-        // data flag — an OUTPUT slot cannot carry `data.pinned` without losing
-        // the card it presents from (see graph/device-slots.ts). Deleting the
-        // id here would retire the node-keyed registries that own the camera
-        // MediaStream, which is the same "device access breaks" this layer
-        // exists to prevent — Clear just reaches it by a different route than
-        // load does.
-        if (isDeviceSlotId(id)) continue;
-        delete patch.nodes[id];
-      }
-    }, LOCAL_ORIGIN);
+    removeAllPatchNodes();
     // No defensive flowNodes=[] anymore: B3's snapshot bus pushes the
     // empty snapshot to this $effect synchronously on the same Yjs
     // update, and SvelteFlow now consumes a one-way `nodes` prop so it
@@ -5884,6 +5868,7 @@
         // shared delete discipline: pinned nodes are undeletable).
         if (isPinnedNode(patch.nodes[n.id])) continue;
         if (defLookup(patch.nodes[n.id]?.type ?? '')?.undeletable) continue;
+        leaveLanes([n.id]);
         if (patch.nodes[n.id]) delete patch.nodes[n.id];
         // Also drop any edges that referenced the deleted node.
         for (const [edgeId, edge] of Object.entries(patch.edges)) {
@@ -6955,7 +6940,7 @@
     return map?.[String(key)] ?? [];
   }
 
-  /** Write ONE column/send order array (single-key in-place) on the pinned
+  /** Write ONE column/send order array (in place, lane-order.ts) on the pinned
    *  mixer — never a whole-map rebuild. Caller wraps in a transact. */
   function setWcolOrder(kind: 'columns' | 'sends', key: number, ids: string[]): void {
     const live = patch.nodes[WCOL_MIXER_ID];
@@ -6963,7 +6948,7 @@
     if (!live.data) live.data = {};
     const d = live.data as { columns?: Record<string, string[]>; sends?: Record<string, string[]> };
     if (!d[kind]) d[kind] = {};
-    d[kind]![String(key)] = ids;
+    writeOrder(d[kind]!, String(key), ids);
   }
 
   /** Set/clear a member node's channel/sendSlot membership scalar (the CRDT-safe
@@ -7739,7 +7724,7 @@
     // The menu's "all" row, rather than one cable (which may be two legs).
     const all = edgeIds.length > expandLegGroups([seedEdgeIds[0]!], patch.edges, stereoDefForNode).length;
     let removed = 0;
-    if (all) undoManager.stopCapturing(); // its own undo step
+    undoManager.stopCapturing(); // its own undo step
     ydoc.transact(() => {
       for (const id of edgeIds) {
         const live = patch.edges[id];
