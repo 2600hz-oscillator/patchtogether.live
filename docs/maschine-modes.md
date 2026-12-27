@@ -107,18 +107,32 @@ them are dim, and empty lanes are dark.
 
 **Mute and solo.** Hold **MUTE** and press a lane button to mute that lane, or
 to hear it again. Hold **SOLO** and press a lane button to hear only that lane;
-do it again on the same lane and the mutes are as they were before. While you
-hold either one, the lane buttons show which lanes you can hear (bright) and
-which are muted (dim). These are the clip player's own lane mutes, in every mode.
-A mute changed in the app during a solo ends the solo: the mutes stay as they
-are then.
+do it again on the same lane to hear them all. While you hold either one, the
+lane buttons show which lanes you can hear (bright) and which you can't (dim).
+
+These are the MUTE and SOLO of that lane's channel on the rack's mixer, in every
+mode (owner, 2026-12-27; before that they set the clip player's lane mutes).
+Lane 2 is channel 2. So the mixer on the screen shows them, and:
+
+- A muted lane is out of the master and out of a POST send. A PRE send still
+  carries it, so its reverb can ring on.
+- SOLO changes only what the master hears. The other lanes still feed the sends.
+- SOLO leaves the mutes alone. A lane that is both muted and soloed stays
+  silent, and the screen says `Lane 2 solo, but muted`.
+- SOLO here is always one lane (my choice): it ends any other solo, also one set
+  on the screen. On the mixer you can solo several.
+- With no mixer in the rack the screen says `No mixer`.
+
+The clip player's own lane mutes are still there, on its Play tab (**M**). No
+button on the Maschine sets them. A lane muted that way shows as one you can't
+hear, and taking its channel's MUTE off says `Muted in Clip Player`.
 
 **Screens.** The left screen shows the lane's bottom module and the right
 screen the one above it. Each shows the module's name in the lane's colour and
 its four most important controls as dials with their values (the same order
 the Push uses). A video module shows its live picture, with its controls along
 the bottom. Every title starts with the lane: `LANE 2 FILTER`, `LANE 2 MUTED
-FILTER` when it is muted, and `LANE 2` where there is no module. A title is at
+FILTER` when you can't hear it (it is muted, or another lane is soloed), and `LANE 2` where there is no module. A title is at
 most 24 letters, so a long module name loses its end.
 
 **Knobs.** The four knobs under each screen turn the four controls shown above
@@ -447,7 +461,7 @@ mode, and checks that the help lists exactly the ones that do something.
 | a pad, flashing white | a step you are holding to edit (STEP), or the clip DUPLICATE is copying |
 | a step, grey | another note is there (STEP); dim grey: nothing there |
 | a lane button | bright: the picked lane; dim: a lane with modules; flashing: a take waits, press to move it there |
-| a lane button, MUTE or SOLO held | bright: you hear it; dim: muted |
+| a lane button, MUTE or SOLO held | bright: you hear it; dim: you don't |
 | REC | flashing dim: armed; bright: recording; flashing bright: overdub |
 | STOP, flashing bright | "Delete clip?" is waiting for a second SHIFT+STOP |
 | IDEAS | dim: help is there; bright: help is up |
@@ -487,7 +501,8 @@ decided.
   destroy something red; the picked clip is forgotten on leaving STEP.
 - 28: STOP always acts, the help says how to close it, and in the help SHIFT+pad
   names that pad's function.
-- 29: leaving solo restores the mutes; a muted lane's title says MUTED.
+- 29: leaving solo restores the mutes; a muted lane's title says MUTED. (Since
+  2026-12-27 solo is the mixer's and never touches the mutes.)
 - 30: a tap on the playing pad queues a stop. A double tap still launches now, and
   the dark-pad rule stays.
 - 31: scene mode's titles begin with SCENES in green, every title has the lane's
@@ -509,7 +524,7 @@ red and yellow the owner asked for on 2026-12-23. The pads' layout did not chang
 | G3 | REC during a take | ends it, with SHIFT or without |
 | G4 | the second SHIFT+STOP | removes the clip from its pad, not only its notes |
 | G5 | SHIFT+pad clip edits | only in PAD MODE and STEP |
-| G6 | SOLO | works by setting the lane mutes |
+| G6 | SOLO | works by setting the lane mutes (replaced on 2026-12-27: it is the mixer channel's SOLO) |
 | G7 | the knobs while VOLUME is held | the eight lanes' volumes |
 | G8 | FIXED VEL's level | 100 |
 | G9 | NOTE REPEAT | starts at 1/16, notes last half the gap, 120 BPM with no clock |

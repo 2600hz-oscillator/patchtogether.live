@@ -5,8 +5,8 @@
 //
 //   RESET (deck row 1 col 2)  → node.data.resetNonce → every active lane snaps to
 //                               step 1 (the card RST / reset-gate field).
-//   MUTE  (deck row 3, per-lane) → node.data.muted[lane] → the lane KEEPS
-//                               advancing its playhead but emits NO audio.
+//   MUTE  (deck row 3, per-lane) → that lane's channel MUTE on the rack's mixer;
+//                               the clip keeps going.
 //   MONO  (deck row 2) / RATE (deck row 4) → the mono[]/rate[] arrays.
 //   TEMPO −/+ → the re-homed CONTROL-view grid pads (0,7)/(1,7) → TIMELORDE bpm
 //               (the permanent top row now owns CC 91..98, so tempo moved off the
@@ -19,7 +19,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './_fixtures';
 import { spawnPatch } from './_helpers';
-import { readScopePeakOverWindow } from './_module-coverage-helpers';
+import { EVERYTHING, clipMutes, expectHeard, laneRigEdges, laneRigNodes, proveMute } from './_lane-mixer-rig';
 import { SLOW_BOOT_TEST_TIMEOUT_MS } from '../_helpers/boot-budget';
 // THE SAME reset instrument the CARD's RST test uses. Shared deliberately —
 // see the header of _clip-reset-trace.ts.
@@ -431,56 +431,31 @@ test.fixme('@launchpad RESET negative control: without the pad press, neither ob
   ).toBeGreaterThan(0);
 });
 
-test('@launchpad MUTE pad silences a running lane in place — RMS drops to ~0 while its step keeps advancing; unmute returns audio', async ({ page, rack }) => {
+// MUTE is the lane's channel on the rack's mixer (owner, 2026-12-27).
+test('@launchpad MUTE pad silences the lane in the master, its PRE send still carries it, and its clip keeps going', async ({ page, rack }) => {
   await spawnPatch(
     page,
     [
-      { id: 'cp', type: 'clipplayer', position: { x: 60, y: 60 }, domain: 'audio',
-        params: { quantize: 0, stepDiv: 2, gateLength: 0.9, octave: 0 } },
-      { id: 'vco', type: 'analogVco', position: { x: 360, y: 60 }, domain: 'audio' },
-      { id: 'vca', type: 'vca', position: { x: 640, y: 60 }, domain: 'audio', params: { base: 0, cvAmount: 1 } },
-      { id: 'scp', type: 'scope', position: { x: 920, y: 60 }, domain: 'audio', params: { timeMs: 200 } },
-      { id: 'tl', type: 'timelorde', position: { x: 60, y: 360 }, domain: 'audio', params: { running: 0, bpm: 240 } },
+      { id: 'cp', type: 'clipplayer', position: { x: 60, y: 660 }, domain: 'audio', params: { quantize: 0, stepDiv: 2 } },
+      { id: 'tl', type: 'timelorde', position: { x: 360, y: 660 }, domain: 'audio', params: { running: 0, bpm: 240 } },
+      ...laneRigNodes,
     ],
-    [
-      { id: 'h1', from: { nodeId: 'cp', portId: 'pitch1' }, to: { nodeId: 'vco', portId: 'pitch' }, sourceType: 'polyPitchGate', targetType: 'pitch' },
-      { id: 'h2', from: { nodeId: 'vco', portId: 'sine' }, to: { nodeId: 'vca', portId: 'audio' }, sourceType: 'audio', targetType: 'audio' },
-      { id: 'h3', from: { nodeId: 'cp', portId: 'gate1' }, to: { nodeId: 'vca', portId: 'cv' }, sourceType: 'gate', targetType: 'cv' },
-      { id: 'h4', from: { nodeId: 'vca', portId: 'audio' }, to: { nodeId: 'scp', portId: 'ch1' }, sourceType: 'audio', targetType: 'audio' },
-    ],
+    laneRigEdges,
   );
   await expect(page.locator('.svelte-flow__node:has([data-shell-type="clipplayer"])')).toHaveCount(1);
   await installSingle(page, 'cp');
-
-  await seedDenseClips(page, 'cp', [0]); // dense lane 0 → continuous audio
+  await seedDenseClips(page, 'cp', [0]);
   await setTransport(page, 1);
-
-  // Lane 0 runs → AUDIBLE.
-  let live = await readScopePeakOverWindow(page, 'scp', 600);
-  await expect
-    .poll(async () => { live = await readScopePeakOverWindow(page, 'scp', 600); return live.rms; }, { timeout: 15000, message: 'audible while lane 0 runs' })
-    .toBeGreaterThan(0.03);
-  const stepBeforeMute = (await readEngine(page, 'cp', 'currentStep:0')) ?? -1;
-  expect(stepBeforeMute).toBeGreaterThanOrEqual(0);
-
-  // MUTE lane 0 (control deck, row 3 col 0) → output falls to ~0.
   await selectControl(page);
-  await press(page, 0, MUTE_ROW);
-  expect((await nodeData(page, 'cp') as { muted?: boolean[] } | null)?.muted?.[0]).toBe(true);
-  await expect
-    .poll(async () => (await readScopePeakOverWindow(page, 'scp', 400)).rms, { timeout: 8000, message: 'muted lane falls silent' })
-    .toBeLessThan(0.03);
-  // ...but its playhead KEEPS advancing (mute ≠ stop, still locked to transport).
-  const advanced = await waitForEngine(page, 'cp', 'currentStep:0', (v) => v > (stepBeforeMute % 128) || v < stepBeforeMute, 4000);
-  expect(advanced.ok, `muted lane kept advancing (saw ${advanced.last}, was ${stepBeforeMute})`).toBe(true);
-  expect(await readEngine(page, 'cp', 'activeLane:0'), 'still active (mute ≠ stop)').toBe(0);
+  await proveMute(page, (lane) => press(page, lane, MUTE_ROW));
+  expect(await clipMutes(page, 'cp'), 'the clip player’s own lane mutes are not touched').toBeNull();
 
-  // UNMUTE → audio returns.
+  // Muted, the clip goes on: mute is not stop.
   await press(page, 0, MUTE_ROW);
-  expect((await nodeData(page, 'cp') as { muted?: boolean[] } | null)?.muted?.[0]).toBe(false);
-  await expect
-    .poll(async () => (await readScopePeakOverWindow(page, 'scp', 600)).rms, { timeout: 15000, message: 'audio returns after unmute' })
-    .toBeGreaterThan(0.03);
+  await expectHeard(page, { ...EVERYTHING, lane1: 'silent' }, 'muted again');
+  const step = (await readEngine(page, 'cp', 'currentStep:0')) ?? -1;
+  await expect.poll(() => readEngine(page, 'cp', 'currentStep:0'), { message: 'its clip keeps going' }).not.toBe(step);
+  expect(await readEngine(page, 'cp', 'activeLane:0'), 'and is still playing').toBe(0);
 });
 
 test('@launchpad MONO / RATE / tempo deck pads write the synced node state', async ({ page, rack }) => {
