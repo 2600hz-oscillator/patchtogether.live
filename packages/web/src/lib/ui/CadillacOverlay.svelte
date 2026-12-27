@@ -21,6 +21,7 @@
   import type { CollabProvider } from '$lib/multiplayer/provider';
   import { getDefaultSnapshotBus, type PatchSnapshot } from '$lib/graph/snapshot';
   import { patch, ydoc, LOCAL_ORIGIN } from '$lib/graph/store';
+  import { leaveLanes } from '$lib/graph/lane-order';
   import { getMetaModuleDef } from '$lib/meta/module-registry';
   import { getModuleDef } from '$lib/audio/module-registry';
   import { getVideoModuleDef } from '$lib/video/module-registry';
@@ -208,6 +209,7 @@
                 delete patch.edges[eid];
               }
             }
+            leaveLanes([vid]);
             delete patch.nodes[vid];
           }
         }, LOCAL_ORIGIN);
@@ -279,6 +281,7 @@
               delete patch.edges[eid];
             }
           }
+          leaveLanes([car.id]);
           delete patch.nodes[car.id];
         }, LOCAL_ORIGIN);
       }

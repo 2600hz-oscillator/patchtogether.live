@@ -199,7 +199,7 @@ const expectNode = (p: Peer, id: string) => expect.poll(() => hasNode(p, id), PO
 const openLinks = (p: Peer): Promise<number> =>
   p.page.evaluate(() => (window as unknown as { __provider: { connectedPeers: string[] } }).__provider.connectedPeers.length);
 
-interface LinkView { id: string; clientId: number | null; asked: boolean; synced: boolean; answerBytes: number; hears: number[] | null; passedOn: number }
+interface LinkView { id: string; clientId: number | null; asked: boolean; synced: boolean; docBytes: number; hears: number[] | null; passedOn: number }
 const transport = (p: Peer): Promise<{ askedEveryone: number; holdsRack: boolean; links: LinkView[] }> =>
   p.page.evaluate(() => (window as unknown as {
     __provider: { debugSnapshot(): { askedEveryone: number; holdsRack: boolean; links: LinkView[] } };
@@ -218,6 +218,15 @@ const roomView = (p: Peer) =>
       synesthesiaX: nodes['workflow-synesthesia']?.position?.x ?? null,
     };
   });
+
+/** The default modules a new rack is given are all in, and in place. */
+const defaultsIn = async (p: Peer): Promise<void> => {
+  await p.page.waitForFunction(() => {
+    const n = (window as unknown as { __patch?: { nodes: Record<string, { data?: { videoZonePlaced?: boolean } }> } }).__patch?.nodes;
+    return !!n?.['pinned-mixmstrs'] && !!n['workflow-recorderbox']
+      && n['workflow-synesthesia']?.data?.videoZonePlaced === true;
+  }, undefined, { timeout: SYNC_BUDGET_MS });
+};
 
 /** Let the page draw `n` frames: effects queued by the last change have run. */
 const frames = (p: Peer, n: number): Promise<void> =>
@@ -354,11 +363,7 @@ test.describe('@collab shared rack over WebRTC', () => {
       // out the "nobody answered" fallback.
       const { owner, url } = await shareFromScratch(browser);
       peers.push(owner);
-      await owner.page.waitForFunction(() => {
-        const n = (window as unknown as { __patch?: { nodes: Record<string, { data?: { videoZonePlaced?: boolean } }> } }).__patch?.nodes;
-        return !!n?.['pinned-mixmstrs'] && !!n['workflow-recorderbox']
-          && n['workflow-synesthesia']?.data?.videoZonePlaced === true;
-      }, undefined, { timeout: SYNC_BUDGET_MS });
+      await defaultsIn(owner);
       expect((await transport(owner)).askedEveryone).toBe(0);
       // Its clock is the pinned one, not a second one dropped on the canvas.
       expect(await owner.page.evaluate(() =>
@@ -432,6 +437,8 @@ test.describe('@collab shared rack over WebRTC', () => {
     try {
       const { owner, url } = await shareFromScratch(browser);
       peers.push(owner);
+      // So that everything big in the rack is there before anyone joins.
+      await defaultsIn(owner);
       for (let i = 0; i < 3; i++) peers.push(await join(browser, url, 'collaborator'));
       const first = await join(browser, url, 'observer');
       const second = await join(browser, url, 'observer');
@@ -461,14 +468,21 @@ test.describe('@collab shared rack over WebRTC', () => {
       // the observer waits on it instead of asking the next. Before that, CI
       // run 50812619105 failed here with two links (6477 and 8843 bytes); the
       // same order, every time, is in rtc-provider.test.ts.
+      // It then gets the rack as a change passed on and not as an answer, so
+      // both are counted. Counting answers alone compared four empty ones
+      // whenever people arrived in that order (run 52124099568).
       const evidence: Record<string, unknown> = {};
       for (const [name, o] of [['first', first], ['second', second]] as const) {
         await expect.poll(async () => (await transport(o)).links.every((l) => l.asked && l.synced), POLL).toBe(true);
         const t = await transport(o);
-        evidence[name] = { askedEveryone: t.askedEveryone, answerBytes: t.links.map((l) => l.answerBytes) };
+        evidence[name] = { askedEveryone: t.askedEveryone, docBytes: t.links.map((l) => l.docBytes) };
         expect(t.askedEveryone, `${name} never fell back to asking everyone`).toBe(0);
-        const largest = Math.max(...t.links.map((l) => l.answerBytes));
-        expect(t.links.filter((l) => l.answerBytes > largest / 2), `${name}: links that sent the whole rack`).toHaveLength(1);
+        const sizes = t.links.map((l) => l.docBytes).sort((a, b) => b - a);
+        expect(sizes[0], `${name}: the rack came over a link`).toBeGreaterThan(1_000);
+        expect(sizes.filter((n) => n > sizes[0] / 2), `${name}: links that sent the whole rack, of ${sizes}`).toHaveLength(1);
+        // And it was never sent back to the person it came from.
+        const back = (await transport(owner)).links.map((l) => l.docBytes);
+        expect(Math.max(...back), `sent back to the owner: ${back}`).toBeLessThan(sizes[0] / 2);
       }
 
       // Presence goes straight from its publisher. With every link up, no

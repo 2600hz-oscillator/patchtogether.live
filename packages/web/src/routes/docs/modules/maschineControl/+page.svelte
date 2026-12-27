@@ -2,6 +2,9 @@
   // MASCHINE CONTROL — the module's guide. Right-click the module → "View docs"
   // opens this page (/docs/modules/maschineControl).
   import MaschineDocs from '$lib/docs/MaschineDocs.svelte';
+  import type { PageProps } from './$types';
+
+  let { data }: PageProps = $props();
 </script>
 
 <svelte:head>
@@ -12,4 +15,4 @@
   />
 </svelte:head>
 
-<MaschineDocs />
+<MaschineDocs stick={data.stick} />
