@@ -5,8 +5,8 @@
   import AudioGate from '$lib/ui/AudioGate.svelte';
   import { createAudioGate } from '$lib/audio/audio-gate.svelte';
   import { ydoc, bindRackspace, unbindRackspace } from '$lib/graph/store';
-  import { attachLocalReplica } from '$lib/multiplayer/local-replica';
-  import { getOrCreateLocalScratchId } from '$lib/storage/local-scratch';
+  import { attachLocalReplica, type LocalSaveState } from '$lib/multiplayer/local-replica';
+  import { getOrCreateLocalScratchId, isScratchIdRemembered } from '$lib/storage/local-scratch';
   import { rigBindings } from '$lib/graph/device-slot-bindings';
   import { evaluateRigRelaunch } from '$lib/graph/rig-relaunch-guard';
   import { nativeAvailable } from '$lib/platform/native';
@@ -100,6 +100,10 @@
   // `scratchSeeded={undefined}` (NOT false) so the ensures run immediately.
   let seeded = $state(false);
 
+  // What the top bar's "Saved in this browser" chip says. Undefined (no chip)
+  // until the browser has answered, and in test runs with no replica.
+  let localSave = $state<LocalSaveState | undefined>(undefined);
+
   // ── BIND BEFORE <Canvas> EXISTS, not in an $effect ────────────────────────
   //
   // ⚠ THE BIND MUST HAPPEN AT COMPONENT INIT. This used to live only in the
@@ -164,7 +168,11 @@
     seeded = false;
     bindRackspace(id);
     if (!replicaEnabled) return; // ephemeral /rack (test harness, no opt-in)
-    const replica = attachLocalReplica(id, ydoc, { keepUnsaved: true });
+    localSave = undefined;
+    const replica = attachLocalReplica(id, ydoc, {
+      keepUnsaved: true,
+      onSaveState: (s) => { localSave = isScratchIdRemembered(id) ? s : 'blocked'; },
+    });
     let cancelled = false;
     void replica.whenSeeded.then(() => {
       if (!cancelled) seeded = true;
@@ -228,6 +236,7 @@
     {audioGate}
     rackspaceId={scratchId}
     scratchSeeded={replicaEnabled ? seeded : undefined}
+    {localSave}
   />
 {/key}
 {#if audioGateVisible}

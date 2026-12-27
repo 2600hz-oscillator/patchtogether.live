@@ -861,6 +861,9 @@ describe('module-face lint — MOMENTARY pads (face.momentary)', () => {
     // level read; the compressor is a stage you switch into the channel and
     // leave there.
     ...MIXMSTRS_CHANNELS.map((c) => `mixmstrs:ch${c}_compEnable`),
+    // MUTE and SOLO, 2026-12-26: the DSP reads both as levels, and a console's
+    // mute stays down until you press it again.
+    ...MIXMSTRS_CHANNELS.flatMap((c) => [`mixmstrs:ch${c}_mute`, `mixmstrs:ch${c}_solo`]),
     // SPIROGRAPHS, 2026-08-18. `s{N}_inside` picks which CURVE a spiro traces:
     // HYPOTROCHOID (rolling circle inside the fixed one) against EPITROCHOID
     // (outside). `0..1 discrete` is the press-pad shape by coincidence of arity
@@ -1603,6 +1606,25 @@ describe('module-face lint — MOMENTARY pads (face.momentary)', () => {
       }
     }
     expect(problems.join('\n'), 'face.bareCells drifted from the params — fix the ids').toBe('');
+  });
+
+  it('every face.signalLamps id is a ranked fader cell, listed once', () => {
+    const problems: string[] = [];
+    let declaring = 0;
+    for (const def of allDefs()) {
+      const lamps = def.face?.signalLamps ?? [];
+      if (lamps.length) declaring++;
+      const ranked = new Set(def.face?.order ?? []);
+      if (new Set(lamps).size !== lamps.length) problems.push(`${def.type}: an id is listed twice`);
+      for (const pid of lamps) {
+        // The shell paints the lamp in the fader cell only, so an id of any
+        // other kind would be a lamp nobody sees.
+        if (def.face?.paramCells?.[pid] !== 'fader') problems.push(`${def.type}: '${pid}' is not a fader cell`);
+        if (!ranked.has(pid)) problems.push(`${def.type}: '${pid}' is not ranked in face.order`);
+      }
+    }
+    expect(declaring, 'no face declares a lamp, so this checked nothing').toBeGreaterThan(0);
+    expect(problems.join('\n')).toBe('');
   });
 
   it('face.bareCells never silences a param whose readout is its only STATE NAME', () => {

@@ -148,6 +148,10 @@ export const FACE_FIELDS_NOT_IN_LOCK: Readonly<
     why: "Which cells paint no CAPTION at the dock. It removes TEXT and nothing else — `aria-label`, the annotate menu's title and MIDI-learn's address all still carry the param's `label`, so no consumer of the contract can observe it. Declared per param rather than per face because it encodes REDUNDANCY against a section heading, which only the module knows (owner, 2026-08-17: mixmstrs' `1LO…8LO` go, tidyVco's `A`/`D`/`S`/`R` stay).",
     coveredBy: 'module-face-lint (every id is a declared param, ranked in `order`, no duplicates) + face-readout-source.test.ts + VRT face-<type>-dock, where a missing caption is exactly a pixel change.',
   },
+  signalLamps: {
+    why: 'Which fader cells carry a lamp that lights while sound arrives at the channel. It adds a readout and no control: no port, param or saved value changes.',
+    coveredBy: 'module-face-lint (every id is a declared, ranked fader cell, listed once) + e2e mixmstrs-mute-solo.spec.ts (the lamp follows real signal) + VRT face-<type>-dock.',
+  },
   tabRail: {
     why: "Which layout the dock tab rail uses ('fit' = tabs share the faceplate's width in one row, with label-sized padding). It lays out a rail dockTabPlan already decided to paint; no port, param, control or saved value changes, and a regression is a pixel change.",
     coveredBy: 'dock-tabs-model.test.ts (dockTabRailFit both directions, the rail source anchors, the unmoved default rules) + module-face-lint FACE_LAYOUT_OPT_INS (named adopters both directions; refused on a face with no rail) + e2e dock-fitted-tab-rail.spec.ts + VRT face-<type>-dock.',

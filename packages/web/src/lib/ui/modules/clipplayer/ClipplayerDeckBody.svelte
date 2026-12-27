@@ -94,6 +94,7 @@
     scanClipRecoveries,
     type ClipRecoveryCandidate,
   } from '../clip-media-recovery';
+  import { setTransportRunning } from '$lib/graph/rack-transport';
   import { requestFaceTab } from '$lib/ui/workflow/face-tab-request.svelte';
   import { timelordeDef } from '$lib/audio/modules/timelorde';
   import { paramSpec } from '../card-kit';
@@ -144,7 +145,7 @@
   function toggleTransport() {
     const tid = timelordeId();
     if (!tid) return;
-    setNodeParam(tid, 'running', transportRunning ? 0 : 1);
+    setTransportRunning(tid, !transportRunning);
   }
   /** Nudge TIMELORDE bpm by ±delta, clamped to the param's own range (read
    *  from TIMELORDE's def, never re-typed here). No-op with no TIMELORDE. */
