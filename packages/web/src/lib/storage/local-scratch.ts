@@ -140,6 +140,19 @@ export function peekLocalScratchId(): string | null {
 }
 
 /**
+ * Will a refresh find this scratch rack again? Only if its id is in
+ * localStorage: with localStorage blocked the id lives for one page load, so
+ * the rack is lost on refresh even when IndexedDB itself still works.
+ */
+export function isScratchIdRemembered(id: string): boolean {
+  try {
+    return storage()?.getItem(LOCAL_SCRATCH_KEY) === id;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Mint a FRESH scratch id and persist it, REPLACING any existing one. This is
  * the "File → New rack" (logged-out) primitive: a new id ⇒ a new replica DB
  * name ⇒ the reloaded scratch canvas rehydrates an EMPTY doc instead of the old
