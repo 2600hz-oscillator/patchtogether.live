@@ -53,6 +53,7 @@ import { paintsReadout } from '$lib/ui/controls/knob-vocabulary-model';
 // than typed.
 import { MIXMSTRS_CHANNELS } from '$lib/audio/modules/mixmstrs';
 import { ES9_REF_PARAM_IDS } from '$lib/audio/modules/es9';
+import { MM_RANGE_PARAM_IDS } from '$lib/audio/modules/mmbridge';
 // The spiro count spirographs' ACKNOWLEDGED_LATCHING entries are DERIVED from,
 // for the same reason as the mixmstrs channels — see the entry itself.
 import { SPIRO_COUNT_MAX, spiroParamId } from '$lib/video/modules/spirographs';
@@ -573,6 +574,9 @@ describe('module-face lint — MOMENTARY pads (face.momentary)', () => {
     // nobody could use it for. DERIVED over the jack counts, mixmstrs-style,
     // so a jack added upstream arrives already classified.
     ...ES9_REF_PARAM_IDS.map((id) => `es9:${id}`),
+    // MMBRIDGE `outN_range` picks a jack's voltage range, 0 to 1 V or -5 to
+    // +5 V. It is a setting saved with the rack: it must stay where it is put.
+    ...MM_RANGE_PARAM_IDS.map((id) => `mmbridge:${id}`),
     // SPECTROGRAPH, 2026-08-23 (cut B). `view` picks which COLORMAP the
     // on-surface preview pulls: COLOR (heat ramp) or B/W (inverted grayscale).
     //

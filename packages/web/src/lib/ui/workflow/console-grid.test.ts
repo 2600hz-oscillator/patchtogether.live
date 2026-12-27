@@ -187,6 +187,9 @@ describe('console grid — which SHIPPED bands it claims (derived membership)', 
       // there is nothing to align, and handing ModuleShell a column ruler for a
       // flex row is two layout systems disagreeing about one element.
       'mixmstrs/sends=9',
+      // One cluster per Out jack, class then range, so class sits above class.
+      // The face is new, so no existing baseline moves.
+      'mmbridge/jacks=2',
       // ⚠ THE FIRST MEMBER WHOSE CLUSTERS ARE A **WRAP**, NOT A CORRESPONDENCE —
       // and it is listed with that difference stated rather than blended in,
       // because the rule's stated property is "column j means the same thing in
@@ -327,6 +330,8 @@ describe('console grid — which SHIPPED bands it claims (derived membership)', 
       // statement moog984 and quadralogical make below: a lone console band has
       // nothing to align to.
       'kria',
+      // `jacks` is its only console band; `link` is two buttons and a knob.
+      'mmbridge',
       // moog960's `stepmode` is its only console band — the three row banks
       // carry no clusters (their eight knobs are one flat row) and `clock` /
       // `ranges` carry none either. So the FACE-WIDE ruler must not engage:

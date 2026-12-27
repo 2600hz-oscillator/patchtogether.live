@@ -6926,6 +6926,11 @@ export const STRICT_FACES: ReadonlySet<string> = new Set<string>([
   // frame, so SCREEN OFF keeping the watch mark is load-bearing. The screen
   // body is BENTBOX's (fullscreen, full-frame, present, resize).
   'virtualcrt',
+  // METAMODULE — eight Out jacks on a real 4ms MetaModule, over USB MIDI.
+  // Connect and Push all rank first because nothing leaves the module until the
+  // player presses Connect; the output picker is the body, since the port list
+  // is behind the browser's MIDI permission. One row per jack: class, range.
+  'mmbridge',
 ]);
 
 /**

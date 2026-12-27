@@ -4,9 +4,10 @@
 // It watches eight voltages and says when a jack's wire number changes, with the
 // exact sample it changed on. The main thread turns that sample into a send time.
 //
-//   gate       compared on every sample, so an edge is reported where it happened.
-//   cv, pitch  looked at 250 times a second, on a grid tied to the context's frame
-//              count.
+//   gate, pitch  compared on every sample, so a change is reported where it
+//                happened, and a new note's pitch leaves together with its gate.
+//   cv           looked at 250 times a second, on a grid tied to the context's
+//                frame count.
 //
 // THE CAP. No jack reports more than MM_MAX_UPDATES_PER_S times a second, gates
 // included, so audio patched into a gate jack cannot flood the port. A gate that
@@ -81,8 +82,9 @@ export class MmTapCore {
       const cls = this.classes[j]!;
       const range = this.ranges[j]!;
       const isGate = cls === MM_CLASS.gate;
-      const step = isGate ? 1 : this.gap;
-      let i = isGate ? 0 : (this.gap - (startFrame % this.gap)) % this.gap;
+      const onGrid = cls === MM_CLASS.cv;
+      const step = onGrid ? this.gap : 1;
+      let i = onGrid ? (this.gap - (startFrame % this.gap)) % this.gap : 0;
       for (; i < frames; i += step) {
         const x = samples ? (samples[i] ?? 0) : 0;
         if (isGate) this.high[j] = gateIsHigh(x, this.high[j]!);

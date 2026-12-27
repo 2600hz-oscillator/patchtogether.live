@@ -96,7 +96,8 @@ export interface MmSender {
   /** Send all nine numbers again: on connect, on reconnect, after the audio
    *  engine resumes, and when the player asks. False if there is no port. */
   pushAll(): boolean;
-  /** Put jacks at 0 V. For gate jacks, before the module goes away. */
+  /** Put jacks at 0 V before the port is let go. Where each jack should be is
+   *  not forgotten: the next `pushAll` brings it back. */
   toZero(jacks: readonly number[]): void;
   /** Ask the patch whether it is there. */
   ping(): void;
@@ -281,7 +282,6 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
     },
 
     toZero(which) {
-      for (const slot of which) jacks[slot]!.want = MM_N_ZERO;
       if (which.length > 0) resend([...which], () => MM_N_ZERO);
     },
 
@@ -293,10 +293,13 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
       // one will.
       if (waiting) return;
       const value = pingCount;
-      if (!give([plainCc(MM_PING_CC, value)], now)) return;
+      waiting = { value, atMs: now };
+      if (!give([plainCc(MM_PING_CC, value)], now)) {
+        waiting = null;
+        return;
+      }
       pingCount = (pingCount + 1) % 128;
       counts.pingsSent += 1;
-      waiting = { value, atMs: now };
     },
 
     receive(bytes) {

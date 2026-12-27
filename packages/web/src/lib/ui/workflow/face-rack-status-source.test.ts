@@ -1046,6 +1046,16 @@ const EXTENSION_BODY_ROLES: Readonly<Record<string, BodyRule>> = {
 
   // ── ES-9 — the LINK STATUS strip, and the first body in this roster that
   //    carries no picker at all ──────────────────────────────────────────────
+  mmbridge: {
+    role: 'status-primitive',
+    why:
+      'the LINK strip for the 4ms MetaModule: one sentence that says what is connected or what to '
+      + 'do next, the output picker, a patch download while the patch does not answer, and two '
+      + 'lamps, SENDING and PATCH. The sentence names a state and never a number; the round trip '
+      + 'and the late count are in the lamps\' labels. The sentence also stays while all is well, '
+      + 'which the ES-9 strip does not do: it was asked for in plain words and is the owner\'s to '
+      + 'judge on the pull request.',
+  },
   es9: {
     role: 'status-primitive',
     why:

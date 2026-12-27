@@ -14,6 +14,10 @@ import { buildCvCurve, sampleCvCurve, scaleCv } from '$lib/audio/cv-scale';
 // full-musical-range mapping. New entries here MUST be justified in
 // docs/adr/004-cv-range-convention.md.
 const PASSTHROUGH_BY_DESIGN: Record<string, string[]> = {
+  // mmbridge: each input is the VOLTAGE being sent to one MetaModule jack, read
+  // sample by sample in the mm-tap worklet. No knob is modulated, so there is
+  // no param to scale onto; the jack's class and range decide the volts.
+  mmbridge: ['out1', 'out2', 'out3', 'out4', 'out5', 'out6', 'out7', 'out8'],
   // Phases reads raw normalized CV at worklet input 4 and maps 0..1 to
   // 0.05..30 seconds per sample. Presence OVERRIDES (never sums with) the
   // manual knob, including patched zero; AudioParam scaling would defeat

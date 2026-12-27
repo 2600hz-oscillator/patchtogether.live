@@ -99,7 +99,8 @@ are never renumbered.
 ### Rate
 
 At most 250 updates a second for one jack, and only when its number changed. That
-cap is a guess until it is measured.
+cap is a guess until it is measured. A gate or pitch change is stamped with the
+exact sample it happened on; cv is looked at on a 4 ms grid.
 
 ### The ping
 

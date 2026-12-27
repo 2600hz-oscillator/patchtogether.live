@@ -224,6 +224,10 @@ describe('what goes out', () => {
     play(r);
     expect(r.mm.volts(0)).toBe(0);
     expect(r.mm.volts(1)).toBeCloseTo(5, 6);
+    // Not forgotten: a later push brings the voltage back.
+    r.sender.pushAll();
+    play(r);
+    expect(r.mm.volts(0)).toBeCloseTo(5, 6);
   });
 });
 

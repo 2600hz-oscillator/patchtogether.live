@@ -51,6 +51,16 @@ describe('the MetaModule tap', () => {
     ]);
   });
 
+  it('reports a pitch step on its exact sample, and a glide at the cap', () => {
+    const core = new MmTapCore(SR);
+    core.setConfig({ classes: [MM_CLASS.pitch], ranges: [MM_RANGE.eurorack] });
+    const step = only0(run(core, (f) => (f < 1001 ? 0 : 1), 9600).changes);
+    expect(step.map((c) => c.frame)).toEqual([0, 1001]);
+    const glide = only0(run(core, (f) => 1 + (f - 9600) / SR, SR, 9600).changes);
+    expect(glide.length).toBeGreaterThan(200);
+    expect(glide.length).toBeLessThanOrEqual(251);
+  });
+
   it('does not chatter on a noisy gate edge', () => {
     const core = new MmTapCore(SR);
     core.setConfig({ classes: [MM_CLASS.gate] });
