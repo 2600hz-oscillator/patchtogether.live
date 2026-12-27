@@ -103,7 +103,7 @@ test.describe('SAMSLOOP persistence', () => {
 
     // Hard reload — wipes the in-memory store. Then re-load the
     // envelope into a fresh canvas via __persistence.load.
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
     // Wait for the dev globals to be re-bound after the reload (Canvas's
     // $effect fires post-mount).
     await page.waitForFunction(() => {

@@ -192,7 +192,7 @@ async function saveEnvelope(page: Page): Promise<unknown> {
 }
 
 async function freshLoad(page: Page, envelope: unknown): Promise<void> {
-  await page.reload({ waitUntil: 'networkidle' });
+  await page.reload();
   await page.waitForFunction(() => {
     const w = window as unknown as { __persistence?: { load?: (e: unknown) => unknown }; __ensureEngine?: unknown };
     return typeof w.__persistence?.load === 'function' && typeof w.__ensureEngine === 'function';

@@ -5,6 +5,7 @@
 // the lifecycle assertions (orphan vs leader-migration).
 
 import type { Browser, BrowserContext, Page } from '@playwright/test';
+import { waitForRackUp } from '../_helpers/rack-up';
 
 export interface CarlContexts {
   pages: Page[];
@@ -29,7 +30,7 @@ export async function openCarlContexts(
     const ctx = await browser.newContext();
     const p = await ctx.newPage();
     await p.goto('/rack?seed=none');
-    await p.waitForLoadState('networkidle');
+    await waitForRackUp(p);
     await p.waitForFunction(
       () =>
         typeof (window as unknown as { __attachProvider?: unknown }).__attachProvider ===
