@@ -22,6 +22,10 @@ import { latestEdit, redoLatestEdit, undoLatestEdit } from '$lib/control/edit-un
 import { SHELL_TILE_H_SLOT, SHELL_TILE_W } from '$lib/ui/workflow/module-shell-model';
 import { MASCHINE_OVERLAY_MAX } from '$lib/control/maschine/maschine-protocol';
 import { MASCHINE_DESIGN_STARTS, type MaschineDesignEdit, type MaschineDesignPlan } from '$lib/control/maschine/maschine-design';
+import { readFileSync } from 'node:fs';
+import { patchRefusalText } from '$lib/graph/patch-refusal';
+import { isVideoCableType } from '$lib/graph/types';
+import { MASCHINE_CABLE_HEX } from './maschine-matrix-world';
 import { maschineAct } from './maschine-world';
 import { NOT_ADDABLE, maschineDesignCatalogue, maschineDesignWorld } from './maschine-design-live';
 
@@ -53,6 +57,11 @@ function make(e: MaschineDesignEdit): MaschineDesignPlan {
   return p;
 }
 const add = (type: string, gap?: number) => make({ kind: 'add', type, place: 'lane:3', ...(gap === undefined ? {} : { gap }) }).focus!.id;
+const connect = (from: [string, string], to: [string, string], legs = false): MaschineDesignEdit =>
+  ({ kind: 'connect', from: { id: from[0], jack: from[1] }, to: { id: to[0], jack: to[1] }, legs });
+/** The module's cables into the mixer. */
+const toMixer = (id: string) => edges().filter((e) => patch.edges[e]!.source.nodeId === id && patch.edges[e]!.target.nodeId === PINNED_MIXER_ID);
+const matrix = () => maschineDesignWorld().matrix!;
 const wipe = () => {
   for (const id of Object.keys(patch.nodes)) delete patch.nodes[id];
   for (const id of Object.keys(patch.edges)) delete patch.edges[id];
@@ -79,6 +88,8 @@ describe('each edit', () => {
     ['Add to the video area', () => ({ kind: 'add', type: 'acidwarp', place: 'video' })],
     ['Move', () => ({ kind: 'move', id: order()[2]!, to: 1 })],
     ['Remove', () => ({ kind: 'remove', id: order()[1]! })],
+    ['Connect', () => connect([order()[0]!, 'out_l'], [order()[2]!, matrix().start(order()[0]!, order()[2]!)!.to])],
+    ['Unplug a cable the lane made', () => ({ kind: 'unplug', edges: toMixer(order()[2]!) })],
   ];
   for (const [name, ask] of cases) {
     it(`${name}: looking writes nothing; doing it is one undo step, from the screen or the device, and another player sees it`, () => {
@@ -273,5 +284,162 @@ describe('the canvas', () => {
     } finally {
       leave();
     }
+  });
+});
+
+describe('the Matrix', () => {
+  const jacks = (id: string, side: 'from' | 'to') => matrix().jacks(id, side, false);
+
+  it('has the app’s cable colours', () => {
+    const css = readFileSync(new URL('../../styles/tokens.css', import.meta.url), 'utf8');
+    for (const [type, hex] of Object.entries(MASCHINE_CABLE_HEX)) {
+      const name = type.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+      const found = new RegExp(`--cable-(?:${type}|${name}):\\s*(#[0-9a-f]{6})`, 'i').exec(css)?.[1];
+      expect(found?.toLowerCase(), type).toBe(hex);
+    }
+  });
+
+  it('every crossing says what connecting it would do, over a rack with sound, control and picture', () => {
+    for (const t of ['tidyVco', 'filter', 'cloudseed']) add(t);
+    make({ kind: 'add', type: 'cloudseed', place: 'send:1' });
+    const src = make({ kind: 'add', type: 'acidwarp', place: 'video' }).focus!.id;
+    const ids = [...order(), src, OUTPUT1, PINNED_MIXER_ID, PINNED_CLIP_ID];
+    const before = doc();
+    const met = new Set<string>();
+    const name = (id: string) => maschineDesignWorld().places.flatMap((p) => p.modules).find((m) => m.id === id)!.name;
+    for (const from of ids) {
+      for (const to of ids) {
+        for (const o of jacks(from, 'from').slice(0, 6)) {
+          for (const i of jacks(to, 'to').slice(0, 12)) {
+            const ask = { kind: 'connect' as const, from: { id: from, jack: o.id }, to: { id: to, jack: i.id }, legs: false };
+            const x = matrix().cross(ask);
+            const at = `${name(from)} ${o.id} > ${name(to)} ${i.id}: ${x.state}`;
+            met.add(x.state);
+            if (x.choices) {
+              expect(plan(ask).why, at).toBe('Pick a side');
+              for (const c of x.choices) expect(plan({ ...ask, mode: c.mode }).edit, at).not.toBeNull();
+              continue;
+            }
+            const p = plan(ask);
+            if (x.state === 'no') expect(p.why, at).toBe("Can't connect these");
+            else if (x.state === 'on') expect(p.why, at).toBe('Already connected');
+            else {
+              expect(p.edit, at).not.toBeNull();
+              if (x.state === 'taken') expect(p.out, at).toBeGreaterThan(0);
+              else if (x.state !== 'part') expect(p.out, at).toBe(0);
+              expect(p.verb, at).toBe(p.out ? 'Replace' : 'Connect');
+              // Anything that goes is asked about.
+              if (p.out) expect(p.review, at).not.toEqual([]);
+            }
+          }
+        }
+      }
+    }
+    expect([...met].sort()).toEqual(expect.arrayContaining(['branch', 'free', 'no', 'on', 'taken']));
+    expect(doc()).toBe(before);
+  });
+
+  it('a refusal is the app’s own sentence', () => {
+    const vco = add('tidyVco');
+    const video = getVideoModuleDef('videoOut')!.inputs.find((p) => isVideoCableType(p.type))!;
+    const x = matrix().cross({ kind: 'connect', from: { id: vco, jack: 'out_l' }, to: { id: OUTPUT1, jack: video.id }, legs: false });
+    expect(x).toMatchObject({ state: 'no', words: patchRefusalText({ direction: 'output', type: 'audio' }, { direction: 'input', type: video.type }) });
+  });
+
+  it('connect then unplug: two steps in the app’s undo, taken back one at a time', () => {
+    const [a, b] = [add('cloudseed'), add('cloudseed')];
+    node('free', 'cloudseed', 'audio');
+    undoManager.clear();
+    const start = doc();
+    const [o, i] = [jacks(b, 'from')[0]!, jacks('free', 'to')[0]!];
+    expect(o.ports).toHaveLength(2);
+    make(connect([b, o.id], ['free', i.id]));
+    const joined = doc();
+    const x = matrix().cross(connect([b, o.id], ['free', i.id]) as never);
+    expect(x.state).toBe('on');
+    expect(x.edges).toHaveLength(2);
+    make({ kind: 'unplug', edges: [...x.edges] });
+    expect(matrix().cross(connect([b, o.id], ['free', i.id]) as never).edges).toEqual([]);
+    expect(undoManager.undoStack).toHaveLength(2);
+    undoLatestEdit();
+    settle();
+    expect(doc()).toBe(joined);
+    maschineAct({ kind: 'rackUndo' });
+    settle();
+    expect(doc()).toBe(start);
+    expect(latestEdit()).toBeNull();
+    expect(a).not.toBe(b);
+  });
+
+  it('a cable the lane made asks before it goes, stays out, and comes back with the lane', () => {
+    const vco = add('tidyVco');
+    const cables = toMixer(vco);
+    const p = plan({ kind: 'unplug', edges: [cables[0]!] });
+    expect(p.review).toEqual(['Unplugs Tidy VCO from Mixer', 'The lane puts it back if you change the lane', 'Tidy VCO goes quiet: Notes only · Patch out']);
+    make({ kind: 'unplug', edges: [cables[0]!] });
+    settle();
+    expect(toMixer(vco)).toEqual([]);
+    // Back by hand, on the same channel.
+    const start = matrix().start(vco, PINNED_MIXER_ID)!;
+    expect(start.to).toMatch(/^ch3/);
+    make(connect([vco, start.from], [PINNED_MIXER_ID, start.to]));
+    expect(toMixer(vco)).toHaveLength(cables.length);
+    expect(matrix().cross(connect([vco, start.from], [PINNED_MIXER_ID, start.to]) as never).state).toBe('on');
+    // Or by a change to the lane.
+    make({ kind: 'unplug', edges: toMixer(vco) });
+    expect(toMixer(vco)).toEqual([]);
+    add('filter');
+    expect(edges().some((e) => patch.edges[e]!.target.nodeId === PINNED_MIXER_ID)).toBe(true);
+  });
+
+  it('one side of a pair: Legs makes it, the pair shows half, and Connect adds the other', () => {
+    node('a', 'cloudseed', 'audio');
+    node('b', 'cloudseed', 'audio');
+    const [o, i] = [jacks('a', 'from')[0]!, jacks('b', 'to')[0]!];
+    make(connect(['a', o.ports[1]!], ['b', i.ports[1]!], true));
+    expect(edges()).toHaveLength(1);
+    const pair = connect(['a', o.id], ['b', i.id]);
+    expect(matrix().cross(pair as never)).toMatchObject({ state: 'part', side: 'R', words: 'Right side only' });
+    make(pair);
+    expect(edges()).toHaveLength(2);
+    expect(matrix().cross(pair as never).state).toBe('on');
+  });
+
+  it('asks about a loop, and about a screen that already shows something; not about a dark one', () => {
+    node('a', 'filter', 'audio');
+    node('b', 'filter', 'audio');
+    const [out, into] = [jacks('a', 'from').find((j) => j.kind === 'Audio')!.id, jacks('a', 'to').find((j) => j.kind === 'Audio')!.id];
+    make(connect(['a', out], ['b', into]));
+    expect(plan(connect(['b', out], ['a', into])).review).toEqual(['It may feed back: this makes a loop']);
+    // The ports of FILTER have one id on both sides: the way back is not there yet.
+    expect(matrix().cross(connect(['b', out], ['a', into]) as never).state).toBe('free');
+
+    const [one, two] = [0, 1].map(() => make({ kind: 'add', type: 'acidwarp', place: 'video' }).focus!.id);
+    expect(matrix().suggest(one!, 'to')).toBe(OUTPUT1);
+    const at = matrix().start(one!, OUTPUT1)!;
+    expect(plan(connect([one!, at.from], [OUTPUT1, at.to])).review).toEqual([]);
+    make(connect([one!, at.from], [OUTPUT1, at.to]));
+    const p = plan(connect([two!, at.from], [OUTPUT1, at.to]));
+    expect(p.verb).toBe('Replace');
+    expect(p.review).toEqual(['Takes out a cable made by hand', 'Acidwarp goes quiet: Placed, not on air', 'Changes Output 1']);
+    // The rack changes under the question: it is not the same question.
+    make({ kind: 'unplug', edges: edges().filter((e) => patch.edges[e]!.target.nodeId === OUTPUT1) });
+    expect(plan(connect([two!, at.from], [OUTPUT1, at.to])).sig).not.toBe(p.sig);
+  });
+
+  it('suggests the next module up the lane, then the mixer, and never writes', () => {
+    const [vco, fx] = [add('tidyVco'), add('filter')];
+    const before = doc();
+    expect(matrix().suggest(vco!, 'to')).toBe(fx);
+    expect(matrix().suggest(fx!, 'to')).toBe(PINNED_MIXER_ID);
+    expect(matrix().suggest(fx!, 'from')).toBe(vco);
+    expect(doc()).toBe(before);
+  });
+
+  it('DOOM has no jacks here and cannot be patched from the device', () => {
+    node('d', 'doom', 'video');
+    expect(matrix().jacks('d', 'from', false)).toEqual([]);
+    const at = getVideoModuleDef('doom')!.outputs[0]!.id;
+    expect(plan(connect(['d', at], [OUTPUT1, 'in'])).edit).toBeNull();
   });
 });

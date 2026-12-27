@@ -26,6 +26,7 @@ import {
   planAddToLane,
   planAddToVideo,
   planMoveInLane,
+  planUnplug,
   planRemove,
   previewRackEdit,
   sendsToRaise,
@@ -55,6 +56,8 @@ import {
   type MaschineDesignRow,
   type MaschineDesignWorld,
 } from '$lib/control/maschine/maschine-design';
+import type { MaschineMatrixWorld } from '$lib/control/maschine/maschine-matrix';
+import { closesLoop, maschineConnectEdit, maschineMatrixWorldOf } from './maschine-matrix-world';
 import { NOT_LISTED, kindOf, linksOf, maschineDesignWorldOf, moduleNames, words, type Def, type Defs, type Link } from './maschine-design-world';
 
 /** Modules the device does not offer, by name.
@@ -154,14 +157,24 @@ export function maschineDesignPlanOf(
 ): MaschineDesignPlan {
   // Asked for by name or not: the lists never offer these.
   if (ask.kind === 'add' && NOT_ADDABLE.has(ask.type)) return no('Not available here');
-  if (ask.kind !== 'add' && NOT_LISTED.has(rack.nodes[ask.id]?.type ?? '')) return no('Not available here');
+  const patching = ask.kind === 'connect' || ask.kind === 'unplug';
+  const touches =
+    ask.kind === 'add' ? [] : ask.kind === 'connect' ? [ask.from.id, ask.to.id]
+      : ask.kind === 'unplug' ? ask.edges.flatMap((e) => [rack.edges[e]?.source.nodeId, rack.edges[e]?.target.nodeId]) : [ask.id];
+  if (touches.some((n) => NOT_LISTED.has(rack.nodes[n ?? '']?.type ?? ''))) return no('Not available here');
   if (ask.kind === 'remove') {
     const why = keepWhy(rack.nodes[ask.id]);
     if (why) return no(why);
   }
   const lane = ask.kind === 'add' ? laneRef(ask.place) : null;
+  const cable = ask.kind === 'connect' ? maschineConnectEdit(rack, ask, editDefs) : null;
+  if (cable && 'why' in cable) return no(cable.why);
   const planned =
-    ask.kind === 'move'
+    ask.kind === 'connect'
+      ? { ok: true as const, edit: (cable as { edit: RackEdit }).edit }
+      : ask.kind === 'unplug'
+        ? planUnplug(rack, ask.edges, editDefs)
+        : ask.kind === 'move'
       ? planMoveInLane(rack, ask.id, ask.to)
       : ask.kind === 'remove'
         ? planRemove(rack, ask.id, editDefs)
@@ -171,7 +184,7 @@ export function maschineDesignPlanOf(
             ? planAddToVideo(rack, { type: ask.type, who, geometry }, editDefs)
             : null;
   if (!planned) return no('Not added here');
-  const id = ask.kind === 'add' ? (planned.ok ? (planned.edit as { node: ModuleNode }).node.id : '') : ask.id;
+  const id = ask.kind === 'add' ? (planned.ok ? (planned.edit as { node: ModuleNode }).node.id : '') : patching ? '' : ask.id;
 
   // A move to where it is already: its path, and nothing to do.
   const same = !planned.ok && planned.refusal.reason === 'same';
@@ -189,6 +202,8 @@ export function maschineDesignPlanOf(
   const key = (ask.kind === 'add' ? ask.place : holds(before, id)?.key) ?? 'loose';
   const at = (w: MaschineDesignWorld) => w.places.find((x) => x.key === key)!;
   const [was, will] = [at(before), at(after)];
+  // The cable's input end, for the words about it.
+  const end = ask.kind === 'connect' ? ask.to.id : ask.kind === 'unplug' ? (rack.edges[ask.edges[0] ?? '']?.target.nodeId ?? '') : '';
   if (same) return { ...no('No change'), nowPath: pathWords(was.route), nextPath: pathWords(was.route) };
 
   // The cables, a stereo pair as one.
@@ -214,7 +229,7 @@ export function maschineDesignPlanOf(
   const back = p.added.filter((e) => pulled.has(e.id)).length;
   if (back) review.push(`Puts back ${back === 1 ? 'a cable' : `${back} cables`} you took out`);
   const mine = p.removed.filter(byHand).length;
-  if (mine) review.push(`Takes out ${mine === 1 ? 'a cable' : `${mine} cables`} made by hand`);
+  if (mine && ask.kind !== 'unplug') review.push(`Takes out ${mine === 1 ? 'a cable' : `${mine} cables`} made by hand`);
   const all = (w: MaschineDesignWorld) => new Map(w.places.flatMap((x) => x.modules).map((m) => [m.id, m]));
   const [oldMods, newMods] = [all(before), all(after)];
   for (const [m, v] of oldMods) {
@@ -223,16 +238,42 @@ export function maschineDesignPlanOf(
   }
   const fed = (r: RackGraph, n: string) => Object.values(r.edges).filter((e) => e?.target.nodeId === n).map((e) => e!.id).sort().join();
   for (const [n, x] of Object.entries(nodesOf(p.after))) {
+    // A first cable into an empty one is what the player asked for.
+    if (ask.kind === 'connect' && !fed(p.before, n)) continue;
     if ((x.type === 'videoOut' || x.type === 'recorderbox' || x.type === 'audioOut') && fed(p.before, n) !== fed(p.after, n)) {
       review.push(x.type === 'recorderbox' ? `Changes what ${name(n)} records` : `Changes ${name(n)}`);
     }
   }
   const gone = oldMods.get(id);
+  if (ask.kind === 'connect') {
+    const lost = p.removed.filter((e) => !byHand(e)).length;
+    if (out.length && lost) review.push(`Takes out ${lost === 1 ? 'a cable' : 'cables'} the lane made`);
+    if (closesLoop(rack, edit as Extract<RackEdit, { kind: 'connect' }>)) review.push('It may feed back: this makes a loop');
+  }
+  if (ask.kind === 'unplug') {
+    const [a] = out;
+    if (p.removed.some((e) => !byHand(e))) review.unshift('The lane puts it back if you change the lane');
+    review.unshift(a ? `Unplugs ${name(a.from)} from ${name(a.to)}` : 'Unplugs this cable');
+  }
   // Taking a module out always asks, and says first where it was heard or seen.
   if (ask.kind === 'remove') review.unshift(gone && reaching(gone) ? `Takes out ${name(id)}: ${gone.status}` : `Takes out ${name(id)}`);
 
-  const path = (x: MaschineDesignPlace, fallback: MaschineDesignRow[]): MaschineDesignList => ({ heading: 'Signal path', rows: x.stack ? (x.route.length ? x.route : [{ left: 'Empty' }]) : fallback });
   const list = (heading: string, rows: MaschineDesignRow[]): MaschineDesignList[] => (rows.length ? [{ heading, rows }] : []);
+  if (patching) {
+    const m = newMods.get(end);
+    const state: MaschineDesignRow[] = m ? [{ left: m.name, right: m.status }] : [];
+    return {
+      nowPath: '', nextPath: '',
+      now: out.length ? list('Cables that go', out.map(row)) : [{ heading: 'Cables that go', rows: [{ left: 'None' }] }],
+      next: [...list('Cables that come', into.map(row)), ...list('After it', state)],
+      out: out.length, in: into.length, review,
+      sig: JSON.stringify([p.removed.map((e) => e.id).sort(), p.added.map((e) => e.id).sort(), review]),
+      verb: ask.kind === 'unplug' ? 'Unplug' : out.length ? 'Replace' : 'Connect',
+      focus: null, done: ask.kind === 'unplug' ? ['Unplugged', 'SHIFT+pad 1: undo'] : ['Connected', null], edit,
+    };
+  }
+
+  const path = (x: MaschineDesignPlace, fallback: MaschineDesignRow[]): MaschineDesignList => ({ heading: 'Signal path', rows: x.stack ? (x.route.length ? x.route : [{ left: 'Empty' }]) : fallback });
   const placed = newMods.get(id);
   const seen = ask.kind === 'add' && !lane && placed?.status === 'Placed, not on air';
   const beside = ask.kind === 'remove' ? was.modules[Math.max(0, was.modules.findIndex((m) => m.id === id) - 1)] : null;
@@ -278,8 +319,17 @@ export function maschineDesignWorld(): MaschineDesignWorld {
     const rack = copyRack(store.patch as unknown as RackGraph);
     let catalogue: MaschineDesignFamily[] | null = null;
     const plans = new Map<string, MaschineDesignPlan>();
+    let matrix: MaschineMatrixWorld | null = null;
+    const jacks = () => (matrix ??= maschineMatrixWorldOf(rack, def));
     kept = {
       ...maschineDesignWorldOf(rack, { defs: def, laneHexes, canUndo, canRedo }),
+      matrix: {
+        jacks: (...a) => jacks().jacks(...a),
+        cross: (...a) => jacks().cross(...a),
+        cables: (...a) => jacks().cables(...a),
+        suggest: (...a) => jacks().suggest(...a),
+        start: (...a) => jacks().start(...a),
+      },
       catalogue: () => (catalogue ??= maschineDesignCatalogue(rack)),
       plan: (ask) => {
         const k = JSON.stringify(ask);

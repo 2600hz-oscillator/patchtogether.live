@@ -148,9 +148,11 @@ export function findDirectEdge(
     const sIsRow = s.nodeId === yModuleId && s.portId === rowJack.portId;
     const tIsCol = t.nodeId === xModuleId && t.portId === colJack.portId;
     const tIsRow = t.nodeId === yModuleId && t.portId === rowJack.portId;
-    // The cable directly spans this cell's two jacks (output endpoint → input
-    // endpoint), in whichever orientation.
-    if ((sIsCol && tIsRow) || (sIsRow && tIsCol)) return e;
+    // The cable directly spans this cell's two jacks, from the output one to the
+    // input one. A module may use one port id on both sides (FILTER's `audio`),
+    // so the ids alone would also match the cable that runs the other way.
+    if ((sIsCol && tIsRow && colJack.direction === 'output' && rowJack.direction === 'input') ||
+        (sIsRow && tIsCol && rowJack.direction === 'output' && colJack.direction === 'input')) return e;
   }
   return undefined;
 }

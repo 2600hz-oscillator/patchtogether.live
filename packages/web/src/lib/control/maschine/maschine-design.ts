@@ -4,9 +4,9 @@
 // wins where the two files there differ).
 //
 // WHAT IS BUILT. The Rack screen (a place on the left, its signal path on the
-// right), the pad map, Detail; adding, moving and removing a module; and the two
-// pickers that Patch out and Patch in open. Making the cable itself is not built:
-// its button is there, dimmed, and says "Not built yet".
+// right), the pad map, Detail; adding, moving and removing a module; the Matrix,
+// where cables are made and taken out (maschine-matrix.ts); and the picker for
+// either end of a cable.
 //
 // ⚠ NO PAD, KNOB OR TURN EVER CHANGES THE RACK. Add, Move and Remove are DRAFTS:
 // they show what would happen, worked out on a copy of the rack, and only a
@@ -18,8 +18,9 @@
 //   place     lanes 1-8, the video area, the built-in devices, sends 1 and 2,
 //             and everything else (Loose). K1 goes through them, the pads jump.
 //   module    one instance in the place. K2, the 4-D turn or its tilts.
-//   picker    Patch out keeps the module as the FROM end on the left and picks
-//             the TO end on the right; Patch in the other way round.
+//   matrix    Patch out opens it with the module as the FROM end on the left;
+//             Patch in with it as the TO end on the right.
+//   picker    one screen finds a module for its end, the other holds still.
 //
 // Each place remembers its module by id, so a change made on the screen never
 // moves the selection to a neighbour. A module that goes away leaves nothing
@@ -40,6 +41,16 @@ import {
 } from './maschine-protocol';
 import { FULL_VOICES } from '$lib/ui/module-categories';
 import type { RackEdit } from '$lib/graph/rack-edit';
+import {
+  MaschineMatrix,
+  maschineFits,
+  maschineShortPlace,
+  type MaschineConnectAsk,
+  type MaschineDesignGrid,
+  type MaschineMatrixReply,
+  type MaschineMatrixSide,
+  type MaschineMatrixWorld,
+} from './maschine-matrix';
 
 // ──────────────────────────── the rack, as Design reads it ────────────────
 
@@ -118,7 +129,9 @@ export interface MaschineDesignFamily {
 export type MaschineDesignEdit =
   | { kind: 'add'; type: string; place: MaschineDesignPlaceKey; gap?: number }
   | { kind: 'move'; id: string; to: number }
-  | { kind: 'remove'; id: string };
+  | { kind: 'remove'; id: string }
+  | MaschineConnectAsk
+  | { kind: 'unplug'; edges: string[] };
 
 /** A screenful with a heading; a long list is cut into fours when drawn. */
 export interface MaschineDesignList {
@@ -147,6 +160,8 @@ export interface MaschineDesignPlan {
   focus: { place: MaschineDesignPlaceKey; id: string } | null;
   /** Said afterwards, over the left and right screens. */
   done: [string, string | null];
+  /** The word on the button that does it, where the kind of edit does not say. */
+  verb?: string;
   /** The edit itself, for the rack. */
   edit: RackEdit | null;
 }
@@ -156,6 +171,8 @@ export interface MaschineDesignWorld {
   catalogue?: () => readonly MaschineDesignFamily[];
   /** Try an edit on a copy. It never touches the rack. */
   plan?: (edit: MaschineDesignEdit) => MaschineDesignPlan;
+  /** Jacks and cables, for the Matrix. */
+  matrix?: MaschineMatrixWorld;
   /** In the order K1 goes through them. */
   places: readonly MaschineDesignPlace[];
   devices: MaschineDesignDevices;
@@ -249,6 +266,8 @@ export interface MaschineDesignScreen {
   heading: string;
   /** At most four. */
   rows: Array<MaschineDesignRow & { picked?: boolean; dim?: boolean }>;
+  /** The Matrix's sixteen crossings, in place of rows. */
+  grid?: MaschineDesignGrid;
   /** Said where there are no rows. */
   empty?: string;
   detail: MaschineDesignRow;
@@ -257,14 +276,27 @@ export interface MaschineDesignScreen {
 }
 
 export const MASCHINE_DESIGN_ROWS = 4;
-const NOT_BUILT = 'Not built yet';
+const NOT_POSSIBLE = 'Not possible now';
+
+/** Which ways there is more to see: the encoder's tilts, and LEFT and RIGHT
+ *  (`back`, `on`). */
+export interface MaschineDesignWays {
+  up: boolean;
+  down: boolean;
+  left: boolean;
+  right: boolean;
+  back: boolean;
+  on: boolean;
+}
+const NO_WAYS: MaschineDesignWays = { up: false, down: false, left: false, right: false, back: false, on: false };
 
 const two = (n: number) => String(n).padStart(2, '0');
 
 /** The device prints titles in plain ASCII, 24 characters at most. */
-function title(what: string, name: string): string {
-  return `${what} / ${name.replace(/[^\x20-\x7e]/g, '?').toUpperCase()}`.slice(0, MASCHINE_TITLE_MAX).trimEnd();
+function printable(t: string): string {
+  return t.replace(/[^\x20-\x7e]/g, '?').toUpperCase().slice(0, MASCHINE_TITLE_MAX).trimEnd();
 }
+const title = (what: string, name: string): string => printable(`${what} / ${name}`);
 
 // ──────────────────────────── the state ────────────────────────────
 
@@ -323,9 +355,19 @@ interface RemoveDraft {
   place: MaschineDesignPlaceKey;
   id: string;
 }
+interface ConnectDraft {
+  kind: 'connect';
+  place: MaschineDesignPlaceKey;
+  ask: MaschineConnectAsk;
+}
+interface UnplugDraft {
+  kind: 'unplug';
+  place: MaschineDesignPlaceKey;
+  edges: string[];
+}
 /** An edit being looked at. `look`: what it would do is on both screens, to read
  *  (details) or to answer (review). */
-export type MaschineDesignDraft = (AddDraft | MoveDraft | RemoveDraft) & {
+export type MaschineDesignDraft = (AddDraft | MoveDraft | RemoveDraft | ConnectDraft | UnplugDraft) & {
   look: null | { kind: 'details' | 'review'; page: number; sig: string };
 };
 
@@ -337,7 +379,7 @@ export const MASCHINE_DESIGN_STARTS = {
   video: [VIDEO, 'Sources'],
 } as const;
 const RECENT_MAX = 12;
-const CONFIRM: Record<MaschineDesignDraft['kind'], string> = { add: 'Add', move: 'Place', remove: 'Remove' };
+const CONFIRM: Record<MaschineDesignDraft['kind'], string> = { add: 'Add', move: 'Place', remove: 'Remove', connect: 'Connect', unplug: 'Unplug' };
 
 const clampTo = (n: number, max: number) => Math.max(0, Math.min(max, n));
 const orderOf = (p: MaschineDesignPlace): readonly string[] => p.order ?? p.modules.map((m) => m.id);
@@ -355,8 +397,12 @@ const OTHERS: readonly MaschineDesignPlaceKey[] = ['send:1', 'send:2', 'loose'];
 export class MaschineDesign {
   /** Design is on the screens. The performance mode underneath stands still. */
   active = false;
-  /** The end being picked, with the other end held, or null on Rack. */
-  picker: { side: 'to' | 'from'; pinned: { place: MaschineDesignPlaceKey; id: string }; cursor: Cursor } | null = null;
+  /** The two ends of a cable, over Rack, or null. */
+  matrix: MaschineMatrix | null = null;
+  /** The other end each module was last patched to, by module and side. */
+  private readonly peers = new Map<string, string>();
+  /** The end being picked, with the other end held, or null. */
+  picker: { side: MaschineMatrixSide; pinned: { place: MaschineDesignPlaceKey; id: string }; cursor: Cursor } | null = null;
   /** The edit being looked at, or null. */
   draft: MaschineDesignDraft | null = null;
   /** What was being browsed for each place, once the player has chosen. */
@@ -391,6 +437,7 @@ export class MaschineDesign {
     this.openedAt = { place, id };
     this.active = true;
     this.picker = null;
+    this.matrix = null;
     this.draft = null;
     this.heldPads.clear();
     this.go(this.rack, place);
@@ -399,6 +446,7 @@ export class MaschineDesign {
   close(): void {
     this.active = false;
     this.picker = null;
+    this.matrix = null;
     this.draft = null;
     this.heldPads.clear();
   }
@@ -407,6 +455,7 @@ export class MaschineDesign {
   forget(): void {
     this.close();
     this.rack.focus.clear();
+    this.peers.clear();
     this.openedAt = null;
   }
 
@@ -512,8 +561,11 @@ export class MaschineDesign {
   keys(w: MaschineDesignWorld): Array<MaschineDesignKey | null> {
     if (this.draft) return this.draftKeys(this.draft, w);
     if (this.picker) {
-      return [{ label: 'Cancel', on: true }, null, null, null, null, null, null, { label: 'Use', on: false, why: NOT_BUILT }];
+      const m = this.select(this.picker.cursor, w).module;
+      const why = m ? maschineFits(m, this.picker.side) : 'No module picked';
+      return [{ label: 'Cancel', on: true }, null, null, null, null, null, null, why ? { label: 'Use', on: false, why } : { label: 'Use', on: true }];
     }
+    if (this.matrix) return this.matrix.keys(w);
     const s = this.select(this.rack, w);
     const at = this.rack.place;
     const tab = (label: string, picked: boolean): MaschineDesignKey => ({ label, on: true, picked });
@@ -543,27 +595,83 @@ export class MaschineDesign {
     ];
   }
 
-  private openPicker(side: 'to' | 'from', w: MaschineDesignWorld): void {
+  /** Patch out (`to` is wanted) or Patch in: the Matrix with a useful module on
+   *  the other side, or the picker when there is none. */
+  private openMatrix(want: MaschineMatrixSide, w: MaschineDesignWorld): void {
     const s = this.select(this.rack, w);
     if (!s.module) return;
-    this.picker = {
-      side,
-      pinned: { place: s.place.key, id: s.module.id },
-      cursor: { place: this.rack.place, focus: new Map(this.rack.focus) },
-    };
+    const id = s.module.id;
+    const usable = (peer: string | null | undefined) =>
+      w.places.flatMap((p) => p.modules.map((m) => ({ place: p.key, m }))).find((x) => x.m.id === peer && !maschineFits(x.m, want));
+    const peer = usable(this.peers.get(`${id} ${want}`)) ?? usable(w.matrix?.suggest(id, want));
+    const mine = { place: s.place.key, id };
+    if (peer) this.setMatrix(want, mine, { place: peer.place, id: peer.m.id }, w);
+    else this.picker = { side: want, pinned: mine, cursor: { place: this.rack.place, focus: new Map(this.rack.focus) } };
   }
 
-  button(id: number, w: MaschineDesignWorld): MaschineDesignReply {
+  private setMatrix(side: MaschineMatrixSide, held: { place: MaschineDesignPlaceKey; id: string }, found: { place: MaschineDesignPlaceKey; id: string }, w: MaschineDesignWorld): void {
+    this.matrix = side === 'to' ? new MaschineMatrix(held, found, w) : new MaschineMatrix(found, held, w);
+  }
+
+  /** Find another module for one side of the Matrix. */
+  private pickEnd(side: MaschineMatrixSide, w: MaschineDesignWorld): void {
+    const m = this.matrix;
+    if (!m) return;
+    const held = side === 'to' ? m.from : m.to;
+    const cursor: Cursor = { place: m[side].place, focus: new Map(this.rack.focus) };
+    this.remember(cursor, m[side].place, m[side].id, w);
+    this.picker = { side, pinned: { place: held.place, id: held.id }, cursor };
+  }
+
+  /** Use: the picked module is that end now. */
+  private useEnd(w: MaschineDesignWorld): void {
+    const p = this.picker;
+    const s = p && this.select(p.cursor, w);
+    if (!p || !s?.module) return;
+    const found = { place: s.place.key, id: s.module.id };
+    this.picker = null;
+    this.setMatrix(p.side, p.pinned, found, w);
+  }
+
+  private matrixReply(r: MaschineMatrixReply, w: MaschineDesignWorld): MaschineDesignReply {
+    const m = this.matrix!;
+    if (r.pick) this.pickEnd(r.pick, w);
+    if (r.leave) this.matrix = null;
+    if (r.open) {
+      const { edit, plan } = r.open;
+      const look = plan ? { kind: 'review' as const, page: 0, sig: plan.sig } : null;
+      this.draft = edit.kind === 'connect'
+        ? { kind: 'connect', place: m.to.place, ask: edit, look }
+        : { kind: 'unplug', place: m.to.place, edges: edit.edges, look };
+    }
+    if (r.commit) return this.patched(r.commit);
+    return r.say ? { say: r.say } : NOTHING;
+  }
+
+  /** A cable goes in or out: the Matrix stays where it is. */
+  private patched(plan: MaschineDesignPlan): MaschineDesignReply {
+    if (!plan.edit) return NOTHING;
+    this.draft = null;
+    if (this.matrix) {
+      this.peers.set(`${this.matrix.from.id} to`, this.matrix.to.id);
+      this.peers.set(`${this.matrix.to.id} from`, this.matrix.from.id);
+    }
+    return { say: plan.done, edit: plan.edit };
+  }
+
+  button(id: number, w: MaschineDesignWorld, shift = false): MaschineDesignReply {
     const key = MASCHINE_SCREEN_BUTTONS.indexOf(id);
     if (key >= 0) {
       const k = this.keys(w)[key];
       if (!k) return NOTHING;
-      if (!k.on) return say(k.why ?? NOT_BUILT);
+      if (!k.on) return say(k.why ?? NOT_POSSIBLE);
       if (this.draft) return this.draftButton(this.draft, key, w);
       if (this.picker) {
-        this.picker = null;
+        if (key === 7) this.useEnd(w);
+        else this.picker = null;
         return NOTHING;
       }
+      if (this.matrix) return this.matrixReply(this.matrix.button(key, w), w);
       switch (key) {
         case 0:
           this.go(this.rack, this.lastLane);
@@ -587,10 +695,10 @@ export class MaschineDesign {
           this.openMove(w);
           return NOTHING;
         case 6:
-          this.openPicker('from', w);
+          this.openMatrix('from', w);
           return NOTHING;
         case 7:
-          this.openPicker('to', w);
+          this.openMatrix('to', w);
           return NOTHING;
         default:
           return NOTHING;
@@ -603,7 +711,19 @@ export class MaschineDesign {
       if (this.draft.look?.kind === 'review') return say('Button 6 confirms');
       // Pushing the encoder is button 8.
       const k = this.draftKeys(this.draft, w)[7]!;
-      return k.on ? this.draftButton(this.draft, 7, w) : say(k.why ?? NOT_BUILT);
+      return k.on ? this.draftButton(this.draft, 7, w) : say(k.why ?? NOT_POSSIBLE);
+    }
+    if (this.matrix && !this.picker) {
+      const ways = { [MaschineButton.ENCODER_UP]: 'up', [MaschineButton.ENCODER_DOWN]: 'down', [MaschineButton.ENCODER_LEFT]: 'left', [MaschineButton.ENCODER_RIGHT]: 'right' } as const;
+      const way = ways[id as keyof typeof ways];
+      if (way) this.matrix.tilt(way, w);
+      else if (id === MaschineButton.LEFT || id === MaschineButton.RIGHT) this.matrix.arrow(id === MaschineButton.LEFT ? -1 : 1, shift, w);
+      else if (id === MaschineButton.PUSH_ENCODER) {
+        // Pushing the encoder is button 8.
+        const k = this.matrix.keys(w)[7]!;
+        return k.on ? this.matrixReply(this.matrix.button(7, w), w) : say(k.why ?? 'Pick a crossing');
+      }
+      return NOTHING;
     }
     switch (id) {
       case MaschineButton.MIXER:
@@ -617,7 +737,12 @@ export class MaschineDesign {
         return NOTHING;
       }
       case MaschineButton.PUSH_ENCODER: {
-        if (this.picker) return say(NOT_BUILT);
+        if (this.picker) {
+          const k = this.keys(w)[7]!;
+          if (!k.on) return say(k.why!);
+          this.useEnd(w);
+          return NOTHING;
+        }
         const s = this.select(this.rack, w);
         const m = s.module;
         if (!m && !this.addWhy(s)) {
@@ -625,14 +750,14 @@ export class MaschineDesign {
           return NOTHING;
         }
         if (m?.missing) return say('Not in the rack');
-        if (m?.hasOutputs) this.openPicker('to', w);
-        else if (m?.hasInputs) this.openPicker('from', w);
+        if (m?.hasOutputs) this.openMatrix('to', w);
+        else if (m?.hasInputs) this.openMatrix('from', w);
         else return say(m ? 'No patch points' : 'No module picked');
         return NOTHING;
       }
       case MaschineButton.BROWSER: {
-        if (this.picker) return NOTHING;
-        const why = this.addWhy(this.select(this.rack, w));
+        // In a picker too: what is added is the one picked when it is done.
+        const why = this.addWhy(this.select(this.cursor, w));
         if (why) return say(why);
         this.openAdd(w);
         return NOTHING;
@@ -644,12 +769,19 @@ export class MaschineDesign {
     }
   }
 
+  /** What a pad is for now, by its printed number from 0. */
+  padMeans(n: number): string {
+    if (this.draft) return 'nothing now';
+    return this.matrix && !this.picker ? 'pick that crossing' : MASCHINE_DESIGN_PADS[n]!.name;
+  }
+
   /** A pad picks; it never edits. */
   padDown(pad: number, w: MaschineDesignWorld): void {
     // With an edit open the pads are dark and do nothing: a pad must not be able
     // to move it somewhere else.
     if (pad < 0 || pad >= MASCHINE_PADS || this.draft) return;
     this.heldPads.add(pad);
+    if (this.matrix && !this.picker) return this.matrix.pad(pad, w);
     this.jump(printed(pad), w);
   }
 
@@ -659,11 +791,13 @@ export class MaschineDesign {
 
   turn(delta: number, w: MaschineDesignWorld): void {
     if (this.draft) this.draftStep(this.draft, delta, false, w);
+    else if (this.matrix && !this.picker) this.matrix.turn(delta, w);
     else this.stepModule(delta, w);
   }
 
   knob(slot: number, delta: number, w: MaschineDesignWorld, shift = false): void {
     if (this.draft) return this.draftKnob(this.draft, slot, delta, w, shift);
+    if (this.matrix && !this.picker) return this.matrix.knob(slot, delta, w, shift);
     const first = this.picker?.side === 'to' ? 4 : 0;
     if (slot === first) this.stepPlace(delta, w);
     else if (slot === first + 1) this.stepModule(delta, w);
@@ -683,6 +817,7 @@ export class MaschineDesign {
       if (slot === 2 || slot === 7) return this.item(d, w).item?.name ?? null;
       return slot === 3 ? this.gapWords(d, w) : null;
     }
+    if (this.matrix && !this.picker) return this.matrix.touched(slot, w);
     const s = this.select(this.cursor, w);
     const first = this.picker?.side === 'to' ? 4 : 0;
     if (slot === first) return s.place.name;
@@ -715,7 +850,7 @@ export class MaschineDesign {
   }
 
   private openAdd(w: MaschineDesignWorld): void {
-    const s = this.select(this.rack, w);
+    const s = this.select(this.cursor, w);
     // A device that has gone from the rack goes back in the video area.
     const back = s.module?.missing ? (s.module.type ?? null) : null;
     const place: MaschineDesignPlaceKey = back ? 'video' : s.place.key;
@@ -742,7 +877,7 @@ export class MaschineDesign {
     if (s.module.missing) return say('Not in the rack');
     const draft: MaschineDesignDraft = { kind: 'remove', place: s.place.key, id: s.module.id, look: null };
     const plan = this.plan(draft, w);
-    if (!plan || plan.why) return say(plan?.why ?? NOT_BUILT);
+    if (!plan || plan.why) return say(plan?.why ?? NOT_POSSIBLE);
     this.draft = { ...draft, look: { kind: 'review', page: 0, sig: plan.sig } };
     return NOTHING;
   }
@@ -770,16 +905,29 @@ export class MaschineDesign {
 
   /** Has the lane changed under a place chosen in it? */
   private stale(d: MaschineDesignDraft, w: MaschineDesignWorld): boolean {
-    if (d.kind === 'remove' || (d.kind === 'add' && d.gap === null)) return false;
-    return d.seen !== this.seen(d.place, w);
+    if (d.kind === 'move' || (d.kind === 'add' && d.gap !== null)) return d.seen !== this.seen(d.place, w);
+    return false;
   }
 
   private plan(d: MaschineDesignDraft, w: MaschineDesignWorld): MaschineDesignPlan | null {
     if (d.kind === 'move') return w.plan?.({ kind: 'move', id: d.id, to: d.to }) ?? null;
     if (d.kind === 'remove') return w.plan?.({ kind: 'remove', id: d.id }) ?? null;
+    if (d.kind === 'unplug') return w.plan?.({ kind: 'unplug', edges: d.edges }) ?? null;
+    if (d.kind === 'connect') return this.sideWhy(d, w) ? null : (w.plan?.(d.ask) ?? null);
     const { item } = this.item(d, w);
     if (!item || item.why) return null;
     return w.plan?.({ kind: 'add', type: item.type, place: d.place, ...(d.gap === null ? {} : { gap: d.gap }) }) ?? null;
+  }
+
+  /** The sides a cable between a stereo jack and a mono one can take. */
+  private sides(d: ConnectDraft, w: MaschineDesignWorld) {
+    return w.matrix?.cross(d.ask).choices ?? [];
+  }
+
+  /** Is there still a side to pick? */
+  private sideWhy(d: ConnectDraft, w: MaschineDesignWorld): string | null {
+    const sides = this.sides(d, w);
+    return sides.length && !sides.some((c) => c.mode === d.ask.mode) ? 'Pick a side' : null;
   }
 
   /** Why the draft cannot be done now, or null. */
@@ -790,15 +938,24 @@ export class MaschineDesign {
       if (!item) return 'Nothing to add';
       if (item.why) return item.why;
     }
-    return plan ? (plan.why ?? null) : NOT_BUILT;
+    if (d.kind === 'connect' && this.sideWhy(d, w)) return 'Pick a side';
+    return plan ? (plan.why ?? null) : NOT_POSSIBLE;
   }
 
   private draftKeys(d: MaschineDesignDraft, w: MaschineDesignWorld): Array<MaschineDesignKey | null> {
     const plan = this.plan(d, w);
     const why = this.draftWhy(d, plan, w);
     const key = (label: string): MaschineDesignKey => (why ? { label, on: false, why } : { label, on: true });
-    if (d.look?.kind === 'review') return [{ label: 'Cancel', on: true }, null, null, null, null, key(CONFIRM[d.kind]), null, null];
-    const go = key(!why && plan!.review.length ? 'Review' : CONFIRM[d.kind]);
+    if (d.look?.kind === 'review') return [{ label: 'Cancel', on: true }, null, null, null, null, key(plan?.verb ?? CONFIRM[d.kind]), null, null];
+    const go = key(!why && plan!.review.length ? 'Review' : (plan?.verb ?? CONFIRM[d.kind]));
+    if (d.kind === 'connect') {
+      const sides = this.sides(d, w);
+      const side = (mode: 'left' | 'right' | 'both'): MaschineDesignKey | null => {
+        const c = sides.find((x) => x.mode === mode);
+        return c ? { label: c.label, on: true, picked: d.ask.mode === mode } : null;
+      };
+      return [{ label: 'Cancel', on: true }, side('left'), side('right'), side('both'), null, null, null, go];
+    }
     if (d.look) return [{ label: 'Back', on: true }, null, null, null, null, null, null, go];
     if (d.kind !== 'add') return [{ label: 'Cancel', on: true }, null, null, null, null, key('Details'), null, go];
     const f = d.filter;
@@ -816,7 +973,9 @@ export class MaschineDesign {
 
   private draftButton(d: MaschineDesignDraft, key: number, w: MaschineDesignWorld): MaschineDesignReply {
     if (key === 0) {
-      if (d.look && d.kind !== 'remove') d.look = null;
+      // Back from a question to what led to it, where that was a choice.
+      const choice = d.kind === 'connect' ? this.sides(d, w).length > 0 : d.kind === 'add' || d.kind === 'move';
+      if (d.look && choice) d.look = null;
       else this.draft = null;
       return NOTHING;
     }
@@ -824,9 +983,13 @@ export class MaschineDesign {
       this.choose(d, { family: null, group: null, recent: key === 2, type: d.filter.type });
       return NOTHING;
     }
+    if (d.kind === 'connect' && !d.look && key >= 1 && key <= 3) {
+      d.ask = { ...d.ask, mode: (['left', 'right', 'both'] as const)[key - 1] };
+      return NOTHING;
+    }
     const plan = this.plan(d, w);
     if (!plan) return NOTHING;
-    if (key === 5 && !d.look) {
+    if (key === 5 && !d.look && d.kind !== 'connect') {
       d.look = { kind: 'details', page: 0, sig: plan.sig };
       return NOTHING;
     }
@@ -850,13 +1013,18 @@ export class MaschineDesign {
   /** The only way an edit leaves here. */
   private commit(d: MaschineDesignDraft, plan: MaschineDesignPlan, w: MaschineDesignWorld): MaschineDesignReply {
     if (!plan.edit) return NOTHING;
+    if (d.kind === 'connect' || d.kind === 'unplug') return this.patched(plan);
     if (d.kind === 'add') {
       const { item } = this.item(d, w);
       if (item) this.recent = [item.type, ...this.recent.filter((t) => t !== item.type)].slice(0, RECENT_MAX);
     }
     this.draft = null;
     this.detail = 0;
-    if (plan.focus) {
+    if (this.picker && plan.focus) {
+      // Added from a picker: back in it, with the new one picked.
+      this.go(this.picker.cursor, plan.focus.place);
+      this.picker.cursor.focus.set(plan.focus.place, { id: plan.focus.id, index: 0 });
+    } else if (plan.focus) {
       this.go(this.rack, plan.focus.place);
       this.rack.focus.set(plan.focus.place, { id: plan.focus.id, index: 0 });
     } else this.rack.focus.delete(d.place);
@@ -965,7 +1133,7 @@ export class MaschineDesign {
       };
       return [
         screen(0, 'NOW', { left: asks ? 'Button 1 keeps it as it is' : 'What is there now', right: n > 1 ? 'Turn for more' : undefined }),
-        screen(1, 'NEXT', { left: why ?? (asks ? `Button 6: ${CONFIRM[d.kind].toLowerCase()}` : 'Nothing has changed yet') }),
+        screen(1, 'NEXT', { left: why ?? (asks ? `Button 6: ${(plan?.verb ?? CONFIRM[d.kind]).toLowerCase()}` : 'Nothing has changed yet') }),
       ];
     }
     if (d.kind === 'move') {
@@ -993,6 +1161,22 @@ export class MaschineDesign {
             { left: 'Cables', right: changes },
           ],
           detail: { left: why ?? (plan!.review.length ? 'Something to check: Review' : 'Nothing moves until Place') },
+        },
+      ];
+    }
+    if (d.kind === 'connect') {
+      const sides = this.sides(d, w);
+      const [out, into] = plan && !plan.why ? [plan.now, plan.next] : [[], []];
+      const rows = [...out, ...into].flatMap((l) => [{ left: l.heading }, ...l.rows]).slice(0, MASCHINE_DESIGN_ROWS);
+      return [
+        {
+          ...base, title: title('WHICH SIDE', place.name), page: '', keys: k0, heading: 'One end is stereo, the other is not',
+          rows: sides.map((c) => ({ left: `${c.mode === 'left' ? 2 : c.mode === 'right' ? 3 : 4}  ${c.label}`, right: c.ports, picked: c.mode === d.ask.mode })),
+          detail: { left: 'Press the button over the side' },
+        },
+        {
+          ...base, title: title('NEXT', place.name), page: 'PREVIEW', keys: k1, heading: d.ask.mode ? 'What it would do' : 'Nothing picked yet',
+          rows, empty: '', detail: { left: why ?? (plan!.review.length ? 'Something to check: Review' : 'Nothing changes until Connect') },
         },
       ];
     }
@@ -1036,6 +1220,7 @@ export class MaschineDesign {
         ? [{ ...held, keys: k0 }, { ...list, keys: k1 }]
         : [{ ...list, keys: k0 }, { ...held, keys: k1 }];
     }
+    if (this.matrix) return this.matrix.screens(w, printable);
     const s = this.select(this.rack, w);
     const list = { ...this.listScreen(s, 'DESIGN'), keys: k0 };
     const pages = this.detailPages(s);
@@ -1062,7 +1247,7 @@ export class MaschineDesign {
     const side = this.picker?.side;
     const rows = s.place.modules.slice(first, first + MASCHINE_DESIGN_ROWS).map((m) => {
       // In a picker, a module with no jack at that end cannot be one.
-      const no = m.missing ? 'Missing' : side === 'to' && !m.hasInputs ? 'No inputs' : side === 'from' && !m.hasOutputs ? 'No outputs' : null;
+      const no = m.missing ? 'Missing' : side && maschineFits(m, side) ? (side === 'to' ? 'No inputs' : 'No outputs') : null;
       return {
         left: m.slot === undefined ? m.name : `${two(m.slot)} ${m.name}`,
         right: no ?? m.tag,
@@ -1079,7 +1264,7 @@ export class MaschineDesign {
       keys: [],
       heading: s.place.stack ? `${s.place.name} · bottom up` : s.place.name,
       rows,
-      empty: this.picker || this.addWhy(s) ? 'Empty' : 'Empty · BROWSER to add',
+      empty: this.addWhy(s) ? 'Empty' : 'Empty · BROWSER to add',
       detail: {
         left: pad >= 0 ? `Pad ${pad + 1}` : '',
         right: s.gone ? 'It has gone: turn to pick' : (s.module?.name ?? (n ? 'Turn to pick' : 'Nothing here yet')),
@@ -1100,7 +1285,7 @@ export class MaschineDesign {
       heading: m?.name ?? 'That module has gone',
       rows: (m?.cables ?? []).slice(0, MASCHINE_DESIGN_ROWS).map((r) => ({ ...r })),
       empty: m ? 'Nothing patched' : 'Cancel and pick again',
-      detail: { left: m?.status ?? '', right: 'Patching is not built yet' },
+      detail: { left: m?.status ?? '', right: 'Use, or push, to pick it' },
       knobs: [null, null, null, null],
     };
   }
@@ -1117,6 +1302,7 @@ export class MaschineDesign {
       const place = 'place' in at && at.place === this.draft.place ? w.places.find((p) => p.key === at.place) : null;
       return place ? maschineLedByte(nearestMaschineColour(place.colorHex), Dim) : 0;
     }
+    if (this.matrix && !this.picker) return this.matrix.padLed(pad, this.heldPads.has(pad), w);
     if (this.heldPads.has(pad)) return maschineLedByte(nearestMaschineColour('#ffffff'), Bright);
     const p = MASCHINE_DESIGN_PADS[printed(pad)]!;
     const s = this.select(this.cursor, w);
@@ -1132,27 +1318,28 @@ export class MaschineDesign {
     return picked || (m && !m.missing) ? maschineLedByte(nearestMaschineColour(MASCHINE_DESIGN_DEVICE_HEX), picked ? Bright : Dim) : 0;
   }
 
-  /** Is there a module above or below the picked one, as the screen shows them? */
-  tilts(w: MaschineDesignWorld): { up: boolean; down: boolean } {
+  /** Which ways the encoder and the two arrow buttons lead, as the screen shows
+   *  them. */
+  tilts(w: MaschineDesignWorld, shift = false): MaschineDesignWays {
+    const span = (at: number, n: number): MaschineDesignWays => ({ ...NO_WAYS, up: at > 0, down: at < n - 1 });
     const d = this.draft;
     if (d) {
-      const span = (at: number, n: number) => ({ up: at > 0, down: at < n - 1 });
       if (d.look) return span(d.look.page, Math.max(...this.lookPages(d, w).map((p) => p.length)));
       if (d.kind === 'move') {
         const n = orderOf(w.places.find((p) => p.key === d.place)!).length;
-        return this.stale(d, w) ? { up: false, down: false } : { up: d.to < n - 1, down: d.to > 0 };
+        return this.stale(d, w) ? NO_WAYS : { ...NO_WAYS, up: d.to < n - 1, down: d.to > 0 };
       }
-      if (d.kind === 'add') {
-        const { items, index } = this.item(d, w);
-        return span(index, items.length);
-      }
+      if (d.kind !== 'add') return NO_WAYS;
+      const { items, index } = this.item(d, w);
+      return span(index, items.length);
     }
+    if (this.matrix && !this.picker) return this.matrix.ways(w, shift);
     const s = this.select(this.cursor, w);
     const n = s.place.modules.length;
-    if (s.gone) return { up: n > 0, down: n > 0 };
+    if (s.gone) return { ...NO_WAYS, up: n > 0, down: n > 0 };
     const more = s.index < n - 1;
     const less = s.index > 0;
-    return s.place.stack ? { up: more, down: less } : { up: less, down: more };
+    return { ...NO_WAYS, up: s.place.stack ? more : less, down: s.place.stack ? less : more };
   }
 
   /** "Rack · Lane 3", for the module face and the help. */
@@ -1160,10 +1347,12 @@ export class MaschineDesign {
     const d = this.draft;
     if (d) {
       const place = w.places.find((p) => p.key === d.place);
-      const what = d.look?.kind === 'review' ? 'Review' : d.kind === 'add' ? 'Add' : d.kind === 'move' ? 'Move' : 'Remove';
+      const what = d.look?.kind === 'review' ? 'Review' : d.kind === 'add' ? 'Add' : d.kind === 'move' ? 'Move' : d.kind === 'connect' ? 'Pick a side' : 'Remove';
+      if (d.kind === 'connect' || d.kind === 'unplug') return `${what} · ${this.matrix?.where(w).split(' · ')[1] ?? ''}`;
       const name = d.kind === 'add' ? this.item(d, w).item?.name : place?.modules.find((m) => m.id === d.id)?.name;
       return [what, place?.name, name].filter(Boolean).join(' · ');
     }
+    if (this.matrix && !this.picker) return this.matrix.where(w);
     const s = this.select(this.cursor, w);
     return `${this.picker ? (this.picker.side === 'to' ? 'Pick to' : 'Pick from') : 'Rack'} · ${s.place.name}`;
   }
@@ -1177,11 +1366,12 @@ export class MaschineDesign {
     const [k0, k1] = this.screens(w).map((x) => x.knobs);
     return {
       picker: this.picker?.side ?? null,
+      matrix: d || this.picker || !this.matrix ? null : this.matrix.trace ? 'cables' : 'grid',
       draft: d ? (d.look?.kind ?? d.kind) : null,
       knobs: [...k0!, ...k1!],
-      add: !d && !this.picker && !this.addWhy(s),
-      remove: !d && !this.picker && !!s.module && !s.module.missing,
-      keys: keys.map((k) => (k ? (k.on ? k.label : `${k.label}: ${k.why ?? NOT_BUILT}`) : null)),
+      add: !d && (!this.matrix || !!this.picker) && !this.addWhy(s),
+      remove: !d && !this.picker && !this.matrix && !!s.module && !s.module.missing,
+      keys: keys.map((k) => (k ? (k.on ? k.label : `${k.label}: ${k.why ?? NOT_POSSIBLE}`) : null)),
       picked: keys.findIndex((k) => k?.picked),
       place: s.place.name,
       placeHex: s.place.colorHex,
@@ -1190,8 +1380,8 @@ export class MaschineDesign {
         ? d.look?.kind === 'review'
           ? 'Nothing: button 6 confirms'
           : `The same as button 8: ${keys[7]!.label}`
-        : this.picker
-        ? NOT_BUILT
+        : this.picker || this.matrix
+        ? `The same as button 8: ${keys[7]!.label}`
         : s.module?.missing
           ? 'Not in the rack'
           : s.module?.hasOutputs
@@ -1201,7 +1391,7 @@ export class MaschineDesign {
               : s.module
                 ? 'No patch points on this one'
                 : this.addWhy(s) ? 'Nothing here to patch' : 'Add a module',
-      details: !d && !this.picker && this.detailPages(s).length > 1,
+      details: !d && !this.picker && !this.matrix && this.detailPages(s).length > 1,
       canUndo: w.canUndo,
       canRedo: w.canRedo,
     };
@@ -1212,7 +1402,9 @@ export class MaschineDesign {
 export interface MaschineDesignHelpFacts {
   picker: 'to' | 'from' | null;
   /** The edit being looked at, and how. */
-  draft: 'add' | 'move' | 'remove' | 'details' | 'review' | null;
+  draft: 'add' | 'move' | 'remove' | 'connect' | 'unplug' | 'details' | 'review' | null;
+  /** The sixteen crossings, or the list of cables over them. */
+  matrix: 'grid' | 'cables' | null;
   /** The names under the eight knobs. */
   knobs: Array<string | null>;
   /** BROWSER and ERASE do something here. */

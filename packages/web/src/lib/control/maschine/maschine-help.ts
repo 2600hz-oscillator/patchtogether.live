@@ -27,6 +27,7 @@
 
 import { MASCHINE_SCREEN_BUTTONS, MaschineButton } from './maschine-protocol';
 import type { MaschineDesignHelpFacts } from './maschine-design';
+import { MASCHINE_MATRIX_TAKEN_HEX } from './maschine-matrix';
 
 /** A press of any pad, in `press`. */
 export const HELP_PAD = -1;
@@ -312,21 +313,57 @@ function repeatLines(c: MaschineHelpContext): MaschineHelpLine[] {
 
 /** Design with an edit open: what is left to decide, and how to get out. */
 function draftLines(c: MaschineHelpContext, d: MaschineDesignHelpFacts): MaschineHelpLine[] {
+  if (d.draft === 'connect') {
+    return [
+      line('Buttons 2-4', 'The side to connect', [B.BUTTON_2], [B.BUTTON_3], [B.BUTTON_4]),
+      line('PUSH ENCODER', d.push, [B.PUSH_ENCODER]),
+      line('SHIFT + pad 1', 'Drop this; the rack stays as it is', [B.SHIFT, HELP_PAD]),
+      ...laneLines(c),
+      line('PAD MODE … STEP', 'Drop this and go back to play mode', ...VIEW_BUTTONS),
+    ];
+  }
   const turn = d.draft === 'add' ? 'The next module in the list' : d.draft === 'move' ? 'Move it, a place a click' : 'The next page';
   return [
     ...(d.several ? [line('TURN or ^ v', turn, [HELP_TURN], [B.ENCODER_UP], [B.ENCODER_DOWN])] : []),
     line('PUSH ENCODER', d.push, [B.PUSH_ENCODER]),
     ...(d.draft === 'add' ? [line('SHIFT + knob 8', 'Ten modules at a time')] : []),
     line('SHIFT + pad 1', 'Drop this; the rack stays as it is', [B.SHIFT, HELP_PAD]),
-    line('Pads', 'Nothing, until you are back at Rack'),
+    line('Pads', 'Nothing, until you are out of this'),
     ...laneLines(c),
     line('PAD MODE … STEP', 'Drop this and go back to play mode', ...VIEW_BUTTONS),
+  ];
+}
+
+/** Matrix: two modules, and the pads as the crossings of their jacks. */
+function matrixLines(c: MaschineHelpContext, d: MaschineDesignHelpFacts): MaschineHelpLine[] {
+  const rest = [
+    line('SHIFT + pad', '1: undo, 2: redo, anything in the app', [B.SHIFT, HELP_PAD]),
+    ...laneLines(c),
+    line('PAD MODE … STEP', 'Back to play mode, with those pads', ...VIEW_BUTTONS),
+  ];
+  if (d.matrix === 'cables') return [line('TURN or ^ v', 'The next cable', [HELP_TURN], [B.ENCODER_UP], [B.ENCODER_DOWN]), line('Pads', 'Nothing here'), line('PUSH ENCODER', d.push, [B.PUSH_ENCODER]), ...rest];
+  return [
+    line('Pad', 'Pick a crossing: row out, column in', [HELP_PAD]),
+    line('^ v', 'The output above or below', [B.ENCODER_UP], [B.ENCODER_DOWN]),
+    line('TURN or < >', 'The next input', [HELP_TURN], [B.ENCODER_LEFT], [B.ENCODER_RIGHT]),
+    line('PUSH ENCODER', d.push, [B.PUSH_ENCODER]),
+    line('< > buttons', 'Four inputs on or back', [B.LEFT], [B.RIGHT]),
+    line('SHIFT + < >', 'Four outputs on or back', [B.SHIFT, B.LEFT], [B.SHIFT, B.RIGHT]),
+    line('SHIFT + knob 4, 8', 'Four jacks at a time'),
+    ...rest,
+    line('Touch a knob', 'See the whole name'),
+    light('Bright', 'Connected, in the cable’s colour', WHITE),
+    light('Orange', 'That input has a cable already', MASCHINE_MATRIX_TAKEN_HEX),
+    light('White, dim', 'Free', WHITE, { dim: true }),
+    light('Colour, dim', 'Free; that output has other cables', d.placeHex, { dim: true }),
+    light('Off', 'These two do not go together', '#000000'),
   ];
 }
 
 /** Design: the pad map, then the rest of the pad side. */
 function designLines(c: MaschineHelpContext, d: MaschineDesignHelpFacts): MaschineHelpLine[] {
   if (d.draft) return draftLines(c, d);
+  if (d.matrix) return matrixLines(c, d);
   const pads = d.picker ? 'Look there for the other end' : 'Go there';
   return [
     line('Pads 1-8', `Lanes 1-8. ${pads}`, [HELP_PAD]),
@@ -341,7 +378,7 @@ function designLines(c: MaschineHelpContext, d: MaschineDesignHelpFacts): Maschi
     line('PUSH ENCODER', d.push, [B.PUSH_ENCODER]),
     ...(d.details ? [line('Knob 8', 'More on the right screen')] : []),
     ...(d.picker
-      ? []
+      ? [line('BROWSER', d.add ? 'Add a module here, and come back' : 'Nothing is added here', [B.BROWSER])]
       : [
           line('BROWSER', d.add ? 'Add a module here' : 'Nothing is added here', [B.BROWSER]),
           line('ERASE', d.remove ? 'Remove the picked module; it asks first' : 'Remove a module: none is picked', [B.ERASE]),
@@ -500,7 +537,7 @@ function knobs(c: MaschineHelpContext, screen: 0 | 1): MaschineHelpScreen['below
 
 /** At most MASCHINE_TITLE_MAX (24) characters: "HELP STEP CLIP 16 LANE 8". */
 function headTitle(c: MaschineHelpContext): string {
-  if (c.design) return `HELP DESIGN ${c.design.draft ? c.design.draft.toUpperCase() : c.design.picker ? 'PICK' : 'RACK'}`;
+  if (c.design) return `HELP DESIGN ${c.design.draft ? c.design.draft.toUpperCase() : c.design.picker ? 'PICK' : c.design.matrix === 'cables' ? 'CABLES' : c.design.matrix ? 'MATRIX' : 'RACK'}`;
   if (c.mode === 'video') return 'HELP VIDEO';
   if (c.mode === 'scene') return `HELP SCENES LANE ${c.lane + 1}`;
   const clip = c.padView === 'step' && c.stepClip !== null ? ` CLIP ${c.stepClip}` : '';

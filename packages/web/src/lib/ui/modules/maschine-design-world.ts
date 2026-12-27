@@ -111,6 +111,7 @@ export interface Link {
   toLabel: string;
   type: string;
   legs: number;
+  edges: string[];
 }
 
 export function linksOf(rack: RackGraph, defs: Defs): Link[] {
@@ -118,7 +119,7 @@ export function linksOf(rack: RackGraph, defs: Defs): Link[] {
   const edges = Object.entries(rack.edges)
     .filter((e): e is [string, Edge] => !!e[1] && !!rack.nodes[e[1].source.nodeId] && !!rack.nodes[e[1].target.nodeId])
     .sort(([a], [b]) => (a < b ? -1 : 1));
-  for (const [, e] of edges) {
+  for (const [id, e] of edges) {
     const { source, target } = e;
     const a = jack(defs(rack.nodes[source.nodeId]!.type), source.portId, 'output');
     const b = jack(defs(rack.nodes[target.nodeId]!.type), target.portId, 'input');
@@ -126,11 +127,13 @@ export function linksOf(rack: RackGraph, defs: Defs): Link[] {
     // side of a stereo pair into the same place.
     const key = [source.nodeId, a.key, target.nodeId, b.key].join('\u0000');
     const l = out.get(key);
-    if (l) l.legs++;
-    else {
+    if (l) {
+      l.legs++;
+      l.edges.push(id);
+    } else {
       out.set(key, {
         from: source.nodeId, to: target.nodeId, fromPort: source.portId, toPort: target.portId,
-        fromLabel: a.label, toLabel: b.label, type: e.sourceType, legs: 1,
+        fromLabel: a.label, toLabel: b.label, type: e.sourceType, legs: 1, edges: [id],
       });
     }
   }

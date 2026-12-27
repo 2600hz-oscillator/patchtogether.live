@@ -5,7 +5,7 @@
 //            only the page index, on the right, is drawn here.
 //   26-54    what the four buttons above do, each under its own button.
 //   55-85    the heading.
-//   86-209   four rows, 31 pixels each.
+//   86-209   four rows, 31 pixels each; in the Matrix, the sixteen pads.
 //   210-239  the detail line.
 //   240-269  the four knobs below, each over its own knob.
 //   270-271  black: the panel does not show them.
@@ -17,6 +17,7 @@
 
 import { MASCHINE_VIDEO } from './maschine-protocol';
 import type { MaschineDesignScreen } from './maschine-design';
+import { MASCHINE_MATRIX_TAKEN_HEX } from './maschine-matrix';
 import { fitText, type MaschineHelpCtx } from './maschine-help-paint';
 
 const W = MASCHINE_VIDEO.width;
@@ -89,7 +90,36 @@ export function paintMaschineDesign(ctx: MaschineHelpCtx, s: MaschineDesignScree
   ctx.fillStyle = TEXT;
   text(s.heading, L.pad, L.headingY + 15, W - 2 * L.pad);
 
-  if (!s.rows.length && s.empty) {
+  if (s.grid) {
+    // Each input's name over its column, then the pads, row for row beside the
+    // outputs on the other screen.
+    s.grid.cols.forEach((c, i) => {
+      if (!c) return;
+      ctx.font = c.picked ? `700 16px ${FONT}` : `600 14px ${FONT}`;
+      ctx.fillStyle = c.picked ? TEXT : SOFT;
+      text(c.label, i * COL + COL / 2, L.headingY + 15, COL - 8, 'center');
+    });
+    s.grid.cells.forEach((c, i) => {
+      if (!c) return;
+      const x = (i & 3) * COL + 4;
+      const y = L.rowsY + (i >> 2) * L.rowH + 1;
+      const [w, h] = [COL - 8, L.rowH - 3];
+      const full = c.state === 'on' || c.state === 'part';
+      if (full || c.state === 'taken') {
+        ctx.globalAlpha = full ? 0.45 : 0.3;
+        ctx.fillStyle = c.state === 'taken' ? MASCHINE_MATRIX_TAKEN_HEX : c.hex;
+        ctx.fillRect(x, y, w, h);
+        ctx.globalAlpha = 1;
+      }
+      ctx.strokeStyle = c.picked ? '#ffffff' : RULE;
+      ctx.lineWidth = c.picked ? 3 : 1;
+      ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
+      ctx.font = c.picked ? `700 18px ${FONT}` : `600 16px ${FONT}`;
+      ctx.fillStyle = c.state === 'no' ? DIM : c.state === 'taken' ? MASCHINE_MATRIX_TAKEN_HEX : c.state === 'branch' ? c.hex : TEXT;
+      text(c.mark, x + w / 2, y + h / 2, w - 8, 'center');
+    });
+  }
+  if (!s.grid && !s.rows.length && s.empty) {
     ctx.font = `16px ${FONT}`;
     ctx.fillStyle = DIM;
     text(s.empty, W / 2, L.rowsY + 2 * L.rowH, W - 2 * L.pad, 'center');

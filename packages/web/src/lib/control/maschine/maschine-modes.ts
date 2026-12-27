@@ -970,7 +970,7 @@ export class MaschineModes {
       if (this.shiftDown) this.helpFocus = { ...this.helpFocus, note: this.shiftPadName(ev.pad, world) };
       else if (this.design.active) {
         const n = risingIndex(ev.pad);
-        this.helpFocus = { ...this.helpFocus, note: `Pad ${n + 1}: ${MASCHINE_DESIGN_PADS[n]!.name}` };
+        this.helpFocus = { ...this.helpFocus, note: `Pad ${n + 1}: ${this.design.padMeans(n)}` };
       }
     } else if (ev.kind === 'button') this.lookUp(ev.id, world);
     return [];
@@ -1310,7 +1310,7 @@ export class MaschineModes {
         return [{ kind: 'muteLane', lane: laneButton }];
       }
       if (this.holding.has(MaschineButton.SOLO)) return this.solo(laneButton, world, now);
-      if (this.design.active) return this.reply(this.design.button(id, this.designWorld(world)), now);
+      if (this.design.active) return this.reply(this.design.button(id, this.designWorld(world), this.shiftDown), now);
       if (this.mode === 'video') {
         // In video mode the eight buttons pick a video module.
         if (laneButton < world.videoModules.length) this.setVideo(laneButton, world);
@@ -1320,7 +1320,7 @@ export class MaschineModes {
       this.toLane(laneButton);
       return [];
     }
-    if (this.design.active) return this.reply(this.design.button(id, this.designWorld(world)), now);
+    if (this.design.active) return this.reply(this.design.button(id, this.designWorld(world), this.shiftDown), now);
     if (this.mode === 'video') return this.videoButton(id, world);
     const lane = this.laneWorld(world);
     switch (id) {
@@ -1858,16 +1858,18 @@ export class MaschineModes {
     const can = this.design.helpFacts(w);
     white(MaschineLed.BROWSER, can.add);
     white(MaschineLed.ERASE, can.remove);
-    for (const b of ['SCENE', 'PATTERN', 'SELECT', 'DUPLICATE', 'LEFT', 'RIGHT'] as const) white(MaschineLed[b], false);
+    for (const b of ['SCENE', 'PATTERN', 'SELECT', 'DUPLICATE'] as const) white(MaschineLed[b], false);
     for (const b of ['PAD_MODE', 'KEYBOARD', 'CHORDS', 'STEP'] as const) white(MaschineLed[b], true);
     if (!this.holding.has(MaschineButton.MUTE) && !this.holding.has(MaschineButton.SOLO)) {
       this.design.keys(w).forEach((k, i) => white(MaschineLed.BUTTON_1 + i, !!k?.on, !!k?.picked));
     }
-    const tilts = this.design.tilts(w);
+    const tilts = this.design.tilts(w, this.shiftDown);
     white(MaschineLed.ENCODER_UP, tilts.up);
     white(MaschineLed.ENCODER_DOWN, tilts.down);
-    white(MaschineLed.ENCODER_LEFT, false);
-    white(MaschineLed.ENCODER_RIGHT, false);
+    white(MaschineLed.ENCODER_LEFT, tilts.left);
+    white(MaschineLed.ENCODER_RIGHT, tilts.right);
+    white(MaschineLed.LEFT, tilts.back);
+    white(MaschineLed.RIGHT, tilts.on);
     for (let pad = 0; pad < MASCHINE_PADS; pad++) leds[MASCHINE_LED_PAD + pad] = this.design.padLed(pad, w);
   }
 

@@ -688,11 +688,14 @@ describe('Design (PLUG-IN) on the live rack', () => {
 
   // Each screen the walk starts from, the buttons that open it, and lines it must
   // have been through. One test each: a slow machine must not time one out.
-  const { BUTTON_5, BUTTON_6, BUTTON_7, BUTTON_8, ERASE, BROWSER } = MaschineButton;
+  const { BUTTON_2, BUTTON_3, BUTTON_5, BUTTON_6, BUTTON_7, BUTTON_8, ERASE, BROWSER } = MaschineButton;
   it.each<[string, number[], string[]]>([
     ['Rack', [], ['Rack · Lane 1', 'Rack · Video area', 'Rack · Built-ins', 'Rack · Loose']],
-    ['Patch in', [BUTTON_7], ['Pick from · Send 2']],
-    ['Patch out', [BUTTON_8], ['Pick to · Lane 8']],
+    ['Patch in', [BUTTON_7], ['Matrix · L1 → L1']],
+    ['Patch out', [BUTTON_8], ['Matrix · L1 → L1']],
+    ['Matrix, From', [BUTTON_8, BUTTON_2], ['Pick from · Send 2']],
+    ['Matrix, To', [BUTTON_8, BUTTON_5], ['Pick to · Lane 8']],
+    ['Matrix, Cables', [BUTTON_8, BUTTON_3], ['Cables · L1 → L1']],
     ['Add', [BUTTON_5], ['Add · Lane 1']],
     ['Add, details', [BUTTON_5, BUTTON_6], ['Add · Lane 1']],
     ['Move', [BUTTON_6], ['Move · Lane 1']],
@@ -717,8 +720,8 @@ describe('Design (PLUG-IN) on the live rack', () => {
       expect(sim.screens.get(0)).toEqual({ mode: MaschineScreenMode.Picture, title: 'DESIGN / LANE 1' });
       expect(pictureOf(sim.lastFrame(0))).toBe('design 0: DESIGN / LANE 1');
       const back = () => {
-        // Details, the edit, Rack: button 1 is never more than two presses away.
-        for (let n = 0; n < 2 && !maschineModeLine().includes('Rack'); n++) sim.press(MaschineButton.BUTTON_1);
+        // A question, the picker, the Matrix, Rack: button 1 always gets there.
+        for (let n = 0; n < 5 && !maschineModeLine().includes('Rack'); n++) sim.press(MaschineButton.BUTTON_1);
         expect(maschineModeLine()).toContain('Rack');
       };
       back();
