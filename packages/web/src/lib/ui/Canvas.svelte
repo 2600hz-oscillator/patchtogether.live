@@ -91,7 +91,7 @@
     type ViewportMetrics,
   } from '$lib/graph/channel-columns';
   import { setVideoLookPositionSource, videoLookFileRefs } from '$lib/graph/video-looks-store';
-  import { setControlColor, setNodeLocked } from '$lib/graph/mutate';
+  import { setControlColor, setNodeLocked, setNodeParam } from '$lib/graph/mutate';
   import { snapPositionToGrid, findFreeRackSlot, RACK_UNIT, type RackRect } from '$lib/ui/rack-grid';
   import { resolveControlColor } from '$lib/graph/control-color';
   import {
