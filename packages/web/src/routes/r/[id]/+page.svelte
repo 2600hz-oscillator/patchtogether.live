@@ -7,6 +7,7 @@
   import * as Y from 'yjs';
   import { hasRoomRack } from '$lib/multiplayer/room-rack';
   import { takeHandedRack } from '$lib/multiplayer/share';
+  import type { ReplaceLock } from '$lib/ui/canvas/replace-rack';
   import ShareLinkBox from '$lib/ui/ShareLinkBox.svelte';
   import { ydoc, patch, bindRackspace, unbindRackspace } from '$lib/graph/store';
   import { attachProvider } from '$lib/multiplayer/provider';
@@ -108,11 +109,14 @@
   let roster = $state<readonly Member[]>([]);
   let firstIn = $state(false);
   // Owner ruling 2026-12-26: "clear rack should ony be for the first person in,
-  // if the first person leaves then that falls to the next person".
-  const clearBlocked = $derived(
-    role === null
-      ? 'You can use this once you have joined the rack'
-      : firstIn ? null : 'Only the first person here can clear the rack',
+  // if the first person leaves then that falls to the next person". And of the
+  // other actions that replace everyone's rack: "yes load and import should
+  // follow first person rule".
+  // Off the rendezvous service nobody can say who is first now, so then it is
+  // the same as not having joined.
+  let seated = $state(false);
+  const replaceLock = $derived<ReplaceLock | null>(
+    role === null || !seated ? 'joining' : firstIn ? null : 'notFirst',
   );
   const collaboratorCount = $derived(roster.filter((m) => m.role === 'collaborator').length);
   const observerCount = $derived(roster.length - collaboratorCount);
@@ -222,6 +226,7 @@
       firstIn = isFirstIn(e.you, e.peers);
     };
     p.on('roster', onRoster as (payload: never) => void);
+    p.on('status', ((e: { status: string }) => { seated = e.status === 'connected'; }) as (payload: never) => void);
     p.on('rack', () => { providerHoldsRack = true; });
     p.on('nobody', ((e: { nobody: boolean }) => { nobodyHasRack = e.nobody; }) as (payload: never) => void);
     attached = p;
@@ -232,6 +237,7 @@
       current = false;
       p.destroy();
       provider = null;
+      seated = false;
       role = null;
       queuePosition = null;
       roster = [];
@@ -771,7 +777,7 @@
           {audioGate}
           rackspaceId={data.rackspace.id}
           sharedRoom
-          {clearBlocked}
+          {replaceLock}
           {roomRackLoaded}
           {localSave}
         />

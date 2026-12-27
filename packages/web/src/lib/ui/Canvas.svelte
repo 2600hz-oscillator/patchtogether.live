@@ -174,7 +174,10 @@
     newRackFromRoomQuestion,
     newRackQuestion,
     rackHasContent,
+    replaceBlocked,
     type RackQuestion,
+    type ReplaceAction,
+    type ReplaceLock,
   } from '$lib/ui/canvas/replace-rack';
 
   function persistenceLoad(env: unknown, ydocArg: typeof ydoc, patchArg: typeof patch) {
@@ -555,11 +558,11 @@
     // wrong answer. (The tutorial's open-once-on-your-own-rack rule asked
     // exactly that, and opened for guests. workflow-help-overlays.spec.ts.)
     sharedRoom?: boolean;
-    /** Why THIS person may not clear the rack, or null when they may. The room
-     *  page sets it for everyone but the first person in (owner ruling
-     *  2026-12-26). A guard in the interface, not security: every tab holds the
+    /** Why THIS person may not replace the rack (Clear, Load performance,
+     *  Quickload, Import), or null when they may. The room page sets it for
+     *  everyone but the first person in (owner rulings 2026-12-26). A guard in the interface, not security: every tab holds the
      *  whole document. */
-    clearBlocked?: string | null;
+    replaceLock?: ReplaceLock | null;
     // /r/[id] only: false until this tab's saved copy of the room has loaded
     // AND the provider holds the room's rack, then true. Undefined elsewhere.
     // The seeding effects wait on it (rack-load-gate.ts): before it, a
@@ -577,7 +580,7 @@
     rackspaceId = undefined,
     scratchSeeded = undefined,
     sharedRoom = false,
-    clearBlocked = null,
+    replaceLock = null,
     roomRackLoaded = undefined,
     localSave = undefined,
   }: Props = $props();
@@ -3897,6 +3900,14 @@
     (provider != null ? providerHasSynced : scratchSeeded !== false) &&
     !rackHasContent(Object.values(patch.nodes), Object.values(patch.edges));
 
+  /** True, and says why, when this person may not replace the room's rack. Ask
+   *  again after every wait: somebody else may be first by then. */
+  function refuseReplace(action: ReplaceAction): boolean {
+    const why = replaceBlocked(replaceLock, action);
+    if (why) showDockToast(why);
+    return why !== null;
+  }
+
   /** May this load replace the rack on screen? An empty rack never asks. */
   const mayReplaceRack = (title: string): Promise<boolean> =>
     rackIsEmpty() ? Promise.resolve(true) : askRack(loadRackQuestion(title, inSharedRoom()));
@@ -3921,11 +3932,11 @@
    *  once and offers Undo; it asks only when undo would not bring everything
    *  back. In a shared room it always asks. */
   async function clearRack(): Promise<void> {
-    if (clearBlocked) return;
+    if (refuseReplace('clear')) return;
     const lost = clearLosesForGood();
     if ((inSharedRoom() && !rackIsEmpty()) || lost) {
       if (!(await askRack(clearRackQuestion(inSharedRoom(), lost)))) return;
-      if (clearBlocked) return; // lost the seat while the question was up
+      if (refuseReplace('clear')) return; // no longer first when the answer came
     }
     const um = undoManager;
     // Its own undo step: without this an edit made in the last half second would
@@ -4157,6 +4168,7 @@
    *  materialize the loaded nodes — identical to the old "Load" button. */
   async function importPatchJson() {
     error = null;
+    if (refuseReplace('import')) return;
     try {
       // Pick + parse (non-destructive) FIRST — this replaces the old
       // pickAndLoadEnvelope, which loaded atomically and gave no seam to run a
@@ -4175,6 +4187,7 @@
         return;
       }
       await ensureEngine();
+      if (refuseReplace('import')) return;
       // Routed through persistenceLoad (not loadEnvelopeIntoStore directly) so
       // this path gets the same non-blocking diagnostic notice as every other.
       beginPatchLoad();
@@ -4548,12 +4561,18 @@
   /** Restore a parsed performance .zip into the live rack. Shared by the file
    *  picker + the e2e hook (which passes captured bytes). `askTitle` asks
    *  before replacing a rack with something in it, after the file has proved
-   *  readable and before anything changes. False: the person said no. */
-  async function loadPerformanceZipBytes(zipBytes: Uint8Array, askTitle?: string): Promise<boolean> {
+   *  readable and before anything changes. False: the person said no, or may
+   *  not replace this room's rack. */
+  async function loadPerformanceZipBytes(
+    zipBytes: Uint8Array,
+    askTitle?: string,
+    action: 'load' | 'quickload' = 'load',
+  ): Promise<boolean> {
+    if (refuseReplace(action)) return false;
     const parsed = parsePerformanceZip(zipBytes);
     const bundle = validateBundle(parsed.bundle);
     if (askTitle && !(await mayReplaceRack(askTitle))) return false;
-    beginPatchLoad();
+    if (refuseReplace(action)) return false;
 
     // ⚠ AN ASSET THAT COULD NOT BE RESTORED IS SAID OUT LOUD, NOT SWALLOWED.
     // `parsePerformanceZip` used to THROW on a single over-cap entry, which took
@@ -4579,6 +4598,13 @@
       const blob = new Blob([m.bytes as unknown as BlobPart], { type: 'video/mp4' });
       await putVideoFileBlob(m.handleId, blob, m.name);
     }
+
+    // The last moment to stop: everything below changes the rack.
+    if (refuseReplace(action)) {
+      error = null;
+      return false;
+    }
+    beginPatchLoad();
 
     // Restore MIDI Learn CC maps: the incoming patch's bindings REPLACE the
     // current set wholesale (owner ruling 2026-09-07 — a load adopts the
@@ -4822,7 +4848,7 @@
    *  path picks one here. One loader, one busy guard, one error banner. */
   async function loadPerformanceZip(picked?: File): Promise<void> {
     error = null;
-    if (perfZipBusy) return;
+    if (perfZipBusy || refuseReplace('load')) return;
     perfZipBusy = true;
     try {
       const file = picked ?? await pickPerformanceZipFile();
@@ -4932,7 +4958,7 @@
     try {
       const rec = await getSlot(index);
       if (!rec) { slotOccupied[index] = false; trace(`slot ${index + 1}: empty`); return; }
-      if (!(await loadPerformanceZipBytes(rec.zipBytes, `Load slot ${index + 1}?`))) {
+      if (!(await loadPerformanceZipBytes(rec.zipBytes, `Load slot ${index + 1}?`, 'quickload'))) {
         trace(`slot ${index + 1}: load cancelled (kept current rack)`);
         return;
       }
@@ -9732,7 +9758,7 @@
     onExportJson={exportPatchJson}
     onImportJson={importPatchJson}
     onClear={clearRack}
-    {clearBlocked}
+    {replaceLock}
     onLoadIntoSlot={loadIntoSlot}
     onClearSlot={clearSlot}
     onSaveSet={saveSet}

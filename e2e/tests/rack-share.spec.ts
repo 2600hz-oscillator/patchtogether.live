@@ -580,6 +580,106 @@ test.describe('@collab shared rack over WebRTC', () => {
     }
   });
 
+  // Owner, 2026-12-26: "yes load and import should follow first person rule".
+  test('only the first person in can load, quickload or import, and it passes on when they leave', async ({ browser }) => {
+    const peers: Peer[] = [];
+    const rows = {
+      load: 'Only the first person here can load a performance',
+      quickload: 'Only the first person here can quickload',
+      import: 'Only the first person here can import a rack',
+    };
+    const row = (p: Peer, action: keyof typeof rows) => p.page.getByTestId(
+      { load: 'workflow-file-load-performance', quickload: 'workflow-file-quickload', import: 'workflow-file-import-json' }[action]);
+    const openMenu = async (p: Peer) => {
+      await clickThroughAudioGate(p);
+      await p.page.getByTestId('workflow-file-trigger').click();
+      await p.page.getByTestId('workflow-file-rawjson').click();
+    };
+    const locked = async (p: Peer) => {
+      for (const [action, why] of Object.entries(rows)) {
+        await expect(row(p, action as keyof typeof rows)).toBeDisabled();
+        await expect(p.page.getByTestId(`workflow-file-${action}-reason`)).toHaveText(why);
+      }
+      // Its own five slots are its own business.
+      await expect(p.page.getByTestId('workflow-file-load-set')).toBeEnabled();
+      await expect(p.page.getByTestId('workflow-file-new-rack')).toBeEnabled();
+    };
+    const free = async (p: Peer) => {
+      for (const action of Object.keys(rows)) {
+        await expect(row(p, action as keyof typeof rows)).toBeEnabled({ timeout: SYNC_BUDGET_MS });
+        await expect(p.page.getByTestId(`workflow-file-${action}-reason`)).toHaveCount(0);
+      }
+    };
+    const pickPerformance = async (p: Peer, buffer: Buffer) => {
+      const chooser = p.page.waitForEvent('filechooser');
+      await row(p, 'load').click();
+      await (await chooser).setFiles({ name: 'rack.zip', mimeType: 'application/zip', buffer });
+    };
+    try {
+      const { owner, url } = await shareFromScratch(browser);
+      peers.push(owner);
+      await addNode(owner, 'in-the-file');
+      const zip = Buffer.from(await owner.page.evaluate(async () => {
+        const w = window as unknown as { __perfZip: { export(): Promise<Uint8Array> } };
+        let bin = '';
+        for (const b of await w.__perfZip.export()) bin += String.fromCharCode(b);
+        return btoa(bin);
+      }), 'base64');
+      const second = await join(browser, url, 'collaborator');
+      peers.push(second);
+      await expectNode(second, 'in-the-file');
+      const third = await join(browser, url, 'collaborator');
+      peers.push(third);
+      await expectNode(third, 'in-the-file');
+
+      await openMenu(second);
+      await openMenu(third);
+      await locked(second);
+      await locked(third);
+      await openMenu(owner);
+      await free(owner);
+
+      // The first person can: what came after the file is gone, for everyone.
+      await addNode(third, 'after-the-file');
+      await expectNode(owner, 'after-the-file');
+      await expectNode(second, 'after-the-file');
+      await pickPerformance(owner, zip);
+      await expect(owner.page.getByTestId('rack-dialog')).toContainText('for everyone here');
+      await owner.page.getByTestId('rack-dialog-confirm').click();
+      for (const p of peers) await expect.poll(() => hasNode(p, 'after-the-file'), POLL).toBe(false);
+      for (const p of peers) await expectNode(p, 'in-the-file');
+
+      // The question is up when the first person drops out and comes back at the
+      // end of the line. Their "Replace rack" must not go through any more.
+      await addNode(second, 'must-stay');
+      await expectNode(owner, 'must-stay');
+      await owner.page.getByTestId('workflow-file-trigger').click();
+      await pickPerformance(owner, zip);
+      await expect(owner.page.getByTestId('rack-dialog')).toBeVisible();
+      const provider = (what: 'disconnect' | 'connect') => owner.page.evaluate((w) =>
+        (window as unknown as { __provider: Record<string, () => void> }).__provider[w](), what);
+      await provider('disconnect');
+      // The next person's menus are still open, and only theirs come alive.
+      await free(second);
+      await locked(third);
+      await provider('connect');
+      await expect.poll(() => owner.page.evaluate(() =>
+        (window as unknown as { __provider: { roster: unknown[] } }).__provider.roster.length), POLL).toBe(3);
+      await owner.page.getByTestId('rack-dialog-confirm').click();
+      await expect(owner.page.getByTestId('dock-toast')).toHaveText(rows.load);
+      await frames(owner, 3);
+      for (const p of peers) expect(await hasNode(p, 'must-stay')).toBe(true);
+
+      // And the one who is first now can.
+      await pickPerformance(second, zip);
+      await expect(second.page.getByTestId('rack-dialog')).toContainText('for everyone here');
+      await second.page.getByTestId('rack-dialog-confirm').click();
+      for (const p of peers) await expect.poll(() => hasNode(p, 'must-stay'), POLL).toBe(false);
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
   test('undo in one browser leaves what the other person did, even when theirs is newer', async ({ browser }) => {
     const peers: Peer[] = [];
     const toast = (p: Peer) => p.page.getByTestId('dock-toast');

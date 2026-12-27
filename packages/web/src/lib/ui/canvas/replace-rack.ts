@@ -65,6 +65,27 @@ export function rackHasContent(
   return false;
 }
 
+// ---------------- who may ----------------
+//
+// In a shared room these replace everyone's rack, so only the first person in
+// may use them (owner rulings 2026-12-26: Clear rack, then load and import).
+// The room page knows who that is (isFirstIn, multiplayer/rtc-wire.ts).
+
+/** Why this person may not replace the room's rack now. */
+export type ReplaceLock = 'joining' | 'notFirst';
+export type ReplaceAction = 'clear' | 'load' | 'quickload' | 'import';
+
+const FIRST_ONLY: Record<ReplaceAction, string> = {
+  clear: 'Only the first person here can clear the rack',
+  load: 'Only the first person here can load a performance',
+  quickload: 'Only the first person here can quickload',
+  import: 'Only the first person here can import a rack',
+};
+
+/** What to tell them, or null when they may. */
+export const replaceBlocked = (lock: ReplaceLock | null, action: ReplaceAction): string | null =>
+  lock === null ? null : lock === 'joining' ? 'You can use this once you are connected to the rack' : FIRST_ONLY[action];
+
 // ---------------- the words ----------------
 
 export interface RackQuestion {
