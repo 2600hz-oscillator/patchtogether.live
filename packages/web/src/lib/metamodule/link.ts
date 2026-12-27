@@ -166,19 +166,24 @@ export function createMmLink(deps: MmLinkDeps): MmLink {
     letGo(next);
   }
 
+  /** Hear the patch's answers. The input can turn up after the output does. */
+  function listen(): void {
+    if (!access || !port) return;
+    const name = port.name;
+    const inputs = livePorts(access.inputs);
+    const found = inputs.find((p) => p.name === name) ?? inputs.find((p) => PORT_NAME.test(p.name));
+    const input = found && (access.inputs.get(found.id) as unknown as MidiInputLike);
+    if (input && claim.size() === 1 && claim.owns(input)) return;
+    claim.attachOnly(input ? [input] : [], onMidi);
+  }
+
   function bind(target: MmPort): void {
     if (!access) return;
-    const inputs = livePorts(access.inputs);
-    const input =
-      inputs.find((p) => p.name === target.name) ?? inputs.find((p) => PORT_NAME.test(p.name));
     port = target;
     bound = true;
     answered = false;
     ticks = 0;
-    claim.attachOnly(
-      input ? [access.inputs.get(input.id) as unknown as MidiInputLike] : [],
-      onMidi,
-    );
+    listen();
     sender.setPort(access.outputs.get(target.id) as unknown as CcOutputPort);
     sender.pushAll();
     sender.ping();
@@ -199,6 +204,7 @@ export function createMmLink(deps: MmLinkDeps): MmLink {
       const found = outputs.find((p) => PORT_NAME.test(p.name));
       if (found) bind(found);
     }
+    if (bound) listen();
     publish();
   }
 

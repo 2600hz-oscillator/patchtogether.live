@@ -170,6 +170,12 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   //  no audio/CV output for the sweep to observe → handled mechanically by the
   //  `mod.outputs.length === 0` DELETE filter in the test loop; input behavior
   //  covered by midi-out-buddy.spec.ts with a fake MIDIOutput.)
+  // (mmbridge is the same case: eight cv inputs, zero outputs, so the DELETE
+  //  filter skips it and an entry here would never be read. Its inputs are
+  //  judged by the volts they become in e2e/tests/mmbridge.spec.ts:
+  //  "an LFO comes out inside each jack's range, and class decides what it
+  //  means" and "a sequencer's notes go out as volts, come back as notes and
+  //  are heard at the right pitch".)
   // CV BUDDY — a SEPARATE-OUTPUT-PER-INPUT passthrough (cf. colourofmagic /
   //  4plexvid): the sweep observes only the FIRST scoped output (pitchCv), which
   //  ONLY the `pitch` input feeds — the `gate`/`velocity` inputs route to the

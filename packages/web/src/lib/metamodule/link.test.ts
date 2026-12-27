@@ -213,6 +213,19 @@ describe('the cable', () => {
     expect(r.mm.volts(4)).toBeCloseTo(1, 3);
   });
 
+  it('hears the patch even when the input port turns up after the output', async () => {
+    const r = rig();
+    await r.link.connect();
+    r.replug('disconnected');
+    r.out().state = 'connected';
+    r.access.onstatechange!();
+    expect(r.link.snapshot().state).toBe('checking');
+    r.input.state = 'connected';
+    r.access.onstatechange!();
+    r.tick(2);
+    expect(r.link.snapshot().state).toBe('connected');
+  });
+
   it('comes back under a new id', async () => {
     const r = rig();
     await r.link.connect();

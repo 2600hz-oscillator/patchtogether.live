@@ -775,6 +775,8 @@ export function midiDeviceMockScript(
           portId: spec.id, bytes, at: performance.now(),
           scheduledAt: typeof timestamp === 'number' ? timestamp : undefined,
         });
+        // A pretend device on the far end of the cable, when a test installed one.
+        if (window.__onFakeMidiSend) window.__onFakeMidiSend(spec.id, bytes, timestamp);
       },
       clear() {},
     };
@@ -803,7 +805,9 @@ export function midiDeviceMockScript(
 
   const MODE = ${JSON.stringify(grant)};
   let grantLate = () => {};
+  let accessCalls = 0;
   navigator.requestMIDIAccess = () => {
+    accessCalls++;
     if (MODE === 'instant') return Promise.resolve(access);
     if (MODE === 'deny') {
       return Promise.reject(new DOMException('permission refused', 'SecurityError'));
@@ -814,6 +818,8 @@ export function midiDeviceMockScript(
   window.__midiDeviceMock = {
     /** Answer a 'hang' grant — the user finally pressing Allow. */
     grantNow() { grantLate(); },
+    /** How many times the app asked the browser for MIDI. */
+    accessCallCount() { return accessCalls; },
     /** Deliver bytes to one input's onmidimessage. False when nothing is wired. */
     inject(portId, bytes) {
       const h = inputHandlers.get(portId);
@@ -908,5 +914,175 @@ export async function injectMidiDeviceIn(
         __midiDeviceMock: { inject(p: string, b: number[]): boolean };
       }).__midiDeviceMock.inject(portId, [...bytes]),
     { portId, bytes: [...bytes] },
+  );
+}
+
+// THE PRETEND METAMODULE, playing our bridge patch.
+//
+// It sits on the far end of the device mock's port and turns the app's real
+// bytes into the voltage at each Out jack, the way 4ms's firmware v2.4.3 does
+// (read in its source, not seen on hardware):
+//   * a message acts at the time given to send(), in time order;
+//   * CC c (under 32) is a coarse byte, CC c + 32 its fine byte;
+//   * the number becomes n * 10 / 16256 volts, and the patch takes the zero
+//     line (CC 28) off every jack;
+//   * pulling the USB cable puts every CC back to 0;
+//   * the patch answers CC 102 on CC 103, but only when the value changed.
+//
+// The numbers here are typed out, not imported: a fake that shared the app's
+// encoder would agree with it however wrong it was.
+//
+// CANNOT SEE: whether a real MetaModule does any of this, or the short dip while
+// a coarse byte has landed and its fine byte has not. `history` holds where a
+// jack was after each whole send.
+
+export const METAMODULE_OUT: FakeMidiOutPort = { id: 'mm-out', name: 'MetaModule MIDI' };
+export const METAMODULE_IN: FakeMidiInPort = { id: 'mm-in', name: 'MetaModule MIDI' };
+/** Where Out 1 (pitch) and Out 2 (gate) come back as notes, for the sound test. */
+export const METAMODULE_LOOP_IN: FakeMidiInPort = { id: 'mm-loop-in', name: 'Loop MIDI' };
+
+interface MetaModuleInPage {
+  volts(): number[];
+  history: number[][];
+  answering: boolean;
+  unplug(): void;
+  plug(): void;
+}
+
+function metaModuleInPage(ids: { out: FakeMidiOutPort; in: FakeMidiInPort; loop: string }): void {
+  const w = window as unknown as {
+    __onFakeMidiSend: (portId: string, bytes: number[], at?: number) => void;
+    __metaModule: MetaModuleInPage;
+    __midiDeviceMock: {
+      inject(id: string, bytes: number[]): boolean;
+      plug(kind: string, spec: FakeMidiOutPort): void;
+      unplug(id: string): boolean;
+    };
+  };
+  const cc = new Array<number>(128).fill(0);
+  const coarse = new Array<number>(32).fill(0);
+  let queue: { at: number; bytes: number[] }[] = [];
+  let lastPong = -1;
+  let note: number | null = null;
+
+  const volts = (): number[] =>
+    Array.from({ length: 8 }, (_, j) => {
+      const toVolts = (n: number): number => Math.min(10, (n * 10) / 16256);
+      return toVolts(cc[20 + j]!) - toVolts(cc[28]!);
+    });
+
+  function loopBack(now: number[]): void {
+    const high = now[1]! > 2.5;
+    if (high && note === null) {
+      note = Math.round(60 + 12 * now[0]!);
+      w.__midiDeviceMock.inject(ids.loop, [0x90, note, 100]);
+    } else if (!high && note !== null) {
+      w.__midiDeviceMock.inject(ids.loop, [0x80, note, 0]);
+      note = null;
+    }
+  }
+
+  function take(bytes: number[]): void {
+    for (let i = 0; i + 2 < bytes.length; i += 3) {
+      const [status, c, v] = [bytes[i]!, bytes[i + 1]!, bytes[i + 2]!];
+      if ((status & 0xf0) !== 0xb0) throw new Error('the bridge only sends CCs');
+      if (c < 32) {
+        coarse[c] = v;
+        cc[c] = v * 128;
+      } else if (c < 64) {
+        cc[c - 32] = coarse[c - 32]! * 128 + v;
+      } else if (c === 102 && me.answering && v !== lastPong) {
+        lastPong = v;
+        w.__midiDeviceMock.inject(ids.in.id, [0xb0, 103, v]);
+      }
+    }
+    const now = volts();
+    now.forEach((v, j) => me.history[j]!.push(v));
+    loopBack(now);
+  }
+
+  function run(): void {
+    const due = queue.filter((m) => m.at <= performance.now());
+    queue = queue.filter((m) => !due.includes(m));
+    for (const m of due) take(m.bytes);
+  }
+
+  const me: MetaModuleInPage = {
+    volts,
+    history: Array.from({ length: 8 }, () => []),
+    answering: true,
+    unplug() {
+      queue = [];
+      cc.fill(0);
+      coarse.fill(0);
+      w.__midiDeviceMock.unplug(ids.in.id);
+      w.__midiDeviceMock.unplug(ids.out.id);
+    },
+    // The output first: the app must cope with an input that comes later.
+    plug() {
+      w.__midiDeviceMock.plug('output', ids.out);
+      w.__midiDeviceMock.plug('input', ids.in);
+    },
+  };
+  w.__metaModule = me;
+  w.__onFakeMidiSend = (portId, bytes, at) => {
+    if (portId !== ids.out.id) return;
+    const when = at ?? performance.now();
+    queue.push({ at: when, bytes });
+    queue.sort((a, b) => a.at - b.at);
+    setTimeout(run, Math.max(0, Math.ceil(when - performance.now())));
+  };
+}
+
+/** Install the device mock with a MetaModule on it. BEFORE `page.goto(...)`. */
+export async function installFakeMetaModule(
+  page: Page,
+  opts: { grant?: MidiGrantMode; plugged?: boolean } = {},
+): Promise<void> {
+  const plugged = opts.plugged ?? true;
+  await installMidiDeviceMock(page, {
+    outputs: plugged ? [METAMODULE_OUT] : [],
+    inputs: plugged ? [METAMODULE_LOOP_IN, METAMODULE_IN] : [METAMODULE_LOOP_IN],
+    grant: opts.grant,
+  });
+  await page.addInitScript(metaModuleInPage, {
+    out: METAMODULE_OUT,
+    in: METAMODULE_IN,
+    loop: METAMODULE_LOOP_IN.id,
+  });
+}
+
+/** Volts at Out 1 to Out 8 right now. */
+export async function metaModuleVolts(page: Page): Promise<number[]> {
+  return page.evaluate(() =>
+    (window as unknown as { __metaModule: MetaModuleInPage }).__metaModule.volts(),
+  );
+}
+
+/** Everywhere each jack has been, in order. */
+export async function metaModuleHistory(page: Page): Promise<number[][]> {
+  return page.evaluate(() =>
+    (window as unknown as { __metaModule: MetaModuleInPage }).__metaModule.history,
+  );
+}
+
+/** Pull or plug the USB cable, or make the patch stop or start answering. */
+export async function metaModuleDo(
+  page: Page,
+  what: 'unplug' | 'plug' | 'stop answering' | 'start answering',
+): Promise<void> {
+  await page.evaluate((what) => {
+    const mm = (window as unknown as { __metaModule: MetaModuleInPage }).__metaModule;
+    if (what === 'unplug' || what === 'plug') mm[what]();
+    else mm.answering = what === 'start answering';
+  }, what);
+}
+
+/** How many times the app asked the browser for MIDI. */
+export async function midiAccessCallCount(page: Page): Promise<number> {
+  return page.evaluate(() =>
+    (window as unknown as {
+      __midiDeviceMock: { accessCallCount(): number };
+    }).__midiDeviceMock.accessCallCount(),
   );
 }
