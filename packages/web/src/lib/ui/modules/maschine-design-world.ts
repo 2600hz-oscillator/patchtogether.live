@@ -44,8 +44,8 @@ import {
 export type Def = ConvenienceDef & { label?: string; domain?: string };
 export type Defs = (type: string) => Def | undefined;
 
-/** DOOM is left out of Design's lists by name: it needs the owner's own
- *  approval before the device may build with it. A lane's other modules keep
+/** DOOM is left out of Design's lists by name: the owner ruled it out of
+ *  Design ("no to doom", 2026-12-27). A lane's other modules keep
  *  their real slot numbers. */
 export const NOT_LISTED: ReadonlySet<string> = new Set(['doom']);
 

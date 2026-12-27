@@ -360,7 +360,9 @@ SHIFT with pads 1 and 2 is the app's own undo and redo, the same as Cmd-Z;
 with a draft open they only drop it (`Preview cancelled`). The other shifted pads
 do nothing here.
 
-DOOM is not listed in Design: it needs the owner's own approval first.
+DOOM is not listed in Design: the owner ruled it out ("no to doom", 2026-12-27).
+A Recorderbox or a TWOTRACKS that is recording cannot be removed: `Stop recording
+first`.
 
 ## Clips from the pads
 

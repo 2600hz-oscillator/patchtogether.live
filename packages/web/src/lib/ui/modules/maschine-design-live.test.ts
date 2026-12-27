@@ -235,6 +235,20 @@ describe('what an edit asks first', () => {
     expect(why('rec')).toBeUndefined();
   });
 
+  it('TWOTRACKS stays while either reel records or overdubs, and says to stop first', () => {
+    node('tt', 'twotracks', 'audio');
+    const say = (data: Record<string, unknown>) => {
+      ydoc.transact(() => { Object.assign(patch.nodes.tt!.data!, { transportState_a: 'idle', transportState_b: 'idle' }, data); });
+      return plan({ kind: 'remove', id: 'tt' });
+    };
+    for (const reel of ['transportState_a', 'transportState_b']) {
+      for (const state of ['rec', 'overdub']) {
+        expect(say({ [reel]: state }), `${reel} ${state}`).toMatchObject({ why: 'Stop recording first', edit: null });
+      }
+      for (const state of ['play', 'armed', 'idle']) expect(say({ [reel]: state }).why, `${reel} ${state}`).toBeUndefined();
+    }
+  });
+
   it('every message fits the device’s screen', () => {
     const asks: MaschineDesignEdit[] = [
       { kind: 'remove', id: PINNED_MIXER_ID }, { kind: 'remove', id: 'nobody' }, { kind: 'move', id: PINNED_MIXER_ID, to: 0 }, { kind: 'add', type: 'filter', place: 'loose' },

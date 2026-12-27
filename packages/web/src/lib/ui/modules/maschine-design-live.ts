@@ -56,12 +56,13 @@ import {
   type MaschineDesignRow,
   type MaschineDesignWorld,
 } from '$lib/control/maschine/maschine-design';
+import type { TwoTracksData } from '$lib/audio/modules/twotracks';
 import type { MaschineMatrixWorld } from '$lib/control/maschine/maschine-matrix';
 import { closesLoop, maschineConnectEdit, maschineMatrixWorldOf } from './maschine-matrix-world';
 import { NOT_LISTED, kindOf, linksOf, maschineDesignWorldOf, moduleNames, words, type Def, type Defs, type Link } from './maschine-design-world';
 
 /** Modules the device does not offer, by name.
- *  - doom: building with DOOM needs the owner's own approval first.
+ *  - doom: the owner's ruling, 2026-12-27: "no to doom".
  *  - cadillac: a car that drives across the canvas. It has no place in a lane or
  *    in the video area to be put in. */
 export const NOT_ADDABLE: ReadonlySet<string> = new Set(['doom', 'cadillac']);
@@ -119,11 +120,21 @@ function laneRef(key: MaschineDesignPlaceKey): LaneRef | null {
   return key.startsWith('send:') ? { kind: 'sends', key: Number(key.slice(5)) } : null;
 }
 
+function isRecording(n: ModuleNode): boolean {
+  if (n.type === 'recorderbox') return n.data?.recording === true;
+  if (n.type !== 'twotracks') return false;
+  const d = n.data as TwoTracksData | undefined;
+  return [d?.transportState_a, d?.transportState_b].some((s) => s === 'rec' || s === 'overdub');
+}
+
 /** Why the device does not take this one out, on top of the app's own rules. */
 function keepWhy(n: ModuleNode | undefined): string | null {
   if (n?.type === MASCHINE_CONTROL_TYPE) return 'It runs the Maschine';
-  // A take in progress would be lost with its module.
-  if (n?.type === 'recorderbox' && n.data?.recording === true) return 'Stop recording first';
+  // A take in progress would be lost with its module (owner, 2026-12-27, on
+  // TWOTRACKS: "block"). The app is getting this rule for every way a module can
+  // be removed: when `removeRefusal` has it, this check goes, and only its words
+  // stay, in REFUSED.
+  if (n && isRecording(n)) return 'Stop recording first';
   return null;
 }
 
