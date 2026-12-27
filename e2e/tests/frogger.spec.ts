@@ -5,12 +5,14 @@
 //      first scheduler tick) — isGameInPlay flips true within the first
 //      few hundred milliseconds, AND the world ticks forward (sprites
 //      advance) without any user input.
-//   3. A CV/gate source patched into start_gate restarts the game
+//   3. A known number of short triggers patched into right_gate makes the
+//      same number of hops, and one into start_gate restarts the game
 //      mid-flight (player position resets to (7,13)).
 
 import { test, expect } from './_fixtures';
 import { type Page } from '@playwright/test';
 import { spawnPatch } from './_helpers';
+import { sendTriggers } from './_trigger-pulses';
 import { SLOW_BOOT_TEST_TIMEOUT_MS } from '../_helpers/boot-budget';
 
 // ⚠ THE PER-TEST BUDGET IS A BOUND, AND IT WAS THE INVISIBLE 30 s DEFAULT.
@@ -110,41 +112,32 @@ test('frogger: auto-starts on spawn (no user input — isGameInPlay flips + spri
   expect(snap2!.tick, `tick did not advance (snap1=${snap1!.tick} snap2=${snap2!.tick})`).toBeGreaterThan(snap1!.tick);
 });
 
-test('frogger: BUGGLES.clock patched into start_gate restarts the game', async ({ page, rack }) => {
-  // BUGGLES.clock is a real gate source (5 ms pulses at ~1-2 Hz). Each
-  // pulse should re-fire startGame() and reset the world; the tick keeps
-  // advancing across restarts, so we use that + isGameInPlay as the
-  // smoke-test that the rising edge is consumed.
+test('frogger: 6 short triggers into right_gate hop exactly 6 columns, and one into start_gate starts over', async ({ page, rack }) => {
   await spawnPatch(
     page,
     [
-      { id: 'b', type: 'buggles', position: { x: 100, y: 100 } },
-      { id: 'f', type: 'frogger', position: { x: 400, y: 100 } },
+      { id: 'hop', type: 'scaler', position: { x: 100, y: 100 }, params: { amount: 1 } },
+      { id: 'again', type: 'scaler', position: { x: 100, y: 400 }, params: { amount: 1 } },
+      // The longest life: the frog is never sent back to the start by the timer.
+      { id: 'f', type: 'frogger', position: { x: 400, y: 100 }, params: { initialTime: 120 } },
     ],
     [
-      { id: 'e1', from: { nodeId: 'b', portId: 'clock' }, to: { nodeId: 'f', portId: 'start_gate' } },
+      { id: 'e1', from: { nodeId: 'hop', portId: 'out' }, to: { nodeId: 'f', portId: 'right_gate' }, sourceType: 'gate', targetType: 'gate' },
+      { id: 'e2', from: { nodeId: 'again', portId: 'out' }, to: { nodeId: 'f', portId: 'start_gate' }, sourceType: 'gate', targetType: 'gate' },
     ],
   );
-  await page.locator('button:has-text("Tap to start")').first().click({ timeout: 2000 }).catch(() => { /* */ });
+  const column = async () => (await readFroggerSnapshot(page, 'f'))?.playerX;
+  await expect
+    .poll(async () => (await readFroggerSnapshot(page, 'f'))?.isGameInPlay, { timeout: 10_000 })
+    .toBe(true);
+  expect(await column()).toBe(7);
 
-  await page.waitForTimeout(300);
-  const initial = await readFroggerSnapshot(page, 'f');
-  expect(initial).not.toBeNull();
-  // Auto-start fires + game is in play.
-  expect(initial!.isGameInPlay).toBe(true);
-
-  // Wait for BUGGLES.clock to fire several pulses.
-  await page.waitForTimeout(2000);
-  const later = await readFroggerSnapshot(page, 'f');
-  expect(later).not.toBeNull();
-  // Tick keeps advancing across restarts.
-  expect(later!.tick).toBeGreaterThan(initial!.tick);
-  // Player position is always back at (7,13) after a fresh start. The pulses
-  // are short enough that the player can't have moved (no movement gates
-  // patched) — so the assertion is that we're still seeing the initial pos.
-  expect(later!.playerX).toBe(7);
-  expect(later!.playerY).toBe(13);
-  expect(later!.isGameInPlay).toBe(true);
+  // The bottom bank has no traffic: the only things that move the frog here are
+  // the two cables.
+  await sendTriggers(page, 'hop', 6);
+  await expect.poll(column, { timeout: 10_000 }).toBe(13);
+  await sendTriggers(page, 'again', 1);
+  await expect.poll(column, { timeout: 10_000 }).toBe(7);
 });
 
 // THE FACE, ON THE DEFAULT SHELL.
