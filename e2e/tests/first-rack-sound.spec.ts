@@ -130,6 +130,44 @@ test('played but not changed, it is replaced without asking; the next rack is em
   expect(await nodeIds(page)).not.toContain('first-synth');
 });
 
+test('untouched, loading over it does not ask; changed, it does, and Load set asks about the slots', async ({ page }) => {
+  await firstVisit(page);
+  const cutoff = (value?: number) =>
+    page.evaluate((v) => {
+      const { params } = (globalThis as unknown as W).__patch.nodes['first-synth']!;
+      if (v === undefined) delete params.cutoff;
+      else params.cutoff = v;
+    }, value);
+  const file = (hook: '__perfZip.export' | '__presetSet.buildSet') =>
+    page.evaluate(async (h) => {
+      const [obj, fn] = h.split('.') as [string, string];
+      const bytes = await (globalThis as unknown as Record<string, Record<string, () => Promise<Uint8Array>>>)[obj]![fn]!();
+      return Array.from(bytes);
+    }, hook).then((b) => Buffer.from(b));
+  const pick = async (row: string, buffer: Buffer) => {
+    const chooser = page.waitForEvent('filechooser');
+    await fileMenuClick(page, row);
+    await (await chooser).setFiles({ name: 'a.zip', mimeType: 'application/zip', buffer });
+  };
+  await cutoff(900);
+  const zip = await file('__perfZip.export');
+  await cutoff();
+
+  await pick('workflow-file-load-performance', zip);
+  await expect.poll(() => page.evaluate(() => (globalThis as unknown as W).__patch.nodes['first-synth']?.params.cutoff), { timeout: BOOT_MS }).toBe(900);
+  await expect(dialog(page)).toHaveCount(0);
+
+  await pick('workflow-file-load-performance', zip);
+  await expect(dialog(page)).toContainText('Load this performance?');
+  await page.getByTestId('rack-dialog-cancel').click();
+
+  await fileMenuClick(page, 'workflow-quicksave-1', 'workflow-file-quicksave');
+  await expect(page.getByTestId('dock-toast')).toContainText('slot 1');
+  await pick('workflow-file-load-set', await file('__presetSet.buildSet'));
+  await expect(dialog(page)).toContainText('your five slots, and your MIDI mappings');
+  await page.getByTestId('rack-dialog-cancel').click();
+});
+
 test('it is still there after a refresh, and one change makes the front page ask', async ({ page }) => {
   await firstVisit(page);
   await page.reload();
