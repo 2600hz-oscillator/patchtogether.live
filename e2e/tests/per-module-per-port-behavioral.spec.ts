@@ -1837,7 +1837,7 @@ const STEADY_ROWS: Record<string, 'high' | 'low'> = {
   'sourcery.colorSkew': 'low', 'sourcery.rotate': 'low', 'sourcery.thresholdA': 'high',
   'sourcery.thresholdB': 'high',
   'swolevco.mod_pitch': 'high',
-  'textmarquee.posX': 'low', 'textmarquee.scrollX': 'low',
+  'textmarquee.posX': 'low',
   'tiler.tile_cv': 'high',
   'vdelay.feedback_cv': 'high', 'vdelay.mix_cv': 'low', 'vdelay.time_cv': 'high',
   'videoMixer.amount1': 'low', 'videoMixer.amount2': 'high', 'videoMixer.amount3': 'high',
@@ -1899,6 +1899,15 @@ const BEHAVIORAL_PORT_TEST_SOURCE: Record<string, InputSource> = {
   ...Object.fromEntries(Object.keys(RIGHT_CHANNEL_ROWS).map((row) => [row, TONE])),
   // MOOG994's two multiples are separate: b_in feeds b1..b3 only.
   'moog994.b_in': TONE,
+  // Text that moves without crossing an edge leaves the picture's statistics alone.
+  // A marquee starts its lap off screen, so a very slow one (+0.02 V) is still
+  // coming in while the unpatched text sits whole in the middle.
+  'textmarquee.scrollX': {
+    node: { id: 'up-crawl', type: 'lfo', position: { x: 60, y: 60 }, domain: 'audio',
+      params: { rate: 0.01, shape: 2, depth: 0.01 } },
+    outPort: 'phase0',
+    sourceType: 'cv',
+  },
   // Gravity counts clock pulses, so a fast clock drops pieces fast.
   'seqtris.clock': {
     node: { id: 'up-seqtris-clock', type: 'lfo', position: { x: 60, y: 60 }, domain: 'audio',
