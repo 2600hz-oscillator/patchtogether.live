@@ -90,11 +90,11 @@ test.describe('rename-aware peer labels (#2264)', () => {
     // shrink the tile below clickability — module-rename.spec.ts's numbers).
     await setFlowViewport(page, { x: 220 - 400 * 0.9, y: 120 - 300 * 0.9, zoom: 0.9 });
 
-    // THE REAL RENAME GESTURE: click the tile's name, type, Enter.
+    // THE REAL RENAME GESTURE: double-click the tile's name, type, Enter.
     const tile = page.locator(`.svelte-flow__node[data-id="${srcId}"]`);
     const nameButton = tile.getByTestId('tile-name-label-button');
     await expect(nameButton).toBeVisible();
-    await nameButton.click();
+    await nameButton.dblclick();
     const input = tile.getByTestId('tile-name-label-input');
     await expect(input).toBeVisible();
     await input.fill(NEW_NAME);

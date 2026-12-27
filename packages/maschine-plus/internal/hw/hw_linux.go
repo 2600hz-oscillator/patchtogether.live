@@ -406,11 +406,12 @@ func (m *MIDI) logf(format string, args ...any) {
 
 // Run implements device.MIDIPort. A failed read closes the device and waits
 // for it to come back (see MIDI); only the end of ctx stops it.
-func (m *MIDI) Run(ctx context.Context, onBytes func([]byte)) error {
+func (m *MIDI) Run(ctx context.Context, onOpen func(), onBytes func([]byte)) error {
 	go func() {
 		<-ctx.Done()
 		_ = m.file().Close() // unblocks the read
 	}()
+	onOpen()
 	buf := make([]byte, 4096)
 	for {
 		f := m.file()
@@ -438,6 +439,7 @@ func (m *MIDI) Run(ctx context.Context, onBytes func([]byte)) error {
 			return nil
 		}
 		m.logf("midi: back on %s", nf.Name())
+		onOpen()
 	}
 }
 

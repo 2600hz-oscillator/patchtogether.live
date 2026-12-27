@@ -1,0 +1,20 @@
+# Turns on the Maschine+'s USB link to the computer. Installed by stick.sh, on
+# the stick only. The link setting does not outlast a restart, so this runs
+# once at every start.
+[Unit]
+Description=patchtogether.live: USB link to the computer
+RequiresMountsFor=/data/pt-maschine
+# Each try drops the link for a few seconds: give up after five.
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /data/pt-maschine/stick.sh usb
+TimeoutStartSec=60
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -37,22 +37,24 @@ app matches any port whose name contains `MASCHINE Plus` or `PT Maschine`
 until a matching HELLO reply arrives. If none arrives within
 `MASCHINE_HELLO_TIMEOUT_MS` (2 s) the app reports "no answer" but goes on
 saying HELLO, every second for the first ten seconds and every five seconds
-after that, so a daemon that starts late still connects. The daemon only has to
-answer.
+after that, so a daemon that starts late still connects.
 
 **Losing the device and finding it again.** The app keeps its mode, lane and
 view while the device is gone, and lets go of anything held down. It says HELLO
 again, and repaints when the reply comes, when:
 
+- the daemon says it has started (see below);
 - the MIDI port comes back after it went away;
 - the video socket opens again after it dropped (the daemon restarted);
 - 12 video frames in a row time out with nothing heard from the device;
 - the computer has slept;
 - the player presses Connect.
 
-A daemon that restarts while the app has no video socket and sends no frames
-goes unnoticed until the player presses Connect. A daemon that sent its HELLO
-reply once when it starts would close that gap, with no change to the protocol.
+The daemon sends its HELLO reply once, unasked, when it starts and each time its
+MIDI port opens again. The app then repaints without saying HELLO. A daemon
+built before 2026-12-26 does not do this: if it restarts while the app has no
+video socket and sends no frames, nothing notices until the player presses
+Connect. The bytes are the same either way, so the protocol version is too.
 
 A socket that does not open, or drops, is tried again after 2 s, then 4 s and so
 on up to a minute, but never when the browser would ask the player something.
@@ -69,7 +71,7 @@ Channels are counted from 1 here; on the wire channel 1 is `0`.
 | 4-D encoder turn | `B0 16 <v>` | CC 22 on channel 1, the same form as a knob. One count is one click. |
 | button | `91 <id> 7F` pressed, `81 <id> 00` released | channel 2, the note number is NI's button number (table below). The 4-D encoder's push and its four tilts are buttons too. A note on with velocity 0 also means released. Releases matter: the app reads a SHIFT tap (down then up with nothing between) as a gesture of its own. |
 | pad | `92 <pad> <velocity>` hit, `82 <pad> 00` released | channel 3. Pad 0 is the top left, pad 15 the bottom right, row = pad ÷ 4. Velocity 1..127, from how hard the pad was hit. The panel reports a soft press as a SWITCH and a hard one as a HIT, never both (measured on the owner's device); the daemon takes either and sends velocity `127 × sqrt(value ÷ 400)` of the press value. |
-| HELLO reply | `F0 7D 50 54 4D 02 <version> F7` | answer to HELLO with `MASCHINE_PROTOCOL_VERSION` (2). One the app did not ask for means the device restarted, and the app repaints everything. The daemon of version 2 only answers, so the app also says HELLO again by itself: see below. |
+| HELLO reply | `F0 7D 50 54 4D 02 <version> F7` | answer to HELLO with `MASCHINE_PROTOCOL_VERSION` (2). One the app did not ask for means the daemon started or its MIDI port came back, and the app repaints everything. |
 | FRAME ACK | `F0 7D 50 54 4D 31 <screen> <seq> <result> F7` | one per video frame, by either transport. `result` 0 = on the panel, 1 = thrown away (undecodable, incomplete or superseded). Always sent on the control plane. |
 
 The pedal, microphone and power detection bits in the panel's report are not
@@ -111,7 +113,7 @@ seven bits (`<r hi> <r lo> <g hi> <g lo> <b hi> <b lo>`).
 
 | cmd | name | payload |
 |---|---|---|
-| `01` | HELLO | none. The daemon starts a new session: it forgets every legend, screen setting, message and light, and answers with the HELLO reply. |
+| `01` | HELLO | none. The daemon starts a new session: it forgets every legend, screen setting and message, and answers with the HELLO reply. The lights stay as they are, so the panel does not blink; the app has to send all of them. |
 | `10` | SLOT LEGEND | `<slot> <colour> <label…>` — label at most 16 characters |
 | `11` | SLOT VALUE | `<slot> <pos msb> <pos lsb> <text…>` — position 0..16383 (14-bit, 7 bits per byte), text is the value already formatted with units, at most 12 characters |
 | `12` | SLOT CLEAR | `<slot>` — nothing is under the knob |

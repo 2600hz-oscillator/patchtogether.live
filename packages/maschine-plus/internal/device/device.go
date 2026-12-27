@@ -59,8 +59,9 @@ type Display interface {
 // MIDIPort is the control plane to the app: a raw MIDI byte stream.
 type MIDIPort interface {
 	// Run reads until ctx ends or the port fails, handing each chunk of
-	// bytes to onBytes. It returns nil when ctx ends.
-	Run(ctx context.Context, onBytes func([]byte)) error
+	// bytes to onBytes. It calls onOpen each time the port opens, the first
+	// time included, before it reads from it. It returns nil when ctx ends.
+	Run(ctx context.Context, onOpen func(), onBytes func([]byte)) error
 	// Write sends bytes to the app. Safe for concurrent use.
 	Write(b []byte) error
 	Close() error
