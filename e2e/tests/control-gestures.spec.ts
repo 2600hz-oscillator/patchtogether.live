@@ -191,3 +191,127 @@ test('a knob clicked on a lane tile does not switch the lane keys off', async ({
   await page.keyboard.press('5');
   await expect.poll(viewport, { message: '5 centres lane 5' }).not.toBe(before);
 });
+
+const running = (page: Page): Promise<number> =>
+  page.evaluate(
+    () =>
+      (globalThis as unknown as { __patch: { nodes: Record<string, { params?: Record<string, number> } | undefined> } })
+        .__patch.nodes['pinned-timelorde']?.params?.running ?? 1,
+  );
+const undo = (page: Page): Promise<void> =>
+  page.evaluate(() => (globalThis as unknown as { __undoManager: { undo: () => void } }).__undoManager.undo());
+/** Whatever comes next is not merged into the step before it. */
+const closeStep = (page: Page): Promise<void> =>
+  page.evaluate(() =>
+    (globalThis as unknown as { __undoManager: { stopCapturing: () => void } }).__undoManager.stopCapturing(),
+  );
+
+test('a focused knob keeps Space, and typing a value sets off no shortcut', async ({ page, rack }) => {
+  await spawnPatch(page, [
+    { id: 'pinned-timelorde', type: 'timelorde', position: { x: 700, y: 80 }, domain: 'audio', params: { running: 1 } },
+    { id: 'pinned-mixmstrs', type: 'mixmstrs', position: { x: 700, y: 400 }, domain: 'audio' },
+    { id: 'kr', type: 'kria', position: { x: 80, y: 80 }, domain: 'audio', params: { bpm: 120 } },
+  ]);
+  const knob = (await openPane(page, 'kr')).getByTestId('control-bpm');
+  await knob.scrollIntoViewIfNeeded();
+  const panes = page.locator('[data-pane-node]');
+
+  await knob.click();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => param(page, 'kr', 'bpm')).toBeGreaterThan(120);
+  await waitFrames(page, 4);
+  expect(await running(page), 'the clock is left alone').toBe(1);
+  await expect(knob).toBeFocused();
+
+  // Every key here is a shortcut outside a text field: a adds a module, m opens
+  // the mixer, Space plays and stops.
+  await knob.press('Enter');
+  const input = page.getByTestId('value-entry-input');
+  await input.pressSequentially('am 3');
+  await expect(input).toHaveValue('am 3');
+  await expect(panes).toHaveCount(1);
+  await expect(page.getByRole('dialog', { name: 'Add module' })).toHaveCount(0);
+  expect(await running(page)).toBe(1);
+  await input.press('Escape');
+
+  // With nothing focused, Space is still play and stop.
+  await knob.blur();
+  await page.keyboard.press('Space');
+  await expect.poll(() => running(page)).toBe(0);
+});
+
+test('a run of wheel or arrows, and a typed value, are one undo step each', async ({ page, rack }) => {
+  await spawnPatch(page, [
+    { id: 'kr', type: 'kria', position: { x: 80, y: 80 }, domain: 'audio', params: { bpm: 120 } },
+  ]);
+  const knob = (await openPane(page, 'kr')).getByTestId('control-bpm');
+  await knob.scrollIntoViewIfNeeded();
+  await knob.click();
+  await knob.hover();
+  const bpm = (): Promise<number | undefined> => param(page, 'kr', 'bpm');
+
+  await closeStep(page);
+  // Dispatched in one task, so a slow runner cannot stretch the run into two.
+  await knob.evaluate((el) => {
+    for (let i = 0; i < 4; i++) el.dispatchEvent(new WheelEvent('wheel', { deltaY: -60, bubbles: true, cancelable: true }));
+  });
+  await expect.poll(bpm).toBeGreaterThan(120);
+  const wheeled = (await bpm())!;
+
+  await closeStep(page);
+  await knob.evaluate((el) => {
+    for (let i = 0; i < 4; i++) el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+  });
+  await expect.poll(bpm).toBeGreaterThan(wheeled);
+  const arrowed = (await bpm())!;
+
+  // No closeStep: a typed value starts its own step, however soon it follows.
+  await knob.press('Enter');
+  await page.getByTestId('value-entry-input').fill('200');
+  await page.getByTestId('value-entry-input').press('Enter');
+  await expect.poll(bpm).toBe(200);
+
+  await undo(page);
+  await expect.poll(bpm, { message: 'typed value' }).toBe(arrowed);
+  await undo(page);
+  await expect.poll(bpm, { message: 'arrows' }).toBe(wheeled);
+  await undo(page);
+  await expect.poll(bpm, { message: 'wheel' }).toBe(120);
+});
+
+test('on the mixer, a fader in use covers and moves none of the mute and solo buttons or lamps', async ({ page, rack }) => {
+  await spawnPatch(page, [{ id: 'mx', type: 'mixmstrs', position: { x: 80, y: 80 }, domain: 'audio' }]);
+  const pane = await openPane(page, 'mx');
+  const fixed = [1, 2, 3, 4, 5, 6, 7, 8].flatMap((ch) => [
+    pane.getByTestId(`control-ch${ch}_mute`),
+    pane.getByTestId(`control-ch${ch}_solo`),
+    pane.getByTestId(`signal-lamp-${ch}`),
+  ]);
+  const boxes = async (): Promise<{ x: number; y: number; width: number; height: number }[]> =>
+    Promise.all(fixed.map(async (l) => (await l.boundingBox())!));
+
+  // The first and last channel: the ones between repeat the same column.
+  const controls = await pane
+    .locator('[role="slider"]:is([data-testid^="control-ch1_"], [data-testid^="control-ch8_"])')
+    .evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')!));
+  expect(controls.length, 'both columns have controls').toBeGreaterThan(8);
+  const covered: string[] = [];
+  for (const id of controls) {
+    const el = pane.getByTestId(id);
+    await el.scrollIntoViewIfNeeded();
+    const before = await boxes();
+    await el.focus();
+    await el.press('ArrowUp');
+    await expect(tagOf(el)).toBeVisible();
+    const after = await boxes();
+    expect(after, `${id} in use moves nothing`).toEqual(before);
+    const tag = (await tagOf(el).boundingBox())!;
+    after.forEach((b, i) => {
+      const apart = b.x + b.width <= tag.x || tag.x + tag.width <= b.x || b.y + b.height <= tag.y || tag.y + tag.height <= b.y;
+      if (!apart) covered.push(`${id} over #${i}`);
+    });
+    await el.blur();
+  }
+  expect(covered).toEqual([]);
+});

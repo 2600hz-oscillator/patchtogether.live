@@ -67,9 +67,9 @@ describe('valueForKey', () => {
 });
 
 describe('isRackKey', () => {
-  it('is a bare letter, digit or Space, and nothing a control or the browser uses', () => {
-    for (const k of ['m', '3', ' ']) expect(isRackKey(key(k)), k).toBe(true);
-    for (const k of ['ArrowUp', 'Enter', 'Home', 'Tab', 'Escape']) expect(isRackKey(key(k)), k).toBe(false);
+  it('is a bare letter or digit, and nothing a control or the browser uses', () => {
+    for (const k of ['m', '3']) expect(isRackKey(key(k)), k).toBe(true);
+    for (const k of [' ', 'ArrowUp', 'Enter', 'Home', 'Tab', 'Escape']) expect(isRackKey(key(k)), k).toBe(false);
     expect(isRackKey(key('z', { metaKey: true }))).toBe(false);
   });
 });

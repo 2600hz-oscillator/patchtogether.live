@@ -18,7 +18,7 @@
   // resolve via Y.Map last-write-wins — the loser sees the value snap to
   // the winner on the next tick.
 
-  import { patch, ydoc, LOCAL_ORIGIN } from '$lib/graph/store';
+  import { patch, ydoc, undoManager, LOCAL_ORIGIN } from '$lib/graph/store';
   import { nodeVersion } from '$lib/graph/node-versions.svelte';
   import {
     validateRename,
@@ -116,6 +116,7 @@
     // Compare against the LIVE entry, not the prop — the prop can be a stale
     // snapshot, and a stale compare would skip a write the doc needs.
     if (result.name !== readName((patch.nodes[node.id] as ModuleNode | undefined) ?? node)) {
+      undoManager.stopCapturing(); // its own undo step, whatever came just before
       ydoc.transact(() => {
         const target = patch.nodes[node.id];
         if (!target) return;

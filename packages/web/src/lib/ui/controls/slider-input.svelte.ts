@@ -3,6 +3,7 @@
 //
 // The control keeps its own pointer drag; everything that needs FOCUS is here.
 
+import { undoManager } from '$lib/graph/store';
 import { isRackKey, nudgeValue, takeControlWheel, valueForKey, type ControlRange } from './control-gestures';
 
 export interface SliderInputArgs extends ControlRange {
@@ -80,6 +81,12 @@ export function makeSliderInput(args: SliderInputArgs): SliderInput {
         el.blur();
         return;
       }
+      if (e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        // Kept, and it does nothing: the rack's Space is play and stop.
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         e.stopPropagation();
@@ -105,6 +112,7 @@ export function makeSliderInput(args: SliderInputArgs): SliderInput {
       open(x, y, el, false);
     },
     commitEntry(v) {
+      undoManager.stopCapturing(); // its own undo step, whatever came just before
       set(v);
     },
     closeEntry() {

@@ -103,13 +103,16 @@ export function valueForKey(e: KeyLike, value: number, range: ControlRange): num
 }
 
 /**
- * Is this key one the RACK answers to (`m`, `3`, Space), rather than a control?
+ * Is this key one the RACK answers to (`m`, `3`), rather than a control?
  * A focused control gives focus up on such a key, before the rack sees it.
  *
  * ⚠ WITHOUT THIS, CLICKING A KNOB SWITCHES HOTKEYS OFF. The lane keys (1-8, V)
  * stand down while focus is inside a tile, on the reasoning that a focused
  * module owns the keyboard. A knob owns arrows, not letters and digits.
+ *
+ * Space is NOT handed over: a focused control keeps it, so it never starts or
+ * stops the clock from under someone's hand on a knob.
  */
 export function isRackKey(e: KeyLike): boolean {
-  return e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey;
+  return e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey;
 }

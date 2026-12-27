@@ -78,6 +78,7 @@ test.describe('module rename', () => {
     const nameButton = tile.getByTestId('tile-name-label-button');
     await expect(nameButton).toBeVisible();
 
+    const before = (await nameButton.textContent())!;
     // The REAL gesture: double-click the name, type over the selected text, Enter.
     await nameButton.dblclick();
     const input = tile.getByTestId('tile-name-label-input');
@@ -104,6 +105,13 @@ test.describe('module rename', () => {
         ),
       )
       .toBe(NEW_NAME);
+
+    // One undo takes back the rename and nothing before it: the module, added a
+    // moment ago, stays.
+    await page.evaluate(() =>
+      (globalThis as unknown as { __undoManager: { undo: () => void } }).__undoManager.undo(),
+    );
+    await expect(nameButton).toHaveText(before);
   });
 
   test('a single click does not rename: a hotkey after it stays a hotkey, and Esc throws an edit away', async ({ page }) => {
