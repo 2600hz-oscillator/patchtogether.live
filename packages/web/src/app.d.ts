@@ -31,6 +31,9 @@ declare global {
       context?: {
         waitUntil(promise: Promise<unknown>): void;
       };
+      /** The Worker's bindings. ASSETS is the deployment's own files, which
+       *  /maschine/[file] reads. Undefined in dev and `vite preview`. */
+      env?: { ASSETS?: { fetch: typeof fetch } };
     }
   }
 }
