@@ -169,20 +169,21 @@ describe('the shared block and length edits', () => {
     loop: true,
   };
 
-  it('nextBlockSlot wraps at both ends of the eight slots', () => {
+  it('nextBlockSlot wraps at both ends of the sixteen slots on the grid', () => {
     expect(nextBlockSlot(1, 1)).toBe(2);
-    expect(nextBlockSlot(7, 1)).toBe(0);
-    expect(nextBlockSlot(0, -1)).toBe(7);
+    expect(nextBlockSlot(7, 1)).toBe(8); // into the second bank
+    expect(nextBlockSlot(15, 1)).toBe(0);
+    expect(nextBlockSlot(0, -1)).toBe(15);
     expect(nextBlockSlot(3, -1)).toBe(2);
   });
 
   it('stepBlockSlot changes only the block it is pointed at', () => {
     seed(two);
-    stepBlockSlot(NID, 0, 4, 1); // 7 → wraps to 0
-    stepBlockSlot(NID, 2, 0, -1); // 0 → wraps to 7
+    stepBlockSlot(NID, 0, 4, 1); // 7 → 8
+    stepBlockSlot(NID, 2, 0, -1); // 0 → wraps to 15
     const a = readArrangement();
-    expect(a.events.find((e) => e.lane === 0 && e.beat === 4)?.slot).toBe(0);
-    expect(a.events.find((e) => e.lane === 2)?.slot).toBe(7);
+    expect(a.events.find((e) => e.lane === 0 && e.beat === 4)?.slot).toBe(8);
+    expect(a.events.find((e) => e.lane === 2)?.slot).toBe(15);
     expect(a.events.find((e) => e.lane === 0 && e.beat === 0)?.slot).toBe(1);
   });
 

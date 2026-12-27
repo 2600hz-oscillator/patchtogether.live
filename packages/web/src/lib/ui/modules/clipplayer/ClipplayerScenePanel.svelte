@@ -13,7 +13,7 @@
   //   THE TIMELINE   `ClipplayerArrangeTimeline`: the recorded launches as
   //                  blocks, with select / slot / delete / drag / length.
   //   one line       how to fill it, or that it is recording now.
-  //   SCENE CHAIN    the eight scene repeat counts. A scene with a count hands
+  //   SCENE CHAIN    the sixteen scene repeat counts. A scene with a count hands
   //                  over to the next scene with content after that many
   //                  passes. Click cycles ∞ → 2 → 3 → 4 → 8 → ∞. While a scene
   //                  counts, its button shows the pass it is on (2/4).
@@ -399,7 +399,7 @@
     color: var(--text);
   }
   .n {
-    width: 8px;
+    width: 12px;
     text-align: right;
     font-variant-numeric: tabular-nums;
   }
@@ -409,7 +409,7 @@
     font-family: var(--mono);
     font-variant-numeric: tabular-nums;
   }
-  /* A count is the state worth seeing across eight scenes; ∞ stays quiet. */
+  /* A count is the state worth seeing across sixteen scenes; ∞ stays quiet. */
   .rep.finite {
     background: #4a3a12;
     border-color: #ffb347;
