@@ -102,7 +102,8 @@ export interface LocalReplicaHandle {
    *  Never rejects. */
   whenSeeded: Promise<ReplicaSeedResult>;
   /** The room's rack is in the document and this person may edit: edits an
-   *  earlier page could not save go back in now, or once the seed is done. */
+   *  earlier page could not save go back in now, or once the seed is done, when
+   *  `onRecordingKept` may be called (see AttachOptions). */
   roomReady(): void;
   /** Stop persisting for this handle. KEEPS the stored data (normal
    *  unmount path — the replica must survive navigation/reload). */
@@ -168,6 +169,9 @@ interface AttachOptions {
   /** Edits not yet saved when the page goes are kept for the next one (see
    *  storage/unsaved-edits). In a room, call `roomReady` to get them back. */
   keepUnsaved?: 'private' | 'room';
+  /** One of those edits would have removed a module someone is recording on, so
+   *  it was left out. */
+  onRecordingKept?: () => void;
 }
 
 /**
@@ -300,7 +304,12 @@ export function attachLocalReplica(
 
   return {
     whenSeeded,
-    roomReady: () => unsaved?.roomReady(),
+    roomReady: () => {
+      // The seed may still be running; its result is what can be put back into.
+      void whenSeeded.then(() => {
+        if (!destroyed && unsaved?.roomReady()) options.onRecordingKept?.();
+      });
+    },
     async destroy() {
       destroyed = true;
       await whenSeeded; // never rejects; guarantees no half-built attach

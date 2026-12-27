@@ -195,6 +195,43 @@ const hasNode = (p: Peer, id: string): Promise<boolean> =>
 
 const expectNode = (p: Peer, id: string) => expect.poll(() => hasNode(p, id), POLL).toBe(true);
 
+type TapeAction = 'rec' | 'play' | 'stop';
+/** Press a button of the TWOTRACKS called 'tape'; false until its engine is up. */
+const tapeTransport = (p: Peer, action: TapeAction): Promise<boolean> =>
+  p.page.evaluate(async (what) => {
+    const w = window as unknown as {
+      __ensureEngine: () => Promise<{ read(node: unknown, key: string): unknown }>;
+      __patch: { nodes: Record<string, unknown> };
+    };
+    const port = (await w.__ensureEngine()).read(w.__patch.nodes.tape, 'workletPort') as MessagePort | undefined;
+    port?.postMessage({ type: 'transport', reel: 'a', action: what });
+    return !!port;
+  }, action);
+
+/** How far its tape has run, and whether it is recording. */
+const tapeState = (p: Peer): Promise<{ state: string; head: number }> =>
+  p.page.evaluate(async () => {
+    const w = window as unknown as {
+      __ensureEngine: () => Promise<{ read(node: unknown, key: string): unknown }>;
+      __patch: { nodes: Record<string, { data?: { transportState_a?: string } }> };
+    };
+    const node = w.__patch.nodes.tape;
+    return { state: node?.data?.transportState_a ?? 'gone', head: Number((await w.__ensureEngine()).read(node, 'playheadA') ?? -1) };
+  });
+
+/** Cut this tab off from the room and from its disk: from here on it is a page
+ *  whose edits are neither sent nor saved when it goes. */
+const cutOff = (p: Peer): Promise<void> =>
+  p.page.evaluate(() => {
+    (window as unknown as { __provider: { disconnect(): void } }).__provider.disconnect();
+    const add = IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add = function (...args: Parameters<typeof add>) {
+      const request = add.apply(this, args);
+      this.transaction.abort();
+      return request;
+    };
+  });
+
 /** Peer links with an open data channel, as this tab sees them. */
 const openLinks = (p: Peer): Promise<number> =>
   p.page.evaluate(() => (window as unknown as { __provider: { connectedPeers: string[] } }).__provider.connectedPeers.length);
@@ -691,16 +728,7 @@ test.describe('@collab shared rack over WebRTC', () => {
       await clickThroughAudioGate(guest);
       await expectNode(guest, 'tape');
 
-      const transport = (action: 'rec' | 'play' | 'stop') =>
-        owner.page.evaluate(async (what) => {
-          const w = window as unknown as {
-            __ensureEngine: () => Promise<{ read(node: unknown, key: string): unknown }>;
-            __patch: { nodes: Record<string, unknown> };
-          };
-          const port = (await w.__ensureEngine()).read(w.__patch.nodes.tape, 'workletPort') as MessagePort | undefined;
-          port?.postMessage({ type: 'transport', reel: 'a', action: what });
-          return !!port;
-        }, action);
+      const transport = (action: TapeAction) => tapeTransport(owner, action);
       /** Does the guest's browser know that somebody is recording on it? */
       const guestIsTold = () =>
         guest.page.evaluate(() => {
@@ -1390,7 +1418,6 @@ test.describe('@collab shared rack over WebRTC', () => {
   test('edits not yet saved or sent when someone leaves are there when they come back, and undo nothing newer', async ({ browser }) => {
     const peers: Peer[] = [];
     type W = {
-      __provider: { disconnect(): void };
       __patch: { nodes: Record<string, unknown> };
       __ydoc: { transact(fn: () => void): void };
     };
@@ -1413,17 +1440,7 @@ test.describe('@collab shared rack over WebRTC', () => {
       peers.push(guest);
       await expectNode(guest, 'pinned-mixmstrs');
 
-      // Cut off from the room, and its browser saves nothing from here on: what
-      // a page that goes at once does to the edits still queued.
-      await guest.page.evaluate(() => {
-        (window as unknown as W).__provider.disconnect();
-        const add = IDBObjectStore.prototype.add;
-        IDBObjectStore.prototype.add = function (...args: Parameters<typeof add>) {
-          const request = add.apply(this, args);
-          this.transaction.abort();
-          return request;
-        };
-      });
+      await cutOff(guest);
       await addNode(guest, 'last-moment');
       await setLevel(guest, 1, 0.11);
       await setLevel(guest, 2, 0.22);
@@ -1438,6 +1455,46 @@ test.describe('@collab shared rack over WebRTC', () => {
         await expectNode(p, 'last-moment');
         await expect.poll(() => levels(p), POLL).toEqual([0.77, 0.22]);
       }
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  test('a TWOTRACKS deleted on the way out stays if someone is recording on it by the time that person is back', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { owner, url } = await shareFromScratch(browser);
+      peers.push(owner);
+      await clickThroughAudioGate(owner);
+      await addNode(owner, 'tape', 'twotracks');
+      const guest = await join(browser, url, 'collaborator');
+      peers.push(guest);
+      await clickThroughAudioGate(guest);
+      await expectNode(guest, 'tape');
+
+      await cutOff(guest);
+      const node = guest.page.locator('.svelte-flow__node[data-id="tape"]');
+      await node.press('Enter');
+      await expect(node).toHaveClass(/selected/);
+      await node.press('Backspace');
+      await expect.poll(() => hasNode(guest, 'tape')).toBe(false);
+      await addNode(guest, 'last-moment');
+      await guest.page.goto('/');
+      expect(await hasNode(owner, 'tape'), 'the delete was not sent').toBe(true);
+
+      await expect.poll(() => tapeTransport(owner, 'rec'), POLL).toBe(true);
+      await tapeTransport(owner, 'play');
+      await expect.poll(async () => (await tapeState(owner)).state, POLL).toBe('rec');
+
+      await guest.page.goto(url);
+      await expect(guest.page.getByTestId('dock-toast')).toHaveText(
+        'The TWOTRACKS you deleted is still here. Someone is recording on it.', { timeout: SYNC_BUDGET_MS });
+      // The other edit from the way out has arrived, so the delete would have too.
+      await expectNode(owner, 'last-moment');
+      for (const p of peers) expect(await hasNode(p, 'tape')).toBe(true);
+      const before = await tapeState(owner);
+      expect(before.state).toBe('rec');
+      await expect.poll(async () => (await tapeState(owner)).head, POLL).toBeGreaterThan(before.head);
     } finally {
       await closeAll(peers);
     }

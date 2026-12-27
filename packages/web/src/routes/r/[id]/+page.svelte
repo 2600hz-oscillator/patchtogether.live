@@ -7,6 +7,8 @@
   import * as Y from 'yjs';
   import { hasRoomRack } from '$lib/multiplayer/room-rack';
   import { takeHandedRack } from '$lib/multiplayer/share';
+  import { shareRecording } from '$lib/multiplayer/recording-presence';
+  import { RECORDING_KEPT } from '$lib/graph/recording-lock';
   import type { ReplaceLock } from '$lib/ui/canvas/replace-rack';
   import ShareLinkBox from '$lib/ui/ShareLinkBox.svelte';
   import { ydoc, patch, bindRackspace, unbindRackspace } from '$lib/graph/store';
@@ -141,6 +143,7 @@
   /** The top bar's "Saved in this browser" chip: this browser's own copy only,
    *  nothing to do with the other people in the room. */
   let localSave = $state<LocalSaveState | undefined>(undefined);
+  let notice = $state<string | null>(null);
   let providerHoldsRack = $state(false); // latched, like `providerSynced`
   const roomRackLoaded = $derived(localCopyLoaded && providerHoldsRack);
 
@@ -174,6 +177,7 @@
     providerHoldsRack = false;
     let current = true;
     localSave = undefined;
+    notice = null;
     // Just shared from a browser that stores nothing: the rack comes along in
     // memory. Here and not beside the bind above, because the private rack's
     // page unbinds as it goes, which is after this page's script has run.
@@ -187,6 +191,7 @@
     let attached: CollabProvider | null = null;
     const replica = attachLocalReplica(data.rackspace.id, ydoc, {
       keepUnsaved: 'room',
+      onRecordingKept: () => { notice = RECORDING_KEPT; },
       onSaveState: (s) => {
         localSave = s;
         // A copy that loads after the wait below was given up still counts.
@@ -240,8 +245,11 @@
     // Specs read seats and peer links off the live provider.
     if (testHooksEnabled()) (window as unknown as { __provider?: unknown }).__provider = p;
     provider = p;
+    // Here and not in Canvas: it has to be on before the kept edits go back.
+    const stopSharingRecording = shareRecording(p.awareness);
     return () => {
       current = false;
+      stopSharingRecording();
       p.destroy();
       provider = null;
       seated = false;
@@ -787,6 +795,7 @@
           {replaceLock}
           {roomRackLoaded}
           {localSave}
+          {notice}
         />
       {/key}
     </div>

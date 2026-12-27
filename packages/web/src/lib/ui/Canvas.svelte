@@ -476,7 +476,6 @@
     type DropDirection, type DropEdge } from '$lib/ui/patch-drop/drop-plan';
   import { removeAllPatchNodes, removePatchNodeBridging, mutateNode } from '$lib/graph/mutate';
   import { RECORDING_HERE, recordingBlocksRemoval, recordingHere } from '$lib/graph/recording-lock';
-  import { shareRecording } from '$lib/multiplayer/recording-presence';
   import { leaveLanes, writeOrder } from '$lib/graph/lane-order';
   import { planDeleteBridge } from '$lib/graph/delete-bridge';
   import DetachedDisplay from '$lib/ui/modules/DetachedDisplay.svelte';
@@ -580,6 +579,8 @@
     // Is this browser keeping a copy of the rack? Shown as a chip in the top
     // bar. Undefined while unknown, and then no chip.
     localSave?: import('$lib/multiplayer/local-replica').LocalSaveState;
+    /** /r/[id] only: something the page has to say, shown as a toast. */
+    notice?: string | null;
   }
   let {
     currentUserId,
@@ -594,6 +595,7 @@
     replaceLock = null,
     roomRackLoaded = undefined,
     localSave = undefined,
+    notice = null,
   }: Props = $props();
 
   /** `?seed=none` — A TEST-ONLY EMPTY RACK. Suppresses the four one-shot
@@ -2631,6 +2633,9 @@
     deleted = { step: latestEdit(), action: { label: 'Undo', run: () => void undoLatestEdit() } };
     showDockToast('Deleted', { action: deleted.action, ms: 8000 });
   }
+  $effect(() => {
+    if (notice) showDockToast(notice, { ms: 8000 });
+  });
   $effect(() => onDeleted(showDeletedToast));
   $effect(() =>
     onEditUndoChange(() => {
@@ -9099,11 +9104,6 @@
         /* provider may already be torn down */
       }
     };
-  });
-
-  $effect(() => {
-    const awareness = provider?.awareness;
-    if (awareness) return shareRecording(awareness);
   });
 
   $effect(() => {

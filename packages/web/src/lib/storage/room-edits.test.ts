@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { useFakeIndexedDB } from '../__fixtures__/fake-indexeddb';
 import { attachLocalReplica } from '../multiplayer/local-replica';
+import { setRecordingElsewhere } from '../graph/recording-lock';
 import { putBackEdits } from './put-back';
 import { ROOM_EDITS_KEPT_MS, keepUnsavedEdits, readUnsavedEdits } from './unsaved-edits';
 
@@ -141,9 +142,86 @@ it('goes back once the room is ready, not before, and is let go once saved', asy
   expect(readUnsavedEdits(id, true)).not.toBeNull();
 
   replica.roomReady();
-  expect(params(back).get('level')).toBe(5);
+  await vi.waitFor(() => expect(params(back).get('level')).toBe(5));
   await vi.waitFor(() => expect(readUnsavedEdits(id, true)).toBeNull());
   await replica.destroy();
+});
+
+describe('a delete made just before leaving, of a module someone else now records on', () => {
+  const nodes = (doc: Y.Doc) => [...doc.getMap('nodes').keys()].sort();
+  let recording: string[] = [];
+  let stop = () => {};
+  beforeEach(() => {
+    recording = ['tape'];
+    stop = setRecordingElsewhere(() => recording);
+    return () => stop();
+  });
+  /** What the app does to remove a module: its cables and it, in one go. */
+  const remove = (doc: Y.Doc, id: string) => doc.transact(() => {
+    doc.getMap('edges').delete(`${id}-out`);
+    doc.getMap('nodes').delete(id);
+  });
+  async function comeBack(edit: (mine: Y.Doc) => void) {
+    const id = `room-${++n}`;
+    const other = newRoom();
+    for (const m of ['tape', 'plain']) {
+      other.getMap('nodes').set(m, new Y.Map());
+      other.getMap('edges').set(`${m}-out`, new Y.Map());
+    }
+    const mine = person(1, other);
+    const leaving = keepUnsavedEdits(id, mine, () => false, true);
+    edit(mine);
+    page.dispatchEvent(new Event('pagehide'));
+    leaving.stop();
+    const back = person(700, other);
+    const onRecordingKept = vi.fn();
+    const replica = attachLocalReplica(id, back, { keepUnsaved: 'room', onRecordingKept });
+    await replica.whenSeeded;
+    replica.roomReady();
+    await vi.waitFor(() => expect(readUnsavedEdits(id, true), 'let go, so it cannot come back later').toBeNull());
+    await replica.destroy();
+    return { back, onRecordingKept };
+  }
+
+  it('is left out, cables and all; the edits around it go in, and the person is told', async () => {
+    const { back, onRecordingKept } = await comeBack((mine) => {
+      params(mine).set('cutoff', 2);
+      remove(mine, 'tape');
+      remove(mine, 'plain');
+      params(mine).set('level', 5);
+    });
+    expect(nodes(back)).toEqual(['synth', 'tape']);
+    expect([...back.getMap('edges').keys()]).toEqual(['tape-out']);
+    expect(params(back).toJSON()).toEqual({ cutoff: 2, level: 5 });
+    expect(onRecordingKept).toHaveBeenCalledTimes(1);
+  });
+
+  it('is let go when it was the only edit', async () => {
+    const { back, onRecordingKept } = await comeBack((mine) => remove(mine, 'tape'));
+    expect(nodes(back)).toEqual(['plain', 'synth', 'tape']);
+    expect(onRecordingKept).toHaveBeenCalledTimes(1);
+  });
+
+  it('one edit that removes it and adds something is left out, with what came after', async () => {
+    const { back } = await comeBack((mine) => {
+      params(mine).set('cutoff', 2);
+      mine.transact(() => {
+        mine.getMap('nodes').set('swapped-in', new Y.Map());
+        mine.getMap('nodes').delete('tape');
+      });
+      params(mine).set('level', 5);
+    });
+    expect(nodes(back)).toEqual(['plain', 'synth', 'tape']);
+    expect(params(back).toJSON()).toEqual({ cutoff: 2, level: 1 });
+    expect(back.store.pendingStructs).toBeNull();
+  });
+
+  it('control: goes in when nobody is recording', async () => {
+    recording = [];
+    const { back, onRecordingKept } = await comeBack((mine) => remove(mine, 'tape'));
+    expect(nodes(back)).toEqual(['plain', 'synth']);
+    expect(onRecordingKept).not.toHaveBeenCalled();
+  });
 });
 
 it('each room has its own, and one not opened for a long time is dropped', () => {

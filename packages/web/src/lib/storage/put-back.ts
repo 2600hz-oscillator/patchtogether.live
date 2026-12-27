@@ -11,6 +11,7 @@
 // edit would meet the newer one inside the network merge, where nobody can tell.
 
 import * as Y from 'yjs';
+import { recordingBlocksRemoval } from '../graph/recording-lock';
 
 interface Place { path: (string | number)[]; key: string }
 
@@ -67,4 +68,37 @@ export function putBackEdits(doc: Y.Doc, edits: Uint8Array, origin: unknown): vo
     Y.applyUpdate(doc, edits);
     for (const { map, key, value } of keep) if (!map._item?.deleted) map.set(key, value);
   }, origin);
+}
+
+/**
+ * `edits`, one per transaction and in order, without any that would remove a
+ * module someone is recording on now. The app refuses that removal whole
+ * (graph/recording-lock.ts), and so does this: the module keeps its cables and
+ * its place in the lane.
+ *
+ * A delete only marks things as gone and nothing later builds on it, so it can be
+ * left out alone. An edit that also adds something cannot: Yjs would hold back
+ * everything after it. Then the rest is left out too.
+ */
+export function withoutRecordedRemovals(doc: Y.Doc, edits: Uint8Array[]): Uint8Array[] {
+  const recorded = [...doc.getMap('nodes').keys()].filter((id) => recordingBlocksRemoval([id]));
+  if (recorded.length === 0) return edits;
+  const start = Y.encodeStateAsUpdate(doc);
+  const kept: Uint8Array[] = [];
+  const replay = (): Y.Doc => {
+    const trial = new Y.Doc();
+    for (const edit of [start, ...kept]) Y.applyUpdate(trial, edit);
+    return trial;
+  };
+  let trial = replay();
+  for (const edit of edits) {
+    Y.applyUpdate(trial, edit);
+    if (recorded.every((id) => trial.getMap('nodes').has(id))) {
+      kept.push(edit);
+      continue;
+    }
+    if (Y.decodeUpdate(edit).structs.length > 0) break;
+    trial = replay();
+  }
+  return kept;
 }
