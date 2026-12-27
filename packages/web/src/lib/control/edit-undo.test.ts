@@ -2,6 +2,7 @@
 // manager and the per-clip-player managers in one order.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
 import * as store from '$lib/graph/store';
 import { removePatchNode } from '$lib/graph/mutate';
 import { getNodePosition, setNodePosition } from '$lib/multiplayer/layouts';
@@ -160,5 +161,35 @@ describe('one undo for the screen', () => {
     stop();
     expect(changes).toBeGreaterThan(0);
     expect(latestEdit()).not.toBe(seen[0]);
+  });
+
+  it('in a room, undo takes back your own edit and leaves a later one by somebody else', () => {
+    const { ydoc, patch, LOCAL_ORIGIN } = store;
+    patch.nodes['mine'] = node('mine');
+    patch.nodes['theirs'] = node('theirs');
+    // The other browser: its own document, linked both ways.
+    const them = new Y.Doc();
+    const link = {};
+    const send = (from: Y.Doc, to: Y.Doc) => Y.applyUpdate(to, Y.encodeStateAsUpdate(from, Y.encodeStateVector(to)), link);
+    send(ydoc, them);
+
+    ydoc.transact(() => { delete patch.nodes['mine']; }, LOCAL_ORIGIN);
+    send(ydoc, them);
+    them.getMap('nodes').delete('theirs');
+    const layout = new Y.Map();
+    layout.set(CP, { x: 7, y: 7 });
+    them.getMap('layouts').set('them', layout);
+    send(them, ydoc);
+
+    const has = (doc: Y.Doc) => ['mine', 'theirs'].map((id) => doc.getMap('nodes').has(id));
+    expect(has(ydoc)).toEqual([false, false]);
+    expect(undoLatestEdit()).toBe(true);
+    send(ydoc, them);
+    for (const doc of [ydoc, them]) {
+      expect(has(doc)).toEqual([true, false]);
+      expect(getNodePosition(doc, 'them', CP, { x: 0, y: 0 })).toEqual({ x: 7, y: 7 });
+    }
+    expect(undoLatestEdit(), 'their edits were never yours to undo').toBe(false);
+    them.destroy();
   });
 });

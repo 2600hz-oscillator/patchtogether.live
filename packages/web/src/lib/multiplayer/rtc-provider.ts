@@ -99,6 +99,14 @@ export interface RtcProviderOptions {
   document: Y.Doc;
   iceServers?: RTCIceServer[];
   debug?: boolean;
+  /**
+   * Is there a rack in `document`, or is it still blank? A tab may hold the
+   * room's rack only when it has one: being alone in the room, or hearing
+   * nothing from anyone, does not turn a blank document into the rack. Call
+   * `recheckRack()` when the answer may have changed for a reason this class
+   * cannot see (the browser's saved copy has loaded). Left out: always yes.
+   */
+  hasRack?: () => boolean;
 }
 
 type Listener = (payload: never) => void;
@@ -166,6 +174,7 @@ export class RtcProvider {
    *  first answer, as it always did; this is what decides whom to ask, and
    *  what this tab tells the peers it answers. */
   private _holdsRack = false;
+  private _nobodyHasRack = false;
   /** The ask fallback fired: from then on any answer is taken as the rack. */
   private gaveUpWaiting = false;
   private destroyed = false;
@@ -196,6 +205,11 @@ export class RtcProvider {
    *  writes its default modules: the first answer can come from someone still
    *  fetching the rack. */
   get holdsRack(): boolean { return this._holdsRack; }
+  /** Seated, without the rack, and so is every collaborator here: there is
+   *  nobody to get it from. 'nobody' fires when this changes. */
+  get nobodyHasRack(): boolean { return this._nobodyHasRack; }
+  /** The document may have gained the rack by a way other than a peer. */
+  recheckRack(): void { if (!this.destroyed) this.settleRack(); }
   get status(): RtcStatus { return this.wsStatus; }
   get role(): Role | null { return this.me?.role ?? null; }
   get localPeerId(): string { return this.peerId; }
@@ -299,6 +313,7 @@ export class RtcProvider {
     this._synced = false;
     this._holdsRack = false;
     this.gaveUpWaiting = false;
+    this.settleRack();
     this.setStatus('disconnected');
   }
 
@@ -483,14 +498,33 @@ export class RtcProvider {
     }
 
     this.emit('roster', { you: me, peers, queuePosition: this.queuePosition });
-    this.maybeSyncedAlone();
+    this.settleRack();
   }
 
-  /** With no collaborator to sync from, the local copy IS the rack. */
-  private maybeSyncedAlone(): void {
-    if (this._holdsRack || !this.me) return;
-    const sources = this.members.filter((m) => m.id !== this.peerId && m.role === 'collaborator');
-    if (sources.length === 0) this.markHoldsRack();
+  private documentHasRack(): boolean { return this.opts.hasRack?.() ?? true; }
+
+  /**
+   * Nobody else holds the rack when every other collaborator has answered and
+   * said "not yet", which is also the case when there is no other. Then our
+   * copy, with all of theirs in it, is the rack if there is a rack in it. If it
+   * is blank we go on waiting, and say so: someone who has the rack may come.
+   */
+  private settleRack(): void {
+    let nobody = false;
+    if (!this._holdsRack && this.me) {
+      nobody = this.members.every((m) => {
+        if (m.id === this.peerId || m.role !== 'collaborator') return true;
+        const link = this.links.get(m.id);
+        return !!link?.open && link.synced && link.holdsRack === false;
+      });
+      if (nobody && this.documentHasRack()) {
+        this.markHoldsRack();
+        nobody = false;
+      }
+    }
+    if (nobody === this._nobodyHasRack) return;
+    this._nobodyHasRack = nobody;
+    this.emit('nobody', { nobody });
   }
 
   private markSynced(): void {
@@ -510,6 +544,7 @@ export class RtcProvider {
     }
     this.markSynced();
     this.emit('rack', { holdsRack: true });
+    this.settleRack();
   }
 
   private sendRackStatus(link: Link): void {
@@ -651,6 +686,7 @@ export class RtcProvider {
     if (link.clientId !== null) this.announceHears();
     // It may be the link we were waiting on for the rack: ask the next one.
     if (link.asked && !this._holdsRack) this.askPending();
+    this.settleRack();
   }
 
   private linkFailed(link: Link): void {
@@ -736,7 +772,7 @@ export class RtcProvider {
         holdsRack: l.holdsRack, earlier: mySeq !== undefined && theirSeq !== undefined && theirSeq < mySeq,
       };
     });
-    for (const { link } of linksToAsk(state, this._holdsRack)) this.ask(link);
+    for (const { link } of linksToAsk(state, this._holdsRack || this.gaveUpWaiting)) this.ask(link);
   }
 
   /** The one link asked has gone silent: ask them all. */
@@ -760,8 +796,8 @@ export class RtcProvider {
         if (!l.dead && l.open && !l.asked && this.isSource(l)) this.ask(l);
       }
       // Every link has answered and none holds more than that: nobody here
-      // has the rack, so what we have is it.
-      if (this._synced && ![...this.links.values()].some((l) => !l.dead && l.open && l.asked && !l.synced)) {
+      // has the rack, so what we have is it, unless that is a blank page.
+      if (this._synced && this.documentHasRack() && ![...this.links.values()].some((l) => !l.dead && l.open && l.asked && !l.synced)) {
         this.markHoldsRack();
       }
     }, ASK_FALLBACK_MS);
@@ -886,8 +922,11 @@ export class RtcProvider {
           // that were waiting, with a state vector that makes their answers
           // small. From one still waiting for it, keep waiting on that peer
           // (MSG_RACK below), unless it joined after us (rtc-wire.ts).
-          if (link.holdsRack !== false || this.gaveUpWaiting) this.markHoldsRack();
+          // An answer that is not known to be the rack counts only if there
+          // is one in it.
+          if (link.holdsRack || ((link.holdsRack === null || this.gaveUpWaiting) && this.documentHasRack())) this.markHoldsRack();
           this.askPending();
+          this.settleRack();
         }
         return;
       }
@@ -900,6 +939,7 @@ export class RtcProvider {
         // sent since: now that it holds the rack, so do we.
         if (link.holdsRack && link.synced) this.markHoldsRack();
         this.askPending();
+        this.settleRack();
         return;
       }
       case MSG_AWARENESS:
@@ -926,6 +966,7 @@ export class RtcProvider {
       members: this.members,
       synced: this._synced,
       holdsRack: this._holdsRack,
+      nobodyHasRack: this._nobodyHasRack,
       askedEveryone: this.askedEveryone,
       socket: this.ws?.readyState ?? null,
       parkedUpdates: !!store?.pendingStructs,

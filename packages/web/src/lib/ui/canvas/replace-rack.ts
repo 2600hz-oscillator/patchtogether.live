@@ -75,6 +75,27 @@ export function rackHasContent(
   return cables.some((c) => !DEFAULT_CABLES.has(c) && !(first && FIRST_CABLES.has(c)));
 }
 
+// ---------------- who may ----------------
+//
+// In a shared room these replace everyone's rack, so only the first person in
+// may use them (owner rulings 2026-12-26: Clear rack, then load and import).
+// The room page knows who that is (isFirstIn, multiplayer/rtc-wire.ts).
+
+/** Why this person may not replace the room's rack now. */
+export type ReplaceLock = 'joining' | 'notFirst';
+export type ReplaceAction = 'clear' | 'load' | 'quickload' | 'import';
+
+const FIRST_ONLY: Record<ReplaceAction, string> = {
+  clear: 'Only the first person here can clear the rack',
+  load: 'Only the first person here can load a performance',
+  quickload: 'Only the first person here can quickload',
+  import: 'Only the first person here can import a rack',
+};
+
+/** What to tell them, or null when they may. */
+export const replaceBlocked = (lock: ReplaceLock | null, action: ReplaceAction): string | null =>
+  lock === null ? null : lock === 'joining' ? 'You can use this once you are connected to the rack' : FIRST_ONLY[action];
+
 // ---------------- the words ----------------
 
 export interface RackQuestion {
@@ -142,4 +163,14 @@ export const loadRackQuestion = (title: string, shared: boolean): RackQuestion =
       : 'This replaces the rack you have open. Anything you have not saved will be gone.',
   ],
   confirm: 'Replace rack',
+});
+
+/** Load set. It leaves the rack alone, and everyone else's slots too. */
+export const loadSetQuestion = (): RackQuestion => ({
+  title: 'Load this set?',
+  lines: [
+    'This replaces everything in your five slots, and your MIDI mappings. You will not be able to get them back.',
+    'The rack you have open does not change.',
+  ],
+  confirm: 'Load set',
 });
