@@ -3,7 +3,7 @@
   // not block the rack: every step is done in the rack while the card is up.
   // The strip along its top is a handle, for when it is over the thing the
   // step asks you to click.
-  import { TUTORIAL_HOTKEY } from '$lib/graph/workflow-pins';
+  import { shortcutLabel } from '$lib/graph/shortcuts';
   import HelpSvg from './HelpSvg.svelte';
   import { helpOverlay } from './help-overlay.svelte';
   import { TUTORIAL_PICTURE_SIZE, TUTORIAL_SLIDES } from './tutorial';
@@ -24,7 +24,7 @@
   let { compact = false }: { compact?: boolean } = $props();
 
   const count = TUTORIAL_SLIDES.length;
-  const key = TUTORIAL_HOTKEY.toUpperCase();
+  const key = shortcutLabel('tutorial');
 
   let index = $derived(helpOverlay.slide);
   let current = $derived(TUTORIAL_SLIDES[index]!);

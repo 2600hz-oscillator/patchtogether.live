@@ -22,13 +22,12 @@
   // So the two halves are an instrument and its negative control: if the panel
   // and the list ever disagreed about a hole, one of them is wrong, and you can
   // see it without reading any code.
+  import { hitShortcut, shortcutLabel } from '$lib/graph/shortcuts';
   import { onDestroy } from 'svelte';
   import RearCard from '$lib/ui/workflow/RearCard.svelte';
   import { connectDragState } from '$lib/ui/connect-drag-state.svelte';
   import { cableRefusalText } from '$lib/graph/patch-refusal';
   import {
-    isRackFlipKey,
-    isTypingTarget,
     flipKeyOwner,
     setFlipKeyOccupancy,
   } from '$lib/graph/workflow-pins';
@@ -253,21 +252,20 @@
   });
 
   function onKey(e: KeyboardEvent) {
-    if (isTypingTarget(e.target)) return;
-    if (isRackFlipKey(e)) {
-      // Ask only about ourselves. Modifiers are already rejected by
-      // isRackFlipKey, so Shift-Tab stays native traversal per ruling #1629.
+    if (hitShortcut('bay-flip', e)) {
+      // Ask only about ourselves. The table rejects every
+      // modifier, so Shift-Tab stays native traversal per ruling #1629.
       if (flipKeyOwner() !== 'drop-modal') return;
       e.preventDefault();
       flip();
       return;
     }
-    if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+    if (hitShortcut('bay-patch', e)) {
       e.preventDefault();
       commit();
       return;
     }
-    if (e.key === 'Escape') {
+    if (hitShortcut('bay-close', e)) {
       e.preventDefault();
       onCancel?.({ keepPosition: false });
     }
@@ -296,7 +294,7 @@
       data-direction={dir}
       onclick={flip}
     >
-      <kbd>tab</kbd> flip to <b>{plan.into.label} ▶ {plan.from.label}</b>
+      <kbd>{shortcutLabel('bay-flip').toLowerCase()}</kbd> flip to <b>{plan.into.label} ▶ {plan.from.label}</b>
     </button>
   </header>
 
@@ -520,9 +518,9 @@
   </div>
 
   <footer class="dm-foot">
-    <span class="dm-hint"><kbd>tab</kbd> flip</span>
-    <span class="dm-hint"><kbd>enter</kbd> commit</span>
-    <span class="dm-hint"><kbd>esc</kbd> cancel</span>
+    <span class="dm-hint"><kbd>{shortcutLabel('bay-flip').toLowerCase()}</kbd> flip</span>
+    <span class="dm-hint"><kbd>{shortcutLabel('bay-patch').toLowerCase()}</kbd> commit</span>
+    <span class="dm-hint"><kbd>{shortcutLabel('bay-close').toLowerCase()}</kbd> cancel</span>
     {#if live}
       <span class="dm-foot-right">
         <!-- ⚠ DECISION 3's escape hatch. The card SNAPS BACK on drop, so the
