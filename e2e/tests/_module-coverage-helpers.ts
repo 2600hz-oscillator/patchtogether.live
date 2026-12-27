@@ -441,8 +441,13 @@ export const VIDEO_CAPTURE_SPACING_FRAMES = 16;
  * Wall-clock CAP on a video capture. This BOUNDS THE FAILURE — it is not the
  * gate (CLAUDE.md). A page whose rAF loop has stopped entirely can only be
  * caught by a clock; a page that is merely slow must be waited for.
+ *
+ * 24 s, so that the 33 frames a capture needs fit at 1.4 fps. At 20 s they needed
+ * 1.65, and CI drew videoMixer and onetonine steadily at 1.4 to 1.6 (longest gap
+ * under 1.1 s): a slow page, not a stopped one. behavioral-observation-window.spec.ts
+ * allows no more than this.
  */
-export const VIDEO_CAPTURE_CAP_MS = 20_000;
+export const VIDEO_CAPTURE_CAP_MS = 24_000;
 
 /** Settle after a spawn, before observing. WALL CLOCK — see the note above. */
 export const SETTLE_MS = { sameDomainScope: 800, other: 1500 } as const;
