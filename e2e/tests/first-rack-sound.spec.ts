@@ -91,6 +91,17 @@ async function firstVisit(page: Page): Promise<void> {
   await expect(page.getByTestId('audio-gate')).toHaveCount(0, { timeout: BOOT_MS });
 }
 
+/**
+ * The front page, ready to be clicked. Its HTML is there before the app is, and
+ * a click that early is a plain link. The "Return to last rack" card is never in
+ * the HTML: the app adds it, after the page has come alive and it has found this
+ * browser's saved rack. So once it is up, NEW RACK asks the app.
+ */
+async function frontPage(page: Page): Promise<void> {
+  await page.goto('/');
+  await expect(page.getByTestId('return-to-last-rack')).toBeVisible({ timeout: BOOT_MS });
+}
+
 test('first visit: open the rack, click to allow audio, press play, and it is heard', async ({ page }) => {
   // 1 and 2. Open the rack, click once. Nothing starts by itself.
   await firstVisit(page);
@@ -175,8 +186,7 @@ test('it is still there after a refresh, and one change makes the front page ask
 
   // One knob, as a person's edit writes it.
   await page.evaluate(() => { (globalThis as unknown as W).__patch.nodes['first-synth']!.params.cutoff = 900; });
-  await page.goto('/');
-  await page.waitForLoadState('networkidle');
+  await frontPage(page);
   await page.getByTestId('tile-new-rack').click();
   await expect(dialog(page)).toContainText('Your last rack will be gone');
 });
@@ -225,8 +235,7 @@ test('its clip can be deleted and brought back, and is then as it came', async (
 
 test('from the front page: an untouched first rack is replaced without asking', async ({ page }) => {
   await firstVisit(page);
-  await page.goto('/');
-  await page.waitForLoadState('networkidle');
+  await frontPage(page);
   await page.getByTestId('tile-new-rack').click();
   await page.waitForURL('**/rack');
   await expect.poll(() => nodeIds(page), { timeout: BOOT_MS }).toContain('workflow-recorderbox');
