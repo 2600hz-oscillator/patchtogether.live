@@ -80,20 +80,17 @@ import {
 /**
  * Frames driven per READ, once the pipeline is warm.
  *
- * ⚠ THIS IS A COST NUMBER AND IT WAS THE DIFFERENCE BETWEEN GREEN AND A CI
- * TIMEOUT. The first version used 8 per read — b3ntb0x.spec.ts's "well past
- * warm" figure — across a 3-tint sweep, i.e. ~136 full 4-pass renders in one
- * test. That is ~34 s on a dev machine and **exceeded the 180 s test timeout on
- * CI**, because CI is a 2-core VM measured at roughly 6x a dev machine
- * (`PENDING_FIRST_MEASUREMENT` in e2e-shard-plan.mjs carries the calibration:
- * backdraft-preview-toggle, 57.5 s local vs 358.2 CPU-s on CI).
+ * ONE, because a changed param is all there in the next frame. MEASURED under
+ * SwiftShader, three frames in a row after each change, 3 tints x 5 hue values:
+ * the first and third are identical, and the second differs from them by at most
+ * 0.03 degrees (the subcarrier alternates from frame to frame; it does not settle).
  *
- * The 8 was only ever needed to reach the FIRST measurable frame. `bootRig`
- * now pays that once via `warmUntilMeasurable`, and a param change settles in
- * ONE frame (measured), so 2 here is a frame of margin over the observation
- * rather than a guess with a factor of 4 in it.
+ * A frame here is two 8192x768 passes and ten smaller ones in software: 1.7 to
+ * 3 s on a CI machine, and 3 to 4 s on a slow one. At 2 per read, the three-tint
+ * sweep, then one test, took 91 to 114 s on two green runs, and on a slow machine
+ * it ran out of its 180 s with frames still arriving (CI run 52160044219).
  */
-const STEPS = 2;
+const STEPS = 1;
 
 /** Held OFF so the only thing moving across a sweep is the uniform under test.
  *  tbc=1 is the shipped rock-steady setting; feedback and sub_drift are the two
@@ -220,15 +217,12 @@ test.describe('b3ntb0x HUE — the delivered rotation, measured in pixels', () =
     expect(half, 'fraction of the full rotation delivered at HALF travel').toBeLessThan(0.75);
   });
 
-  test('the delivered rotation is INPUT-DEPENDENT (so 162 is the uniform, not the readout), and a LUMA param moves it not at all', async ({ page, errorWatch }) => {
+  // `luma_peak` is a decode-side unsharp on Y. It touches LUMA and never the
+  // (I,Q) rotation, so if it moved the hue this instrument would be reporting
+  // something other than the chroma phase and every number here would be void.
+  test('NEGATIVE CONTROL: a LUMA param moves the hue not at all', async ({ page, errorWatch }) => {
     test.setTimeout(180_000);
     await bootRig(page);
-
-    // ── NEGATIVE CONTROL, first and cheapest ────────────────────────────────
-    // `luma_peak` is a decode-side unsharp on Y. It touches LUMA and never the
-    // (I,Q) rotation, so if it moved the hue this instrument would be reporting
-    // something other than the chroma phase and every number here would be void.
-    await setVideoParam(page, 'b', 'hue', 0);
     const base = await readDeliveredColour(page, { nodeId: 'b', portId: 'out', steps: STEPS });
     assertMeasurable(base, STEPS);
 
@@ -240,45 +234,55 @@ test.describe('b3ntb0x HUE — the delivered rotation, measured in pixels', () =
       `hue movement from a LUMA-only param, DEGREES (${base.hueDeg.toFixed(2)} -> ${luma.hueDeg.toFixed(2)}) — ` +
         `must be ~0, or this instrument is not measuring the chroma phase`,
     ).toBeLessThan(8);
-    await setVideoParam(page, 'b', 'luma_peak', 0);
+  });
+});
 
-    // ── THE FINDING: the same control, different inputs, different rotations ─
-    // Coarse sweep (quarter steps) — enough to unwrap safely, a third of the
-    // frames of the fine one.
-    const values = [0, 0.25, 0.5, 0.75, 1.0];
-    const totals: Array<{ name: string; inHue: number; total: number }> = [];
-    for (const [name, r, g, b] of [
-      ['red-ish', 1, 0.2, 0],
-      ['green-ish', 0.2, 1, 0],
-      ['blue-ish', 0, 0.3, 1],
-    ] as const) {
+// ── THE FINDING: the same control, different inputs, different rotations ─────
+// One sweep per test, so each has its own time on a slow CI machine; the last
+// test compares them and needs no browser. SERIAL, because it reads what the
+// others measured: one worker runs them in order, and a retry runs them all.
+test.describe('b3ntb0x HUE — the delivered rotation is INPUT-DEPENDENT (so 162 is the uniform, not the readout)', () => {
+  test.describe.configure({ mode: 'serial' });
+
+  const TINTS = [
+    ['red-ish', 1, 0.2, 0],
+    ['green-ish', 0.2, 1, 0],
+    ['blue-ish', 0, 0.3, 1],
+  ] as const;
+  const totals: Array<{ name: string; inHue: number; total: number }> = [];
+
+  for (const [name, r, g, b] of TINTS) {
+    test(`a ${name} input: a real rotation, under half a turn`, async ({ page, errorWatch }) => {
+      test.setTimeout(180_000);
+      await bootRig(page);
       await setVideoParam(page, 'col', 'tintR', r);
       await setVideoParam(page, 'col', 'tintG', g);
       await setVideoParam(page, 'col', 'tintB', b);
-      // Relaxed coherence bar — see sweepHue's doc. Still far below the 0.99 a
-      // genuinely incoherent field (a mono source) produces, so it cannot pass
-      // on noise.
-      const hues = await sweepHue(page, values, 0.55);
+      // Quarter steps: enough to unwrap safely. Relaxed coherence bar — see
+      // sweepHue's doc. Still far below the 0.99 a genuinely incoherent field (a
+      // mono source) produces, so it cannot pass on noise.
+      const hues = await sweepHue(page, [0, 0.25, 0.5, 0.75, 1.0], 0.55);
       assertUnambiguousSteps(hues);
       const cum = cumulativeRotationDeg(hues);
-      totals.push({ name, inHue: hues[0]!, total: Math.abs(cum[cum.length - 1]!) });
-    }
+      const total = Math.abs(cum[cum.length - 1]!);
+      const report = `${name} (in ${hues[0]!.toFixed(0)}deg) -> ${total.toFixed(1)}deg`;
+      // EVERY input stays under half a turn. This is the claim a readout could
+      // honestly make, and it is the one #1896 needed.
+      expect(total, `full-travel rotation must stay under 180 DEGREES for every input hue — ${report}`).toBeLessThan(180);
+      expect(total, `and must be a real rotation, not a stuck control — ${report}`).toBeGreaterThan(120);
+      totals.push({ name, inHue: hues[0]!, total });
+    });
+  }
 
+  // THEY GENUINELY DIFFER — the delivered angle is a function of the input
+  // colour, which is why "162" cannot be printed as the delivered figure. If
+  // this ever collapses to ~0 the YIQ basis has become isotropic and the
+  // header's whole argument needs re-deriving.
+  test('the three rotations differ, and still cluster', () => {
+    expect(totals.map((t) => t.name)).toEqual(TINTS.map(([name]) => name));
     const report = totals
       .map((t) => `${t.name} (in ${t.inHue.toFixed(0)}deg) -> ${t.total.toFixed(1)}deg`)
       .join(' | ');
-
-    // EVERY input stays under half a turn. This is the claim a readout could
-    // honestly make, and it is the one #1896 needed.
-    for (const t of totals) {
-      expect(t.total, `full-travel rotation must stay under 180 DEGREES for every input hue — ${report}`).toBeLessThan(180);
-      expect(t.total, `and must be a real rotation, not a stuck control — ${report}`).toBeGreaterThan(120);
-    }
-
-    // AND THEY GENUINELY DIFFER — the delivered angle is a function of the input
-    // colour, which is why "162" cannot be printed as the delivered figure. If
-    // this ever collapses to ~0 the YIQ basis has become isotropic and the
-    // header's whole argument needs re-deriving.
     const spread = Math.max(...totals.map((t) => t.total)) - Math.min(...totals.map((t) => t.total));
     expect(
       spread,

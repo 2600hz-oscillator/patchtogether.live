@@ -17,8 +17,9 @@
 //                the playing clip, else the lane's first note clip.
 //   canPaste     the app's clipboard holds a clip (the card menu's PASTE rule),
 //                and clipboard says what it is and where it came from.
-//   muted        each lane's mute in the clip player; volume, its channel's
-//                volume on the pinned mixer (lane n is channel n).
+//   muted        each lane's channel MUTE on the pinned mixer (lane n is channel
+//                n), soloed its SOLO, volume its volume; clipMuted, the clip
+//                player's own lane mute.
 //   bpm          the first TIMELORDE's tempo.
 //   canUndo      the clip player's undo stack (the card's ↶ and ↷).
 
@@ -76,9 +77,7 @@ import {
   pasteClipboardIntoClipplayer,
   queueClipplayerLane,
   resetClipplayerLanes,
-  setClipplayerLaneMutes,
   stopAllClipplayerLanes,
-  toggleClipplayerLaneMute,
   toggleClipplayerNote,
 } from '$lib/ui/modules/clipplayer/clipplayer-face-actions';
 import { launchClipplayerVideoLook } from '$lib/ui/modules/clipplayer/clipplayer-video-actions';
@@ -92,6 +91,7 @@ import {
   type MaschineStepClip,
   type MaschineWorld,
 } from '$lib/control/maschine/maschine-modes';
+import { laneMixer, soloLaneOnly, toggleLaneMute, type LaneMixer } from '$lib/control/lane-mixer';
 import type { MaschineRackAction } from '$lib/control/maschine/maschine-controller';
 
 /** Enough to page through any module's whole ranking. */
@@ -203,6 +203,7 @@ function laneWorld(
   lane: number,
   running: boolean,
   stepSlot: number | null,
+  channels: LaneMixer | null,
 ): MaschineLaneWorld {
   const nodes = patch.nodes as Record<string, ModuleNode | undefined>;
   const mixer = mixerNode();
@@ -246,7 +247,9 @@ function laneWorld(
     keyRoot: keySource ? ((keySource.clip.root % 12) + 12) % 12 : 0,
     keyScale: scale ? scaleSteps(scale) : [],
     step,
-    muted: !!data?.muted?.[lane],
+    muted: !!channels?.muted[lane],
+    soloed: !!channels?.soloed[lane],
+    clipMuted: !!data?.muted?.[lane],
     // Lane n is the pinned mixer's channel n (MIXMSTRS' own rule).
     volume: mixer ? { moduleId: PINNED_MIXER_ID, paramId: `ch${lane + 1}_volume` } : null,
   };
@@ -294,7 +297,7 @@ const recorder = new MaschineRecorder({
   transportRunning,
   startTransport: () => {
     const t = transportNode();
-    if (t) setNodeParam(t.id, 'running', 1);
+    if (t) setNodeParam(t.id, 'running', 1, { origin: CONTROLLER_TRANSPORT_ORIGIN });
   },
   nowMs: () => performance.now(),
 });
@@ -315,7 +318,8 @@ export function maschineWorld(stepSlots: ReadonlyArray<number | null> = []): Mas
   const clipNodeId = firstClipplayer();
   const data = clipNodeId ? ((patch.nodes[clipNodeId] as ModuleNode | undefined)?.data as ClipPlayerData | undefined) : undefined;
   const running = transportRunning();
-  const lanes = Array.from({ length: MASCHINE_LANES }, (_, lane) => laneWorld(clipNodeId, data, lane, running, stepSlots[lane] ?? null));
+  const channels = laneMixer();
+  const lanes = Array.from({ length: MASCHINE_LANES }, (_, lane) => laneWorld(clipNodeId, data, lane, running, stepSlots[lane] ?? null, channels));
   // A scene is what the app's scene launch accepts: a clip in any lane, or a
   // video look (owner: the Maschine's scene flags are the app's).
   const scenes = Array.from({ length: MASCHINE_PADS }, (_, slot) => sceneLaunchPlan(data, slot).anyContent);
@@ -359,6 +363,9 @@ function clipboardWorld(): MaschineWorld['clipboard'] {
   };
 }
 
+/** Play and stop from the Maschine are not edits, so they stay off the undo. */
+const CONTROLLER_TRANSPORT_ORIGIN = Symbol('maschine-transport');
+
 /** The actions that are one undo step each. */
 const UNDO_STEPS = new Set<MaschineRackAction['kind']>(['toggleStep', 'emptyClip', 'deleteClip', 'pasteClip', 'nudgeNotes', 'clearAuto']);
 
@@ -368,10 +375,12 @@ export function maschineAct(action: MaschineRackAction): void {
   if (action.kind === 'transport' || action.kind === 'tempo') {
     const t = transportNode();
     if (!t) return;
-    if (action.kind === 'transport') setNodeParam(t.id, 'running', action.running ? 1 : 0);
+    if (action.kind === 'transport') setNodeParam(t.id, 'running', action.running ? 1 : 0, { origin: CONTROLLER_TRANSPORT_ORIGIN });
     else setNodeParam(t.id, 'bpm', action.bpm);
     return;
   }
+  if (action.kind === 'muteLane') return toggleLaneMute(action.lane);
+  if (action.kind === 'soloLane') return soloLaneOnly(action.lane);
   const clipNodeId = firstClipplayer();
   if (!clipNodeId) return;
   // Each press is its own undo step, as on Maschine; a knob turned in a burst
@@ -406,7 +415,7 @@ export function maschineAct(action: MaschineRackAction): void {
       return;
     }
     case 'newClip':
-      ensureClipplayerClip(clipNodeId, clipIndex(action.slot, action.lane));
+      ensureClipplayerClip(clipNodeId, clipIndex(action.slot, action.lane), true);
       return;
     case 'deleteClip':
       deleteClipplayerClip(clipNodeId, clipIndex(action.slot, action.lane));
@@ -443,12 +452,6 @@ export function maschineAct(action: MaschineRackAction): void {
       return;
     case 'clearAuto':
       clearClipplayerClipAuto(clipNodeId, clipIndex(action.slot, action.lane));
-      return;
-    case 'muteLane':
-      toggleClipplayerLaneMute(clipNodeId, action.lane);
-      return;
-    case 'setMutes':
-      setClipplayerLaneMutes(clipNodeId, action.muted);
       return;
     case 'restart':
       resetClipplayerLanes(clipNodeId);

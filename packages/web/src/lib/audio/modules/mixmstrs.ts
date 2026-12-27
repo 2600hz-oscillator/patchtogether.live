@@ -57,10 +57,11 @@
 //     mute / solo (discrete, default 0).
 //
 // MUTE AND SOLO live in the DSP (`mixmstrs.dsp`, "MUTE and SOLO"): they act on
-// the AUDIO of a channel, whatever feeds it. They are NOT the clip player's
-// lane mute (`node.data.muted`, the Maschine+/Launchpad MUTE), which stops a
-// lane's notes and its recorded take at the source. The two are independent
-// and either one silences the lane.
+// the AUDIO of a channel, whatever feeds it, and they are what MUTE and SOLO on
+// the Maschine+, Launchpad and Push set (control/lane-mixer.ts). They are NOT
+// the clip player's lane mute (`node.data.muted`, the M button on its Play
+// tab), which stops a lane's notes and its recorded take at the source. The two
+// are independent and either one silences the lane.
 
 import { instantiateFaustModule } from '$lib/audio/faust-runtime';
 import { markJsConsumedParam } from '$lib/audio/cv-shadow';
@@ -828,7 +829,7 @@ export const mixmstrsDef: AudioModuleDef = {
       controls[`ch${ch}_send1`] = `Channel ${ch} SEND 1 amount (0..1) — how much of channel ${ch} is tapped to aux-send bus 1 (the send1L/R outputs, e.g. for an external reverb). CV via the ch${ch}_send1 input.`;
       controls[`ch${ch}_send2`] = `Channel ${ch} SEND 2 amount (0..1) — how much of channel ${ch} feeds aux-send bus 2. CV via the ch${ch}_send2 input.`;
       controls[`ch${ch}_mute`] = `Channel ${ch} MUTE (on/off). On, the channel is silent in the master and in any POST send. A send set to PRE keeps carrying it, so a reverb can ring on. The lamp over the fader still lights while sound arrives. CV via the ch${ch}_mute input.`;
-      controls[`ch${ch}_solo`] = `Channel ${ch} SOLO (on/off). While any channel is soloed, only soloed channels are heard, in the master and in both sends. You can solo several at once. A channel that is both muted and soloed stays silent. CV via the ch${ch}_solo input.`;
+      controls[`ch${ch}_solo`] = `Channel ${ch} SOLO (on/off). While any channel is soloed, only soloed channels are heard in the master. Solo does not change the sends: a channel that is not soloed still feeds SEND 1 and SEND 2, so you still hear its reverb from the return. You can solo several at once. A channel that is both muted and soloed stays silent. CV via the ch${ch}_solo input.`;
       // Per-channel CV inputs (paramTarget = the same id).
       inputs[`ch${ch}_mute`] = `CV (discrete) that switches channel ${ch}'s MUTE.`;
       inputs[`ch${ch}_solo`] = `CV (discrete) that switches channel ${ch}'s SOLO.`;
@@ -870,7 +871,7 @@ export const mixmstrsDef: AudioModuleDef = {
     return {
       blurb: 'Eight-channel stereo mixer with EQ, compressors and sends',
       explanation:
-        "An 8-channel stereo mixer with a channel strip on every input — the master bus of a patch. Each of the eight channels takes a stereo pair, runs it through a 3-band EQ (low/mid/high, ±12 dB), an optional compressor, and a volume fader, then sums into the stereo MASTER output. Two stereo AUX SENDS tap each channel (per-channel SEND 1 / SEND 2 amounts) out to send1L/R and send2L/R — patch an external reverb/delay off a send and bring its wet signal back into the matching stereo RETURN, which sums into the master. The compressor is exposed two ways: manual THRESH / RATIO / ENABLE per channel, OR a single COMP macro knob that collapses all three into one 'amount' (0 = bypass, up to a moderate −20 dB / 4:1 at full). EVERY parameter also has a CV input (so an LFO can ride a fader, EQ band, or send), and each channel has a MUTE, a SOLO and a lamp that lights while sound arrives at it, even when it is muted. MUTE and SOLO here act on the sound in the mixer. The lane mute in Clip Player is separate: it stops that lane's notes and recorded takes before they reach the mixer. Multiple MIXMSTRS instances are allowed for submixes / parallel buses — each sums additively into its destination. Clip Player captures the first available MIXMSTRS channel inputs before EQ, compression and faders, attaching audio to the same clips that supplied the notes. Keep instrument cables connected: NOTES plays their voices, while RECORDED returns the saved take to the matching channel and replaces live input monitoring. Clip automation continues in either source. Patching a Clip Player lane's audio outputs anywhere replaces that lane's internal stereo return to avoid doubling. Recording and source controls are in Clip Player; see /docs/modules/clipplayer#routing.",
+        "An 8-channel stereo mixer with a channel strip on every input — the master bus of a patch. Each of the eight channels takes a stereo pair, runs it through a 3-band EQ (low/mid/high, ±12 dB), an optional compressor, and a volume fader, then sums into the stereo MASTER output. Two stereo AUX SENDS tap each channel (per-channel SEND 1 / SEND 2 amounts) out to send1L/R and send2L/R — patch an external reverb/delay off a send and bring its wet signal back into the matching stereo RETURN, which sums into the master. The compressor is exposed two ways: manual THRESH / RATIO / ENABLE per channel, OR a single COMP macro knob that collapses all three into one 'amount' (0 = bypass, up to a moderate −20 dB / 4:1 at full). EVERY parameter also has a CV input (so an LFO can ride a fader, EQ band, or send), and each channel has a MUTE, a SOLO and a lamp that lights while sound arrives at it, even when it is muted. MUTE and SOLO here act on the sound in the mixer. MUTE and SOLO on a Maschine+, and MUTE on a Launchpad or Push, set these for the lane's channel. The lane mute in Clip Player is separate: it stops that lane's notes and recorded takes before they reach the mixer. Multiple MIXMSTRS instances are allowed for submixes / parallel buses — each sums additively into its destination. Clip Player captures the first available MIXMSTRS channel inputs before EQ, compression and faders, attaching audio to the same clips that supplied the notes. Keep instrument cables connected: NOTES plays their voices, while RECORDED returns the saved take to the matching channel and replaces live input monitoring. Clip automation continues in either source. Patching a Clip Player lane's audio outputs anywhere replaces that lane's internal stereo return to avoid doubling. Recording and source controls are in Clip Player; see /docs/modules/clipplayer#routing.",
       inputs,
       outputs: {
         masterL: 'MASTER bus left output — all eight channels (post EQ/comp/fader) plus the two aux returns, summed. The main stereo mix out.',

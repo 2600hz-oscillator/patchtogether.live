@@ -26,6 +26,7 @@ vi.mock('$lib/audio/scheduler-clock', () => ({
   }),
 }));
 
+import { undoLatestEdit } from '$lib/control/edit-undo';
 import { patch as livePatch } from '$lib/graph/store';
 import { flushAllCcCommits } from '$lib/ui/controls/cc-commit';
 import { __test_resetBinding, boundClipNode, __test_mode } from '$lib/control/launchpad/launchpad-control.svelte';
@@ -518,6 +519,8 @@ describe('param edit — the 8 display encoders drive the current card', () => {
     // attack is log 0.001..10, so +5 % of the ARC is a small multiplicative
     // move — a linear step would have added 0.05 s (10× more).
     expect(after).toBeLessThan(0.01);
+    undoLatestEdit(); // Cmd-Z on the screen
+    expect(livePatch.nodes['env1']!.params!.attack).toBe(before);
   });
 
   it('each encoder writes its OWN control (the strip mapping is real)', async () => {

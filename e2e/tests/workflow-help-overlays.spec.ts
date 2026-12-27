@@ -302,8 +302,9 @@ test.describe('T: the tutorial', () => {
     await expect(page.getByTestId('tutorial-next')).toBeVisible();
     expect(c.width).toBeGreaterThanOrEqual(190);
 
-    // Close the patch bay and the card is its full self, where it was.
-    await page.getByTestId('drop-cancel').click();
+    // Esc closes the patch bay and nothing else (it used to put the card away
+    // with the same press), and the card is its full self, where it was.
+    await page.keyboard.press('Escape');
     await expect(bay).toHaveCount(0);
     await expect(tutorial(page)).not.toHaveAttribute('data-compact', 'true');
     const back = (await tutorial(page).boundingBox())!;
