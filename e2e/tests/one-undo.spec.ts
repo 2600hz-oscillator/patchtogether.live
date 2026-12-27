@@ -6,7 +6,7 @@
 // control/edit-undo.test.ts; this is the keys, the button and the message.
 
 import { test, expect, type Page } from '@playwright/test';
-import { BOOT_MS } from '../_helpers/boot-budget';
+import { BOOT_MS, SLOW_BOOT_TEST_TIMEOUT_MS } from '../_helpers/boot-budget';
 import { fileMenuClick } from './_fixtures';
 import { spawnPatch } from './_helpers';
 
@@ -153,6 +153,7 @@ test('one message at a time: the newer of Deleted and Rack cleared stays, and it
 });
 
 test('Deleted does not cover the save chip, with a pane open or without; Space on its Undo is still play and stop', async ({ page }) => {
+  test.setTimeout(SLOW_BOOT_TEST_TIMEOUT_MS);
   // Test runs normally keep no saved copy, and so show no chip; ask for one.
   await page.addInitScript(() => {
     (window as unknown as { __ptScratchReplica?: boolean }).__ptScratchReplica = true;
@@ -175,19 +176,21 @@ test('Deleted does not cover the save chip, with a pane open or without; Space o
   const pane = page.locator(`[data-testid="dock-fullview-pane"][data-pane-node="${CLIP}"]`);
   const toast = page.getByTestId('dock-toast');
   const undo = toast.getByTestId('dock-toast-action');
-  /** Is the middle of this element really the element, or something over it? */
-  const onTop = (id: string) =>
-    page.evaluate((id) => {
-      const el = document.querySelector(`[data-testid="${id}"]`)!;
-      const r = el.getBoundingClientRect();
-      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
-    }, id);
+  /** Read in one go: a slow runner takes a second for each question, and the
+   *  message is only up for eight. */
   const apart = async (what: string) => {
-    const [t, c] = [await toast.boundingBox(), await chip.boundingBox()];
-    if (!t || !c) throw new Error(`${what}: the message or the chip is not laid out`);
-    const over = t.x < c.x + c.width && c.x < t.x + t.width && t.y < c.y + c.height && c.y < t.y + t.height;
-    expect(over, `${what}: message ${JSON.stringify(t)}, chip ${JSON.stringify(c)}`).toBe(false);
-    expect(await onTop('dock-toast-action'), `${what}: Undo can be pressed`).toBe(true);
+    const r = await page.evaluate(() => {
+      const el = (id: string) => document.querySelector(`[data-testid="${id}"]`);
+      const [t, c, u] = [el('dock-toast'), el('workflow-save-chip'), el('dock-toast-action')];
+      if (!t || !c || !u) return null;
+      const [a, b, m] = [t, c, u].map((e) => e.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect];
+      return {
+        laidOut: a.width > 0 && b.width > 0,
+        over: a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom,
+        undoOnTop: u.contains(document.elementFromPoint(m.left + m.width / 2, m.top + m.height / 2)),
+      };
+    });
+    expect(r, what).toEqual({ laidOut: true, over: false, undoOnTop: true });
   };
 
   let slot = 0;

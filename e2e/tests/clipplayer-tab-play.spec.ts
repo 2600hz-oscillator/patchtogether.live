@@ -330,6 +330,7 @@ test.describe('clip player: the Play tab', () => {
   };
 
   test('Space with focus in the pane plays or stops the rack once, and presses nothing in the pane', async ({ page }) => {
+    test.setTimeout(SLOW_BOOT_TEST_TIMEOUT_MS);
     const pane = await openClipPlayer(page);
     await writeClipData(page, { clips: { '0': NOTE_CLIP } });
     await expect(pane.getByTestId('clipplayer-pad-0')).toHaveAttribute('data-state', 'loaded');
