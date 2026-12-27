@@ -13,10 +13,12 @@ import {
   videoZoneWiresFor,
 } from '$lib/graph/channel-columns';
 import { isDeviceSlotId } from '$lib/graph/device-slots';
+import { FIRST_CABLES, FIRST_CLIP_KEY, FIRST_VOICE, firstRackUntouched } from '$lib/graph/first-rack';
 
 interface NodeLike {
   id: string;
   type: string;
+  params?: unknown;
   data?: unknown;
 }
 interface EdgeLike {
@@ -37,32 +39,40 @@ const DEFAULT_CABLES: ReadonlySet<string> = new Set(
   ].map(cableKey),
 );
 
-/** Any clip, or any recorded take, in a clip player's data. */
-function holdsClips(data: unknown): boolean {
+/** Any clip, or any recorded take, in a clip player's data. `except` is the
+ *  key of one clip to look past. */
+function holdsClips(data: unknown, except?: string): boolean {
   const d = data as { clips?: unknown; audio?: unknown } | null | undefined;
-  return [d?.clips, d?.audio].some(
-    (map) => !!map && typeof map === 'object' && Object.values(map).some((v) => v != null),
-  );
+  const any = (map: unknown, skip?: string) =>
+    !!map && typeof map === 'object' && Object.entries(map).some(([k, v]) => v != null && k !== skip);
+  return any(d?.clips, except) || any(d?.audio);
 }
 
 /**
  * Has a person put anything in this rack? True for a module they added, a cable
  * they patched, or a clip. Everything a new rack is born with (the pinned
  * modules, the device slots, the three video defaults and the default cables)
- * does not count, so a rack nobody has touched never asks.
+ * does not count, so a rack nobody has touched never asks. Neither does the
+ * synth and loop a browser's first rack comes with, until something about them
+ * is changed; then all of it counts.
  */
 export function rackHasContent(
   nodes: Iterable<NodeLike | null | undefined>,
   edges: Iterable<EdgeLike | null | undefined>,
 ): boolean {
-  for (const n of nodes) {
-    if (!n) continue;
-    if (n.type === 'clipplayer' && holdsClips(n.data)) return true;
+  const all = [...nodes];
+  const cables = [...edges].flatMap((e) => (e ? [cableKey(e)] : []));
+  const first = firstRackUntouched(all, cables);
+  for (const n of all) {
+    if (!n || (first && n.id === FIRST_VOICE.id)) continue;
+    if (n.type === 'clipplayer') {
+      const theFirst = first && n.id === 'pinned-clipplayer';
+      if (holdsClips(n.data, theFirst ? FIRST_CLIP_KEY : undefined)) return true;
+    }
     const born = isPinnedNode(n as never) || isDeviceSlotId(n.id) || DEFAULT_MODULE_IDS.has(n.id);
     if (!born) return true;
   }
-  for (const e of edges) if (e && !DEFAULT_CABLES.has(cableKey(e))) return true;
-  return false;
+  return cables.some((c) => !DEFAULT_CABLES.has(c) && !(first && FIRST_CABLES.has(c)));
 }
 
 // ---------------- who may ----------------
