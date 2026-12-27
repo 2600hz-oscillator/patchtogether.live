@@ -1542,6 +1542,18 @@ async function walkUntilTitle(page: Page, screen: number, title: string) {
   );
 }
 
+/** For the tests that boot a whole rack and play it: how long a slow CI machine
+ *  may take before that is a failure. Nothing waits this long. */
+const RACK_TEST_MS = 90_000;
+
+/** Play until it is heard on both legs. A voice that was just made has nothing to
+ *  say until its sound engine has loaded, so a first key can be too early. */
+async function untilHeard(play: () => Promise<{ l: number; r: number }>) {
+  let v = { l: 0, r: 0 };
+  await expect.poll(async () => { v = await play(); return Math.min(v.l, v.r); }, { timeout: RACK_TEST_MS / 3 }).toBeGreaterThan(0.02);
+  return v;
+}
+
 /** Both screens as the device got them, in the test's output, for looking at. */
 const picturesOf = (page: Page, testInfo: TestInfo) => (name: string) =>
   Promise.all([0, 1].map(async (screen) => {
@@ -1592,6 +1604,7 @@ async function pickLane1(page: Page) {
 }
 
 test('simulated device: PLUG-IN opens Design on both screens, a walk through all of it edits nothing, and a pulled cable closes it', async ({ page }, testInfo) => {
+  test.setTimeout(RACK_TEST_MS);
   await installSimulatedMaschine(page, 'open');
   await page.goto('/rack?seed=none');
   await page.waitForLoadState('networkidle');
@@ -1671,6 +1684,7 @@ test('simulated device: PLUG-IN opens Design on both screens, a walk through all
 });
 
 test('simulated device: a walk through every screen of the Matrix edits nothing', async ({ page }, testInfo) => {
+  test.setTimeout(RACK_TEST_MS);
   await installSimulatedMaschine(page, 'open');
   await page.goto('/rack?seed=none');
   await page.waitForLoadState('networkidle');
@@ -1729,6 +1743,7 @@ test('simulated device: a walk through every screen of the Matrix edits nothing'
 // same key is silent; undo from the panel, and it is heard. The rack's own wiring
 // does all of it: the test draws only the two meter cables off the master.
 test('simulated device: Design adds a voice to an empty lane, and the keyboard plays it on both master legs', async ({ page }, testInfo) => {
+  test.setTimeout(RACK_TEST_MS);
   await installSimulatedMaschine(page, 'open');
   await page.goto('/rack');
   await waitForPinnedTrio(page);
@@ -1791,7 +1806,7 @@ test('simulated device: Design adds a voice to an empty lane, and the keyboard p
   const quiet = () => Promise.all(['scp-l', 'scp-r'].map((id) => waitForScopeQuiet(page, id, 0.0005)));
   const heard = { untilPeak: 0.02, minMs: 200 };
   await quiet();
-  const first = await play(3000, heard);
+  const first = await untilHeard(() => play(3000, heard));
   await quiet();
 
   // ERASE asks; ERASE and button 8 do not answer; button 6 does.
@@ -1817,7 +1832,7 @@ test('simulated device: Design adds a voice to an empty lane, and the keyboard p
   await expect.poll(() => laneCables(page)).toEqual(expect.arrayContaining([`${id}.out_l->pinned-mixmstrs.ch3L`]));
   await panel(page, { press: MaschineButton.KEYBOARD });
   await expect(line).toHaveText('Play · Keyboard · Lane 3');
-  const back = await play(3000, heard);
+  const back = await untilHeard(() => play(3000, heard));
 
   const what = [['added', first], ['taken out', without], ['undone', back]]
     .map(([n, v]) => `${n as string}: L ${(v as { l: number }).l.toFixed(4)} R ${(v as { r: number }).r.toFixed(4)}`).join(', ');
@@ -1875,6 +1890,7 @@ async function presses(page: Page, ...steps: Array<{ press?: number; hit?: numbe
 }
 
 test('simulated device: the Matrix unplugs a voice from the mixer and patches it back, and both master legs follow', async ({ page }, testInfo) => {
+  test.setTimeout(RACK_TEST_MS);
   const toMixer = await voiceInLane1(page);
   await addToRack(
     page,
@@ -1906,7 +1922,7 @@ test('simulated device: the Matrix unplugs a voice from the mixer and patches it
   await presses(page, KEYS);
   await expect(line).toHaveText('Play · Keyboard · Lane 1');
   await quiet();
-  const first = await play(3000, heard);
+  const first = await untilHeard(() => play(3000, heard));
 
   // Patch out opens on the cable the lane made. A turn on and back picks it;
   // button 7 asks, and neither 7, 8, a push nor a pad answers.
@@ -1931,7 +1947,7 @@ test('simulated device: the Matrix unplugs a voice from the mixer and patches it
   await expect.poll(toMixer).toEqual(VOICE_PAIR);
   await presses(page, KEYS);
   await expect(line).toHaveText('Play · Keyboard · Lane 1');
-  const back = await play(3000, heard);
+  const back = await untilHeard(() => play(3000, heard));
 
   const what = [['by the lane', first], ['unplugged', without], ['patched', back]]
     .map(([n, v]) => `${n as string}: L ${(v as { l: number }).l.toFixed(4)} R ${(v as { r: number }).r.toFixed(4)}`).join(', ');
@@ -1945,7 +1961,8 @@ test('simulated device: the Matrix unplugs a voice from the mixer and patches it
   expect((await readSim(page)).errors).toEqual([]);
 });
 
-test('simulated device: an unplug and a connect from the Matrix are two undo steps, one taken back from the device and one with Cmd-Z', async ({ page }, testInfo) => {
+test('simulated device: an unplug and a connect from the Matrix are two undo steps, one taken back from the device and one with Cmd-Z', async ({ page }) => {
+  test.setTimeout(RACK_TEST_MS);
   const toMixer = await voiceInLane1(page);
   await addToRack(page, [{ ...MC, position: { x: 700, y: 60 } }], []);
   await expect.poll(toMixer, 'the lane wires it').toEqual(VOICE_PAIR);
@@ -1956,8 +1973,6 @@ test('simulated device: an unplug and a connect from the Matrix are two undo ste
   await presses(page, { press: MaschineButton.PLUGIN }, { press: MaschineButton.BUTTON_8 }, { nav: 1 }, { nav: -1 }, { press: MaschineButton.BUTTON_7 }, { press: MaschineButton.BUTTON_6 });
   await expect.poll(toMixer).toEqual([]);
   await expect(line).toHaveText('Design · Matrix · L1 → Built-ins');
-  await waitForFrames(page, 1, 2);
-  await picturesOf(page, testInfo)('matrix-free');
   await presses(page, { press: MaschineButton.BUTTON_8 });
   await expect.poll(toMixer).toEqual(VOICE_PAIR);
 

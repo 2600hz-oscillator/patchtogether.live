@@ -142,7 +142,7 @@ export function maschineMatrixWorldOf(rack: RackGraph, defs: Defs): MaschineMatr
   const defOf = (id: string): Def | undefined => (nodes[id] && !NOT_LISTED.has(nodes[id]!.type) ? defs(nodes[id]!.type) : undefined);
   const links = linksOf({ nodes, edges: rack.edges }, defs);
 
-  const jacks = (id: string, side: MaschineMatrixSide, legs: boolean): MaschineDesignJack[] => {
+  const listJacks = (id: string, side: MaschineMatrixSide, legs: boolean): MaschineDesignJack[] => {
     const def = defOf(id);
     if (!def) return [];
     const [direction, rail, end] = side === 'from' ? (['output', def.outputs, 'source'] as const) : (['input', def.inputs, 'target'] as const);
@@ -166,6 +166,16 @@ export function maschineMatrixWorldOf(rack: RackGraph, defs: Defs): MaschineMatr
         })).size,
       };
     });
+  };
+
+  // One look at the panel asks for these a hundred times, and the mixer has over
+  // a hundred inputs.
+  const listed = new Map<string, MaschineDesignJack[]>();
+  const jacks = (id: string, side: MaschineMatrixSide, legs: boolean): MaschineDesignJack[] => {
+    const key = `${id}\u0000${side}\u0000${legs}`;
+    const got = listed.get(key) ?? listJacks(id, side, legs);
+    listed.set(key, got);
+    return got;
   };
 
   const jackOf = (id: string, side: MaschineMatrixSide, portId: string): Jack | undefined =>
