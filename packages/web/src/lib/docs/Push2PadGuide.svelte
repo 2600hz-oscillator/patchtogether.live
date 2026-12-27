@@ -67,7 +67,7 @@
     <p>Arp offers range, direction, timing, swing and latch. Its generated notes are not written by QUEUE-REC; use <a href="/docs/modules/clipplayer#audio">audio capture</a> to save that sound. The underlying clip continues playing while KEYS supplies live notes.</p>
   {:else if mode === 'control'}
     <h3>Performance controls</h3>
-    <p>Top grid row: tempo − / RESET / tempo + / STOP-ALL. Second row: arranger REC and SES/ARR playback toggle; AUDIO is column {AUDIO_ENTRY.x + 1}. The MONO, MUTE and RATE rows have one pad per lane. The right column stops individual lanes.</p>
+    <p>Top grid row: tempo − / RESET / tempo + / STOP-ALL. Second row: arranger REC and SES/ARR playback toggle; AUDIO is column {AUDIO_ENTRY.x + 1}. The MONO, MUTE and RATE rows have one pad per lane. MUTE is the lane’s channel mute on the rack’s mixer. The right column stops individual lanes.</p>
     <p><strong>AUTO arm:</strong> hold the permanent-row SHIFT and press the lane 1–7 function button. Lane 8 uses the pad directly below SHIFT. That arm belongs to <a href="/docs/modules/clipplayer#automation">the playing note clip’s automation</a>; it is not AUDIO or arranger REC.</p>
   {:else if mode === 'audio'}
     <h3 id="audio">Record and replay audio</h3>

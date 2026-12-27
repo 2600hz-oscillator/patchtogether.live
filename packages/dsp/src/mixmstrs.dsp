@@ -138,11 +138,11 @@ ch8S2   = hslider("ch8_send2[style:knob]", 0.0, 0.0, 1.0, 0.001) : si.smoo;
 //         carrying the channel: that is what PRE is for (owner, 2026-08-06:
 //         "the returns can carry sound even if the channel they're on is
 //         muted").
-//   SOLO  while any channel is soloed, every channel that is not soloed is
-//         closed BEFORE its fader and both of its sends, PRE or POST, so only
-//         the soloed channels are heard. Returns stay open, so a soloed
-//         channel keeps its own reverb. A soloed channel that is also muted
-//         stays silent.
+//   SOLO  while any channel is soloed, only soloed channels reach the master
+//         and their post-fader taps. The SENDS are not changed by solo (owner,
+//         2026-12-27: "no" to solo closing them): a channel that is not
+//         soloed still feeds both exactly as it would with no solo on, and the
+//         returns stay open. A soloed channel that is also muted stays silent.
 ch1MuteSw = hslider("ch1_mute[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
 ch2MuteSw = hslider("ch2_mute[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
 ch3MuteSw = hslider("ch3_mute[style:knob]", 0.0, 0.0, 1.0, 1.0) >= 0.5;
@@ -252,17 +252,19 @@ with {
   eqL = eq3band(low, mid, high, lIn);
   eqR = eq3band(low, mid, high, rIn);
   cIn = compStereo(rat, thr, en, eqL, eqR);
-  // SOLO cuts here, ahead of both send taps; MUTE cuts after the fader.
-  cL = gated(cut, ba.take(1, cIn));
-  cR = gated(cut, ba.take(2, cIn));
+  cL = ba.take(1, cIn);
+  cR = ba.take(2, cIn);
   // The gate goes on the FADER VALUE and not on the product: Faust re-orders a
   // chain of multiplies, and gating the product moved the sends by a rounding
   // step with nothing muted. Written this way every output is bit-identical.
   fader = gated(shut, vol);
   finalL = cL * fader;
   finalR = cR * fader;
-  mainL = finalL;
-  mainR = finalR;
+  // SOLO cuts only what goes to the master. The sends below read `finalL`, so
+  // it does not reach them; MUTE, on the fader itself, reaches a POST send.
+  heard = gated(cut, fader);
+  mainL = cL * heard;
+  mainR = cR * heard;
   // Crossfade from the POST-fader signal (finalL, already through the fader)
   // toward the PRE-fader one (cL, straight off the compressor).
   //
