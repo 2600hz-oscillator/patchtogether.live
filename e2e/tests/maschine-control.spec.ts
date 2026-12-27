@@ -1557,6 +1557,7 @@ async function untilHeard(play: () => Promise<{ l: number; r: number }>) {
 /** Both screens as the device got them, in the test's output, for looking at. */
 const picturesOf = (page: Page, testInfo: TestInfo) => (name: string) =>
   Promise.all([0, 1].map(async (screen) => {
+    await waitForFrames(page, screen, 1);
     const jpeg = await page.evaluate((i) => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.last[i]!.jpeg, screen);
     await writeFile(testInfo.outputPath(`${name}-${screen}.jpg`), Uint8Array.from(jpeg));
   }));
