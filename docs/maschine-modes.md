@@ -288,6 +288,9 @@ scenes and still play with the lane.
 Design is for building the rack without going back to the computer. You can add a
 module, move it, take it out, and patch cables, all from the Maschine.
 
+The design it was built from is in
+`evidence/active/2026-12-26-maschine-design-mode/`.
+
 Press **PLUG-IN** to open it. It opens on the lane or the video module you were
 on, and PLUG-IN again takes you back there. CHANNEL leaves too, on to the next
 mode. The clock, the scenes, MUTE, SOLO, VOLUME, TEMPO and REC work as they always

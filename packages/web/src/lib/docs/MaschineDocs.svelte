@@ -416,22 +416,50 @@
     {:else if view === 'design'}
       <h3>Design: build the rack</h3>
       <p>
-        PLUG-IN opens this from any mode, and PLUG-IN again goes back to where you were. The left screen shows
-        what is in one place, a lane say, with the bottom module at the bottom. The right screen shows where its
-        signal really goes. Pads, knobs and the encoder only look around here. The rack changes when you press the button that says so.
+        Here you can add modules, move them, take them out and patch cables without going back to the
+        computer. PLUG-IN opens it from any mode, and PLUG-IN again goes back to where you were. The music
+        keeps playing.
       </p>
+      <p>
+        Pads, knobs and the encoder only look around. The rack changes when you press the button whose word
+        says so, and the Maschine says it’s done only once it is.
+      </p>
+      <h4>Finding your way</h4>
+      <p>
+        The left screen lists what’s in one place, and in a lane the first module is at the bottom. The right screen
+        shows where its signal goes. Pads 1 to 8 are the lanes. Pad 9 is the video area, 10 the mixer,
+        11 Synesthesia, 12 Recorderbox, 13 and 14 the two sends, 15 the clip player and 16 Output 1. These are
+        the numbers printed on the panel. Turn the encoder to pick a module; in a lane, right is up. Knob 8
+        shows more about it, like each of its cables.
+      </p>
+      <h4>Add, move, take out</h4>
       <ul>
-        <li>Pads 1 to 8 are the lanes. Pad 9 is the video area, 10 the mixer, 11 Synesthesia, 12 Recorderbox, 13 and 14 the two sends, 15 the clip player and 16 Output 1. These are the numbers printed on the panel.</li>
-        <li>Turn the encoder to pick a module. In a lane, right is up. Knob 1 goes through the places and knob 8 shows more about the module, like each of its cables.</li>
-        <li><strong>Add</strong>, or BROWSER, shows what you can put here. Turn the encoder to go through the list, knobs 1 and 2 to look somewhere else, and knob 4 to put it between two modules. Then press button 8. In the video area it’s placed but not connected, so patch it out when you want to see it.</li>
-        <li><strong>Move</strong> slides the module up or down its lane while you turn. Button 8 puts it there.</li>
+        <li><strong>Add</strong>, or BROWSER, lists what you can put here. Turn the encoder to go through it, and knobs 1 and 2 to look at another family or group. Knob 4 puts the module between two others. Press button 8 to add it.</li>
+        <li>A lane patches a new module in for you. The video area doesn’t, so press <strong>Patch out</strong> when you want to see it.</li>
+        <li><strong>Move</strong> slides the module up or down its lane while you turn, and button 8 puts it there.</li>
         <li>ERASE asks before it takes a module out. Button 6 takes it out, button 1 keeps it.</li>
-        <li>If an edit would cost you something, like a cable you made yourself, button 8 says <strong>Review</strong>. Read it, then press button 6.</li>
-        <li><strong>Patch out</strong> and <strong>Patch in</strong> open the Matrix. Outputs are on the left, inputs on the right, and each pad is where one output meets one input. Press a pad to pick it, then button 8 to connect. A bright pad is already connected, an orange one means the input has a cable, and a dark one won’t go together.</li>
-        <li>In the Matrix, <strong>From</strong> and <strong>To</strong> find another module, <strong>Cables</strong> lists what’s connected, and <strong>Unplug</strong> asks first. If the input is taken, button 8 says Review, and button 6 swaps the cable.</li>
-        <li>When one end is stereo and the other isn’t, you’re asked which side. <strong>Legs</strong> shows left and right as jacks of their own.</li>
-        <li>SHIFT with pads 1 and 2 is undo and redo, the same ones as Cmd-Z on the computer. While you’re in the middle of an edit, undo just drops it.</li>
       </ul>
+      <h4>Patching</h4>
+      <ul>
+        <li><strong>Patch out</strong> and <strong>Patch in</strong> open the Matrix. Outputs are on the left, inputs on the right, and each pad is where one output meets one input. Press a pad to pick it, then button 8 to connect.</li>
+        <li>A bright pad is already connected. An orange one means the input has a cable: button 8 says Review, and button 6 swaps the cable. A dark one won’t go together, and the screen says why.</li>
+        <li><strong>From</strong> and <strong>To</strong> find another module, <strong>Cables</strong> lists what’s connected, and <strong>Unplug</strong> asks first.</li>
+        <li>When one end is stereo and the other isn’t, you’re asked which side. <strong>Legs</strong> shows left and right as jacks of their own.</li>
+      </ul>
+      <h4>When it asks, and when it says no</h4>
+      <ul>
+        <li>If an edit would cost you something, like a cable you made yourself, button 8 says <strong>Review</strong>. The left screen is the rack now, the right one how it would be. Button 6 goes ahead.</li>
+        <li><strong>Wait for the screens</strong>: you were quicker than the pictures. The button is dark until they catch up, then press again.</li>
+        <li><strong>It changed: look</strong>: somebody else in the room changed the rack since you read the screen. Look again before you press.</li>
+        <li><strong>It has gone</strong>: somebody took that module or cable out.</li>
+        <li><strong>Stop recording first</strong>: that TWOTRACKS is recording and you’d lose the take. If it says <strong>Someone is recording</strong>, it’s another person’s take.</li>
+        <li><strong>You are watching</strong>: you’re in the room to watch, so you can’t edit.</li>
+        <li>The rack’s own devices, like the mixer, can’t be taken out.</li>
+      </ul>
+      <p>
+        SHIFT with pads 1 and 2 is undo and redo, the same ones as Cmd-Z on the computer. In the middle of an
+        edit they just drop it. If the cable comes out, an edit you hadn’t confirmed is dropped too.
+      </p>
       <p>The clock, the scenes, MUTE, SOLO, VOLUME, TEMPO and REC work here as they do everywhere. With LOCK on, Design doesn’t open.</p>
     {/if}
 
@@ -644,6 +672,10 @@
     font-size: 1.02rem;
     margin: 1.4rem 0 0.4rem;
     scroll-margin-top: 85px;
+  }
+  h4 {
+    font-size: 0.92rem;
+    margin: 1.1rem 0 0.3rem;
   }
   .lede {
     font-size: 1.05rem;
