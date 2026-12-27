@@ -686,7 +686,19 @@ describe('Design (PLUG-IN) on the live rack', () => {
     for (const id of EXTRA) if (patch.nodes[id]) delete patch.nodes[id];
   });
 
-  it('walks every screen with the pads, knobs, encoder and screen buttons, and the rack is not touched', async () => {
+  // Each screen the walk starts from, the buttons that open it, and lines it must
+  // have been through. One test each: a slow machine must not time one out.
+  const { BUTTON_5, BUTTON_6, BUTTON_7, BUTTON_8, ERASE, BROWSER } = MaschineButton;
+  it.each<[string, number[], string[]]>([
+    ['Rack', [], ['Rack · Lane 1', 'Rack · Video area', 'Rack · Built-ins', 'Rack · Loose']],
+    ['Patch in', [BUTTON_7], ['Pick from · Send 2']],
+    ['Patch out', [BUTTON_8], ['Pick to · Lane 8']],
+    ['Add', [BUTTON_5], ['Add · Lane 1']],
+    ['Add, details', [BUTTON_5, BUTTON_6], ['Add · Lane 1']],
+    ['Move', [BUTTON_6], ['Move · Lane 1']],
+    ['Move, details', [BUTTON_6, BUTTON_6], ['Move · Lane 1']],
+    ['Remove', [ERASE], ['Review · Lane 1']],
+  ])('%s: the pads, knobs, encoder and screen buttons do not touch the rack', async (_name, open, wanted) => {
     const sim = createSimulatedMaschine();
     const video = await connect(sim);
     const rack = () => JSON.stringify(ydoc.toJSON());
@@ -704,55 +716,53 @@ describe('Design (PLUG-IN) on the live rack', () => {
       await seen();
       expect(sim.screens.get(0)).toEqual({ mode: MaschineScreenMode.Picture, title: 'DESIGN / LANE 1' });
       expect(pictureOf(sim.lastFrame(0))).toBe('design 0: DESIGN / LANE 1');
-      // Rack, both pickers, and each edit as it opens and with its details up.
       const back = () => {
-        while (!maschineModeLine().includes('Rack')) sim.press(MaschineButton.BUTTON_1);
+        // Details, the edit, Rack: button 1 is never more than two presses away.
+        for (let n = 0; n < 2 && !maschineModeLine().includes('Rack'); n++) sim.press(MaschineButton.BUTTON_1);
+        expect(maschineModeLine()).toContain('Rack');
       };
-      const { BUTTON_5, BUTTON_6, BUTTON_7, BUTTON_8, ERASE, BROWSER } = MaschineButton;
-      for (const open of [[], [BUTTON_7], [BUTTON_8], [BUTTON_5], [BUTTON_5, BUTTON_6], [BUTTON_6], [BUTTON_6, BUTTON_6], [ERASE]]) {
-        back();
-        sim.hit(12, 100); // lane 1
-        sim.release(12);
-        for (const b of open) sim.press(b);
-        for (let pad = 0; pad < 16; pad++) {
-          sim.hit(pad, 100);
-          sim.release(pad);
-          for (let knob = 0; knob < 8; knob++) {
-            sim.turn(knob, 1);
-            sim.turn(knob, -1);
-          }
-          sim.nav(1);
-          sim.nav(-1);
-          sim.press(MaschineButton.ENCODER_UP);
-          sim.press(MaschineButton.ENCODER_DOWN);
-          await seen();
+      back();
+      sim.hit(12, 100); // lane 1
+      sim.release(12);
+      for (const b of open) sim.press(b);
+      for (let pad = 0; pad < 16; pad++) {
+        sim.hit(pad, 100);
+        sim.release(pad);
+        for (let knob = 0; knob < 8; knob++) {
+          sim.turn(knob, 1);
+          sim.turn(knob, -1);
         }
-        back();
-        for (const b of [MaschineButton.PUSH_ENCODER, MaschineButton.MIXER, BROWSER, ERASE]) {
-          sim.press(b);
-          await seen();
-          back();
-        }
-        // Other: send 1, send 2, the loose modules.
-        for (let n = 0; n < 3; n++) {
-          sim.press(MaschineButton.BUTTON_4);
-          await seen();
-        }
-        // Every button above the screens; the first is Cancel in a picker.
-        for (let b = 8; b >= 1; b--) {
-          sim.press(MaschineButton[`BUTTON_${b}` as 'BUTTON_1']);
-          await seen();
-          back();
-        }
-        sim.press(MaschineButton.IDEAS);
+        sim.nav(1);
+        sim.nav(-1);
+        sim.press(MaschineButton.ENCODER_UP);
+        sim.press(MaschineButton.ENCODER_DOWN);
         await seen();
-        sim.press(MaschineButton.IDEAS);
       }
+      back();
+      for (const b of [MaschineButton.PUSH_ENCODER, MaschineButton.MIXER, BROWSER, ERASE]) {
+        sim.press(b);
+        await seen();
+        back();
+      }
+      // Other: send 1, send 2, the loose modules.
+      for (let n = 0; n < 3; n++) {
+        sim.press(MaschineButton.BUTTON_4);
+        await seen();
+      }
+      // Every button above the screens; the first is Cancel in a picker.
+      for (let b = 8; b >= 1; b--) {
+        sim.press(MaschineButton[`BUTTON_${b}` as 'BUTTON_1']);
+        await seen();
+        back();
+      }
+      sim.press(MaschineButton.IDEAS);
+      await seen();
+      sim.press(MaschineButton.IDEAS);
       flushGraphCcCommits();
       expect(writes).toBe(0);
       expect(rack()).toBe(before);
       const text = [...lines].join('\n');
-      for (const want of ['Rack · Lane 1', 'Rack · Video area', 'Rack · Built-ins', 'Rack · Loose', 'Pick to · Lane 8', 'Pick from · Send 2', 'Add · Lane 1', 'Move · Lane 1', 'Review · Lane 1']) {
+      for (const want of wanted) {
         expect(text).toContain(want);
       }
       // The counter works: the same knob outside Design is a write.

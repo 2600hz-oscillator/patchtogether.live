@@ -90,7 +90,7 @@ test('the Design tab draws both of its screens on the panel, and the help takes 
   await expect(tab).toBeEnabled();
   await tab.click();
   await expect(guide.locator('#mx-panel')).toHaveAttribute('data-view', 'design');
-  await expect(guide.getByRole('heading', { name: 'Design: look over the rack' })).toBeVisible();
+  await expect(guide.getByRole('heading', { name: 'Design: build the rack' })).toBeVisible();
   for (const s of [0, 1]) {
     await expect(guide.getByTestId(`maschine-diagram-screen-${s}`)).toHaveAttribute('data-painted', /^[1-9]/);
     expect(await inkOn(page, `maschine-diagram-screen-${s}`), `screen ${s} has text on it`).toBeGreaterThan(500);

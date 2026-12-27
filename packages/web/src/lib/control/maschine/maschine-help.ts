@@ -182,7 +182,7 @@ function leftLines(c: MaschineHelpContext): MaschineHelpLine[] {
   out.push(line('CHANNEL', next, [B.CHANNEL]));
   out.push(line('SHIFT + CHANNEL', back, [B.SHIFT, B.CHANNEL]));
   if (c.locked) return [...out, ...lockedTransport(c), ...laterLeftLines(c)];
-  if (!c.design) out.push(line('PLUG-IN', c.record ? 'Design: finish the take first' : 'Design: look over the rack', [B.PLUGIN]));
+  if (!c.design) out.push(line('PLUG-IN', c.record ? 'Design: finish the take first' : 'Design: build the rack', [B.PLUGIN]));
   out.push(line('PLAY', 'Start the clock, or stop it', [B.PLAY]));
   out.push(line('STOP', 'Stop the clock, with this help up too', [B.STOP]));
   out.push(line('RESTART', 'Every clip from its start', [B.RESTART]));
