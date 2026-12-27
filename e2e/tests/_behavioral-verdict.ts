@@ -12,13 +12,13 @@
 //   * a listed row that resolves DECISIVELY is RED until its entry is deleted.
 //
 // "Decisively" means it still clears its floors with the noise multiplier
-// doubled. A plain PASS is not enough: many listed rows sit near the floor and
-// pass on some runs, and a gate that failed on those would itself be a flake.
-// Such a pass is printed, not hidden.
+// doubled, RESOLVED_AFTER times running. A plain PASS is not enough: many listed
+// rows sit near the floor and pass on some runs, and a gate that failed on those
+// would itself be a flake. Such a pass is printed, not hidden.
 //
 // WHAT THIS CANNOT SEE:
-//   * a row that never runs. CI runs six modules of this sweep; the rest of the
-//     list is checked only when somebody runs the full sweep.
+//   * a row that never runs. Pull requests run six modules of this sweep; the
+//     rest is checked once a night on main (behavioral-flake-purge.yml).
 //   * a PASS for the wrong reason (a cable whose mere presence changes the
 //     module). The sweep asserts that each stimulus port exists; it cannot tell
 //     that the stimulus is a fair one.
@@ -26,13 +26,17 @@
 // DOOM is excluded by name (owner approval only). It is a whole-module exemption
 // in the sweep, so it has no rows here, and the unit test keeps it that way.
 
+/** Decisive measurements in a row before a listed input counts as resolved. */
+export const RESOLVED_AFTER = 5;
+
 export type RowVerdict = 'PASS' | 'INCONCLUSIVE' | 'IDENTICAL' | 'FAIL';
 
 export interface RowResult {
   /** `<moduleType>.<inputPortId>` */
   row: string;
   verdict: RowVerdict;
-  /** PASS that survives a doubled noise floor. */
+  /** PASS that survives a doubled noise floor. For a listed row, the caller
+   *  passes the last of RESOLVED_AFTER measurements. */
   decisive: boolean;
 }
 

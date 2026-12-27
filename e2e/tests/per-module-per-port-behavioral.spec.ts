@@ -85,6 +85,7 @@ import {
   runFor,
   captureCanvasStatsFrameSpaced,
   behavioralTimeoutMs,
+  perPortBudgetMs,
   AUDIO_CAPTURES,
   AUDIO_CAPTURE_SPACING_MS,
   VIDEO_CAPTURES,
@@ -96,7 +97,7 @@ import {
 import { REGISTRY, type RegistryModule } from './_registry';
 import { driverFor, type ModuleDriver } from './_drivers';
 import { collectPageErrors } from './_page-errors';
-import { classifyRow, judgeRow } from './_behavioral-verdict';
+import { classifyRow, judgeRow, RESOLVED_AFTER } from './_behavioral-verdict';
 import { UNRESOLVED_ROWS } from './_behavioral-unresolved';
 
 // ────────── Module-level skips ──────────
@@ -1806,7 +1807,8 @@ const STEADY_ROWS: Record<string, 'high' | 'low'> = {
   'filter.res': 'high',
   'illogic.in2': 'high', 'illogic.in3': 'high', 'illogic.in4': 'high',
   'inwards.speed': 'low',
-  'karplus.accent_in': 'high', 'karplus.bright_cv': 'low', 'karplus.burst_cv': 'low',
+  'charlottesEchos.delay': 'high', 'delay.time': 'high',
+  'karplus.accent_in': 'high', 'karplus.pitch': 'low', 'macrooscillator.level_cv': 'low', 'karplus.bright_cv': 'low', 'karplus.burst_cv': 'low',
   'karplus.color_cv': 'low', 'karplus.decay_cv': 'low', 'karplus.position_cv': 'high',
   'karplus.stiff_cv': 'high', 'karplus.tune_cv': 'high',
   'luma.bias': 'low', 'luma.contrast': 'low', 'luma.gamma': 'high',
@@ -4462,7 +4464,10 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
       // Largest |Δ|/σ observed on any at-risk term across this module's rows.
       let maxNullZ = 0;
 
-      for (const port of drivableInputs) {
+      // A listed row is measured again each time it resolves decisively, so one
+      // lucky capture cannot call it resolved. See RESOLVED_AFTER.
+      const queue = drivableInputs.map((port) => ({ port, measurement: 1 }));
+      for (const { port, measurement } of queue) {
         // OBSERVE THE OUTPUT THIS PORT ACTUALLY FEEDS. The module-level pick
         // above is the default and is right for the common single-output case;
         // a per-port entry overrides it where inputs route to different
@@ -4623,8 +4628,14 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
         }
         const where = `${mod.type}.${port.id} (type=${port.type}) → ${observed.outPort} (type=${observed.outType})`;
         const listedReason = UNRESOLVED_ROWS[row];
+        if (!negativeControl && listedReason !== undefined && decisive && measurement < RESOLVED_AFTER) {
+          test.setTimeout(test.info().timeout
+            + perPortBudgetMs(sinkKindOf(observed.sink), waitMsFor(mod.domain, observed.sink)));
+          queue.push({ port, measurement: measurement + 1 });
+          continue;
+        }
         const objection = negativeControl ? null : judgeRow({ row, verdict, decisive }, UNRESOLVED_ROWS);
-        if (verdict === 'PASS') {
+        if (verdict === 'PASS' && (objection || listedReason === undefined || negativeControl)) {
           passes.push(`${where}: ${delta.description}`);
           if (objection) failures.push(`${objection} (${delta.description})`);
         } else if (!negativeControl && listedReason !== undefined) {
