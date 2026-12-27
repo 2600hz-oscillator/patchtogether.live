@@ -432,17 +432,24 @@ test.describe('@collab shared rack over WebRTC', () => {
     }
   });
 
+  /** Four people with seats and two watching, added to `peers` in that order. */
+  const roomOfSix = async (browser: Browser, peers: Peer[]): Promise<{ owner: Peer; first: Peer; second: Peer }> => {
+    const { owner, url } = await shareFromScratch(browser);
+    peers.push(owner);
+    // So that everything big in the rack is there before anyone joins.
+    await defaultsIn(owner);
+    for (let i = 0; i < 3; i++) peers.push(await join(browser, url, 'collaborator'));
+    const first = await join(browser, url, 'observer');
+    peers.push(first);
+    const second = await join(browser, url, 'observer');
+    peers.push(second);
+    return { owner, first, second };
+  };
+
   test('the fifth and sixth people watch, in a queue, and cannot change the rack', async ({ browser }) => {
     const peers: Peer[] = [];
     try {
-      const { owner, url } = await shareFromScratch(browser);
-      peers.push(owner);
-      // So that everything big in the rack is there before anyone joins.
-      await defaultsIn(owner);
-      for (let i = 0; i < 3; i++) peers.push(await join(browser, url, 'collaborator'));
-      const first = await join(browser, url, 'observer');
-      const second = await join(browser, url, 'observer');
-      peers.push(first, second);
+      const { owner, first, second } = await roomOfSix(browser, peers);
 
       await expect(badge(first)).toContainText('#1 in line');
       await expect(badge(second)).toContainText('#2 in line');
@@ -454,6 +461,37 @@ test.describe('@collab shared rack over WebRTC', () => {
       await expectNode(first, 'while-watched');
       await expectNode(second, 'while-watched');
 
+      // View-only is enforced by the RECEIVERS. Make the observer's own tab
+      // believe it is a collaborator, so it really does transmit — the worst
+      // case, an observer running modified code — then write.
+      await first.page.evaluate(() => {
+        const prov = (window as unknown as { __provider: { me: { role: string } } }).__provider;
+        prov.me = { ...prov.me, role: 'collaborator' };
+      });
+      await addNode(first, 'rogue-write');
+      expect(await hasNode(first, 'rogue-write')).toBe(true);
+      // …and push its whole document, not just that edit. An edit alone can
+      // depend on earlier observer-only writes, and Yjs parks such an update
+      // instead of applying it — which hid a disabled check from this test
+      // (negative control, 2026-12-18). The full state has no such gap.
+      await first.page.evaluate(() =>
+        (window as unknown as { __provider: { pushFullState(): void } }).__provider.pushFullState());
+
+      // Barrier: a later honest edit reaches everyone, so the links are alive
+      // and anything the rogue write was going to do has had its chance.
+      await addNode(owner, 'after-rogue');
+      for (const p of peers) await expectNode(p, 'after-rogue');
+      for (const p of peers.slice(0, 4)) expect(await hasNode(p, 'rogue-write')).toBe(false);
+      expect(await hasNode(second, 'rogue-write')).toBe(false);
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  test('people who watch are sent the rack once, and nobody passes on cursors or copies they need not', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { owner, first, second } = await roomOfSix(browser, peers);
       // Topology: an observer links to the four collaborators and not to the
       // other observer; a collaborator links to everyone else.
       await expect.poll(() => openLinks(first), POLL).toBe(4);
@@ -492,15 +530,16 @@ test.describe('@collab shared rack over WebRTC', () => {
       // each of those moves on again from every other collaborator.)
       const collaborators = peers.slice(0, 4);
       const publishers = await Promise.all(collaborators.map(presenceClientId));
-      for (const p of collaborators) {
-        await expect.poll(async () => (await transport(p)).links.every((l) =>
-          l.hears !== null && publishers.every((c) => c === l.clientId || l.hears!.includes(c))), POLL).toBe(true);
-      }
+      await Promise.all(collaborators.map((p) =>
+        expect.poll(async () => (await transport(p)).links.every((l) =>
+          l.hears !== null && publishers.every((c) => c === l.clientId || l.hears!.includes(c))), POLL).toBe(true)));
       const passedOn = async (p: Peer) => (await transport(p)).links.reduce((n, l) => n + l.passedOn, 0);
       const before = await Promise.all(collaborators.map(passedOn));
-      for (let i = 1; i <= 20; i++) {
-        await owner.page.evaluate((n) => (window as unknown as { __setLocalCursor: (x: number, y: number) => boolean }).__setLocalCursor(n, n), i);
-      }
+      // Twenty changes, each its own message, from one trip to a slow page.
+      await owner.page.evaluate(() => {
+        const w = window as unknown as { __setLocalCursor: (x: number, y: number) => boolean };
+        for (let i = 1; i <= 20; i++) w.__setLocalCursor(i, i);
+      });
       for (const o of [first, second]) {
         await expect.poll(() => remoteCursor(o, publishers[0]), POLL).toEqual({ x: 20, y: 20 });
       }
@@ -508,29 +547,6 @@ test.describe('@collab shared rack over WebRTC', () => {
       evidence.passedOn = { before, after };
       await test.info().attach('presence-and-sync.json', { body: JSON.stringify(evidence, null, 2), contentType: 'application/json' });
       expect(after).toEqual(before);
-
-      // View-only is enforced by the RECEIVERS. Make the observer's own tab
-      // believe it is a collaborator, so it really does transmit — the worst
-      // case, an observer running modified code — then write.
-      await first.page.evaluate(() => {
-        const prov = (window as unknown as { __provider: { me: { role: string } } }).__provider;
-        prov.me = { ...prov.me, role: 'collaborator' };
-      });
-      await addNode(first, 'rogue-write');
-      expect(await hasNode(first, 'rogue-write')).toBe(true);
-      // …and push its whole document, not just that edit. An edit alone can
-      // depend on earlier observer-only writes, and Yjs parks such an update
-      // instead of applying it — which hid a disabled check from this test
-      // (negative control, 2026-12-18). The full state has no such gap.
-      await first.page.evaluate(() =>
-        (window as unknown as { __provider: { pushFullState(): void } }).__provider.pushFullState());
-
-      // Barrier: a later honest edit reaches everyone, so the links are alive
-      // and anything the rogue write was going to do has had its chance.
-      await addNode(owner, 'after-rogue');
-      for (const p of peers) await expectNode(p, 'after-rogue');
-      for (const p of peers.slice(0, 4)) expect(await hasNode(p, 'rogue-write')).toBe(false);
-      expect(await hasNode(second, 'rogue-write')).toBe(false);
     } finally {
       await closeAll(peers);
     }
@@ -572,64 +588,21 @@ test.describe('@collab shared rack over WebRTC', () => {
   });
 
   // Owner, 2026-12-26: "clear rack should ony be for the first person in, if the
-  // first person leaves then that falls to the next person".
-  test('only the first person in can clear the rack, and it passes on when they leave', async ({ browser }) => {
-    const peers: Peer[] = [];
-    try {
-      const { owner, url } = await shareFromScratch(browser);
-      peers.push(owner);
-      const guest = await join(browser, url, 'collaborator');
-      peers.push(guest);
-      // Each tab gets a module of its own to look for. The guest's canvas opens
-      // once it has the rack, so its module goes in after that.
-      await addNode(owner, 'owner-module');
-      await addNode(guest, 'guest-module');
-      await clickThroughAudioGate(owner);
-      await clickThroughAudioGate(guest);
-
-      const openMenu = (p: Peer) => p.page.getByTestId('workflow-file-trigger').click();
-      const clearRow = (p: Peer) => p.page.getByTestId('workflow-file-clear');
-      const reason = (p: Peer) => p.page.getByTestId('workflow-file-clear-reason');
-
-      await openMenu(guest);
-      await expect(clearRow(guest)).toBeDisabled();
-      await expect(reason(guest)).toHaveText('Only the first person here can clear the rack');
-
-      // The first person can, and is told it is everyone's rack.
-      await openMenu(owner);
-      await expect(clearRow(owner)).toBeEnabled();
-      await expect(reason(owner)).toHaveCount(0);
-      await clearRow(owner).click();
-      await expect(owner.page.getByTestId('rack-dialog')).toContainText('for everyone in this rack');
-      await owner.page.getByTestId('rack-dialog-cancel').click();
-      expect(await hasNode(owner, 'owner-module')).toBe(true);
-
-      // They leave. The guest's menu is still open, and the row comes alive.
-      await owner.ctx.close();
-      peers.splice(peers.indexOf(owner), 1);
-      await expect(clearRow(guest)).toBeEnabled({ timeout: SYNC_BUDGET_MS });
-      await expect(reason(guest)).toHaveCount(0);
-      await clearRow(guest).click();
-      await guest.page.getByTestId('rack-dialog-confirm').click();
-      await expect.poll(() => hasNode(guest, 'guest-module'), POLL).toBe(false);
-    } finally {
-      await closeAll(peers);
-    }
-  });
-
-  // Owner, 2026-12-26: "yes load and import should follow first person rule".
-  const LOAD_ROWS = {
+  // first person leaves then that falls to the next person", and "yes load and
+  // import should follow first person rule".
+  const REPLACE_ROWS = {
     load: { row: 'workflow-file-load-performance', why: 'Only the first person here can load a performance' },
     quickload: { row: 'workflow-file-quickload', why: 'Only the first person here can quickload' },
     import: { row: 'workflow-file-import-json', why: 'Only the first person here can import a rack' },
+    clear: { row: 'workflow-file-clear', why: 'Only the first person here can clear the rack' },
   };
-  const openLoadMenu = async (p: Peer) => {
+  const openFileMenu = async (p: Peer) => {
     await clickThroughAudioGate(p);
     await p.page.getByTestId('workflow-file-trigger').click();
     await p.page.getByTestId('workflow-file-rawjson').click();
   };
-  const cannotLoad = async (p: Peer) => {
-    for (const [action, { row, why }] of Object.entries(LOAD_ROWS)) {
+  const cannotReplace = async (p: Peer) => {
+    for (const [action, { row, why }] of Object.entries(REPLACE_ROWS)) {
       await expect(p.page.getByTestId(row)).toBeDisabled();
       await expect(p.page.getByTestId(`workflow-file-${action}-reason`)).toHaveText(why);
     }
@@ -637,70 +610,138 @@ test.describe('@collab shared rack over WebRTC', () => {
     await expect(p.page.getByTestId('workflow-file-load-set')).toBeEnabled();
     await expect(p.page.getByTestId('workflow-file-new-rack')).toBeEnabled();
   };
-  const canLoad = async (p: Peer) => {
-    for (const [action, { row }] of Object.entries(LOAD_ROWS)) {
-      await expect(p.page.getByTestId(row)).toBeEnabled({ timeout: SYNC_BUDGET_MS });
-      await expect(p.page.getByTestId(`workflow-file-${action}-reason`)).toHaveCount(0);
-    }
+  /** Every row can be clicked, with no reason under it. Read in one go: one
+   *  look at the page of the person who made the rack can take 5 seconds. */
+  const canReplace = (p: Peer) =>
+    expect.poll(() => p.page.evaluate((rows) => rows.map(([action, { row }]) => {
+      const button = document.querySelector<HTMLButtonElement>(`[data-testid="${row}"]`);
+      const reason = document.querySelector(`[data-testid="workflow-file-${action}-reason"]`);
+      return `${action}: ${!button ? 'missing' : button.disabled ? 'off' : 'on'}${reason ? ', with a reason' : ''}`;
+    }), Object.entries(REPLACE_ROWS)), POLL).toEqual(Object.keys(REPLACE_ROWS).map((action) => `${action}: on`));
+
+  /** Two people in a room, neither of whom made the rack: the maker has left,
+   *  so `first` is first in line and `second` is behind. On a slow CI machine
+   *  one click on the maker's page takes about 20 seconds, and one on the page
+   *  of someone who came by the link 0.2 (run 52133619625), so the tests that
+   *  click through a whole question use this. `beforeLeaving` runs while the
+   *  maker is still there. */
+  const roomOfTwo = async (
+    browser: Browser, peers: Peer[], beforeLeaving: (first: Peer) => Promise<void> = async () => {},
+  ): Promise<{ first: Peer; second: Peer }> => {
+    const { owner, url } = await shareFromScratch(browser);
+    peers.push(owner);
+    await addNode(owner, 'the-rack');
+    const first = await join(browser, url, 'collaborator');
+    peers.push(first);
+    await expectNode(first, 'the-rack');
+    await openFileMenu(first);
+    await beforeLeaving(first);
+    // Their menu stays open, and the rows come alive.
+    await owner.ctx.close();
+    peers.splice(peers.indexOf(owner), 1);
+    await canReplace(first);
+    const second = await join(browser, url, 'collaborator');
+    peers.push(second);
+    await expectNode(second, 'the-rack');
+    return { first, second };
+  };
+  const performanceFile = async (p: Peer) => Buffer.from(await p.page.evaluate(async () => {
+    const w = window as unknown as { __perfZip: { export(): Promise<Uint8Array> } };
+    let bin = '';
+    for (const b of await w.__perfZip.export()) bin += String.fromCharCode(b);
+    return btoa(bin);
+  }), 'base64');
+  /** From an open File menu to the question. */
+  const pickPerformance = async (p: Peer, buffer: Buffer) => {
+    const chooser = p.page.waitForEvent('filechooser');
+    await p.page.getByTestId(REPLACE_ROWS.load.row).click();
+    await (await chooser).setFiles({ name: 'rack.zip', mimeType: 'application/zip', buffer });
+    await expect(p.page.getByTestId('rack-dialog')).toContainText('for everyone here');
   };
 
-  test('only the first person in can load, quickload or import, and an old question does not go through', async ({ browser }) => {
+  test('only the first person in can load, quickload, import or clear', async ({ browser }) => {
     const peers: Peer[] = [];
-    const pickPerformance = async (p: Peer, buffer: Buffer) => {
-      const chooser = p.page.waitForEvent('filechooser');
-      await p.page.getByTestId(LOAD_ROWS.load.row).click();
-      await (await chooser).setFiles({ name: 'rack.zip', mimeType: 'application/zip', buffer });
-      await expect(p.page.getByTestId('rack-dialog')).toContainText('for everyone here');
-    };
     try {
       const { owner, url } = await shareFromScratch(browser);
       peers.push(owner);
-      await addNode(owner, 'in-the-file');
-      const zip = Buffer.from(await owner.page.evaluate(async () => {
-        const w = window as unknown as { __perfZip: { export(): Promise<Uint8Array> } };
-        let bin = '';
-        for (const b of await w.__perfZip.export()) bin += String.fromCharCode(b);
-        return btoa(bin);
-      }), 'base64');
+      await addNode(owner, 'the-rack');
       const guest = await join(browser, url, 'collaborator');
       peers.push(guest);
-      await expectNode(guest, 'in-the-file');
-      await openLoadMenu(guest);
-      await cannotLoad(guest);
-      await openLoadMenu(owner);
-      await canLoad(owner);
+      await expectNode(guest, 'the-rack');
+      await openFileMenu(guest);
+      await cannotReplace(guest);
+      await openFileMenu(owner);
+      await canReplace(owner);
+    } finally {
+      await closeAll(peers);
+    }
+  });
 
-      // The first person can: what came after the file is gone, for both.
-      await addNode(guest, 'after-the-file');
-      await expectNode(owner, 'after-the-file');
-      await pickPerformance(owner, zip);
-      await owner.page.getByTestId('rack-dialog-confirm').click();
+  test('clearing passes on when the first person leaves, asks first, and clears for both', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { first } = await roomOfTwo(browser, peers, cannotReplace);
+      const dialog = first.page.getByTestId('rack-dialog');
+      await first.page.getByTestId(REPLACE_ROWS.clear.row).click();
+      await expect(dialog).toContainText('for everyone in this rack');
+      await first.page.getByTestId('rack-dialog-cancel').click();
+      await expect(dialog).toHaveCount(0);
+      for (const p of peers) expect(await hasNode(p, 'the-rack')).toBe(true);
+
+      await first.page.getByTestId('workflow-file-trigger').click();
+      await first.page.getByTestId(REPLACE_ROWS.clear.row).click();
+      await first.page.getByTestId('rack-dialog-confirm').click();
+      for (const p of peers) await expect.poll(() => hasNode(p, 'the-rack'), POLL).toBe(false);
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  test('a load by the first person asks, then replaces the rack for both', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { first, second } = await roomOfTwo(browser, peers);
+      const zip = await performanceFile(first);
+      await addNode(second, 'after-the-file');
+      await expectNode(first, 'after-the-file');
+      await pickPerformance(first, zip);
+      await first.page.getByTestId('rack-dialog-confirm').click();
       for (const p of peers) {
         await expect.poll(() => hasNode(p, 'after-the-file'), POLL).toBe(false);
-        await expectNode(p, 'in-the-file');
+        await expectNode(p, 'the-rack');
       }
+    } finally {
+      await closeAll(peers);
+    }
+  });
 
-      // The question is up when the first person drops out and comes back at the
-      // end of the line. Their "Replace rack" must not go through any more.
-      await addNode(guest, 'must-stay');
-      await expectNode(owner, 'must-stay');
-      await owner.page.getByTestId('workflow-file-trigger').click();
-      await pickPerformance(owner, zip);
-      const provider = (what: 'disconnect' | 'connect') => owner.page.evaluate((w) =>
+  // The question is up when the first person drops out and comes back at the end
+  // of the line. Their "Replace rack" must not go through any more.
+  test('an old question does not go through once someone else is first', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { first, second } = await roomOfTwo(browser, peers);
+      const zip = await performanceFile(first);
+      await addNode(second, 'must-stay');
+      await expectNode(first, 'must-stay');
+      await openFileMenu(second);
+      await cannotReplace(second);
+      await pickPerformance(first, zip);
+      const provider = (what: 'disconnect' | 'connect') => first.page.evaluate((w) =>
         (window as unknown as { __provider: Record<string, () => void> }).__provider[w](), what);
       await provider('disconnect');
-      await canLoad(guest);
+      await canReplace(second);
       await provider('connect');
-      await expect.poll(() => owner.page.evaluate(() =>
+      await expect.poll(() => first.page.evaluate(() =>
         (window as unknown as { __provider: { roster: unknown[] } }).__provider.roster.length), POLL).toBe(2);
-      await owner.page.getByTestId('rack-dialog-confirm').click();
-      await expect(owner.page.getByTestId('dock-toast')).toHaveText(LOAD_ROWS.load.why);
-      await frames(owner, 3);
+      await first.page.getByTestId('rack-dialog-confirm').click();
+      await expect(first.page.getByTestId('dock-toast')).toHaveText(REPLACE_ROWS.load.why);
+      await frames(first, 3);
       for (const p of peers) expect(await hasNode(p, 'must-stay')).toBe(true);
 
       // And the one who is first now can.
-      await pickPerformance(guest, zip);
-      await guest.page.getByTestId('rack-dialog-confirm').click();
+      await pickPerformance(second, zip);
+      await second.page.getByTestId('rack-dialog-confirm').click();
       for (const p of peers) await expect.poll(() => hasNode(p, 'must-stay'), POLL).toBe(false);
     } finally {
       await closeAll(peers);
@@ -710,7 +751,7 @@ test.describe('@collab shared rack over WebRTC', () => {
   // Nothing is clicked on the owner's page here: with three racks drawing in
   // software on one CI machine it manages about a frame a second (run
   // 52058018796), and a click there takes 15 seconds.
-  test('when the first person leaves, loading passes to the second and not the third', async ({ browser }) => {
+  test('when the first person leaves, loading and clearing pass to the second and not the third', async ({ browser }) => {
     const peers: Peer[] = [];
     try {
       const { owner, url } = await shareFromScratch(browser);
@@ -723,15 +764,15 @@ test.describe('@collab shared rack over WebRTC', () => {
       peers.push(third);
       await expectNode(third, 'the-rack');
       for (const p of [second, third]) {
-        await openLoadMenu(p);
-        await cannotLoad(p);
+        await openFileMenu(p);
+        await cannotReplace(p);
       }
       // The menus stay open while the first person goes.
       await owner.ctx.close();
       peers.splice(peers.indexOf(owner), 1);
-      await canLoad(second);
+      await canReplace(second);
       await expect(third.page.getByTestId('member-count')).toContainText('2/4 collaborators', { timeout: SYNC_BUDGET_MS });
-      await cannotLoad(third);
+      await cannotReplace(third);
     } finally {
       await closeAll(peers);
     }
