@@ -622,7 +622,9 @@
     margin: 0.45rem 0;
   }
   pre {
-    overflow-x: auto;
+    /* The whole line shows; it still copies as one. */
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     margin: 0.4rem 0;
     padding: 0.55rem 0.8rem;
     background: #181b22;
