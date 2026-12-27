@@ -78,8 +78,9 @@ test('the panel looks controls up like IDEAS, and draws the help on its screens'
 
   // On a phone, the long line to type wraps, so all of it can be read.
   await page.setViewportSize({ width: 390, height: 844 });
-  const copyLine = guide.locator('pre').filter({ hasText: 'pt-maschine-stick.tar.gz' });
-  expect(await copyLine.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const lines = guide.getByTestId('maschine-setup').locator('pre');
+  await expect(lines.filter({ hasText: 'stick.sh install' })).toHaveCount(1);
+  expect(await lines.evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).length)).toBe(0);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 });
 
