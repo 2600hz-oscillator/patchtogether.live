@@ -16,6 +16,7 @@
 // keyboard pad held down is heard and goes quiet when let go.
 
 import { test, expect } from './_fixtures';
+import { writeFile } from 'node:fs/promises';
 import { type Page, type Locator } from '@playwright/test';
 import { spawnPatch, type SpawnNode } from './_helpers';
 import { installRenderSmokeHooks, stepAndReadStats } from './_render-smoke';
@@ -1529,4 +1530,127 @@ test('simulated device: a pulled cable says so, and plugging it back in carries 
   await board.getByTestId('maschine-control-disconnect').click();
   await waitForConnectLabel(page, 'Connect Maschine');
   await expect(board.getByTestId('maschine-control-disconnect')).toHaveCount(0);
+});
+
+// ── DESIGN (PLUG-IN), read-only so far. Every screen is walked with the pads,
+// the knobs, the encoder and the buttons above the screens, and the rack must
+// not get one edit: Y.Doc updates are counted in the page, where they happen.
+async function walkUntilTitle(page: Page, screen: number, title: string) {
+  await page.waitForFunction(
+    ([s, t]) => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.titles[s as number] === t,
+    [screen, title] as const,
+  );
+}
+
+test('simulated device: PLUG-IN opens Design on both screens, a walk through all of it edits nothing, and a pulled cable closes it', async ({ page }, testInfo) => {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack?seed=none');
+  await page.waitForLoadState('networkidle');
+  await spawnVoice(page);
+  await pressConnect(page);
+  const line = page.getByTestId('maschine-control-mode-line');
+  await panel(page, { press: MaschineButton.KEYBOARD });
+  await expect(line).toHaveText('Play · Keyboard · Lane 1');
+
+  await panel(page, { press: MaschineButton.PLUGIN });
+  await expect(line).toHaveText('Design · Rack · Lane 1');
+  await waitForFrames(page, 0, 1);
+  await waitForFrames(page, 1, 1);
+  const open = await readSim(page);
+  expect(open.titles[0]).toBe('DESIGN / LANE 1');
+  expect([open.modes[0], open.modes[1]]).toEqual([MaschineScreenMode.Picture, MaschineScreenMode.Picture]);
+  for (const screen of [0, 1]) {
+    const share = await brightShare(page, screen);
+    expect(share, `screen ${screen}: text was drawn`).toBeGreaterThan(0.005);
+    expect(share, `screen ${screen}: not a white page`).toBeLessThan(0.4);
+  }
+  // The two pictures as the device got them, for looking at.
+  const pictures = (name: string) =>
+    Promise.all([0, 1].map(async (screen) => {
+      const jpeg = await page.evaluate((i) => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.last[i]!.jpeg, screen);
+      await writeFile(testInfo.outputPath(`${name}-${screen}.jpg`), Uint8Array.from(jpeg));
+    }));
+  await pictures('design-rack');
+  await waitForLedState(page, MaschineLed.PLUGIN, MaschineLedState.Bright);
+
+  // From here on, count every edit to the rack.
+  await page.evaluate(() => {
+    const w = globalThis as unknown as {
+      __ydoc: { on(e: 'update', f: () => void): void; toJSON(): unknown };
+      __designWalk: { updates: number; before: string };
+    };
+    const walk = { updates: 0, before: JSON.stringify(w.__ydoc.toJSON()) };
+    w.__designWalk = walk;
+    w.__ydoc.on('update', () => walk.updates++);
+  });
+  const walked = () =>
+    page.evaluate(() => {
+      const w = globalThis as unknown as { __ydoc: { toJSON(): unknown }; __designWalk: { updates: number; before: string } };
+      return { updates: w.__designWalk.updates, same: JSON.stringify(w.__ydoc.toJSON()) === w.__designWalk.before };
+    });
+
+  const lineIs = async (re: RegExp) => expect(line).toHaveText(re);
+  // Pad 1 printed is the bottom left one: protocol pad 12.
+  const everyPad = async (screen: RegExp, push: number | null = null) => {
+    for (let p = 0; p < 16; p++) {
+      // One call for the whole handful: the page does it all, then the line is read.
+      await page.evaluate(
+        ([pad, push]) => {
+          const m = (globalThis as unknown as { __maschineSim: Sim }).__maschineSim;
+          m.hit(pad, 100);
+          m.release(pad);
+          for (let slot = 0; slot < 8; slot++) {
+            m.turn(slot, 1);
+            m.turn(slot, -1);
+          }
+          m.nav(1);
+          if (push !== null) m.press(push);
+        },
+        [p, push] as const,
+      );
+      await lineIs(screen);
+    }
+    await panel(page, { hit: [12, 100] });
+    await panel(page, { release: 12 });
+  };
+  await everyPad(/^Design · Rack · /);
+  await lineIs(/^Design · Rack · Lane 1$/);
+  for (const b of [MaschineButton.BUTTON_5, MaschineButton.BUTTON_6, MaschineButton.MIXER, MaschineButton.BROWSER, MaschineButton.ERASE]) {
+    await panel(page, { press: b });
+    await lineIs(/^Design · Rack · /);
+  }
+  await panel(page, { hit: [12, 100] });
+  await panel(page, { release: 12 });
+  await panel(page, { press: MaschineButton.BUTTON_8 });
+  await lineIs(/^Design · Pick to · /);
+  await everyPad(/^Design · Pick to · /, MaschineButton.PUSH_ENCODER);
+  await pictures('design-pick');
+  await panel(page, { press: MaschineButton.BUTTON_1 });
+  await lineIs(/^Design · Rack · Lane 1$/);
+  await panel(page, { press: MaschineButton.BUTTON_7 });
+  await lineIs(/^Design · Pick from · /);
+  await everyPad(/^Design · Pick from · /, MaschineButton.PUSH_ENCODER);
+  await panel(page, { press: MaschineButton.BUTTON_1 });
+  await lineIs(/^Design · Rack · Lane 1$/);
+  await walkUntilTitle(page, 0, 'DESIGN / LANE 1');
+  await panel(page, { press: MaschineButton.IDEAS }); // a tap keeps it up
+  await lineIs(/^Help 1\/\d · Design · Rack · Lane 1$/);
+  await panel(page, { press: MaschineButton.IDEAS });
+  await lineIs(/^Design · Rack · Lane 1$/);
+  expect(await walked(), 'the walk edited nothing').toEqual({ updates: 0, same: true });
+
+  // The cable goes while Design is open: back in the view it was opened from.
+  const plug = (on: boolean) =>
+    page.evaluate((v) => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.plug(v), on);
+  await plug(false);
+  await waitForConnectLabel(page, 'Maschine unplugged');
+  await plug(true);
+  await waitForConnectLabel(page, 'Connected');
+  await expect(line).toHaveText('Play · Keyboard · Lane 1');
+  await page.waitForFunction(() => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.modes[0] === 0);
+
+  // The counter works: a knob outside Design is an edit.
+  await panel(page, { turn: [0, 1, 3] });
+  await expect.poll(async () => (await walked()).updates).toBeGreaterThan(0);
+  expect((await readSim(page)).errors).toEqual([]);
 });

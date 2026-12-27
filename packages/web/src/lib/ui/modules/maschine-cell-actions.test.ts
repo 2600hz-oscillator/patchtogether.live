@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '$lib/audio/modules';
 import '$lib/video/modules';
-import { patch } from '$lib/graph/store';
+import { patch, ydoc } from '$lib/graph/store';
 import type { ModuleNode } from '$lib/graph/types';
 import { getModuleDef } from '$lib/audio/module-registry';
 import { flushGraphCcCommits } from '$lib/midi/graph-param-dispatch';
@@ -117,6 +117,7 @@ function fakeVideo(sim: SimulatedMaschine) {
     encode: async (picture) =>
       Uint8Array.from([0xff, 0xd8, ...enc.encode(String(picture)), 0xff, 0xd9]),
     paintHelp: (screen, help) => `help ${screen}: ${help.title}`,
+    paintDesign: (screen, design) => `design ${screen}: ${design.title}`,
     WebSocket: () => sim.WebSocket,
     everyFrame: () => () => {},
     now: () => clock,
@@ -670,6 +671,109 @@ describe('maschineConnect — clips, record and help (owner, 2026-12-24)', () =>
     expect(maschineScreenView(0).kind).toBe('legends');
     await video.frame();
     expect(sim.frameCount(0)).toBe(2); // nothing more once the help is gone
+  });
+});
+
+describe('Design (PLUG-IN) on the live rack', () => {
+  it('walks every screen with the pads, knobs, encoder and screen buttons, and the rack is not touched', async () => {
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    const rack = () => JSON.stringify(ydoc.toJSON());
+    const before = rack();
+    let writes = 0;
+    const count = () => writes++;
+    ydoc.on('update', count);
+    const lines = new Set<string>();
+    const seen = async () => {
+      lines.add(maschineModeLine());
+      await video.frame();
+    };
+    try {
+      sim.press(MaschineButton.PLUGIN);
+      await seen();
+      expect(sim.screens.get(0)).toEqual({ mode: MaschineScreenMode.Picture, title: 'DESIGN / LANE 1' });
+      expect(pictureOf(sim.lastFrame(0))).toBe('design 0: DESIGN / LANE 1');
+      for (const open of [null, MaschineButton.BUTTON_7, MaschineButton.BUTTON_8]) {
+        sim.hit(12, 100); // lane 1
+        sim.release(12);
+        if (open !== null) sim.press(open);
+        for (let pad = 0; pad < 16; pad++) {
+          sim.hit(pad, 100);
+          sim.release(pad);
+          for (let knob = 0; knob < 8; knob++) {
+            sim.turn(knob, 1);
+            sim.turn(knob, -1);
+          }
+          sim.nav(1);
+          sim.nav(-1);
+          sim.press(MaschineButton.ENCODER_UP);
+          sim.press(MaschineButton.ENCODER_DOWN);
+          await seen();
+        }
+        for (const b of [MaschineButton.PUSH_ENCODER, MaschineButton.MIXER, MaschineButton.BROWSER, MaschineButton.ERASE]) {
+          sim.press(b);
+          await seen();
+        }
+        // Other: send 1, send 2, the loose modules.
+        for (let n = 0; n < 3; n++) {
+          sim.press(MaschineButton.BUTTON_4);
+          await seen();
+        }
+        // Every button above the screens; the first is Cancel in a picker.
+        for (let b = 8; b >= 1; b--) {
+          sim.press(MaschineButton[`BUTTON_${b}` as 'BUTTON_1']);
+          await seen();
+          if (maschineModeLine().includes('Pick')) sim.press(MaschineButton.BUTTON_1);
+        }
+        sim.press(MaschineButton.IDEAS);
+        await seen();
+        sim.press(MaschineButton.IDEAS);
+      }
+      flushGraphCcCommits();
+      expect(writes).toBe(0);
+      expect(rack()).toBe(before);
+      const text = [...lines].join('\n');
+      for (const want of ['Rack · Lane 1', 'Rack · Video area', 'Rack · Built-ins', 'Rack · Loose', 'Pick to · Lane 8', 'Pick from · Send 2']) {
+        expect(text).toContain(want);
+      }
+      // The counter works: the same knob outside Design is a write.
+      sim.press(MaschineButton.PLUGIN);
+      sim.press(MaschineButton.BUTTON_1);
+      sim.press(MaschineButton.PAD_MODE);
+      sim.turn(KNOB, 4);
+      flushGraphCcCommits();
+      expect(writes).toBeGreaterThan(0);
+    } finally {
+      ydoc.off('update', count);
+    }
+  });
+
+  it('a pulled cable closes it, back in the view it was opened from', async () => {
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    sim.press(MaschineButton.KEYBOARD);
+    sim.press(MaschineButton.PLUGIN);
+    sim.hit(8, 100); // lane 5
+    sim.press(MaschineButton.BUTTON_2);
+    expect(maschineModeLine()).toBe('Design · Rack · Video area');
+    sim.unplug();
+    sim.plugIn();
+    await video.tick();
+    expect(maschineModeLine()).toBe('Play · Keyboard · Lane 1');
+  });
+
+  it('a Maschine that restarts does too', async () => {
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    sim.press(MaschineButton.PLUGIN);
+    expect(maschineModeLine()).toContain('Design');
+    sim.stopDaemon();
+    await flush();
+    await video.tick(2000);
+    sim.startDaemon();
+    await video.tick(5000);
+    expect(maschineLinkStatus()).toBe('ready');
+    expect(maschineModeLine()).toBe('Play · Pad · Lane 1');
   });
 });
 

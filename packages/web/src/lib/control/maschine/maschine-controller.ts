@@ -193,8 +193,10 @@ export class MaschineController {
   }
 
   /** The device can no longer say what was let go, so let go of everything held
-   *  down: notes, buttons, step pads and IDEAS. Where the player is stays. */
+   *  down: notes, buttons, step pads and IDEAS. Where the player is stays,
+   *  except that Design closes: an edit is not picked up half way. */
   private letGo(): void {
+    this.modes.dropDesign();
     for (const a of this.modes.releaseAll()) this.seams.act(a as MaschineRackAction);
     // What is still held now is step pads. Their let-go goes against an empty
     // rack: against the real one it would count as a tap and take the note out.

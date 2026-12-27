@@ -16,6 +16,7 @@ import {
   type MaschineModuleView,
   type MaschineWorld,
 } from './maschine-modes';
+import { emptyMaschineDesignWorld, type MaschineDesignModule } from './maschine-design';
 import { HELP_PAD, HELP_TURN, MASCHINE_HELP_LINES, maschineHelpPresses, type MaschineHelpPage } from './maschine-help';
 
 const mod = (id: string, n: number, picture = false): MaschineModuleView => ({
@@ -24,6 +25,25 @@ const mod = (id: string, n: number, picture = false): MaschineModuleView => ({
   controls: Array.from({ length: n }, (_, i) => ({ paramId: `${id}-p${i}` })),
   picture,
 });
+
+/** The rack above as Design reads it. */
+function designWorld() {
+  const m = (name: string, slot?: number): MaschineDesignModule => ({
+    id: name, name, tag: 'FX', slot, hasInputs: true, hasOutputs: true, status: 'Reaches the Mixer', cables: [{ left: 'Out', right: '→ Mixer' }],
+  });
+  const w = emptyMaschineDesignWorld(Array.from({ length: 8 }, () => '#2060ff'));
+  const inside: Record<string, MaschineDesignModule[]> = {
+    'lane:1': [m('vco', 1), m('filter', 2), m('env', 3), m('fx', 4)], 'lane:2': [m('drums', 1)],
+    video: [m('out'), m('toybox')], builtins: [m('Mixer'), m('out')],
+  };
+  return {
+    ...w,
+    places: w.places.map((p) => ({ ...p, modules: inside[p.key] ?? [], route: p.stack ? [{ left: 'fx', right: '→ Mixer 1' }] : [] })),
+    devices: { ...w.devices, mixer: 'Mixer', output1: 'out' },
+    canUndo: true,
+    canRedo: true,
+  };
+}
 
 /** A rack where every control has something to do. */
 function richWorld(over: { running?: boolean; mono?: boolean; record?: boolean | 'armed'; colorHex?: string } = {}): MaschineWorld {
@@ -59,6 +79,7 @@ function richWorld(over: { running?: boolean; mono?: boolean; record?: boolean |
     bpm: 120,
     canUndo: true,
     canRedo: true,
+    design: designWorld,
     record: over.record
       ? {
           lane: 0, slot: 3, phase: over.record === 'armed' ? 'armed' : 'recording', overdub: false,
@@ -126,6 +147,40 @@ const CONTEXTS: Context[] = [
     setup: (m, w) => {
       tap(m, w, MaschineButton.CHANNEL, 0);
       tap(m, w, MaschineButton.CHANNEL, 0);
+    },
+  },
+  { name: 'Design, Rack', world: (r) => richWorld({ running: r }), setup: (m, w) => tap(m, w, MaschineButton.PLUGIN, 0) },
+  {
+    name: 'Design from STEP, Rack',
+    world: (r) => richWorld({ running: r }),
+    setup: (m, w) => {
+      tap(m, w, MaschineButton.STEP, 0);
+      tap(m, w, MaschineButton.PLUGIN, 0);
+    },
+  },
+  {
+    name: 'Design, an empty lane',
+    world: (r) => richWorld({ running: r }),
+    setup: (m, w) => {
+      tap(m, w, MaschineButton.BUTTON_3, 0);
+      tap(m, w, MaschineButton.PLUGIN, 0);
+    },
+  },
+  {
+    name: 'Design, Patch out',
+    world: (r) => richWorld({ running: r }),
+    setup: (m, w) => {
+      tap(m, w, MaschineButton.PLUGIN, 0);
+      tap(m, w, MaschineButton.BUTTON_8, 0);
+    },
+  },
+  {
+    name: 'Design from video, Patch in',
+    world: (r) => richWorld({ running: r }),
+    setup: (m, w) => {
+      tap(m, w, MaschineButton.CHANNEL, 0);
+      tap(m, w, MaschineButton.PLUGIN, 0);
+      tap(m, w, MaschineButton.BUTTON_7, 0);
     },
   },
   { name: 'recording', world: (r) => richWorld({ running: r, record: true }), setup: (m, w) => tap(m, w, MaschineButton.KEYBOARD, 0) },
@@ -211,7 +266,7 @@ function helpOf(c: Context): MaschineHelpPage[] {
 
 const key = (chord: readonly number[]) => chord.join('+');
 /** Presses that only do something after another (back, after forward). */
-const PRE = [[], [MaschineButton.RIGHT], [MaschineButton.ENCODER_RIGHT], [MaschineButton.ENCODER_DOWN], [MaschineButton.BUTTON_2]];
+const PRE = [[], [MaschineButton.RIGHT], [MaschineButton.ENCODER_RIGHT], [MaschineButton.ENCODER_DOWN], [MaschineButton.ENCODER_UP], [MaschineButton.BUTTON_2]];
 
 describe('help lists what every control does, in every mode', () => {
   for (const c of CONTEXTS) {

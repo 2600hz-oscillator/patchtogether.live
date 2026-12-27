@@ -84,6 +84,8 @@
           const up = (3 - (p >> 2)) * 4 + (p & 3) >= 8;
           return `${ROMAN[chordDegree(p)]}${up ? '7' : ''}`;
         }
+        case 'design': // the numbers printed on the panel
+          return String((3 - (p >> 2)) * 4 + (p & 3) + 1);
         default:
           return String(p + 1);
       }
@@ -205,6 +207,7 @@
       leds={snap.leds}
       screens={snap.screens}
       help={snap.help}
+      design={snap.design}
       holding={snap.holding}
       {padLabels}
       onbutton={(id) => act(() => rig.lookUpButton(id))}
@@ -330,6 +333,21 @@
         playing scene flashes until it happens. The screens’ titles begin with SCENES in green, and the knobs
         and lane buttons stay as they were, so you can keep playing the lane. CHANNEL goes on to play mode, and SHIFT with CHANNEL goes back one mode.
       </p>
+    {:else if view === 'design'}
+      <h3>Design: look over the rack</h3>
+      <p>
+        PLUG-IN opens this from any mode, and PLUG-IN again goes back to where you were. The left screen shows
+        what is in one place, a lane say, with the bottom module at the bottom. The right screen shows where its
+        signal really goes. For now you can only look: Add, Move and Remove say <strong>Not built yet</strong>,
+        and nothing here changes the rack except undo and redo.
+      </p>
+      <ul>
+        <li>Pads 1 to 8 are the lanes. Pad 9 is the video area, 10 the mixer, 11 Synesthesia, 12 Recorderbox, 13 and 14 the two sends, 15 the clip player and 16 Output 1. These are the numbers printed on the panel.</li>
+        <li>Turn the encoder to pick a module. In a lane, right is up. Knob 1 goes through the places and knob 8 shows more about the module, like each of its cables.</li>
+        <li><strong>Patch out</strong> and <strong>Patch in</strong> keep the module on one screen and let you look for the other end on the other. Cancel goes back.</li>
+        <li>SHIFT with pads 1 and 2 is undo and redo, the same ones as Cmd-Z on the computer.</li>
+      </ul>
+      <p>The clock, the scenes, MUTE, SOLO, VOLUME, TEMPO and REC work here as they do everywhere. With LOCK on, Design doesn’t open.</p>
     {/if}
 
     <details class="every" open>
@@ -380,6 +398,8 @@
   <dl class="facts">
     <dt>Modes</dt>
     <dd>CHANNEL goes from play to video to scene and back to play. SHIFT and CHANNEL goes back one. The mode’s name shows big on both screens for a moment.</dd>
+    <dt>Design</dt>
+    <dd>PLUG-IN opens the rack on both screens, over the mode you’re in. PLUG-IN again closes it. CHANNEL doesn’t stop there.</dd>
     <dt>Knobs</dt>
     <dd>The knobs turn the controls on the screens. Touch one to see its name and value big. Hold SHIFT while you turn for small steps.</dd>
     <dt>Transport</dt>

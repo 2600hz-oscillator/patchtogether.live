@@ -82,6 +82,8 @@
   import { MASCHINE_LED_PAD, MASCHINE_VIDEO, MaschineButton, MaschineLed } from '$lib/control/maschine/maschine-protocol';
   import type { MaschineHelpScreen } from '$lib/control/maschine/maschine-help';
   import { paintMaschineHelp } from '$lib/control/maschine/maschine-help-paint';
+  import type { MaschineDesignScreen } from '$lib/control/maschine/maschine-design';
+  import { paintMaschineDesign } from '$lib/control/maschine/maschine-design-paint';
   import { maschineDocsLight, type MaschineDocsLight, type MaschineDocsScreen } from './maschine-docs-rig';
   import { MaschineScreenMode } from '$lib/control/maschine/maschine-protocol';
 
@@ -90,6 +92,8 @@
     screens: [MaschineDocsScreen, MaschineDocsScreen];
     /** The help pages, drawn on the screens by the app's own painter. */
     help?: [MaschineHelpScreen, MaschineHelpScreen] | null;
+    /** Design's screens, drawn the same way while the help is not up. */
+    design?: [MaschineDesignScreen, MaschineDesignScreen] | null;
     /** Buttons held down, by id: ringed. */
     holding?: readonly number[];
     /** A short label on each pad, pad 0 (top left) first. */
@@ -99,7 +103,7 @@
     onknob?: (knob: number) => void;
     caption?: string;
   }
-  let { leds, screens, help = null, holding = [], padLabels = [], onbutton, onpad, onknob, caption }: Props = $props();
+  let { leds, screens, help = null, design = null, holding = [], padLabels = [], onbutton, onpad, onknob, caption }: Props = $props();
 
   const W = 1000;
   const H = 770;
@@ -135,15 +139,17 @@
     }
   }
 
-  // The help pages, painted where the screens are.
+  // The help pages or Design, painted where the screens are.
+  const drawn = $derived(help ?? design);
   let canvases: HTMLCanvasElement[] = $state([]);
   $effect(() => {
-    if (!help) return;
-    help.forEach((h, i) => {
+    if (!drawn) return;
+    drawn.forEach((h, i) => {
       const c = canvases[i];
       const ctx = c?.getContext('2d');
       if (!c || !ctx) return;
-      paintMaschineHelp(ctx, h);
+      if ('lines' in h) paintMaschineHelp(ctx, h);
+      else paintMaschineDesign(ctx, h);
       // The device writes the title top left in its own font; this stands in.
       ctx.font = '600 12px system-ui, -apple-system, "Segoe UI", sans-serif';
       ctx.textAlign = 'left';
@@ -193,7 +199,7 @@
       <!-- The screens. -->
       {#each SCREEN_X as sx, s (sx)}
         <rect x={sx} y={SCREEN_Y} width={SCREEN_W} height={SCREEN_H} rx="4" fill="#0a0b0f" stroke={OFF_STROKE} />
-        {#if !help}
+        {#if !drawn}
           {@const sc = screens[s]}
           {#if sc.mode === MaschineScreenMode.Picture || sc.mode === MaschineScreenMode.Video}
             <rect x={sx + 1} y={SCREEN_Y + 1} width={SCREEN_W - 2} height={SCREEN_H - 2} rx="3" fill="url(#mx-picture)" />
@@ -331,7 +337,7 @@
         </g>
       {/each}
     </svg>
-    {#if help}
+    {#if drawn}
       {#each SCREEN_X as sx, s (sx)}
         <canvas
           bind:this={canvases[s]}
@@ -343,7 +349,7 @@
           style:top={pct(SCREEN_Y, H)}
           style:width={pct(SCREEN_W, W)}
           style:height={pct(SCREEN_H, H)}
-          aria-label="{s ? 'Right' : 'Left'} screen: {help[s].title}"
+          aria-label="{s ? 'Right' : 'Left'} screen: {drawn[s].title}"
         ></canvas>
       {/each}
     {/if}

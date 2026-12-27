@@ -79,3 +79,22 @@ test('the panel looks controls up like IDEAS, and draws the help on its screens'
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 });
+
+test('the Design tab draws both of its screens on the panel, and the help takes them over', async ({ page }, testInfo) => {
+  await page.goto('/docs/modules/maschineControl');
+  const guide = page.getByTestId('maschine-guide');
+  const tab = guide.getByRole('tab', { name: 'Design', exact: true });
+  await expect(tab).toBeEnabled();
+  await tab.click();
+  await expect(guide.locator('#mx-panel')).toHaveAttribute('data-view', 'design');
+  await expect(guide.getByRole('heading', { name: 'Design: look over the rack' })).toBeVisible();
+  for (const s of [0, 1]) {
+    await expect(guide.getByTestId(`maschine-diagram-screen-${s}`)).toHaveAttribute('data-painted', /^[1-9]/);
+    expect(await inkOn(page, `maschine-diagram-screen-${s}`), `screen ${s} has text on it`).toBeGreaterThan(500);
+  }
+  await guide.getByTestId('maschine-diagram').screenshot({ path: testInfo.outputPath('maschine-design.png') });
+  await guide.locator('[data-control="PLUGIN"]').click();
+  await expect(guide.getByTestId('maschine-lookup')).toContainText('PLUG-IN');
+  await guide.getByRole('button', { name: 'Close the help' }).click();
+  await expect(guide.getByTestId('maschine-diagram-screen-0')).toHaveCount(1);
+});

@@ -283,6 +283,41 @@ The screens' titles begin with SCENES, in green: `SCENES LANE 1 FILTER`. The
 knobs and the eight lane buttons stay as they were in play mode, so you can launch
 scenes and still play with the lane.
 
+## Design
+
+Being built on the branch `feat/maschine-design`; the design is in
+`evidence/active/2026-12-26-maschine-design-mode/`. So far it only looks.
+
+**PLUG-IN** opens Design over the mode you are in, on the lane or the video
+module you were on, and **PLUG-IN** again goes back there. CHANNEL's round of
+three does not stop at Design; CHANNEL leaves it, on to the next mode. A recording
+has to end first (`Finish take first`), and with LOCK on Design does not open.
+Turning LOCK on, pulling the cable or opening another rack closes it.
+
+The left screen lists what is in one place: a lane (slot 01 at the bottom), the
+video area, the built-in devices, a send, or the loose modules. The right screen
+says where the signal goes, read from the cables that are there. Knob 1 or a pad
+picks the place, knob 2 or the encoder the module, and knob 8 pages the right
+screen. The pads, by their printed numbers:
+
+| Pad | |
+| --- | --- |
+| 1 to 8 | the lanes |
+| 9 | the video area |
+| 10 (and MIXER) | the mixer |
+| 11 | Synesthesia |
+| 12 | Recorderbox |
+| 13, 14 | sends 1 and 2 |
+| 15 | the clip player |
+| 16 | Output 1 |
+
+Patch out and Patch in hold the module on one screen and pick the other end on
+the other. Add, Move, Remove and the patching itself are not built: their labels
+are dim and say `Not built yet`. SHIFT with pads 1 and 2 is the app's own undo
+and redo, the same as Cmd-Z; the other shifted pads do nothing here.
+
+DOOM is not listed in Design: it needs the owner's own approval first.
+
 ## Clips from the pads
 
 The owner asked for copy, paste, edit and new clip on 2026-12-24, and the
@@ -463,9 +498,10 @@ mode, and checks that the help lists exactly the ones that do something.
 
 ## Buttons that do nothing
 
-NOTES, SWING, EVENTS, VARIATION, PITCH, MOD, PERFORM, ERASE, FOLLOW,
-MACRO, SETTINGS, SAMPLING, MIXER, PLUGIN, BROWSER, FILE and AUTO, and SHIFT
-with pads 3 to 6. They stay dark, and the help says so if you press one.
+NOTES, SWING, EVENTS, VARIATION, PITCH, MOD, PERFORM, FOLLOW, MACRO, SETTINGS,
+SAMPLING, FILE and AUTO, and SHIFT with pads 3 to 6. They stay dark, and the
+help says so if you press one. MIXER, BROWSER and ERASE do something only in
+Design.
 
 ## What the Maschine Control module shows
 

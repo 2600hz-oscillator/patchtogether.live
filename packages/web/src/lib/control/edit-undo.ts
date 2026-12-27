@@ -103,6 +103,11 @@ export function latestEdit(): object | null {
   return latest('undoStack')?.item ?? null;
 }
 
+/** The step redo would take now, or null. */
+export function latestRedo(): object | null {
+  return latest('redoStack')?.item ?? null;
+}
+
 /** Called after every edit, undo and redo. Returns the way out. */
 export function onEditUndoChange(fn: () => void): () => void {
   listeners.add(fn);

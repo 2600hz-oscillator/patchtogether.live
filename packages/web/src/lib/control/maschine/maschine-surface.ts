@@ -39,6 +39,7 @@ import {
 } from './maschine-protocol';
 import type { MaschineDeviceView, MaschineFixedSlot, MaschineKnobTarget } from './maschine-modes';
 import type { MaschineHelpScreen } from './maschine-help';
+import type { MaschineDesignScreen } from './maschine-design';
 
 /** One bound encoder, resolved against the live rack. */
 export interface ResolvedMaschineSlot {
@@ -66,6 +67,8 @@ export interface MaschineScreenState {
   overlay: { text: string; colorHex: string } | null;
   /** The help page the app draws on this screen (IDEAS held), or absent. */
   help?: MaschineHelpScreen | null;
+  /** The Design screen the app draws here, or absent. */
+  design?: MaschineDesignScreen | null;
 }
 
 export interface MaschineSurfaceState {

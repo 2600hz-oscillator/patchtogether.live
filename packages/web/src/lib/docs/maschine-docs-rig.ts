@@ -23,9 +23,16 @@ import {
   type MaschineRxEvent,
 } from '$lib/control/maschine/maschine-protocol';
 import type { MaschineHelpScreen } from '$lib/control/maschine/maschine-help';
+import {
+  emptyMaschineDesignWorld,
+  type MaschineDesignModule,
+  type MaschineDesignPlace,
+  type MaschineDesignScreen,
+  type MaschineDesignWorld,
+} from '$lib/control/maschine/maschine-design';
 import { defaultLaneColorHex, type ClipPadState } from '$lib/audio/modules/clip-types';
 
-export type MaschineDocsView = 'pad' | 'keyboard' | 'chord' | 'step' | 'record' | 'video' | 'scene';
+export type MaschineDocsView = 'pad' | 'keyboard' | 'chord' | 'step' | 'record' | 'video' | 'scene' | 'design';
 
 /** The guide's tabs, in order. */
 export const MASCHINE_DOCS_VIEWS: ReadonlyArray<{ id: MaschineDocsView; label: string }> = [
@@ -36,6 +43,7 @@ export const MASCHINE_DOCS_VIEWS: ReadonlyArray<{ id: MaschineDocsView; label: s
   { id: 'record', label: 'Record' },
   { id: 'video', label: 'Video' },
   { id: 'scene', label: 'Scene' },
+  { id: 'design', label: 'Design' },
 ];
 
 const C_MAJOR = [0, 2, 4, 5, 7, 9, 11];
@@ -62,6 +70,61 @@ function lane(i: number, over: Partial<MaschineLaneWorld>): MaschineLaneWorld {
     step: null,
     volume: null,
     ...over,
+  };
+}
+
+/** The same rack as Design reads it (PLUG-IN). */
+function designWorld(): MaschineDesignWorld {
+  const m = (name: string, tag: string, over: Partial<MaschineDesignModule> = {}): MaschineDesignModule => ({
+    id: name.toLowerCase().replace(/\s+/g, '-'),
+    name,
+    tag,
+    hasInputs: true,
+    hasOutputs: true,
+    status: 'Reaches the Mixer',
+    cables: [],
+    ...over,
+  });
+  const fill: Partial<Record<MaschineDesignPlace['key'], Partial<MaschineDesignPlace>>> = {
+    'lane:1': {
+      modules: [
+        m('Analog VCO', 'Voice', { slot: 1, cables: [{ left: 'Out', right: '→ Filter · Audio' }, { left: 'Pitch', right: '← Clip Player · Pitch 1' }] }),
+        m('Filter', 'FX', { slot: 2, cables: [{ left: 'Out', right: '→ Delay · Audio' }, { left: 'Audio', right: '← Analog VCO · Out' }] }),
+        m('Delay', 'FX', { slot: 3, cables: [{ left: 'Out', right: '→ Mixer · CH1' }, { left: 'Audio', right: '← Filter · Out' }] }),
+      ],
+      route: [
+        { left: 'Clip 1', right: '→ Analog VCO · notes' },
+        { left: 'Analog VCO', right: '→ Filter' },
+        { left: 'Filter', right: '→ Delay' },
+        { left: 'Delay', right: '→ Mixer 1 L+R' },
+        { left: 'Master', right: '→ Audio Out L+R' },
+      ],
+    },
+    'lane:2': { modules: [m('Kick Drum', 'Voice', { slot: 1 })], route: [{ left: 'Kick Drum', right: '→ Mixer 2 L+R' }] },
+    'lane:3': { modules: [m('DX7', 'Voice', { slot: 1 })], route: [{ left: 'DX7', right: '→ Mixer 3 L+R' }] },
+    video: {
+      modules: [
+        m('Output 1', 'Device', { status: 'Fed by Toybox' }),
+        m('Toybox', 'Video', { status: 'On Output 1' }),
+        m('Acidwarp', 'Video', { status: 'Placed, not on air' }),
+      ],
+    },
+    builtins: {
+      modules: [
+        m('Mixer', 'Device', { status: 'Reaches Audio Out' }),
+        m('Clip Player', 'Device', { hasInputs: false, status: '6 cables' }),
+        m('Synesthesia', 'Device', { status: 'Nothing patched' }),
+        m('Recorderbox', 'Device', { status: 'Nothing patched' }),
+        m('Output 1', 'Device', { status: 'Fed by Toybox' }),
+      ],
+    },
+  };
+  const w = emptyMaschineDesignWorld(Array.from({ length: 8 }, (_, i) => defaultLaneColorHex(i)));
+  return {
+    ...w,
+    places: w.places.map((p) => ({ ...p, ...fill[p.key] })),
+    devices: { mixer: 'mixer', clips: 'clip-player', synesthesia: 'synesthesia', recorderbox: 'recorderbox', output1: 'output-1' },
+    canUndo: true,
   };
 }
 
@@ -117,6 +180,7 @@ export function maschineDocsWorld(): MaschineWorld {
     bpm: 120,
     canUndo: true,
     canRedo: false,
+    design: designWorld,
   };
 }
 
@@ -160,6 +224,8 @@ export interface MaschineDocsSnapshot {
   leds: Uint8Array;
   /** The help pages on the screens, or null when IDEAS is not up. */
   help: [MaschineHelpScreen, MaschineHelpScreen] | null;
+  /** Design's two screens, which the app draws; null in the other modes. */
+  design: [MaschineDesignScreen, MaschineDesignScreen] | null;
   screens: [MaschineDocsScreen, MaschineDocsScreen];
   /** The line the module face shows: "Play · Keyboard · Lane 1". */
   line: string;
@@ -203,6 +269,9 @@ export class MaschineDocsRig {
       case 'scene':
         this.press(MaschineButton.CHANNEL);
         this.press(MaschineButton.CHANNEL);
+        break;
+      case 'design':
+        this.press(MaschineButton.PLUGIN);
         break;
       case 'pad':
         break;
@@ -295,6 +364,7 @@ export class MaschineDocsRig {
   snapshot(): MaschineDocsSnapshot {
     const v = this.modes.view(this.world, this.now);
     const help = v.screens[0].help && v.screens[1].help ? ([v.screens[0].help, v.screens[1].help] as [MaschineHelpScreen, MaschineHelpScreen]) : null;
+    const design = v.screens[0].design && v.screens[1].design ? ([v.screens[0].design, v.screens[1].design] as [MaschineDesignScreen, MaschineDesignScreen]) : null;
     const knob = (k: number): string | null => v.fixed?.[k]?.label ?? (v.knobs[k] ? '' : null);
     const screen = (i: 0 | 1): MaschineDocsScreen => {
       const sp = v.screens[i];
@@ -305,6 +375,7 @@ export class MaschineDocsRig {
     return {
       leds: v.leds,
       help,
+      design,
       screens: [screen(0), screen(1)],
       line: v.line,
       holding: [...this.held],
