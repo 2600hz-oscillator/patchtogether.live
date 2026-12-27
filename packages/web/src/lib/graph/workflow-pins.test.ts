@@ -22,7 +22,9 @@ import {
   SYNESTHESIA_HOTKEY,
   WIRING_KEY_HOTKEY,
   TUTORIAL_HOTKEY,
+  ADD_MODULE_HOTKEY,
   GLOBAL_HOTKEY_HINTS,
+  isTransportKey,
 } from './workflow-pins';
 
 /** Fixture: every always-on module present in its pinned form. */
@@ -558,15 +560,16 @@ describe('the `s` hotkey and the topbar hint', () => {
   it('the wiring key and tutorial keys collide with nothing either', () => {
     const navKeys = ['v', ...Array.from({ length: 10 }, (_, i) => String(i))];
     const taken = [...DOCK_KEY_TO_PINNED.keys(), ...navKeys, SYNESTHESIA_HOTKEY];
-    for (const key of [WIRING_KEY_HOTKEY, TUTORIAL_HOTKEY]) {
+    for (const key of [WIRING_KEY_HOTKEY, TUTORIAL_HOTKEY, ADD_MODULE_HOTKEY]) {
       expect(taken, key).not.toContain(key);
       expect(isRackFlipKey({ key }), key).toBe(false);
     }
-    expect(WIRING_KEY_HOTKEY).not.toBe(TUTORIAL_HOTKEY);
+    expect(new Set([WIRING_KEY_HOTKEY, TUTORIAL_HOTKEY, ADD_MODULE_HOTKEY]).size).toBe(3);
   });
 
-  it('advertises exactly what the owner asked for, in that order', () => {
-    expect(GLOBAL_HOTKEY_HINTS.map((h) => `[${h.key}] - ${h.label}`)).toEqual([
+  // The line must not grow (owner 2026-12-19): a new key gets its own button.
+  it('the line advertises exactly what the owner asked for, in that order', () => {
+    expect(GLOBAL_HOTKEY_HINTS.filter((h) => h.place === 'line').map((h) => `[${h.key}] - ${h.label}`)).toEqual([
       '[c] - clip editor',
       '[m] - mixer',
       '[s] - synesthesia',
@@ -586,13 +589,24 @@ describe('the `s` hotkey and the topbar hint', () => {
           ? 'wiring key overlay'
           : key === TUTORIAL_HOTKEY
             ? 'tutorial overlay'
-            : undefined);
+            : key === ADD_MODULE_HOTKEY
+              ? 'module palette'
+              : undefined);
     expect(GLOBAL_HOTKEY_HINTS.map((h) => [h.label, boundTo(h.key)])).toEqual([
       ['clip editor', 'clipplayer'],
       ['mixer', 'mixmstrs'],
       ['synesthesia', 'synesthesia'],
       ['wiring key', 'wiring key overlay'],
       ['tutorial', 'tutorial overlay'],
+      ['add module', 'module palette'],
     ]);
+  });
+
+  it('Space is the transport key, bare only', () => {
+    expect(isTransportKey({ key: ' ' })).toBe(true);
+    expect(isTransportKey({ key: 'Unidentified', code: 'Space' })).toBe(true);
+    for (const mod of ['metaKey', 'ctrlKey', 'altKey', 'shiftKey'])
+      expect(isTransportKey({ key: ' ', [mod]: true }), mod).toBe(false);
+    for (const h of GLOBAL_HOTKEY_HINTS) expect(isTransportKey({ key: h.key }), h.key).toBe(false);
   });
 });
