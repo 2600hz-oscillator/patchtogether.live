@@ -51,6 +51,7 @@
 // regardless of what its neighbour did.
 
 import { patch } from '$lib/graph/store';
+import { canonicalClipPlayerId } from '$lib/graph/lane-colors';
 import { recordAudition } from '$lib/ui/modules/audition-ledger';
 import { midiAvailable } from '$lib/control/launchpad/launchpad-device.svelte';
 import {
@@ -105,14 +106,10 @@ export function __resetLaunchpadGesture(): void {
   listeners.clear();
 }
 
-/** The first clip-player node in the patch — the card's own helper
- *  (`LaunchpadControlCard.svelte:68-73`), extracted so the cell, the body and
- *  the auto-bind all read ONE derivation. */
+/** The clip player the Launchpad drives: the one the lanes are wired to — the
+ *  rack's pinned one, else the lowest id. */
 export function firstClipplayer(): string | null {
-  for (const [nid, n] of Object.entries(patch.nodes)) {
-    if ((n as { type?: string } | undefined)?.type === 'clipplayer') return nid;
-  }
-  return null;
+  return canonicalClipPlayerId(patch.nodes);
 }
 
 /**

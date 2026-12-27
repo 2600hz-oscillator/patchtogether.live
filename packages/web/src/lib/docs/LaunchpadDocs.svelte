@@ -959,7 +959,7 @@
     <ol class="steps">
       <li>Add <strong>launchpad control</strong> and <strong>clip player</strong>. This controller module has no audio ports; wire sound through Clip Player and your instruments.</li>
       <li>Plug in a <strong>Launchpad Mini Mk3</strong> and press <strong>Connect single</strong> on the Launchpad module face. Grant the browser’s Web MIDI and SysEx request. The first matching MIDI port binds; there is no press-a-pad handshake.</li>
-      <li>The first Clip Player in the patch is bound automatically. Open the Launchpad module to check <strong>LINK</strong> (hardware connected) and <strong>CLIP</strong> (Clip Player bound). <strong>Bind to clip-player</strong> / <strong>Unbind clip-player</strong> changes that binding; there is no picker for arbitrary players.</li>
+      <li>The rack's own Clip Player, the one the lanes are wired to, is bound automatically. Open the Launchpad module to check <strong>LINK</strong> (hardware connected) and <strong>CLIP</strong> (Clip Player bound). <strong>Bind to clip-player</strong> / <strong>Unbind clip-player</strong> changes that binding; there is no picker for arbitrary players.</li>
       <li>A fresh Connect single gesture starts in <strong>GRID</strong>. Device IDs, deployment and view are saved on this computer; reconnect after reload. The on-screen <strong>GRID / CLIP / ARR / CTRL</strong> segment also changes the hardware view.</li>
     </ol>
     <p>The implemented protocol targets Mini Mk3. Launchpad X and Pro Mk3 have different device IDs; their presence in source constants is not support for those models. A shared controller engine serves one active Push/Launchpad surface at a time; adding another module does not create an independent controller session.</p>
@@ -1474,7 +1474,7 @@
     <li>Click <strong>Pair Launchpads</strong> (grants Web-MIDI/sysex on first click).
       <strong>Both units flood with colour</strong> — one green, one blue.</li>
     <li><strong>Press any pad on the unit you want as LEFT</strong> (the matrix). The other becomes RIGHT.
-      Pairing auto-binds the first clip player.</li>
+      Pairing auto-binds the rack's own clip player.</li>
     <li>Two identical units are told apart automatically by port order — if L/R come out swapped, just
       <strong>Re-pair</strong> and press the other unit.</li>
   </ol>

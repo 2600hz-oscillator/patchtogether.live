@@ -99,6 +99,8 @@ function basePatch(): Record<string, number> {
     p[`comp${c}`] = 0.5; // ⚠ applied LAST at construction; overwrites the three above
     p[`ch${c}_send1`] = 0.5;
     p[`ch${c}_send2`] = 0.5;
+    p[`ch${c}_mute`] = 0;
+    p[`ch${c}_solo`] = 0;
   }
   for (const r of MIXMSTRS_RETURNS) {
     p[`ret${r}_volume`] = 1; p[`ret${r}_low`] = 0; p[`ret${r}_mid`] = 0; p[`ret${r}_high`] = 0;
@@ -120,6 +122,7 @@ function perturbTarget(id: string): number {
   if (/^ch\d_ratio$/.test(id)) return 10;
   if (/^ch\d_compEnable$/.test(id)) return 0;
   if (/^ch\d_send[12]$/.test(id)) return 1;
+  if (/^ch\d_(mute|solo)$/.test(id)) return 1;
   throw new Error(`cv-path: no perturbation declared for '${id}' — a new param needs one`);
 }
 

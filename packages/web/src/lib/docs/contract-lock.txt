@@ -2043,9 +2043,11 @@ mixmstrs in ch1_compEnable cv param=ch1_compEnable cvScale=discrete
 mixmstrs in ch1_high cv param=ch1_high cvScale=linear
 mixmstrs in ch1_low cv param=ch1_low cvScale=linear
 mixmstrs in ch1_mid cv param=ch1_mid cvScale=linear
+mixmstrs in ch1_mute cv param=ch1_mute cvScale=discrete
 mixmstrs in ch1_ratio cv param=ch1_ratio cvScale=linear
 mixmstrs in ch1_send1 cv param=ch1_send1 cvScale=linear
 mixmstrs in ch1_send2 cv param=ch1_send2 cvScale=linear
+mixmstrs in ch1_solo cv param=ch1_solo cvScale=discrete
 mixmstrs in ch1_thresh cv param=ch1_thresh cvScale=linear
 mixmstrs in ch1_volume cv param=ch1_volume cvScale=linear
 mixmstrs in ch1L audio
@@ -2054,9 +2056,11 @@ mixmstrs in ch2_compEnable cv param=ch2_compEnable cvScale=discrete
 mixmstrs in ch2_high cv param=ch2_high cvScale=linear
 mixmstrs in ch2_low cv param=ch2_low cvScale=linear
 mixmstrs in ch2_mid cv param=ch2_mid cvScale=linear
+mixmstrs in ch2_mute cv param=ch2_mute cvScale=discrete
 mixmstrs in ch2_ratio cv param=ch2_ratio cvScale=linear
 mixmstrs in ch2_send1 cv param=ch2_send1 cvScale=linear
 mixmstrs in ch2_send2 cv param=ch2_send2 cvScale=linear
+mixmstrs in ch2_solo cv param=ch2_solo cvScale=discrete
 mixmstrs in ch2_thresh cv param=ch2_thresh cvScale=linear
 mixmstrs in ch2_volume cv param=ch2_volume cvScale=linear
 mixmstrs in ch2L audio
@@ -2065,9 +2069,11 @@ mixmstrs in ch3_compEnable cv param=ch3_compEnable cvScale=discrete
 mixmstrs in ch3_high cv param=ch3_high cvScale=linear
 mixmstrs in ch3_low cv param=ch3_low cvScale=linear
 mixmstrs in ch3_mid cv param=ch3_mid cvScale=linear
+mixmstrs in ch3_mute cv param=ch3_mute cvScale=discrete
 mixmstrs in ch3_ratio cv param=ch3_ratio cvScale=linear
 mixmstrs in ch3_send1 cv param=ch3_send1 cvScale=linear
 mixmstrs in ch3_send2 cv param=ch3_send2 cvScale=linear
+mixmstrs in ch3_solo cv param=ch3_solo cvScale=discrete
 mixmstrs in ch3_thresh cv param=ch3_thresh cvScale=linear
 mixmstrs in ch3_volume cv param=ch3_volume cvScale=linear
 mixmstrs in ch3L audio
@@ -2076,9 +2082,11 @@ mixmstrs in ch4_compEnable cv param=ch4_compEnable cvScale=discrete
 mixmstrs in ch4_high cv param=ch4_high cvScale=linear
 mixmstrs in ch4_low cv param=ch4_low cvScale=linear
 mixmstrs in ch4_mid cv param=ch4_mid cvScale=linear
+mixmstrs in ch4_mute cv param=ch4_mute cvScale=discrete
 mixmstrs in ch4_ratio cv param=ch4_ratio cvScale=linear
 mixmstrs in ch4_send1 cv param=ch4_send1 cvScale=linear
 mixmstrs in ch4_send2 cv param=ch4_send2 cvScale=linear
+mixmstrs in ch4_solo cv param=ch4_solo cvScale=discrete
 mixmstrs in ch4_thresh cv param=ch4_thresh cvScale=linear
 mixmstrs in ch4_volume cv param=ch4_volume cvScale=linear
 mixmstrs in ch4L audio
@@ -2087,9 +2095,11 @@ mixmstrs in ch5_compEnable cv param=ch5_compEnable cvScale=discrete
 mixmstrs in ch5_high cv param=ch5_high cvScale=linear
 mixmstrs in ch5_low cv param=ch5_low cvScale=linear
 mixmstrs in ch5_mid cv param=ch5_mid cvScale=linear
+mixmstrs in ch5_mute cv param=ch5_mute cvScale=discrete
 mixmstrs in ch5_ratio cv param=ch5_ratio cvScale=linear
 mixmstrs in ch5_send1 cv param=ch5_send1 cvScale=linear
 mixmstrs in ch5_send2 cv param=ch5_send2 cvScale=linear
+mixmstrs in ch5_solo cv param=ch5_solo cvScale=discrete
 mixmstrs in ch5_thresh cv param=ch5_thresh cvScale=linear
 mixmstrs in ch5_volume cv param=ch5_volume cvScale=linear
 mixmstrs in ch5L audio
@@ -2098,9 +2108,11 @@ mixmstrs in ch6_compEnable cv param=ch6_compEnable cvScale=discrete
 mixmstrs in ch6_high cv param=ch6_high cvScale=linear
 mixmstrs in ch6_low cv param=ch6_low cvScale=linear
 mixmstrs in ch6_mid cv param=ch6_mid cvScale=linear
+mixmstrs in ch6_mute cv param=ch6_mute cvScale=discrete
 mixmstrs in ch6_ratio cv param=ch6_ratio cvScale=linear
 mixmstrs in ch6_send1 cv param=ch6_send1 cvScale=linear
 mixmstrs in ch6_send2 cv param=ch6_send2 cvScale=linear
+mixmstrs in ch6_solo cv param=ch6_solo cvScale=discrete
 mixmstrs in ch6_thresh cv param=ch6_thresh cvScale=linear
 mixmstrs in ch6_volume cv param=ch6_volume cvScale=linear
 mixmstrs in ch6L audio
@@ -2109,9 +2121,11 @@ mixmstrs in ch7_compEnable cv param=ch7_compEnable cvScale=discrete
 mixmstrs in ch7_high cv param=ch7_high cvScale=linear
 mixmstrs in ch7_low cv param=ch7_low cvScale=linear
 mixmstrs in ch7_mid cv param=ch7_mid cvScale=linear
+mixmstrs in ch7_mute cv param=ch7_mute cvScale=discrete
 mixmstrs in ch7_ratio cv param=ch7_ratio cvScale=linear
 mixmstrs in ch7_send1 cv param=ch7_send1 cvScale=linear
 mixmstrs in ch7_send2 cv param=ch7_send2 cvScale=linear
+mixmstrs in ch7_solo cv param=ch7_solo cvScale=discrete
 mixmstrs in ch7_thresh cv param=ch7_thresh cvScale=linear
 mixmstrs in ch7_volume cv param=ch7_volume cvScale=linear
 mixmstrs in ch7L audio
@@ -2120,9 +2134,11 @@ mixmstrs in ch8_compEnable cv param=ch8_compEnable cvScale=discrete
 mixmstrs in ch8_high cv param=ch8_high cvScale=linear
 mixmstrs in ch8_low cv param=ch8_low cvScale=linear
 mixmstrs in ch8_mid cv param=ch8_mid cvScale=linear
+mixmstrs in ch8_mute cv param=ch8_mute cvScale=discrete
 mixmstrs in ch8_ratio cv param=ch8_ratio cvScale=linear
 mixmstrs in ch8_send1 cv param=ch8_send1 cvScale=linear
 mixmstrs in ch8_send2 cv param=ch8_send2 cvScale=linear
+mixmstrs in ch8_solo cv param=ch8_solo cvScale=discrete
 mixmstrs in ch8_thresh cv param=ch8_thresh cvScale=linear
 mixmstrs in ch8_volume cv param=ch8_volume cvScale=linear
 mixmstrs in ch8L audio
@@ -2160,72 +2176,88 @@ mixmstrs param ch1_compEnable 0..1 discrete default=0
 mixmstrs param ch1_high -12..12 linear default=0 unit=dB
 mixmstrs param ch1_low -12..12 linear default=0 unit=dB
 mixmstrs param ch1_mid -12..12 linear default=0 unit=dB
+mixmstrs param ch1_mute 0..1 discrete default=0
 mixmstrs param ch1_ratio 1..10 linear default=2
 mixmstrs param ch1_send1 0..1 linear default=0
 mixmstrs param ch1_send2 0..1 linear default=0
+mixmstrs param ch1_solo 0..1 discrete default=0
 mixmstrs param ch1_thresh -36..0 linear default=-12 unit=dB
 mixmstrs param ch1_volume 0..1 linear default=0.8
 mixmstrs param ch2_compEnable 0..1 discrete default=0
 mixmstrs param ch2_high -12..12 linear default=0 unit=dB
 mixmstrs param ch2_low -12..12 linear default=0 unit=dB
 mixmstrs param ch2_mid -12..12 linear default=0 unit=dB
+mixmstrs param ch2_mute 0..1 discrete default=0
 mixmstrs param ch2_ratio 1..10 linear default=2
 mixmstrs param ch2_send1 0..1 linear default=0
 mixmstrs param ch2_send2 0..1 linear default=0
+mixmstrs param ch2_solo 0..1 discrete default=0
 mixmstrs param ch2_thresh -36..0 linear default=-12 unit=dB
 mixmstrs param ch2_volume 0..1 linear default=0.8
 mixmstrs param ch3_compEnable 0..1 discrete default=0
 mixmstrs param ch3_high -12..12 linear default=0 unit=dB
 mixmstrs param ch3_low -12..12 linear default=0 unit=dB
 mixmstrs param ch3_mid -12..12 linear default=0 unit=dB
+mixmstrs param ch3_mute 0..1 discrete default=0
 mixmstrs param ch3_ratio 1..10 linear default=2
 mixmstrs param ch3_send1 0..1 linear default=0
 mixmstrs param ch3_send2 0..1 linear default=0
+mixmstrs param ch3_solo 0..1 discrete default=0
 mixmstrs param ch3_thresh -36..0 linear default=-12 unit=dB
 mixmstrs param ch3_volume 0..1 linear default=0.8
 mixmstrs param ch4_compEnable 0..1 discrete default=0
 mixmstrs param ch4_high -12..12 linear default=0 unit=dB
 mixmstrs param ch4_low -12..12 linear default=0 unit=dB
 mixmstrs param ch4_mid -12..12 linear default=0 unit=dB
+mixmstrs param ch4_mute 0..1 discrete default=0
 mixmstrs param ch4_ratio 1..10 linear default=2
 mixmstrs param ch4_send1 0..1 linear default=0
 mixmstrs param ch4_send2 0..1 linear default=0
+mixmstrs param ch4_solo 0..1 discrete default=0
 mixmstrs param ch4_thresh -36..0 linear default=-12 unit=dB
 mixmstrs param ch4_volume 0..1 linear default=0.8
 mixmstrs param ch5_compEnable 0..1 discrete default=0
 mixmstrs param ch5_high -12..12 linear default=0 unit=dB
 mixmstrs param ch5_low -12..12 linear default=0 unit=dB
 mixmstrs param ch5_mid -12..12 linear default=0 unit=dB
+mixmstrs param ch5_mute 0..1 discrete default=0
 mixmstrs param ch5_ratio 1..10 linear default=2
 mixmstrs param ch5_send1 0..1 linear default=0
 mixmstrs param ch5_send2 0..1 linear default=0
+mixmstrs param ch5_solo 0..1 discrete default=0
 mixmstrs param ch5_thresh -36..0 linear default=-12 unit=dB
 mixmstrs param ch5_volume 0..1 linear default=0.8
 mixmstrs param ch6_compEnable 0..1 discrete default=0
 mixmstrs param ch6_high -12..12 linear default=0 unit=dB
 mixmstrs param ch6_low -12..12 linear default=0 unit=dB
 mixmstrs param ch6_mid -12..12 linear default=0 unit=dB
+mixmstrs param ch6_mute 0..1 discrete default=0
 mixmstrs param ch6_ratio 1..10 linear default=2
 mixmstrs param ch6_send1 0..1 linear default=0
 mixmstrs param ch6_send2 0..1 linear default=0
+mixmstrs param ch6_solo 0..1 discrete default=0
 mixmstrs param ch6_thresh -36..0 linear default=-12 unit=dB
 mixmstrs param ch6_volume 0..1 linear default=0.8
 mixmstrs param ch7_compEnable 0..1 discrete default=0
 mixmstrs param ch7_high -12..12 linear default=0 unit=dB
 mixmstrs param ch7_low -12..12 linear default=0 unit=dB
 mixmstrs param ch7_mid -12..12 linear default=0 unit=dB
+mixmstrs param ch7_mute 0..1 discrete default=0
 mixmstrs param ch7_ratio 1..10 linear default=2
 mixmstrs param ch7_send1 0..1 linear default=0
 mixmstrs param ch7_send2 0..1 linear default=0
+mixmstrs param ch7_solo 0..1 discrete default=0
 mixmstrs param ch7_thresh -36..0 linear default=-12 unit=dB
 mixmstrs param ch7_volume 0..1 linear default=0.8
 mixmstrs param ch8_compEnable 0..1 discrete default=0
 mixmstrs param ch8_high -12..12 linear default=0 unit=dB
 mixmstrs param ch8_low -12..12 linear default=0 unit=dB
 mixmstrs param ch8_mid -12..12 linear default=0 unit=dB
+mixmstrs param ch8_mute 0..1 discrete default=0
 mixmstrs param ch8_ratio 1..10 linear default=2
 mixmstrs param ch8_send1 0..1 linear default=0
 mixmstrs param ch8_send2 0..1 linear default=0
+mixmstrs param ch8_solo 0..1 discrete default=0
 mixmstrs param ch8_thresh -36..0 linear default=-12 unit=dB
 mixmstrs param ch8_volume 0..1 linear default=0.8
 mixmstrs param comp1 0..1 linear default=0
