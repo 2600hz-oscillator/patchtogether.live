@@ -10,8 +10,8 @@
 //
 // Runtime shape (mirrors PONG):
 //   - Pure state stepper in modtris-state.ts (deterministic, tested).
-//   - 5 AnalyserNode taps read the gate-in CVs once per scheduler-clock
-//     tick; the rising-edge helper turns each into a boolean event.
+//   - 5 trigger taps ($lib/audio/trigger-tap) count the rising edges that
+//     arrived since the last scheduler-clock tick; each one is a move.
 //   - 2 ConstantSourceNodes for the gate outputs; on a line-clear /
 //     overfill event we schedule setValueAtTime(1, t) → setValueAtTime(0,
 //     t + 5ms). For a multi-line clear we issue ONE pulse PER LINE,
@@ -42,11 +42,12 @@
 import type { AudioDomainNodeHandle } from '$lib/audio/engine';
 import type { AudioModuleDef } from '$lib/audio/module-registry';
 import { getSchedulerClock, SCHEDULER_TICK_MS } from '$lib/audio/scheduler-clock';
+import { createTriggerTap } from '$lib/audio/trigger-tap';
 import { mulberry32 } from '$lib/sync/prng';
 import {
   initModtrisState,
   stepModtrisState,
-  detectRisingEdge,
+  stepModtrisCounted,
   type ModtrisInputs,
   type ModtrisParams,
   type ModtrisState,
@@ -90,8 +91,8 @@ export const modtrisDef: AudioModuleDef = {
 
   inputs: [
     // Gate inputs — bipolar/unipolar CV, but the stepper only cares about
-    // rising-edge crossings of 0.5. No paramTarget; we read via analyser
-    // taps each tick (same pattern as PONG's paddle CVs).
+    // rising-edge crossings of 0.5. No paramTarget; each tick counts the
+    // edges that arrived on each input.
     { id: 'rotate_l',  type: 'gate', edge: 'trigger' },
     { id: 'rotate_r',  type: 'gate', edge: 'trigger' },
     { id: 'drop_fast', type: 'gate', edge: 'trigger' },
@@ -214,29 +215,16 @@ export const modtrisDef: AudioModuleDef = {
   },
 
   async factory(ctx, node): Promise<AudioDomainNodeHandle> {
-    // ---- Gate-in analyser taps (5 of them) -----------------------------
-    // Mirrors PONG. Each tap is a small-fftSize AnalyserNode; we read the
-    // tail sample of getFloatTimeDomainData per tick and compare to the
-    // previous tick's tail to detect a rising edge.
-    function makeGateTap() {
-      const a = ctx.createAnalyser();
-      a.fftSize = 32;
-      a.smoothingTimeConstant = 0;
-      const buf = new Float32Array(32);
-      return {
-        node: a,
-        read(): number {
-          a.getFloatTimeDomainData(buf);
-          return buf[buf.length - 1] ?? 0;
-        },
-      };
-    }
-    const rotateLTap  = makeGateTap();
-    const rotateRTap  = makeGateTap();
-    const dropFastTap = makeGateTap();
-    const moveLTap    = makeGateTap();
-    const moveRTap    = makeGateTap();
-    let lastRotateL = 0, lastRotateR = 0, lastDropFast = 0, lastMoveL = 0, lastMoveR = 0;
+    // ---- Trigger inputs -------------------------------------------------
+    // All five are TRIGGERS: one move per rising edge, and holding the input
+    // high does nothing more. Every edge since the last tick is counted.
+    const triggers = {
+      rotateL: createTriggerTap(ctx),
+      rotateR: createTriggerTap(ctx),
+      dropFast: createTriggerTap(ctx),
+      moveL: createTriggerTap(ctx),
+      moveR: createTriggerTap(ctx),
+    };
 
     // ---- Gate outputs --------------------------------------------------
     const lineClearedSrc = ctx.createConstantSource();
@@ -271,7 +259,7 @@ export const modtrisDef: AudioModuleDef = {
     let state: ModtrisState = initModtrisState({ rng });
 
     // ---- Scheduler tick subscription -----------------------------------
-    // Each tick: sample all 5 gate inputs, edge-detect, step the stepper,
+    // Each tick: count the edges on all 5 inputs, step the stepper,
     // fire output gates for any emitted events.
     const dtSeconds = SCHEDULER_TICK_MS / 1000;
 
@@ -359,21 +347,13 @@ export const modtrisDef: AudioModuleDef = {
         applyVrtPin(latePin.seed, latePin.ticks);
         return;
       }
-      const rL = rotateLTap.read();
-      const rR = rotateRTap.read();
-      const dF = dropFastTap.read();
-      const mL = moveLTap.read();
-      const mR = moveRTap.read();
-      const inputs: ModtrisInputs = {
-        rotateL:  detectRisingEdge(lastRotateL,  rL),
-        rotateR:  detectRisingEdge(lastRotateR,  rR),
-        dropFast: detectRisingEdge(lastDropFast, dF),
-        moveL:    detectRisingEdge(lastMoveL,    mL),
-        moveR:    detectRisingEdge(lastMoveR,    mR),
-      };
-      lastRotateL = rL; lastRotateR = rR; lastDropFast = dF; lastMoveL = mL; lastMoveR = mR;
-
-      state = stepModtrisState(state, inputs, params, dtSeconds, { rng });
+      state = stepModtrisCounted(state, {
+        rotateL: triggers.rotateL.poll(),
+        rotateR: triggers.rotateR.poll(),
+        dropFast: triggers.dropFast.poll(),
+        moveL: triggers.moveL.poll(),
+        moveR: triggers.moveR.poll(),
+      }, params, dtSeconds, { rng });
 
       if (state.events.linesCleared > 0) {
         pulseGateNTimes(lineClearedSrc, state.events.linesCleared);
@@ -387,11 +367,11 @@ export const modtrisDef: AudioModuleDef = {
     return {
       domain: 'audio',
       inputs: new Map<string, { node: AudioNode; input: number; param?: AudioParam }>([
-        ['rotate_l',  { node: rotateLTap.node,  input: 0 }],
-        ['rotate_r',  { node: rotateRTap.node,  input: 0 }],
-        ['drop_fast', { node: dropFastTap.node, input: 0 }],
-        ['move_l',    { node: moveLTap.node,    input: 0 }],
-        ['move_r',    { node: moveRTap.node,    input: 0 }],
+        ['rotate_l',  { node: triggers.rotateL.node, input: 0 }],
+        ['rotate_r',  { node: triggers.rotateR.node, input: 0 }],
+        ['drop_fast', { node: triggers.dropFast.node, input: 0 }],
+        ['move_l',    { node: triggers.moveL.node, input: 0 }],
+        ['move_r',    { node: triggers.moveR.node, input: 0 }],
       ]),
       outputs: new Map([
         ['line_cleared', { node: lineClearedSrc, output: 0 }],
@@ -418,11 +398,7 @@ export const modtrisDef: AudioModuleDef = {
         try { overfillSrc.stop();    } catch { /* */ }
         lineClearedSrc.disconnect();
         overfillSrc.disconnect();
-        rotateLTap.node.disconnect();
-        rotateRTap.node.disconnect();
-        dropFastTap.node.disconnect();
-        moveLTap.node.disconnect();
-        moveRTap.node.disconnect();
+        for (const t of Object.values(triggers)) t.dispose();
       },
     };
   },

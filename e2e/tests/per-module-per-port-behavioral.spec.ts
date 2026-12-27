@@ -306,7 +306,7 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   doom:     'gameplay-conditional outputs; covered by doom-* specs + video-audio-cvgate-coverage',
   nibbles:  'gameplay-conditional outputs (snake/pellet/etc); covered by nibbles + video-audio-cvgate-coverage',
   pong:     'gameplay-conditional outputs; covered by pong-related specs',
-  modtris:  'gameplay-conditional outputs; covered by modtris-related specs',
+  modtris:  'gameplay-conditional outputs; the five trigger inputs are counted pulse for move by game-trigger-inputs.test.ts + modtris.spec.ts',
   // BLOOD — ⚠ REASON CORRECTED 2026-08-13 (#1497): it was "data-gated … data is
   // gitignored, absent in CI, the engine aborts", and every clause was false —
   // the shareware is committed (ADR-007) and CI bakes it into the bundle. The
@@ -315,7 +315,7 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   // driven into a level BOTH arms observe the same idle menu, so there is no
   // delta to detect — a structural no-delta, not dead CV.
   blood:    'boot-gated, not data-gated: the bundled shareware is committed + materialized on CI (docs/adr/007-game-asset-distribution.md) but `blood-ready` takes 20–25 s and, until the menu is driven into a level, driven + control arms observe the same idle menu → structural no-delta; real coverage = blood-audio-output.spec.ts (menu→level→fire→SCOPE) + blood-ingame specs + blood-keys.test.ts',
-  frogger:  'gameplay-conditional outputs; covered by frogger specs',
+  frogger:  'gameplay-conditional outputs; the five trigger inputs are counted pulse for hop by game-trigger-inputs.test.ts + frogger.spec.ts',
   skifree:  'gate fires only on in-game crash/eaten; out is animated canvas; covered by e2e/tests/skifree.spec.ts + e2e/tests/skifree-face.spec.ts (the same gate → SCOPE path with the screen switched OFF)',
   gibribbon: 'gameplay-conditional outputs (evt_hit/miss/fire/kill/gameover fire on in-game judgement; health_cv is idle DC); covered by gibribbon.spec.ts (forcePulse) + gibribbon-engine.test.ts',
 
@@ -4100,7 +4100,7 @@ const FLAKE_PARK_1847: Record<string, string> = {
   flipper:
     'FLAKE-PARK #1847 — nondeterministic on CI: 5 recovered-on-retry observations in the 96 h census to 2026-08-18; parked until root-caused',
   lines:
-    'FLAKE-PARK #1847 — nondeterministic on CI: 5 recovered-on-retry observations in the 96 h census to 2026-08-18; parked until root-caused',
+    'FLAKE-PARK #1847 — nondeterministic on CI: 5 recovered-on-retry observations in the 96 h census to 2026-08-18; parked until root-caused. `fm` is measured by lines-fm.spec.ts meanwhile',
   moog911:
     'FLAKE-PARK #1847 — nondeterministic on CI: 4 recovered-on-retry observations in the 96 h census to 2026-08-18; parked until root-caused',
   moog921Vco:
