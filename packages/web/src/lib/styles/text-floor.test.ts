@@ -161,6 +161,7 @@ describe('the text floor', () => {
       '.a { font-size: max(7px, 9px); }',
       '.a { font: 700 9px var(--mono); }',
       '.a { font: 600 9.5px/1 var(--mono); }',
+      '.a {\n  font:\n    600 9px ui-monospace,\n    monospace;\n}',
       '<text font-size="8">x</text>',
       '<b style="font-size: 9px">x</b>',
       "ctx.font = '9px monospace';",

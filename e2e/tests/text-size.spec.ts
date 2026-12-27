@@ -8,7 +8,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { spawnPatch } from './_helpers';
 import { BOOT_MS, SLOW_BOOT_TEST_TIMEOUT_MS } from '../_helpers/boot-budget';
-import { TEXT_FLOOR_PX, readDrawnText } from '../vrt/_text-size';
+import { TEXT_FLOOR_PX, expectReadableText, readDrawnText } from '../vrt/_text-size';
 
 test.describe.configure({ timeout: SLOW_BOOT_TEST_TIMEOUT_MS });
 
@@ -123,4 +123,13 @@ test('the DX7 map keeps its text readable with six operators side by side', asyn
   const d = (await page.getByTestId('dx7-op-detail').boundingBox())!;
   const apart = m.x + m.width <= d.x + 1 || m.y + m.height <= d.y + 1;
   expect(apart, 'the wider map does not run into the operator panel').toBe(true);
+});
+
+test('the shortcut sheet and the top bar are readable', async ({ page }) => {
+  await boot(page);
+  await expectReadableText(page.getByTestId('workflow-topbar'), 'top bar');
+  await page.getByTestId('workflow-shortcuts').click();
+  const sheet = page.getByTestId('shortcut-sheet');
+  await expect(sheet).toBeVisible();
+  await expectReadableText(sheet, 'shortcut sheet');
 });
