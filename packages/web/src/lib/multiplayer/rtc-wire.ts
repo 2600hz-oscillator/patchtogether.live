@@ -119,6 +119,12 @@ export function noLongerHeard(before: ReadonlySet<number> | null, after: Readonl
 // passed on to it, and when the peer says it holds the rack, so does the
 // newcomer. Only then are the rest asked.
 //
+// "Passed on" is for those who are waiting. A tab passes on every change it is
+// sent, and the rack arrives as one, so until 2026-12-27 each person who joined
+// sent the whole rack back to the people who already had it (RtcProvider,
+// onDocUpdate). Now each is sent the part it lacked when it last asked, and
+// one that has not asked yet is left to ask.
+//
 // It waits only on a peer that joined before it. Two newcomers that reach each
 // other first would otherwise wait on each other until the fallback; this way
 // every wait points back in join order, and the earliest one asks on. An older
