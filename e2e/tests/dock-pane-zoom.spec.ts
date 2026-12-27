@@ -230,8 +230,8 @@ const boxAtRest = (el: Locator): Promise<void> =>
       }),
   );
 
-/** A point inside the pane's content that is on screen and NOT over a control
- *  that uses the wheel itself (the app's own guard list, mirrored). Taken once
+/** A point inside the pane's content that is on screen and NOT over a knob or
+ *  fader. Taken once
  *  the pane has stopped moving. */
 async function plainPointIn(pane: Locator): Promise<{ x: number; y: number }> {
   await boxAtRest(pane);
@@ -594,18 +594,26 @@ test.describe('dock pane zoom — the control itself', () => {
     await settle(page);
     await expect(view, 'a plain wheel is not a zoom gesture').toHaveAttribute('data-dock-scale', '1');
 
-    // THE CONTROL GUARD. A knob already uses Ctrl+wheel as its fine adjust, so
-    // over a knob the gesture belongs to the knob: the value moves, the zoom
-    // does not.
+    // THE CONTROL GUARD. A FOCUSED knob uses Ctrl+wheel as its fine adjust, so
+    // there the gesture belongs to the knob: the value moves, the zoom does not.
     const knob = pane.getByTestId('control-attack');
     await knob.scrollIntoViewIfNeeded();
+    await knob.focus();
     const k = await centreOf(knob);
     const valueBefore = await valueNow(knob);
     await ctrlWheel(page, k.x, k.y, -120);
-    await expect(view, 'Ctrl+wheel over a knob leaves the zoom alone').toHaveAttribute('data-dock-scale', '1');
+    await expect(view, 'Ctrl+wheel over a focused knob leaves the zoom alone').toHaveAttribute('data-dock-scale', '1');
     await expect
       .poll(() => valueNow(knob), { message: 'and fine-adjusts the knob instead' })
       .not.toBe(valueBefore);
+
+    // Without focus the knob is not in the way: the same gesture zooms the pane
+    // and the value stays.
+    await knob.blur();
+    const valueAfter = await valueNow(knob);
+    await ctrlWheel(page, k.x, k.y, -120);
+    await expect(view, 'Ctrl+wheel over an unfocused knob zooms the pane').toHaveAttribute('data-dock-scale', '1.25');
+    expect(await valueNow(knob), 'and does not turn it').toBe(valueAfter);
   });
 
   test('a pane remembers its zoom across close and reload — per rack, on this computer only (nothing reaches the shared rack)', async ({
