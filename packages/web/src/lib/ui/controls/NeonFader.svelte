@@ -535,8 +535,8 @@
   }
   .tick-anchor {
     font-family: var(--mono, ui-monospace, monospace);
-    font-size: 9px;
-    letter-spacing: 0.04em;
+    font-size: max(9px, var(--text-floor));
+    letter-spacing: 0;
     color: var(--text-dim, #8a9099);
     white-space: nowrap;
     transition: color 0.08s ease-out;
@@ -627,11 +627,11 @@
     white-space: nowrap;
     text-align: center;
     font-family: var(--mono, ui-monospace, monospace);
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
     line-height: 1;
     text-transform: uppercase;
     font-weight: 700;
-    letter-spacing: 0.07em;
+    letter-spacing: 0;
     color: var(--text-dim, #8a9099);
   }
 
@@ -670,7 +670,7 @@
     bottom: -2px;
     right: -2px;
     font-family: var(--mono, ui-monospace, monospace);
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     line-height: 1;
     padding: 1px 3px;
     border-radius: 3px;

@@ -270,7 +270,7 @@
 
   .rebind {
     margin: 4px 0 0;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     line-height: 1.35;
     color: var(--text-dim);
     border-left: 2px solid var(--cable-video);
@@ -290,8 +290,8 @@
   }
   .acquire {
     flex: 0 0 auto;
-    font-size: 0.55rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.55rem, var(--text-floor));
+    letter-spacing: 0;
     padding: 2px 8px;
     border: 1px solid var(--cable-video, var(--border));
     border-radius: 2px;
@@ -300,19 +300,19 @@
     cursor: pointer;
     white-space: nowrap;
   }
-  .picker-row.compact .acquire { font-size: 0.5rem; padding: 2px 5px; letter-spacing: 0.04em; }
+  .picker-row.compact .acquire { font-size: max(0.5rem, var(--text-floor)); padding: 2px 5px; letter-spacing: 0; }
   .acquire:hover:not(:disabled) { background: rgba(244, 114, 182, 0.2); }
   .acquire:disabled { opacity: 0.4; cursor: not-allowed; }
   .acquire:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
   .device-select {
     flex: 1 1 auto;
     min-width: 0;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     padding: 2px 4px;
     background: var(--module-bg);
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 2px;
   }
-  .picker-row.compact .device-select { font-size: 0.55rem; padding: 1px 3px; }
+  .picker-row.compact .device-select { font-size: max(0.55rem, var(--text-floor)); padding: 1px 3px; }
 </style>

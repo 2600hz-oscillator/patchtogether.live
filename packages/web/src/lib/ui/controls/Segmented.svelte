@@ -182,8 +182,8 @@
   .segmented-wrap { position: relative; display: inline-flex; flex-direction: column; gap: 5px; }
   .seg-label {
     font-family: var(--mono, ui-monospace, monospace);
-    font-size: 9px;
-    letter-spacing: 0.09em;
+    font-size: max(9px, var(--text-floor));
+    letter-spacing: 0;
     text-transform: uppercase;
     color: var(--text-dim);
     text-align: center;
@@ -265,13 +265,13 @@
     bottom: -6px;
     right: -4px;
     font-family: ui-monospace, monospace;
-    font-size: 0.5rem;
+    font-size: max(0.5rem, var(--text-floor));
     line-height: 1;
     padding: 1px 3px;
     background: rgba(96, 165, 250, 0.18);
     color: #a8d3ff;
     border-radius: 2px;
     pointer-events: none;
-    letter-spacing: 0.02em;
+    letter-spacing: 0;
   }
 </style>

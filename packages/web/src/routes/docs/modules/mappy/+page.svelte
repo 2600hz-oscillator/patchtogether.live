@@ -72,10 +72,10 @@
     <!-- source frame -->
     <rect x="14" y="30" width="100" height="80" rx="3" fill="#0c1418" stroke="#3a8" stroke-width="1.5" />
     <text x="64" y="74" text-anchor="middle" fill="#7cd" font-size="11" font-family="ui-monospace, monospace">source</text>
-    <text x="64" y="124" text-anchor="middle" fill="#567" font-size="9" font-family="ui-monospace, monospace">unit square</text>
+    <text x="64" y="124" text-anchor="middle" fill="#567" font-size="10" font-family="ui-monospace, monospace">unit square</text>
     <!-- arrow / homography -->
     <line x1="120" y1="70" x2="180" y2="70" stroke="#5a9bff" stroke-width="1.5" marker-end="url(#arr)" />
-    <text x="150" y="60" text-anchor="middle" fill="#5a9bff" font-size="9" font-family="ui-monospace, monospace">homography</text>
+    <text x="150" y="60" text-anchor="middle" fill="#5a9bff" font-size="10" font-family="ui-monospace, monospace">homography</text>
     <!-- output frame + dragged quad -->
     <rect x="206" y="20" width="140" height="120" rx="3" fill="#070b0e" stroke="#234" stroke-width="1" />
     <polygon points="232,44 322,58 332,118 222,104" fill="rgba(90,155,255,0.18)" stroke="#5a9bff" stroke-width="1.5" />
@@ -83,7 +83,7 @@
     <circle cx="322" cy="58" r="4" fill="#5a9bff" />
     <circle cx="332" cy="118" r="4" fill="#5a9bff" />
     <circle cx="222" cy="104" r="4" fill="#5a9bff" />
-    <text x="276" y="155" text-anchor="middle" fill="#567" font-size="9" font-family="ui-monospace, monospace">output (draggable quad)</text>
+    <text x="276" y="155" text-anchor="middle" fill="#567" font-size="10" font-family="ui-monospace, monospace">output (draggable quad)</text>
     <defs>
       <marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
         <path d="M0,0 L6,3 L0,6 Z" fill="#5a9bff" />
@@ -226,7 +226,7 @@
     margin: 3rem 0 0;
     padding-top: 1rem;
     border-top: 1px solid var(--doc-border-dim, #062b32);
-    font-size: 0.86em;
+    font-size: max(0.86em, var(--text-floor));
   }
   .prev-next .all {
     color: var(--doc-fg-dim, #6e7a82);

@@ -104,7 +104,7 @@
   // STRATA semantic-zoom (P0.2): the shared workflow zoom store + the LOD tier
   // context. `setWorkflowZoom` is fed from the onmove handlers below;
   // `provideLodTier` publishes the derived tier on context for P0.3 cards.
-  import { setWorkflowZoom, provideLodTier } from '$lib/ui/canvas/workflow-zoom';
+  import { laneNameStore, setWorkflowZoom, provideLodTier } from '$lib/ui/canvas/workflow-zoom';
   import {
     makeEnvelope,
     makePortableEnvelope,
@@ -3513,7 +3513,7 @@
    *  and neither competes with the cable's own hue, which still means CABLE
    *  TYPE and nothing else. */
   const CABLE_SOLO_LABEL_STYLE =
-    'font: 700 9px ui-monospace, monospace; color: var(--text-dim, #9aa2ad);' +
+    'font: 700 var(--text-floor) ui-monospace, monospace; color: var(--text-dim, #9aa2ad);' +
     'background: var(--bg, #0a0c0f); opacity: 0.85; padding: 0 2px; border-radius: 2px;';
 
   interface PrevFlowEdgeEntry {
@@ -9859,7 +9859,7 @@
       onUndock={undockNode}
       {rearView}
     />
-  <div class="flow" class:rear-view={rearView} class:flip-back={flipBack} data-rear-view={rearView ? 'true' : undefined} bind:this={flowEl}>
+  <div class="flow" class:rear-view={rearView} class:flip-back={flipBack} data-rear-view={rearView ? 'true' : undefined} data-big-names={$laneNameStore === null ? undefined : 'true'} style:--lane-name-px={$laneNameStore === null ? undefined : `${$laneNameStore}px`} bind:this={flowEl}>
     <!-- STRATA (P0.2): the zoom floor is 0.2 (not xyflow's 0.5) so fit-all can
          frame all 8 lanes + both sends (§3.4: ~0.22 at 1080p). fitViewOptions
          only lowers the FIT floor to match; padding + maxZoom stay at xyflow

@@ -45,10 +45,17 @@
     const algo = Math.round(Number(node.params?.algorithm ?? voice?.algorithm ?? 5));
     return dx7MapGeometry(algo, voice?.operators, dx7PanelOpOn(node));
   });
+
+  /** The smallest text is 6.5 units of the diagram. An algorithm with six
+   *  operators side by side would draw it under the 10px text floor, so the
+   *  map asks for the width that keeps it there. */
+  const FREQ_UNITS = 6.5;
+  const TEXT_FLOOR_PX = 10;
+  let minWidth = $derived(Math.ceil((Number(geom?.viewBox.split(' ')[2]) * TEXT_FLOOR_PX) / FREQ_UNITS));
 </script>
 
 {#if geom}
-  <div class="op-map" data-testid="dx7-operator-map" data-algorithm={geom.num}>
+  <div class="op-map" data-testid="dx7-operator-map" data-algorithm={geom.num} style:min-width="{minWidth}px">
     <svg viewBox={geom.viewBox} preserveAspectRatio="xMidYMid meet" role="group" aria-label="operator map, algorithm {geom.num}">
       <!-- Modulation edges, behind the tiles. -->
       <g class="edges">
@@ -139,7 +146,6 @@
 <style>
   .op-map {
     width: 100%;
-    min-width: 0;
   }
   svg {
     display: block;
@@ -192,12 +198,12 @@
 
   .num {
     fill: var(--text, #e6e9ee);
-    font-size: 9px;
+    font-size: 9px; /* diagram units, never drawn smaller: see FREQ_UNITS */
     font-weight: 700;
   }
   .freq {
     fill: var(--text-dim, #8a9099);
-    font-size: 6.5px;
+    font-size: 6.5px; /* diagram units: see FREQ_UNITS */
     text-anchor: end;
     font-family: var(--mono, ui-monospace, monospace);
   }

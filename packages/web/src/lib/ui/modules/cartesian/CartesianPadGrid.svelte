@@ -282,7 +282,7 @@
     border: 1px solid #2a2f3a;
     border-radius: 2px;
     color: var(--text-dim, #9aa3ad);
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     line-height: 1;
     padding: 0;
     cursor: pointer;

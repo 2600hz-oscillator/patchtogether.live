@@ -523,8 +523,8 @@
     position: absolute;
     right: 4px;
     bottom: 4px;
-    font-size: 0.55rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.55rem, var(--text-floor));
+    letter-spacing: 0;
     padding: 2px 8px;
     border: 1px solid var(--border);
     border-radius: 2px;
@@ -556,7 +556,7 @@
   }
   .map-btn:hover { background: rgba(74, 223, 255, 0.22); }
   .map-status {
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     color: var(--cable-video, #4adfff);
   }
@@ -598,7 +598,7 @@
   .legend-label { letter-spacing: 0.04em; }
   .legend-state {
     margin-left: 6px;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     color: var(--text-dim, #889);
   }
   .legend-state.lit { color: var(--cable-video, #4adfff); }
@@ -610,8 +610,8 @@
     color: var(--text-dim, #99a);
     border-radius: 3px;
     padding: 1px 7px;
-    font-size: 0.6rem;
-    letter-spacing: 0.04em;
+    font-size: max(0.6rem, var(--text-floor));
+    letter-spacing: 0;
     font-family: ui-monospace, monospace;
     cursor: pointer;
   }
@@ -627,7 +627,7 @@
     color: var(--text-dim, #99a);
     border-radius: 3px;
     padding: 1px 7px;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     cursor: pointer;
   }

@@ -392,8 +392,8 @@
     gap: 3px;
   }
   .xy-title {
-    font-size: 0.5rem;
-    letter-spacing: 0.08em;
+    font-size: max(0.5rem, var(--text-floor));
+    letter-spacing: 0;
     text-transform: uppercase;
     color: var(--text-dim);
     font-family: ui-monospace, monospace;
@@ -447,9 +447,9 @@
     height: 13px;
     padding: 0 3px;
     line-height: 1;
-    font-size: 0.5rem;
+    font-size: max(0.5rem, var(--text-floor));
     font-family: ui-monospace, monospace;
-    letter-spacing: 0.02em;
+    letter-spacing: 0;
     color: var(--text-dim);
     background: var(--module-bg);
     border: 1px solid var(--border);
@@ -473,7 +473,7 @@
   }
   .xy-badge {
     margin-left: 2px;
-    font-size: 0.45rem;
+    font-size: max(0.45rem, var(--text-floor));
     color: #a8d3ff;
   }
 </style>

@@ -36,10 +36,15 @@
     'Helvetica Neue', Arial, sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
+  /* TEXT FLOOR — no text a player is meant to read is drawn smaller than this at
+   * 100% zoom. A rule that wants less writes `max(8px, var(--text-floor))`, so
+   * the floor is this one number. `text-floor.test.ts` fails a rule under it. */
+  --text-floor: 10px;
+
   /* type scale — on-screen target px at native zoom */
   --t-title-full: 20px;
   --t-title-compact: 14.5px;
-  --t-badge: 8.5px;
+  --t-badge: 10px;
   --t-label: 12px;
   --t-label-compact: 10px;
   --t-value: 12.5px;
@@ -55,10 +60,12 @@
    *                  fallback, resolving instead to #3a3f47).
    *   --jackrail-bg  the jack-rail well (.jacks background #141619).
    *   --ink-faint    the type-badge / jack-flow / "more" affordance colour
-   *                  (#646c77 — distinct from the palette's --text-dim #9aa2ad). */
+   *                  (quieter than the palette's --text-dim #9aa2ad). 4.5:1 or
+   *                  better on every surface it sits on: it is small text, and
+   *                  that is what WCAG AA asks of small text. */
   --tile-border: #33383f;
   --jackrail-bg: #141619;
-  --ink-faint: #646c77;
+  --ink-faint: #8e96a1;
 
   /* spacing / radii */
   --gap-lane: 8px;

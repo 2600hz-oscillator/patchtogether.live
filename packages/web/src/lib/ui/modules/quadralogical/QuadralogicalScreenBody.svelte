@@ -604,11 +604,11 @@
   }
   .corner {
     position: absolute;
-    font-size: 0.62rem;
+    font-size: max(0.62rem, var(--text-floor));
     color: var(--text-dim, #9aa);
     font-family: ui-monospace, monospace;
     pointer-events: none;
-    letter-spacing: 0.04em;
+    letter-spacing: 0;
   }
   .corner i {
     display: inline-block;
@@ -669,7 +669,7 @@
     height: 13px;
     padding: 0 3px;
     line-height: 1;
-    font-size: 0.5rem;
+    font-size: max(0.5rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     color: var(--text-dim);
     background: rgba(5, 6, 8, 0.72);
@@ -680,13 +680,13 @@
   .assign-btn:hover { border-color: var(--accent-dim); color: var(--text); }
   .assign-btn.bound { color: #a8d3ff; border-color: rgba(96, 165, 250, 0.5); }
   .assign-btn.learning { outline: 1px solid #f5c248; outline-offset: 1px; }
-  .badge { margin-left: 2px; font-size: 0.45rem; color: #a8d3ff; }
+  .badge { margin-left: 2px; font-size: max(0.45rem, var(--text-floor)); color: #a8d3ff; }
   .screen-btn {
     position: absolute;
     right: 4px;
     bottom: 4px;
-    font-size: 0.55rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.55rem, var(--text-floor));
+    letter-spacing: 0;
     padding: 2px 8px;
     border: 1px solid var(--border);
     border-radius: 2px;

@@ -67,7 +67,7 @@
     drawPreviewDownscaled(ctx2d, src, x, y, w, h);
     if (label) {
       ctx2d.fillStyle = 'rgba(255,255,255,0.55)';
-      ctx2d.font = '9px ui-monospace, monospace';
+      ctx2d.font = '10px ui-monospace, monospace';
       ctx2d.fillText(label, 4, 11);
     }
   }
@@ -94,7 +94,7 @@
       ctx2d.stroke();
     }
     ctx2d.fillStyle = 'rgba(255,255,255,0.5)';
-    ctx2d.font = '9px ui-monospace, monospace';
+    ctx2d.font = '10px ui-monospace, monospace';
     ctx2d.fillText('WAVE', 4, 11);
   }
 
@@ -252,8 +252,8 @@
     position: absolute;
     right: 4px;
     bottom: 4px;
-    font-size: 0.55rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.55rem, var(--text-floor));
+    letter-spacing: 0;
     padding: 2px 8px;
     border: 1px solid var(--border);
     border-radius: 2px;

@@ -125,7 +125,7 @@
   }
   .mc-thumb-lg {
     min-width: 0;
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
     color: #e8eaed;
     border-top: 3px solid var(--c, #555);
     padding-top: 2px;

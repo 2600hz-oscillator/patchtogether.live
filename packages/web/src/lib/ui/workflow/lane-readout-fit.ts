@@ -66,21 +66,14 @@ export const LANE_KCOL_MAX_PX = 46;
 /**
  * The per-glyph advance of `.readout` text, in CSS px — MEASURED, not assumed.
  *
- * `.readout` is `font-size: 9px` + `letter-spacing: 0.06em` in `--mono`
- * (`ui-monospace, 'SF Mono', Menlo, Consolas, monospace`), all of which are
- * 0.6 em fixed-advance faces, so one glyph is `9 × 0.6 + 9 × 0.06 = 5.94 px`
- * nominal. Measured in headless Chromium at deviceScaleFactor 1 (the renderer
- * the VRT/e2e lanes use): **5.9609 px/glyph**, constant across `OPEN` (4) →
- * `-46.0 dB` (8) and independent of WHICH glyphs are used (`00000000` and
- * `WWWWWWWW` measure identically — it is a monospace advance, not an ink
- * extent). Cross-checked against the live lane: 6 glyphs → `offsetWidth` 36,
- * 8 glyphs → 48, 11 glyphs → 66.
- *
- * 5.97 is that measurement rounded UP, so this is an UPPER BOUND on the real
- * advance and the fit check errs toward refusing a string that would have just
- * fit — never toward passing one that overflows. Linux's fallback
- * (DejaVu Sans Mono, 0.60205 em → 5.958 px) is narrower, so the bound holds
- * there too.
+ * `.readout` is 10px (the text floor) with no letter spacing in `--mono`
+ * (`ui-monospace, 'SF Mono', Menlo, Consolas, monospace`). At 9px plus 0.06em
+ * it measured 5.9609 px a glyph in headless Chromium, so the face advances
+ * (5.9609 - 0.54) / 9 = 0.6023 em, and a glyph is now 6.023 px. Dropping the
+ * letter spacing is what pays for the larger type: the column still holds the
+ * same number of glyphs. 6.03 is that figure rounded UP, so the fit check
+ * errs toward refusing a string that would have just fit. Linux's fallback
+ * (DejaVu Sans Mono, 0.60205 em) is narrower, so the bound holds there too.
  *
  * That claim is CHECKED rather than reasoned: `vca-face.spec.ts` measures the
  * advance on the ACTUAL runner with an in-page probe span and asserts that
@@ -95,7 +88,7 @@ export const LANE_KCOL_MAX_PX = 46;
  * on this same text — 9 % high). Use a layout width (`offsetWidth` /
  * `getBoundingClientRect`), not pixels in a PNG.
  */
-export const READOUT_CHAR_PX = 5.97;
+export const READOUT_CHAR_PX = 6.03;
 
 /** Rendered width of a readout string in the lane, in CSS px. */
 export function readoutWidthPx(text: string): number {
@@ -104,7 +97,7 @@ export function readoutWidthPx(text: string): number {
 
 /**
  * The longest readout that stays INSIDE the lane column.
- * `floor(46 / 5.97)` = 7 glyphs (41.79 px). 8 glyphs is 47.76 px and spills.
+ * `floor(46 / 6.03)` = 7 glyphs (42.21 px). 8 glyphs is 48.24 px and spills.
  */
 export const READOUT_MAX_CHARS = Math.floor(LANE_KCOL_MAX_PX / READOUT_CHAR_PX);
 

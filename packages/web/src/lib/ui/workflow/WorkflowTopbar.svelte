@@ -1026,7 +1026,7 @@
     align-items: flex-end;
     flex: none;
     font-family: ui-monospace, monospace;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     line-height: 12px;
     color: var(--text-dim);
     white-space: nowrap;

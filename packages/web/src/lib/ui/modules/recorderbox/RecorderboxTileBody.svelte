@@ -192,9 +192,9 @@
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 3px;
-    font-size: 0.58rem;
+    font-size: max(0.58rem, var(--text-floor));
     font-weight: 600;
-    letter-spacing: 0.05em;
+    letter-spacing: 0;
     cursor: pointer;
   }
   .rec-btn:hover:not(:disabled) { border-color: var(--accent-dim); }

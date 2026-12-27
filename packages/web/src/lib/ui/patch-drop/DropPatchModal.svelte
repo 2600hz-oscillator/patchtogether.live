@@ -671,8 +671,8 @@
     gap: 6px;
   }
   .dm-side-role {
-    font-size: 9px;
-    letter-spacing: 0.14em;
+    font-size: max(9px, var(--text-floor));
+    letter-spacing: 0;
     text-transform: uppercase;
     color: var(--dm-dim);
     border: 1px solid var(--dm-line);
@@ -828,12 +828,12 @@
   }
   .dm-cable {
     margin-left: auto;
-    font-size: 9.5px;
+    font-size: max(9.5px, var(--text-floor));
     color: var(--dm-dim);
   }
   .dm-badge {
-    font-size: 9px;
-    letter-spacing: 0.08em;
+    font-size: max(9px, var(--text-floor));
+    letter-spacing: 0;
     text-transform: uppercase;
     padding: 1px 5px;
     border-radius: 3px;
@@ -877,8 +877,8 @@
     border-radius: 3px;
     background: #232833;
     color: var(--dm-text);
-    font-size: 9px;
-    letter-spacing: 0.06em;
+    font-size: max(9px, var(--text-floor));
+    letter-spacing: 0;
   }
   .dm-tap-more {
     margin-left: 2px;
@@ -908,8 +908,8 @@
     align-items: baseline;
     gap: 10px;
     padding: 5px 12px;
-    font-size: 9.5px;
-    letter-spacing: 0.1em;
+    font-size: max(9.5px, var(--text-floor));
+    letter-spacing: 0;
     text-transform: uppercase;
     color: var(--dm-dim);
     border-bottom: 1px solid var(--dm-line);

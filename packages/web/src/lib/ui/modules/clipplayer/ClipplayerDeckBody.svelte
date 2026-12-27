@@ -446,8 +446,8 @@
     gap: 10px;
     align-items: center;
     min-height: 16px;
-    font: 700 8.5px var(--mono);
-    letter-spacing: 0.1em;
+    font: 700 max(8.5px, var(--text-floor)) var(--mono);
+    letter-spacing: 0;
     color: var(--ink-faint);
   }
   .strip button {
@@ -516,7 +516,7 @@
   }
   .recover-save,
   .recover-discard {
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     padding: 3px 7px;
     border-radius: 3px;
     cursor: pointer;

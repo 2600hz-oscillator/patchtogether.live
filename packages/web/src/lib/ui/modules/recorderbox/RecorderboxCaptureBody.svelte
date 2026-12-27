@@ -506,8 +506,8 @@
     position: absolute;
     right: 4px;
     bottom: 4px;
-    font-size: 0.55rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.55rem, var(--text-floor));
+    letter-spacing: 0;
     padding: 2px 8px;
     border: 1px solid var(--border);
     border-radius: 2px;
@@ -523,7 +523,7 @@
   .controls { display: flex; flex-direction: column; gap: 6px; }
   .row { display: flex; align-items: center; gap: 6px; }
   .lbl {
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     color: var(--text-dim);
     font-family: ui-monospace, monospace;
     min-width: 26px;
@@ -540,7 +540,7 @@
     font-family: ui-monospace, monospace;
   }
   .filename:focus { outline: none; border-color: var(--accent); }
-  .ext { font-size: 0.62rem; color: var(--text-dim); font-family: ui-monospace, monospace; }
+  .ext { font-size: max(0.62rem, var(--text-floor)); color: var(--text-dim); font-family: ui-monospace, monospace; }
   .folder-name {
     flex: 1;
     min-width: 0;
@@ -557,8 +557,8 @@
     border: 1px solid var(--border);
     border-radius: 3px;
     padding: 3px 7px;
-    font-size: 0.58rem;
-    letter-spacing: 0.04em;
+    font-size: max(0.58rem, var(--text-floor));
+    letter-spacing: 0;
     font-family: ui-monospace, monospace;
     cursor: pointer;
   }
@@ -601,7 +601,7 @@
      resting plate carries no sentence. */
   .hint {
     margin: 0;
-    font-size: 0.58rem;
+    font-size: max(0.58rem, var(--text-floor));
     line-height: 1.35;
     color: var(--text-dim);
     font-family: ui-monospace, monospace;
@@ -633,7 +633,7 @@
   }
   .recover-save,
   .recover-discard {
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     padding: 3px 7px;
     border-radius: 3px;
     cursor: pointer;

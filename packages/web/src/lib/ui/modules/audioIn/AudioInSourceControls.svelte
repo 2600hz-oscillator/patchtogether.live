@@ -311,12 +311,12 @@
     border: 1px solid #3a4048;
     border-radius: 3px;
   }
-  .src.compact .device { font-size: 0.55rem; padding: 1px 3px; min-width: 0; }
+  .src.compact .device { font-size: max(0.55rem, var(--text-floor)); padding: 1px 3px; min-width: 0; }
   .device:disabled { opacity: 0.45; cursor: not-allowed; }
   .act {
     flex: 0 0 auto;
-    font-size: 0.55rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.55rem, var(--text-floor));
+    letter-spacing: 0;
     /* ⚠ 3px OF SIDE PADDING, NOT THE 8px THE CAMERA BUTTON USES, AND IT IS A
        MEASURED NUMBER. This button is the WIDEST element in the body, so its
        box is what `.faceplate-body`'s `max-content` resolves to — while the
@@ -333,7 +333,7 @@
     cursor: pointer;
     white-space: nowrap;
   }
-  .src.compact .act { font-size: 0.5rem; padding: 2px 3px; letter-spacing: 0.04em; }
+  .src.compact .act { font-size: max(0.5rem, var(--text-floor)); padding: 2px 3px; letter-spacing: 0; }
   .act.stop {
     background: transparent;
     border-color: var(--border);
@@ -345,16 +345,16 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0;
     color: var(--text-dim);
     cursor: pointer;
   }
   .music input { margin: 0; accent-color: var(--cable-audio, #22c55e); }
   .err {
     margin: 0;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     color: #fca5a5;
     line-height: 1.3;
     width: 100%;

@@ -674,7 +674,7 @@
     padding: 8px;
     gap: 4px;
   }
-  .overlay .sub { color: var(--text-dim); font-size: 0.6rem; }
+  .overlay .sub { color: var(--text-dim); font-size: max(0.6rem, var(--text-floor)); }
   .drop-hint { border: 1px dashed color-mix(in oklab, var(--cable-video) 50%, transparent); }
 
   .reallow-hint { gap: 8px; }
@@ -720,8 +720,8 @@
     border: 1px solid #404652;
     border-radius: 2px;
     padding: 2px 7px;
-    font-size: 0.55rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.55rem, var(--text-floor));
+    letter-spacing: 0;
     font-family: ui-monospace, monospace;
     cursor: pointer;
   }
@@ -744,8 +744,8 @@
   .pick-btn input { display: none; }
   .pick-btn:hover { color: var(--text); border-color: #6a7282; }
 
-  .error { font-size: 0.6rem; color: #ff6b6b; font-family: ui-monospace, monospace; }
-  .warn { font-size: 0.6rem; color: #ffb347; font-family: ui-monospace, monospace; }
+  .error { font-size: max(0.6rem, var(--text-floor)); color: #ff6b6b; font-family: ui-monospace, monospace; }
+  .warn { font-size: max(0.6rem, var(--text-floor)); color: #ffb347; font-family: ui-monospace, monospace; }
 
   .transport { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 360px; }
   .play-btn {
@@ -764,9 +764,9 @@
   .seek:disabled { opacity: 0.5; }
   .speed-readout {
     font-family: ui-monospace, monospace;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     color: var(--text-dim);
-    letter-spacing: 0.05em;
+    letter-spacing: 0;
     min-width: 46px;
     text-align: right;
     flex: none;
@@ -776,8 +776,8 @@
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 3px;
-    font-size: 0.6rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.6rem, var(--text-floor));
+    letter-spacing: 0;
     padding: 3px 8px;
     cursor: pointer;
     font-family: ui-monospace, monospace;
@@ -798,9 +798,9 @@
     border: 1px solid #404652;
     border-radius: 2px;
     padding: 3px 9px;
-    font-size: 0.62rem;
+    font-size: max(0.62rem, var(--text-floor));
     cursor: pointer;
-    letter-spacing: 0.05em;
+    letter-spacing: 0;
     text-transform: uppercase;
     font-family: ui-monospace, monospace;
   }
@@ -813,7 +813,7 @@
   .crop-btn.remove:hover { color: #ff8a8a; border-color: #ff3b3b; }
 
   .filename {
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     color: var(--text-dim);
     font-family: ui-monospace, monospace;
     overflow: hidden;
@@ -834,10 +834,10 @@
     gap: 3px;
   }
   .bank-head {
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     color: var(--cable-video);
     font-family: ui-monospace, monospace;
-    letter-spacing: 0.03em;
+    letter-spacing: 0;
     margin-bottom: 2px;
   }
   .slot-row {
@@ -865,13 +865,13 @@
     background: var(--cable-video);
     color: #000;
     border-radius: 2px;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     cursor: pointer;
     user-select: none;
   }
   .slot-load input { display: none; }
   .slot-name {
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     color: var(--text-dim);
     font-family: ui-monospace, monospace;
     overflow: hidden;

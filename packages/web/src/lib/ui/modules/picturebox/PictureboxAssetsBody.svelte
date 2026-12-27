@@ -379,8 +379,8 @@
     position: absolute;
     right: 4px;
     bottom: 4px;
-    font-size: 0.55rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.55rem, var(--text-floor));
+    letter-spacing: 0;
     padding: 2px 8px;
     border: 1px solid var(--border);
     border-radius: 2px;
@@ -408,7 +408,7 @@
     white-space: nowrap;
   }
   .pick-btn { padding: 3px 8px; font-size: 0.65rem; }
-  .slot-load { padding: 1px 5px; font-size: 0.55rem; }
+  .slot-load { padding: 1px 5px; font-size: max(0.55rem, var(--text-floor)); }
   .pick-btn input, .slot-load input { display: none; }
   .filename, .slot-name {
     color: var(--text-dim);
@@ -418,10 +418,10 @@
     white-space: nowrap;
     min-width: 0;
   }
-  .filename { font-size: 0.6rem; flex: 1; }
-  .slot-name { font-size: 0.55rem; }
+  .filename { font-size: max(0.6rem, var(--text-floor)); flex: 1; }
+  .slot-name { font-size: max(0.55rem, var(--text-floor)); }
   .notice {
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     color: #f87171;
     font-family: ui-monospace, monospace;
   }

@@ -153,9 +153,9 @@
     white-space: nowrap;
   }
   .stub-tag {
-    font-size: 0.58rem;
+    font-size: max(0.58rem, var(--text-floor));
     color: var(--text-dim);
-    letter-spacing: 0.04em;
+    letter-spacing: 0;
   }
   /* Handle stack: identical mechanics to PatchPanel's — stacked, hidden,
      inert; cables anchor at the stub's top-left corner. */

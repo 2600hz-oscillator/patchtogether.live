@@ -161,8 +161,8 @@
     gap: 3px;
   }
   .cf-lab {
-    font-size: 9px;
-    letter-spacing: 0.12em;
+    font-size: max(9px, var(--text-floor));
+    letter-spacing: 0;
     text-transform: uppercase;
     color: var(--text-dim);
     white-space: nowrap;

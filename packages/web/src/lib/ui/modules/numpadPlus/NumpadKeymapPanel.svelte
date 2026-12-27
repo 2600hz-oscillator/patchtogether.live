@@ -231,7 +231,7 @@
   .cap:hover { border-color: var(--accent, #6cf); }
   .cap .phys {
     font-family: ui-monospace, monospace;
-    font-size: 9.6px;
+    font-size: max(9.6px, var(--text-floor));
     font-weight: 700;
     color: var(--accent, #6cf);
     line-height: 1;
@@ -239,7 +239,7 @@
   .cap.oct .phys { color: var(--cable-gate, #ffd000); }
   .cap .note {
     font-family: ui-monospace, monospace;
-    font-size: 6.4px;
+    font-size: max(6.4px, var(--text-floor));
     color: var(--text-dim, #6b7480);
     line-height: 1;
   }
@@ -247,7 +247,7 @@
   .hintline {
     min-height: 12px;
     font-family: ui-monospace, monospace;
-    font-size: 7.6px;
+    font-size: max(7.6px, var(--text-floor));
     color: var(--text-dim, #6b7480);
     padding-top: 3px;
   }

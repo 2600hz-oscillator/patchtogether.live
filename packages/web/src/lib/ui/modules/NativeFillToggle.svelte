@@ -77,7 +77,7 @@
     background: #16a34a;
     color: #fff;
     font-family: ui-monospace, monospace;
-    font-size: 0.62rem;
+    font-size: max(0.62rem, var(--text-floor));
     font-weight: 800;
     line-height: 1;
     user-select: none;

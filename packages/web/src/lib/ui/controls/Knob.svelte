@@ -453,14 +453,14 @@
     bottom: -2px;
     right: -2px;
     font-family: ui-monospace, monospace;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     line-height: 1;
     padding: 2px 4px;
     background: rgba(96, 165, 250, 0.18);
     color: #a8d3ff;
     border-radius: 2px;
     pointer-events: none;
-    letter-spacing: 0.02em;
+    letter-spacing: 0;
   }
   .value {
     position: absolute;

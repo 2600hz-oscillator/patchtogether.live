@@ -245,8 +245,8 @@
     border: 1px solid var(--border);
     border-radius: 2px;
     padding: 1px 6px;
-    font-size: 0.5rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.5rem, var(--text-floor));
+    letter-spacing: 0;
     font-family: ui-monospace, monospace;
     cursor: pointer;
     z-index: 2;

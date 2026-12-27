@@ -176,6 +176,6 @@
   }
   .guide-blurb {
     color: var(--doc-fg, #c8d4dc);
-    font-size: 0.82em;
+    font-size: max(0.82em, var(--text-floor));
   }
 </style>

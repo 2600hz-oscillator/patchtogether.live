@@ -170,8 +170,8 @@
   .caps { display: flex; flex-direction: column; gap: 2px; align-items: center; width: 100%; }
   .cap {
     font-family: var(--font-mono, monospace);
-    font-size: 0.58rem;
-    letter-spacing: 0.02em;
+    font-size: max(0.58rem, var(--text-floor));
+    letter-spacing: 0;
     color: var(--text-dim, #9fb6c9);
     white-space: nowrap;
     overflow: hidden;

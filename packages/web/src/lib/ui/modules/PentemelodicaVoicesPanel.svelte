@@ -202,8 +202,8 @@
   }
 
   .n {
-    font-size: 8px;
-    letter-spacing: 0.09em;
+    font-size: max(8px, var(--text-floor));
+    letter-spacing: 0;
     color: rgb(255 255 255 / 0.42);
     text-align: left;
   }
@@ -230,8 +230,8 @@
   }
 
   .detail {
-    font-size: 9px;
-    letter-spacing: 0.04em;
+    font-size: max(9px, var(--text-floor));
+    letter-spacing: 0;
     color: rgb(255 255 255 / 0.68);
     font-variant-numeric: tabular-nums;
   }

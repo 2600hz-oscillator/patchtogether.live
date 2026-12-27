@@ -415,11 +415,11 @@ clocked('1/16', () => {
   }
   .ref-card .name { font-weight: 500; color: var(--doc-accent); }
   .ref-card .name a { color: inherit; }
-  .ref-card .type { font-size: 0.7em; color: var(--doc-fg-dim); }
-  .ref-card .desc { font-size: 0.78em; color: var(--doc-fg); margin: 0 0 8px; }
+  .ref-card .type { font-size: max(0.7em, var(--text-floor)); color: var(--doc-fg-dim); }
+  .ref-card .desc { font-size: max(0.78em, var(--text-floor)); color: var(--doc-fg); margin: 0 0 8px; }
   .ref-card h4 {
     font-family: var(--doc-mono);
-    font-size: 0.66em;
+    font-size: max(0.66em, var(--text-floor));
     color: var(--doc-accent-dim);
     margin: 8px 0 2px;
     letter-spacing: 0.08em;
@@ -431,11 +431,11 @@ clocked('1/16', () => {
     justify-content: space-between;
     align-items: baseline;
     padding: 1px 0;
-    font-size: 0.72em;
+    font-size: max(0.72em, var(--text-floor));
   }
   .port-list li code { background: transparent; border: 0; padding: 0; color: var(--doc-fg); }
   .cable {
-    font-size: 0.62em;
+    font-size: max(0.62em, var(--text-floor));
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--doc-fg-dim);
@@ -448,12 +448,12 @@ clocked('1/16', () => {
   .cable-gate   { border-color: #ff3df0; color: #ff3df0; }
   .cable-cv     { border-color: #ff8a00; color: #ff8a00; }
   .cable-polyPitchGate { border-color: #a78bfa; color: #a78bfa; }
-  .rng { font-size: 0.7em; color: var(--doc-fg-dim); }
+  .rng { font-size: max(0.7em, var(--text-floor)); color: var(--doc-fg-dim); }
   details summary {
     cursor: pointer;
     color: var(--doc-fg-dim);
-    font-size: 0.72em;
+    font-size: max(0.72em, var(--text-floor));
     margin-top: 6px;
   }
-  details pre { margin-top: 4px; font-size: 0.72em; }
+  details pre { margin-top: 4px; font-size: max(0.72em, var(--text-floor)); }
 </style>

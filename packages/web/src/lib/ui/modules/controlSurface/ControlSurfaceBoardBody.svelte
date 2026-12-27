@@ -470,9 +470,9 @@
   .cs-group.draggable { cursor: grab; border-color: #6f8bd0; }
   .cs-group.draggable:active { cursor: grabbing; }
   .cs-group-label {
-    font-size: 0.62rem;
+    font-size: max(0.62rem, var(--text-floor));
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0;
     color: var(--text-dim, #97a3bd);
     margin-bottom: 4px;
     white-space: nowrap;
@@ -521,18 +521,18 @@
   .cs-knob-label {
     width: 100%;
     text-align: center;
-    font-size: 0.62rem;
+    font-size: max(0.62rem, var(--text-floor));
     line-height: 1.1;
     color: var(--text-dim, #97a3bd);
     text-transform: uppercase;
-    letter-spacing: 0.03em;
+    letter-spacing: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     pointer-events: none;
   }
   .cs-rename-btn {
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     line-height: 1;
     padding: 1px 4px;
     border-radius: 3px;
@@ -546,7 +546,7 @@
     width: 100%;
     max-width: var(--cs-cell-w, 76px);
     box-sizing: border-box;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     padding: 1px 3px;
     border-radius: 3px;
     border: 1px solid #6f8bd0;

@@ -114,9 +114,9 @@
   .stop {
     height: 14px;
     padding: 0 5px;
-    font-size: 8px;
+    font-size: max(8px, var(--text-floor));
     line-height: 1;
-    letter-spacing: 0.08em;
+    letter-spacing: 0;
     color: rgb(255 255 255 / 0.42);
     background: rgb(255 255 255 / 0.05);
     border: 1px solid rgb(255 255 255 / 0.1);

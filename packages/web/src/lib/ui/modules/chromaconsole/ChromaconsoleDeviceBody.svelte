@@ -438,9 +438,9 @@
   .cap {
     color: var(--muted, #aaa);
     font-weight: 600;
-    letter-spacing: 0.5px;
+    letter-spacing: 0;
     text-transform: uppercase;
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
   }
   .row select,
   .slot select {
@@ -465,7 +465,7 @@
   }
   .assign-toggle,
   .commands button {
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
     padding: 1px 6px;
     background: var(--panel, #222);
     color: var(--fg, #eee);
@@ -517,7 +517,7 @@
   }
   .chip .ord {
     color: var(--muted, #777);
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
     font-variant-numeric: tabular-nums;
   }
   .chip .name {
@@ -528,14 +528,14 @@
     color: #d98a3a;
   }
   .snap {
-    font-size: 8px;
+    font-size: max(8px, var(--text-floor));
     opacity: 0.7;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0;
   }
   .warn {
     color: #d98a3a;
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
   }
   .commands {
     display: flex;

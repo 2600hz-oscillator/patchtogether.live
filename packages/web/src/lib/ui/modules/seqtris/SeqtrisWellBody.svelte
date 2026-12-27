@@ -299,7 +299,7 @@
     flex: none;
   }
   .scene {
-    font-size: 8px;
+    font-size: max(8px, var(--text-floor));
     line-height: 1;
     padding: 0;
     border-radius: 2px;

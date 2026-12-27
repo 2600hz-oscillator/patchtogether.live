@@ -266,7 +266,7 @@
     outline: none;
   }
   .name-error {
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     color: #fca5a5;
     background: rgba(248, 113, 113, 0.08);
     padding: 1px 6px;

@@ -255,9 +255,9 @@
     filter: brightness(1.15);
   }
   .list-header {
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     text-transform: uppercase;
-    letter-spacing: 0.08em;
+    letter-spacing: 0;
     color: var(--text-dim);
     padding: 2px 4px;
   }

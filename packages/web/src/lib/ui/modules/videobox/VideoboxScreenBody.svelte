@@ -624,7 +624,7 @@
   }
   .overlay .sub {
     color: var(--text-dim);
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
   }
   .drop-hint { border: 1px dashed color-mix(in oklab, var(--cable-video) 50%, transparent); }
 
@@ -682,7 +682,7 @@
   }
 
   .error {
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     color: #ff6b6b;
     font-family: ui-monospace, monospace;
   }
@@ -714,7 +714,7 @@
   .seek:disabled { opacity: 0.5; }
 
   .filename {
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     color: var(--text-dim);
     font-family: ui-monospace, monospace;
     overflow: hidden;
@@ -732,8 +732,8 @@
     border: 1px solid var(--border);
     border-radius: 2px;
     padding: 1px 6px;
-    font-size: 0.5rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.5rem, var(--text-floor));
+    letter-spacing: 0;
     font-family: ui-monospace, monospace;
     cursor: pointer;
     z-index: 3;

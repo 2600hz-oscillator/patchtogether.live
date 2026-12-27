@@ -194,7 +194,7 @@ describe('drawDockscope (vector trace, shared scope-draw math)', () => {
     // [midline, trace] stroke widths — both ×3 under pixelRatio 3.
     expect(traceStrokeAt(one.ops)).toEqual([1, 1.5]);
     expect(traceStrokeAt(three.ops)).toEqual([3, 4.5]);
-    expect(three.ops.find((o) => o.kind === 'fillText')?.font).toContain('27px');
+    expect(three.ops.find((o) => o.kind === 'fillText')?.font).toContain('30px');
   });
 
   it('timeMs windows the newest samples: a shorter window reads from later in the buffer', () => {

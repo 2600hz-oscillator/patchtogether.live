@@ -175,14 +175,14 @@
     display: flex;
     align-items: baseline;
     gap: 4px;
-    font-size: 0.58rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.58rem, var(--text-floor));
+    letter-spacing: 0;
     color: var(--text-muted, #999);
     white-space: nowrap;
   }
   .cap .band-n { color: var(--cable-audio, #d97); }
   .cap .sep { opacity: 0.4; }
-  .cap .state { margin-left: auto; font-size: 0.52rem; }
+  .cap .state { margin-left: auto; font-size: max(0.52rem, var(--text-floor)); }
   .ws-bank.live .cap .state { color: var(--cable-audio, #d97); }
   .strip {
     display: flex;
@@ -210,7 +210,7 @@
     border-radius: 1px;
   }
   .hz {
-    font-size: 0.5rem;
+    font-size: max(0.5rem, var(--text-floor));
     line-height: 1;
     color: var(--text-muted, #999);
   }

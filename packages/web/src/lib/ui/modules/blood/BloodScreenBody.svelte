@@ -515,8 +515,8 @@
     position: absolute;
     right: 4px;
     bottom: 4px;
-    font-size: 0.55rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.55rem, var(--text-floor));
+    letter-spacing: 0;
     padding: 2px 8px;
     border: 1px solid var(--border);
     border-radius: 2px;
@@ -538,14 +538,14 @@
     border: 1px solid #602020;
     border-radius: 2px;
     padding: 2px 8px;
-    font-size: 0.55rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.55rem, var(--text-floor));
+    letter-spacing: 0;
   }
   .load.alt { background: transparent; color: var(--text-dim); }
   .load:disabled { opacity: 0.6; cursor: default; }
   .file-input { display: none; }
   .status {
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     line-height: 1.4;
     max-width: 480px;
   }

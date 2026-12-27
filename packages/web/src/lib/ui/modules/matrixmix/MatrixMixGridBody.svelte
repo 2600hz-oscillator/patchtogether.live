@@ -307,7 +307,7 @@
     width: 56px;
     min-width: 56px;
     height: 34px;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     color: var(--text-dim, #7a839a);
     padding: 2px;
   }
@@ -342,7 +342,7 @@
   }
   .mm-jack-id {
     display: block;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     line-height: 1.05;
     text-transform: uppercase;
     overflow: hidden;
@@ -351,10 +351,10 @@
   }
   .mm-jack-dir {
     display: block;
-    font-size: 0.48rem;
+    font-size: max(0.48rem, var(--text-floor));
     line-height: 1;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0;
   }
   /* Direction tint on the headers: inputs cool, outputs warm. */
   .mm-col-head.mm-in .mm-jack-dir,

@@ -410,7 +410,7 @@
   .search-btn:disabled, .reroll-btn:disabled { opacity: 0.5; cursor: default; }
   .search-btn:hover:not(:disabled) { filter: brightness(1.1); }
 
-  .error { font-size: 0.6rem; color: #ff6b6b; font-family: ui-monospace, monospace; }
+  .error { font-size: max(0.6rem, var(--text-floor)); color: #ff6b6b; font-family: ui-monospace, monospace; }
 
   .transport { display: flex; align-items: center; gap: 4px; }
   .play-btn {
@@ -420,7 +420,7 @@
   .play-btn:hover { filter: brightness(1.1); }
   .t-btn {
     background: #2a3340; color: var(--text); border: none; border-radius: 2px;
-    padding: 3px 6px; font-size: 0.6rem; cursor: pointer;
+    padding: 3px 6px; font-size: max(0.6rem, var(--text-floor)); cursor: pointer;
   }
   .t-btn:hover { filter: brightness(1.2); }
 
@@ -438,9 +438,9 @@
   /* COMPACT — the 192 px lane tile. Only the year bounds and the attribution
      row are dropped (both are declared out in markup); everything that is the
      only route to something stays and simply tightens. */
-  .compact .search-input { font-size: 0.6rem; padding: 2px 4px; }
-  .compact .type-select { font-size: 0.55rem; padding: 2px 3px; }
-  .compact .search-btn, .compact .reroll-btn { padding: 2px 5px; font-size: 0.55rem; }
-  .compact .play-btn { min-width: 40px; padding: 2px 6px; font-size: 0.6rem; }
-  .compact .t-btn { padding: 2px 4px; font-size: 0.55rem; }
+  .compact .search-input { font-size: max(0.6rem, var(--text-floor)); padding: 2px 4px; }
+  .compact .type-select { font-size: max(0.55rem, var(--text-floor)); padding: 2px 3px; }
+  .compact .search-btn, .compact .reroll-btn { padding: 2px 5px; font-size: max(0.55rem, var(--text-floor)); }
+  .compact .play-btn { min-width: 40px; padding: 2px 6px; font-size: max(0.6rem, var(--text-floor)); }
+  .compact .t-btn { padding: 2px 4px; font-size: max(0.55rem, var(--text-floor)); }
 </style>
