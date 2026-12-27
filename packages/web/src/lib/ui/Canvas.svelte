@@ -91,6 +91,7 @@
     type ViewportMetrics,
   } from '$lib/graph/channel-columns';
   import { setVideoLookPositionSource, videoLookFileRefs } from '$lib/graph/video-looks-store';
+  import { setRackEditHost } from '$lib/graph/rack-edit-host';
   import { setControlColor, setNodeLocked, setNodeParam } from '$lib/graph/mutate';
   import { snapPositionToGrid, findFreeRackSlot, RACK_UNIT, type RackRect } from '$lib/ui/rack-grid';
   import { resolveControlColor } from '$lib/graph/control-color';
@@ -6371,6 +6372,26 @@
     setVideoLookPositionSource(currentNodePosition);
     return () => setVideoLookPositionSource(null);
   });
+
+  // THE MASCHINE'S DESIGN MODE adds and removes modules too. The rack edit is
+  // shared (graph/rack-edit.ts); who the player is, where the tiles are and what
+  // this screen does afterwards are the canvas's to say.
+  onMount(() =>
+    setRackEditHost({
+      who: () => ({ isRackOwner: localIsRackOwner, userId: currentUserId ?? null }),
+      positionOf: currentNodePosition,
+      added: (id) => {
+        topNodeId = id;
+        void ensureEngine();
+      },
+      removed: (id) => {
+        if (topNodeId === id) topNodeId = null;
+        clearAnnotate(id);
+        noteDockDeletes([id]);
+        showDeletedToast();
+      },
+    }),
+  );
 
   /** Write a node's position through the SAME dual-path as handleNodeDragStop:
    *  per-user layout map in multiplayer, shared node.position single-user. */

@@ -401,18 +401,21 @@
         and lane buttons stay as they were, so you can keep playing the lane. CHANNEL goes on to play mode, and SHIFT with CHANNEL goes back one mode.
       </p>
     {:else if view === 'design'}
-      <h3>Design: look over the rack</h3>
+      <h3>Design: build the rack</h3>
       <p>
         PLUG-IN opens this from any mode, and PLUG-IN again goes back to where you were. The left screen shows
         what is in one place, a lane say, with the bottom module at the bottom. The right screen shows where its
-        signal really goes. For now you can only look: Add, Move and Remove say <strong>Not built yet</strong>,
-        and nothing here changes the rack except undo and redo.
+        signal really goes. Pads, knobs and the encoder only look around here. The rack changes when you press the button that says so.
       </p>
       <ul>
         <li>Pads 1 to 8 are the lanes. Pad 9 is the video area, 10 the mixer, 11 Synesthesia, 12 Recorderbox, 13 and 14 the two sends, 15 the clip player and 16 Output 1. These are the numbers printed on the panel.</li>
         <li>Turn the encoder to pick a module. In a lane, right is up. Knob 1 goes through the places and knob 8 shows more about the module, like each of its cables.</li>
-        <li><strong>Patch out</strong> and <strong>Patch in</strong> keep the module on one screen and let you look for the other end on the other. Cancel goes back.</li>
-        <li>SHIFT with pads 1 and 2 is undo and redo, the same ones as Cmd-Z on the computer.</li>
+        <li><strong>Add</strong>, or BROWSER, shows what you can put here. Turn the encoder to go through the list, knobs 1 and 2 to look somewhere else, and knob 4 to put it between two modules. Then press button 8. In the video area it’s placed but not connected, so patch it out when you want to see it.</li>
+        <li><strong>Move</strong> slides the module up or down its lane while you turn. Button 8 puts it there.</li>
+        <li>ERASE asks before it takes a module out. Button 6 takes it out, button 1 keeps it.</li>
+        <li>If an edit would cost you something, like a cable you made yourself, button 8 says <strong>Review</strong>. Read it, then press button 6.</li>
+        <li><strong>Patch out</strong> and <strong>Patch in</strong> keep the module on one screen and let you look for the other end on the other. Cancel goes back. Making the cable from here isn’t built yet.</li>
+        <li>SHIFT with pads 1 and 2 is undo and redo, the same ones as Cmd-Z on the computer. While you’re in the middle of an edit, undo just drops it.</li>
       </ul>
       <p>The clock, the scenes, MUTE, SOLO, VOLUME, TEMPO and REC work here as they do everywhere. With LOCK on, Design doesn’t open.</p>
     {/if}

@@ -16,7 +16,7 @@ import {
   type MaschineModuleView,
   type MaschineWorld,
 } from './maschine-modes';
-import { emptyMaschineDesignWorld, type MaschineDesignModule } from './maschine-design';
+import { emptyMaschineDesignWorld, type MaschineDesignEdit, type MaschineDesignModule, type MaschineDesignPlan } from './maschine-design';
 import { HELP_PAD, HELP_TURN, MASCHINE_HELP_LINES, maschineHelpPresses, type MaschineHelpPage } from './maschine-help';
 
 const mod = (id: string, n: number, picture = false): MaschineModuleView => ({
@@ -38,6 +38,11 @@ function designWorld() {
   };
   return {
     ...w,
+    catalogue: () => [{ name: 'Audio modules', groups: [{ name: 'Effects', items: ['a', 'b'].map((n) => ({ type: n, name: n, tag: 'FX' })) }, { name: 'Full voices', items: ['c', 'd'].map((n) => ({ type: n, name: n, tag: 'Voice' })) }] }],
+    plan: (e: MaschineDesignEdit): MaschineDesignPlan => {
+      const pages = [{ heading: 'Signal path', rows: Array.from({ length: 6 }, (_, i) => ({ left: `hop ${i}` })) }];
+      return { nowPath: 'a', nextPath: 'b', now: pages, next: pages, out: 1, in: 1, review: e.kind === 'remove' ? ['x'] : [], sig: 's', focus: null, done: ['Done', null], edit: e as never };
+    },
     places: w.places.map((p) => ({ ...p, modules: inside[p.key] ?? [], route: p.stack ? [{ left: 'fx', right: '→ Mixer 1' }] : [] })),
     devices: { ...w.devices, mixer: 'Mixer', output1: 'out' },
     canUndo: true,
@@ -174,6 +179,18 @@ const CONTEXTS: Context[] = [
       tap(m, w, MaschineButton.BUTTON_8, 0);
     },
   },
+  ...([
+    ['Add', [MaschineButton.BROWSER]],
+    ['Add, details', [MaschineButton.BROWSER, MaschineButton.BUTTON_6]],
+    ['Move', [MaschineButton.BUTTON_6]],
+    ['Remove', [MaschineButton.ERASE]],
+  ] as Array<[string, number[]]>).map(([name, presses]) => ({
+    name: `Design, ${name}`,
+    world: (r: boolean) => richWorld({ running: r }),
+    setup: (m: MaschineModes, w: MaschineWorld) => {
+      for (const id of [MaschineButton.PLUGIN, ...presses]) tap(m, w, id, 0);
+    },
+  })),
   {
     name: 'Design from video, Patch in',
     world: (r) => richWorld({ running: r }),

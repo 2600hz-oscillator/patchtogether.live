@@ -168,13 +168,16 @@ export function writeLaneOrder(rack: RackGraph, lane: LaneRef, ids: string[]): v
  *  loop is audible. Only channels still at 0: never over a player's own setting.
  *  Writes the live rack. */
 export function raiseSendsForFirstFx(slot: number): void {
-  const mixer = live().nodes[PINNED_MIXER_ID];
-  if (!mixer) return;
-  for (let ch = 1; ch <= COLUMN_COUNT; ch++) {
-    if (laneOrder(live(), { kind: 'columns', key: ch }).length === 0) continue;
-    const pid = `ch${ch}_send${slot}`;
-    if ((mixer.params?.[pid] ?? 0) <= 0) setNodeParam(PINNED_MIXER_ID, pid, 0.5);
-  }
+  for (const ch of sendsToRaise(live(), slot)) setNodeParam(PINNED_MIXER_ID, `ch${ch}_send${slot}`, 0.5);
+}
+
+/** The channels (from 1) whose send that opens. */
+export function sendsToRaise(rack: RackGraph, slot: number): number[] {
+  const mixer = rack.nodes[PINNED_MIXER_ID];
+  if (!mixer) return [];
+  return Array.from({ length: COLUMN_COUNT }, (_, i) => i + 1).filter(
+    (ch) => laneOrder(rack, { kind: 'columns', key: ch }).length > 0 && (mixer.params?.[`ch${ch}_send${slot}`] ?? 0) <= 0,
+  );
 }
 
 // ──────────────────────────── add ────────────────────────────

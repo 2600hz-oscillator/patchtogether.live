@@ -8,6 +8,7 @@ import { getModuleDef } from '$lib/audio/module-registry';
 import { getVideoModuleDef } from '$lib/video/module-registry';
 import { patch, ydoc, undoManager, LOCAL_ORIGIN } from './store';
 import type { ModuleNode } from './types';
+import { removePatchNodeBridging } from './mutate';
 import { copyRack, type RackGraph } from './rack-graph';
 import { columnPitch, shellStackAnchorY, videoAreaBand } from './channel-columns';
 import { PINNED_CLIP_ID, PINNED_MIXER_ID, __resetColumnReconcileBudget, reconcileColumns, settleColumns, type ColumnDefResolver } from './column-reconcile';
@@ -235,6 +236,21 @@ describe('remove', () => {
     settle();
     expect(laneOrder(rack(), LANE3)).toEqual([vco, mid, top]);
     expect(edges()).toEqual(wired);
+  });
+
+  // The canvas deletes through removePatchNodeBridging, which leaves the lane's
+  // order to the reconciler, so undo puts a module from the middle back on top.
+  // That is being fixed on main. This goes red when it lands: then make it a plain
+  // `it`, and check that dropFromLane is still needed here.
+  it.fails('undoing a delete made on the canvas puts the module back in its slot too', () => {
+    const ids = [add('tidyVco', LANE3), add('filter', LANE3), add('cloudseed', LANE3)];
+    undoManager.stopCapturing();
+    removePatchNodeBridging(ids[1]!, defs as never);
+    settle();
+    undoManager.undo();
+    settle();
+    expect(patch.nodes[ids[1]!]).toBeDefined();
+    expect(laneOrder(rack(), LANE3)).toEqual(ids);
   });
 
   it('refuses the pinned modules, the reserved outputs and the clock', () => {

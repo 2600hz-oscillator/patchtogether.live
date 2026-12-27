@@ -310,8 +310,23 @@ function repeatLines(c: MaschineHelpContext): MaschineHelpLine[] {
   ];
 }
 
+/** Design with an edit open: what is left to decide, and how to get out. */
+function draftLines(c: MaschineHelpContext, d: MaschineDesignHelpFacts): MaschineHelpLine[] {
+  const turn = d.draft === 'add' ? 'The next module in the list' : d.draft === 'move' ? 'Move it, a place a click' : 'The next page';
+  return [
+    ...(d.several ? [line('TURN or ^ v', turn, [HELP_TURN], [B.ENCODER_UP], [B.ENCODER_DOWN])] : []),
+    line('PUSH ENCODER', d.push, [B.PUSH_ENCODER]),
+    ...(d.draft === 'add' ? [line('SHIFT + knob 8', 'Ten modules at a time')] : []),
+    line('SHIFT + pad 1', 'Drop this; the rack stays as it is', [B.SHIFT, HELP_PAD]),
+    line('Pads', 'Nothing, until you are back at Rack'),
+    ...laneLines(c),
+    line('PAD MODE … STEP', 'Drop this and go back to play mode', ...VIEW_BUTTONS),
+  ];
+}
+
 /** Design: the pad map, then the rest of the pad side. */
 function designLines(c: MaschineHelpContext, d: MaschineDesignHelpFacts): MaschineHelpLine[] {
+  if (d.draft) return draftLines(c, d);
   const pads = d.picker ? 'Look there for the other end' : 'Go there';
   return [
     line('Pads 1-8', `Lanes 1-8. ${pads}`, [HELP_PAD]),
@@ -325,7 +340,12 @@ function designLines(c: MaschineHelpContext, d: MaschineDesignHelpFacts): Maschi
     ...(d.several ? [line('TURN or ^ v', `The next module in ${d.place}`, [HELP_TURN], [B.ENCODER_UP], [B.ENCODER_DOWN])] : []),
     line('PUSH ENCODER', d.push, [B.PUSH_ENCODER]),
     ...(d.details ? [line('Knob 8', 'More on the right screen')] : []),
-    ...(d.picker ? [] : [line('BROWSER', 'Add a module: not built yet', [B.BROWSER]), line('ERASE', 'Remove a module: not built yet', [B.ERASE])]),
+    ...(d.picker
+      ? []
+      : [
+          line('BROWSER', d.add ? 'Add a module here' : 'Nothing is added here', [B.BROWSER]),
+          line('ERASE', d.remove ? 'Remove the picked module; it asks first' : 'Remove a module: none is picked', [B.ERASE]),
+        ]),
     line('SHIFT + pad', '1: undo, 2: redo, anything in the app', [B.SHIFT, HELP_PAD]),
     ...laneLines(c),
     line('Touch a knob', 'See the whole name'),
@@ -468,8 +488,7 @@ function laneButtons(c: MaschineHelpContext, screen: 0 | 1): Array<string | null
 
 function knobs(c: MaschineHelpContext, screen: 0 | 1): MaschineHelpScreen['below'] {
   if (c.design) {
-    const picks = screen === (c.design.picker === 'to' ? 1 : 0);
-    return { cells: [picks ? 'Place' : null, picks ? 'Module' : null, null, screen === 1 && c.design.details ? 'Detail' : null] };
+    return { cells: c.design.knobs.slice(screen * 4, screen * 4 + 4) };
   }
   if (screen === 1 && c.stepHeld) return { cells: ['Chance', 'How often', 'Velocity', 'Length'] };
   if (screen === 1 && c.record && c.mode !== 'video' && c.locked) return { span: 'Knobs 5-8: Locked' };
@@ -481,7 +500,7 @@ function knobs(c: MaschineHelpContext, screen: 0 | 1): MaschineHelpScreen['below
 
 /** At most MASCHINE_TITLE_MAX (24) characters: "HELP STEP CLIP 16 LANE 8". */
 function headTitle(c: MaschineHelpContext): string {
-  if (c.design) return c.design.picker ? 'HELP DESIGN PICK' : 'HELP DESIGN RACK';
+  if (c.design) return `HELP DESIGN ${c.design.draft ? c.design.draft.toUpperCase() : c.design.picker ? 'PICK' : 'RACK'}`;
   if (c.mode === 'video') return 'HELP VIDEO';
   if (c.mode === 'scene') return `HELP SCENES LANE ${c.lane + 1}`;
   const clip = c.padView === 'step' && c.stepClip !== null ? ` CLIP ${c.stepClip}` : '';

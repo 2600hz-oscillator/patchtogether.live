@@ -1617,8 +1617,26 @@ test('simulated device: PLUG-IN opens Design on both screens, a walk through all
   await lineIs(/^Design · Rack · Lane 1$/);
   for (const b of [MaschineButton.BUTTON_5, MaschineButton.BUTTON_6, MaschineButton.MIXER, MaschineButton.BROWSER, MaschineButton.ERASE]) {
     await panel(page, { press: b });
+    // Add and Remove have opened; button 1 leaves either.
+    if (b !== MaschineButton.BUTTON_6 && b !== MaschineButton.MIXER) {
+      await lineIs(/^Design · (Add|Review) · /);
+      await panel(page, { press: MaschineButton.BUTTON_1 });
+    }
     await lineIs(/^Design · Rack · /);
+    await panel(page, { hit: [12, 100] });
+    await panel(page, { release: 12 });
   }
+  // The new screens, every pad, knob and turn: an edit is only ever looked at.
+  await panel(page, { press: MaschineButton.BROWSER });
+  await everyPad(/^Design · Add · Lane 1 · /);
+  await pictures('design-add');
+  await panel(page, { press: MaschineButton.BUTTON_1 });
+  await lineIs(/^Design · Rack · Lane 1$/);
+  await panel(page, { press: MaschineButton.ERASE });
+  await everyPad(/^Design · Review · Lane 1 · /, MaschineButton.PUSH_ENCODER);
+  await pictures('design-remove');
+  await panel(page, { press: MaschineButton.BUTTON_1 });
+  await lineIs(/^Design · Rack · Lane 1$/);
   await panel(page, { hit: [12, 100] });
   await panel(page, { release: 12 });
   await panel(page, { press: MaschineButton.BUTTON_8 });
@@ -1652,5 +1670,113 @@ test('simulated device: PLUG-IN opens Design on both screens, a walk through all
   // The counter works: a knob outside Design is an edit.
   await panel(page, { turn: [0, 1, 3] });
   await expect.poll(async () => (await walked()).updates).toBeGreaterThan(0);
+  expect((await readSim(page)).errors).toEqual([]);
+});
+
+// ── DESIGN BUILDS A VOICE (AGENTS rule 8). From an empty lane, with nothing but
+// the simulated panel: browse to a voice, add it, play it from KEYBOARD, and hear
+// it on BOTH legs of the master. Then take it out again from the panel, and the
+// same key is silent; undo from the panel, and it is heard. The rack's own wiring
+// does all of it: the test draws only the two meter cables off the master.
+test('simulated device: Design adds a voice to an empty lane, and the keyboard plays it on both master legs', async ({ page }, testInfo) => {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack');
+  await waitForPinnedTrio(page);
+  expect(await laneMembers(page, 3)).toEqual([]);
+  await addToRack(
+    page,
+    [
+      { ...MC, position: { x: 700, y: 60 } },
+      { id: 'scp-l', type: 'scope', position: { x: 1400, y: 60 }, domain: 'audio', params: { timeMs: 200 } },
+      { id: 'scp-r', type: 'scope', position: { x: 1400, y: 400 }, domain: 'audio', params: { timeMs: 200 } },
+    ],
+    [
+      { id: 'e-l', from: { nodeId: 'pinned-mixmstrs', portId: 'masterL' }, to: { nodeId: 'scp-l', portId: 'ch1' } },
+      { id: 'e-r', from: { nodeId: 'pinned-mixmstrs', portId: 'masterR' }, to: { nodeId: 'scp-r', portId: 'ch1' } },
+    ],
+  );
+  await connectFromDock(page);
+  const line = page.getByTestId('maschine-control-mode-line');
+  await expect(line).toHaveText('Play · Pad · Lane 1');
+
+  // PLUG-IN, printed pad 3, BROWSER: lane 3 is empty, so it opens on whole voices.
+  await panel(page, { press: MaschineButton.PLUGIN });
+  await panel(page, { hit: [14, 100] });
+  await panel(page, { release: 14 });
+  await expect(line).toHaveText('Design · Rack · Lane 3');
+  await panel(page, { press: MaschineButton.BROWSER });
+  await expect(line).toHaveText(/^Design · Add · Lane 3 · /);
+  // Turn until the line names it; the list stops at its end, so this ends too.
+  for (let at = ''; !(await line.textContent())!.endsWith('· Tidy VCO'); ) {
+    const was = (await line.textContent())!;
+    expect(was, 'the list ended before Tidy VCO').not.toBe(at);
+    at = was;
+    await panel(page, { nav: 1 });
+    await expect(line).not.toHaveText(was);
+  }
+  expect(await laneMembers(page, 3), 'browsing adds nothing').toEqual([]);
+  await panel(page, { press: MaschineButton.BUTTON_8 });
+  await expect.poll(async () => (await laneMembers(page, 3)).length).toBe(1);
+  await expect(line).toHaveText('Design · Rack · Lane 3');
+  const id = (await laneMembers(page, 3))[0]!;
+  await expect.poll(() => laneCables(page)).toEqual(expect.arrayContaining([
+    `pinned-clipplayer.vel3->${id}.vel`, `${id}.out_l->pinned-mixmstrs.ch3L`, `${id}.out_r->pinned-mixmstrs.ch3R`,
+  ]));
+
+  // KEYBOARD leaves Design on the lane it was on.
+  await panel(page, { press: MaschineButton.KEYBOARD });
+  await expect(line).toHaveText('Play · Keyboard · Lane 3');
+  const play = async (opts: Parameters<typeof readScopePeakOverWindow>[3]) => {
+    await panel(page, { hit: [12, 127] });
+    const l = await readScopePeakOverWindow(page, 'scp-l', 3000, opts);
+    const r = await readScopePeakOverWindow(page, 'scp-r', 3000, opts);
+    await panel(page, { release: 12 });
+    return { l: l.peak, r: r.peak };
+  };
+  const quiet = async () => {
+    await waitForScopeQuiet(page, 'scp-l', 0.0005);
+    await waitForScopeQuiet(page, 'scp-r', 0.0005);
+  };
+  const heard = { untilPeak: 0.02, minMs: 200 };
+  await quiet();
+  const first = await play(heard);
+  await quiet();
+
+  // ERASE asks; ERASE and button 8 do not answer; button 6 does.
+  await panel(page, { press: MaschineButton.PLUGIN });
+  await expect(line).toHaveText('Design · Rack · Lane 3');
+  await panel(page, { press: MaschineButton.ERASE });
+  await expect(line).toHaveText('Design · Review · Lane 3 · Tidy VCO');
+  await panel(page, { press: MaschineButton.ERASE });
+  await panel(page, { press: MaschineButton.BUTTON_8 });
+  await expect(line).toHaveText('Design · Review · Lane 3 · Tidy VCO');
+  expect(await laneMembers(page, 3)).toEqual([id]);
+  await panel(page, { press: MaschineButton.BUTTON_6 });
+  await expect.poll(() => laneMembers(page, 3)).toEqual([]);
+  await panel(page, { press: MaschineButton.KEYBOARD });
+  await expect(line).toHaveText('Play · Keyboard · Lane 3');
+  const without = await play({ minMs: 600, untilNonzeroSamples: 1 });
+
+  // SHIFT + printed pad 1 in Design is the app's undo.
+  await panel(page, { press: MaschineButton.PLUGIN });
+  await panel(page, { down: MaschineButton.SHIFT });
+  await panel(page, { hit: [12, 100] });
+  await panel(page, { release: 12 });
+  await panel(page, { up: MaschineButton.SHIFT });
+  await expect.poll(() => laneMembers(page, 3)).toEqual([id]);
+  await expect.poll(() => laneCables(page)).toEqual(expect.arrayContaining([`${id}.out_l->pinned-mixmstrs.ch3L`]));
+  await panel(page, { press: MaschineButton.KEYBOARD });
+  await expect(line).toHaveText('Play · Keyboard · Lane 3');
+  const back = await play(heard);
+
+  const what = [['added', first], ['taken out', without], ['undone', back]]
+    .map(([n, v]) => `${n as string}: L ${(v as { l: number }).l.toFixed(4)} R ${(v as { r: number }).r.toFixed(4)}`).join(', ');
+  testInfo.annotations.push({ type: 'master peaks', description: what });
+  console.log(`[design voice] ${what}`);
+  for (const v of [first, back]) {
+    expect(v.l, `left leg is heard: ${what}`).toBeGreaterThan(0.02);
+    expect(v.r, `right leg is heard: ${what}`).toBeGreaterThan(0.02);
+  }
+  expect(Math.max(without.l, without.r), `silent without it: ${what}`).toBeLessThan(0.002);
   expect((await readSim(page)).errors).toEqual([]);
 });

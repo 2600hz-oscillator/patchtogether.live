@@ -13,7 +13,7 @@ import type { ModuleNode } from '$lib/graph/types';
 import { getModuleDef } from '$lib/audio/module-registry';
 import { flushGraphCcCommits } from '$lib/midi/graph-param-dispatch';
 import { MASCHINE_CONTROL_TYPE } from '$lib/graph/maschine-control';
-import { PINNED_CLIP_ID } from '$lib/graph/column-reconcile';
+import { PINNED_CLIP_ID, PINNED_MIXER_ID } from '$lib/graph/column-reconcile';
 import { columnPitch, videoAreaBand } from '$lib/graph/channel-columns';
 import { resolvePushCardControls, type PushCardDefLike } from '$lib/control/push2/push-card-schema';
 import {
@@ -675,6 +675,17 @@ describe('maschineConnect — clips, record and help (owner, 2026-12-24)', () =>
 });
 
 describe('Design (PLUG-IN) on the live rack', () => {
+  // Two modules in lane 1 and the mixer the lanes live on, so that every edit can
+  // be opened.
+  const EXTRA = [PINNED_MIXER_ID, 'maschine-action-src-2'];
+  beforeEach(() => {
+    makeNode(EXTRA[0]!, 'mixmstrs', 'audio', { x: 0, y: 0 }, { pinned: true, columns: { '1': [SRC, EXTRA[1]!] } });
+    makeNode(EXTRA[1]!, SRC_TYPE, 'audio', { x: 0, y: 0 }, { channel: 1 });
+  });
+  afterEach(() => {
+    for (const id of EXTRA) if (patch.nodes[id]) delete patch.nodes[id];
+  });
+
   it('walks every screen with the pads, knobs, encoder and screen buttons, and the rack is not touched', async () => {
     const sim = createSimulatedMaschine();
     const video = await connect(sim);
@@ -693,10 +704,16 @@ describe('Design (PLUG-IN) on the live rack', () => {
       await seen();
       expect(sim.screens.get(0)).toEqual({ mode: MaschineScreenMode.Picture, title: 'DESIGN / LANE 1' });
       expect(pictureOf(sim.lastFrame(0))).toBe('design 0: DESIGN / LANE 1');
-      for (const open of [null, MaschineButton.BUTTON_7, MaschineButton.BUTTON_8]) {
+      // Rack, both pickers, and each edit as it opens and with its details up.
+      const back = () => {
+        while (!maschineModeLine().includes('Rack')) sim.press(MaschineButton.BUTTON_1);
+      };
+      const { BUTTON_5, BUTTON_6, BUTTON_7, BUTTON_8, ERASE, BROWSER } = MaschineButton;
+      for (const open of [[], [BUTTON_7], [BUTTON_8], [BUTTON_5], [BUTTON_5, BUTTON_6], [BUTTON_6], [BUTTON_6, BUTTON_6], [ERASE]]) {
+        back();
         sim.hit(12, 100); // lane 1
         sim.release(12);
-        if (open !== null) sim.press(open);
+        for (const b of open) sim.press(b);
         for (let pad = 0; pad < 16; pad++) {
           sim.hit(pad, 100);
           sim.release(pad);
@@ -710,9 +727,11 @@ describe('Design (PLUG-IN) on the live rack', () => {
           sim.press(MaschineButton.ENCODER_DOWN);
           await seen();
         }
-        for (const b of [MaschineButton.PUSH_ENCODER, MaschineButton.MIXER, MaschineButton.BROWSER, MaschineButton.ERASE]) {
+        back();
+        for (const b of [MaschineButton.PUSH_ENCODER, MaschineButton.MIXER, BROWSER, ERASE]) {
           sim.press(b);
           await seen();
+          back();
         }
         // Other: send 1, send 2, the loose modules.
         for (let n = 0; n < 3; n++) {
@@ -723,7 +742,7 @@ describe('Design (PLUG-IN) on the live rack', () => {
         for (let b = 8; b >= 1; b--) {
           sim.press(MaschineButton[`BUTTON_${b}` as 'BUTTON_1']);
           await seen();
-          if (maschineModeLine().includes('Pick')) sim.press(MaschineButton.BUTTON_1);
+          back();
         }
         sim.press(MaschineButton.IDEAS);
         await seen();
@@ -733,7 +752,7 @@ describe('Design (PLUG-IN) on the live rack', () => {
       expect(writes).toBe(0);
       expect(rack()).toBe(before);
       const text = [...lines].join('\n');
-      for (const want of ['Rack · Lane 1', 'Rack · Video area', 'Rack · Built-ins', 'Rack · Loose', 'Pick to · Lane 8', 'Pick from · Send 2']) {
+      for (const want of ['Rack · Lane 1', 'Rack · Video area', 'Rack · Built-ins', 'Rack · Loose', 'Pick to · Lane 8', 'Pick from · Send 2', 'Add · Lane 1', 'Move · Lane 1', 'Review · Lane 1']) {
         expect(text).toContain(want);
       }
       // The counter works: the same knob outside Design is a write.

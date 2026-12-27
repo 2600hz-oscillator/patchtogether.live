@@ -83,7 +83,7 @@ import {
 } from '$lib/ui/modules/clipplayer/clipplayer-face-actions';
 import { launchClipplayerVideoLook } from '$lib/ui/modules/clipplayer/clipplayer-video-actions';
 import { nudgeClipplayerNoteChance, nudgeClipplayerNoteEvery } from '$lib/ui/modules/clipplayer/clipplayer-face-actions';
-import { maschineDesignWorld } from '$lib/ui/modules/maschine-design-world';
+import { maschineDesignApply, maschineDesignWorld } from '$lib/ui/modules/maschine-design-live';
 import { redoLatestEdit, undoLatestEdit } from '$lib/control/edit-undo';
 import { MaschineRecorder } from '$lib/ui/modules/maschine-record';
 import { MASCHINE_PADS } from '$lib/control/maschine/maschine-protocol';
@@ -378,6 +378,7 @@ export function maschineAct(action: MaschineRackAction): void {
   // The app's undo needs no clip player.
   if (action.kind === 'rackUndo') return void undoLatestEdit();
   if (action.kind === 'rackRedo') return void redoLatestEdit();
+  if (action.kind === 'rackEdit') return void maschineDesignApply(action.edit);
   const clipNodeId = firstClipplayer();
   if (!clipNodeId) return;
   // Each press is its own undo step, as on Maschine; a knob turned in a burst

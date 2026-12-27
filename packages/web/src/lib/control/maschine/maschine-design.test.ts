@@ -19,8 +19,11 @@ import {
   MASCHINE_DESIGN_PADS,
   MASCHINE_DESIGN_ROWS,
   emptyMaschineDesignWorld,
+  type MaschineDesignEdit,
+  type MaschineDesignFamily,
   type MaschineDesignModule,
   type MaschineDesignPlaceKey,
+  type MaschineDesignPlan,
   type MaschineDesignScreen,
   type MaschineDesignWorld,
 } from './maschine-design';
@@ -32,6 +35,30 @@ const mod = (id: string, over: Partial<MaschineDesignModule> = {}): MaschineDesi
   id, name: id, tag: 'FX', hasInputs: true, hasOutputs: true, status: 'Reaches the Mixer', cables: [], ...over,
 });
 const stack = (...ids: string[]) => ids.map((id, i) => mod(id, { slot: i + 1 }));
+
+const item = (name: string, tag: string, why?: string) => ({ type: name.toLowerCase(), name, tag, about: `about ${name}`, ...(why ? { why } : {}) });
+const CATALOGUE: MaschineDesignFamily[] = [
+  {
+    name: 'Audio modules',
+    groups: [
+      { name: 'Full voices', items: [item('Tidy VCO', 'Voice'), item('Bass Drum', 'Voice'), item('Bell', 'Voice')] },
+      { name: 'Effects', items: [item('Reverb', 'FX'), item('Filter', 'FX'), item('Echo', 'FX', 'Limit reached')] },
+    ],
+  },
+  { name: 'Video modules', groups: [{ name: 'Sources', items: [item('Shapes', 'Video'), item('Acidwarp', 'Video')] }] },
+];
+/** A stand-in for the live rack's planner: `ask` comes back as the edit, so a
+ *  test sees exactly what was asked for. */
+function planned(ask: MaschineDesignEdit, over: Partial<MaschineDesignPlan> = {}): MaschineDesignPlan {
+  const rows = (n: string) => Array.from({ length: 5 }, (_, i) => ({ left: `${n} ${i + 1}`, right: '→ on' }));
+  return {
+    nowPath: 'A → B', nextPath: 'B → A', now: [{ heading: 'Signal path', rows: rows('now') }], next: [{ heading: 'Signal path', rows: rows('next') }],
+    out: 1, in: 2, review: ask.kind === 'remove' ? ['Takes out it'] : [], sig: 'one', done: ['Done', null], edit: ask as never,
+    focus: ask.kind === 'remove' ? { place: 'lane:3', id: 'Tidy VCO' } : { place: ask.kind === 'add' ? ask.place : 'lane:3', id: ask.kind === 'add' ? ask.type : ask.id },
+    ...over,
+  };
+}
+const edits = (out: MaschineAction[]) => out.map((a) => (a.kind === 'rackEdit' ? (a.edit as unknown as MaschineDesignEdit) : a));
 
 function designWorld(over: Partial<Record<MaschineDesignPlaceKey, MaschineDesignModule[]>> = {}, undo: Partial<MaschineDesignWorld> = {}): MaschineDesignWorld {
   const modules: Partial<Record<MaschineDesignPlaceKey, MaschineDesignModule[]>> = {
@@ -49,6 +76,8 @@ function designWorld(over: Partial<Record<MaschineDesignPlaceKey, MaschineDesign
   const w = emptyMaschineDesignWorld(HEXES);
   return {
     ...w,
+    catalogue: () => CATALOGUE,
+    plan: (e) => planned(e),
     places: w.places.map((p) => ({
       ...p,
       modules: modules[p.key] ?? [],
@@ -411,16 +440,256 @@ describe('Design: the pickers', () => {
     expect(p.m.design.picker?.side).toBe('from');
   });
 
-  it('what is not built says so', () => {
+  it('patching is not built, and says so', () => {
     const p = designing();
-    for (const go of [() => p.key(5), () => p.key(6), () => p.press(B.BROWSER), () => p.press(B.ERASE)]) {
-      go();
-      expect(p.overlays[0]).toBe('Not built yet');
-    }
     p.key(8);
     p.key(8);
     expect(p.overlays[0]).toBe('Not built yet');
     expect(p.m.design.picker).not.toBeNull();
+  });
+});
+
+describe('Design: Add', () => {
+  const add = (place: number, w?: MaschineWorld) => {
+    const p = designing(w);
+    p.pad(place);
+    p.press(B.BROWSER);
+    return p;
+  };
+
+  it('starts where the place suggests, and never writes while browsing', () => {
+    const p = add(2); // an empty lane
+    expect(p.line).toBe('Design · Add · Lane 2 · Bass Drum');
+    expect(p.screen(0)).toMatchObject({ title: 'ADD / LANE 2', page: 'SLOT 01' });
+    expect(p.screen(0).rows.map((r) => r.right)).toEqual(['Audio modules', 'Full voices', 'First in the lane', 'B → A']);
+    expect(p.screen(1)).toMatchObject({ title: 'RESULTS / FULL VOICES', page: '01 / 03', detail: { left: 'about Bass Drum' } });
+    expect(add(13).screen(0).rows[1]!.right).toBe('Effects'); // a send
+    expect(add(9).screen(0).rows[1]!.right).toBe('Sources'); // the video area
+    const voiced = add(4, rack(() => designWorld({ 'lane:4': [mod('v', { tag: 'Voice', slot: 1 })] })));
+    expect(voiced.screen(0).rows[1]!.right).toBe('Effects');
+  });
+
+  it('knobs: family, group, first letter, result; ten at a time with SHIFT', () => {
+    const p = add(2);
+    p.knob(3, 1);
+    expect(p.picked(1)).toBe('Tidy VCO'); // B, then T
+    p.knob(3, -1);
+    expect(p.picked(1)).toBe('Bass Drum');
+    p.knob(8, 1);
+    expect(p.picked(1)).toBe('Bell');
+    p.knob(2, 1);
+    expect(p.screen(1).rows.map((r) => r.left)).toEqual(['Echo', 'Filter', 'Reverb']);
+    p.knob(1, 1);
+    expect(p.screen(1).rows.map((r) => r.left)).toEqual(['Acidwarp', 'Shapes']);
+    p.key(2);
+    expect(p.screen(1).page).toBe('03 / 08'); // still on Bell
+    p.down(B.SHIFT);
+    p.knob(8, 1);
+    p.up(B.SHIFT);
+    expect(p.screen(1).page).toBe('08 / 08');
+    p.key(3);
+    expect(p.screen(1).empty).toBe('Nothing added yet');
+    p.key(8);
+    expect(p.overlays[0]).toBe('Nothing to add');
+  });
+
+  it('the gap: on top unless one is chosen, named by its neighbours', () => {
+    const p = add(3);
+    const where = () => p.screen(0).rows[2]!.right;
+    expect(where()).toBe('On top, after Delay');
+    p.knob(4, -1);
+    expect(where()).toBe('Between Filter and Delay');
+    expect(p.screen(0).page).toBe('SLOT 03');
+    p.knob(4, -9);
+    expect(where()).toBe('At the bottom, under Tidy VCO');
+    p.knob(4, 9);
+    p.knob(4, -2);
+    p.knob(2, 1);
+    p.knob(8, 1);
+    expect(edits(p.key(8))).toEqual([{ kind: 'add', type: 'filter', place: 'lane:3', gap: 1 }]);
+  });
+
+  it('button 8 or a push adds it, once, and Rack has it picked', () => {
+    for (const go of [(p: Panel) => p.key(8), (p: Panel) => p.press(B.PUSH_ENCODER)]) {
+      let there = false;
+      const p = add(2, rack(() => designWorld(there ? { 'lane:2': [mod('bass drum', { slot: 1 })] } : {})));
+      expect(edits(go(p))).toEqual([{ kind: 'add', type: 'bass drum', place: 'lane:2' }]);
+      there = true;
+      expect(p.line).toBe('Design · Rack · Lane 2');
+      expect(p.picked()).toBe('01 bass drum');
+      expect(go(p)).toEqual([]); // the second press patches; it does not add again
+    }
+  });
+
+  it('one that cannot be added says why, and Add is dim', () => {
+    const p = add(3);
+    p.key(2);
+    p.knob(3, 2);
+    while (p.picked(1) !== 'Echo') p.turn(1);
+    expect(p.screen(1).keys[3]).toMatchObject({ label: 'Add', on: false });
+    expect(p.key(8)).toEqual([]);
+    expect(p.overlays[0]).toBe('Limit reached');
+    const full = add(9, rack(() => ({ ...designWorld(), plan: (e) => planned(e, { why: 'Video area full', edit: null }) })));
+    expect(full.screen(0).detail.left).toBe('Video area full');
+    expect(full.key(8)).toEqual([]);
+    expect(full.overlays[0]).toBe('Video area full');
+  });
+
+  it('Recent keeps what was added, and each place its own filters', () => {
+    const p = add(2);
+    p.turn(1);
+    p.key(8);
+    p.press(B.BROWSER);
+    expect(p.picked(1)).toBe('Bell');
+    p.key(3);
+    expect(p.screen(1).rows.map((r) => r.left)).toEqual(['Bell']);
+    p.key(1);
+    p.pad(9);
+    p.press(B.BROWSER);
+    expect(p.screen(0).rows[1]!.right).toBe('Sources');
+  });
+
+  it('nothing is added to the built-ins, but a missing device goes back in the video area', () => {
+    const p = add(10);
+    expect(p.overlays[0]).toBe('Not added here');
+    const missing = mod('missing:synesthesia', { name: 'Synesthesia', missing: true, type: 'shapes' });
+    const q = add(11, rack(() => designWorld({ builtins: [missing] })));
+    expect(q.line).toBe('Design · Add · Video area · Shapes');
+  });
+});
+
+describe('Design: Move and Remove', () => {
+  it('Move: the encoder moves it, up is up, Place does it, and where it was is no edit', () => {
+    const p = designing();
+    p.pad(3); // Delay, on top
+    p.key(6);
+    expect(p.line).toBe('Design · Move · Lane 3 · Delay');
+    p.turn(1);
+    expect(p.screen(0).page).toBe('03 → 03');
+    p.turn(-1);
+    expect(p.screen(0)).toMatchObject({ title: 'MOVE / LANE 3', page: '03 → 02' });
+    expect(p.screen(0).rows.map((r) => r.left)).toEqual(['03 Filter', '02 Delay', '01 Tidy VCO']);
+    expect(p.screen(1).rows).toEqual([{ left: 'Now', right: 'A → B' }, { left: 'Next', right: 'B → A' }, { left: 'Cables', right: '1 out, 2 in' }]);
+    p.press(B.ENCODER_DOWN);
+    expect(p.picked()).toBe('01 Delay');
+    expect(edits(p.key(8))).toEqual([{ kind: 'move', id: 'Delay', to: 0 }]);
+    expect(p.line).toBe('Design · Rack · Lane 3');
+  });
+
+  it('Details shows both signal paths, page by page, and Back returns', () => {
+    const p = designing();
+    p.pad(3);
+    p.key(6);
+    p.turn(-1);
+    p.key(6);
+    expect([p.screen(0).title, p.screen(1).title]).toEqual(['NOW / LANE 3', 'NEXT / LANE 3']);
+    expect(p.screen(1).rows).toHaveLength(4);
+    p.turn(1);
+    expect(p.screen(1)).toMatchObject({ page: '2 / 2', rows: [{ left: 'next 5' }] });
+    p.key(1);
+    expect(p.screen(0).title).toBe('MOVE / LANE 3');
+  });
+
+  it('something to warn about: button 8 asks, and only button 6 answers', () => {
+    const p = designing(rack(() => ({ ...designWorld(), plan: (e) => planned(e, { review: ['Puts back a cable you took out'] }) })));
+    p.pad(3);
+    p.key(6);
+    p.turn(-1);
+    expect(p.screen(1).keys[3]).toMatchObject({ label: 'Review', on: true });
+    expect(p.key(8)).toEqual([]);
+    expect(p.screen(1).rows).toEqual([{ left: 'Puts back a cable you took out' }]);
+    expect([...p.key(8), ...p.press(B.PUSH_ENCODER)]).toEqual([]);
+    expect(p.overlays[0]).toBe('Button 6 confirms');
+    p.key(1);
+    expect(p.line).toContain('Move');
+    p.key(8);
+    expect(edits(p.key(6))).toEqual([{ kind: 'move', id: 'Delay', to: 1 }]);
+  });
+
+  it('ERASE asks; ERASE again, a push and button 8 do not answer; button 1 keeps it, button 6 removes it', () => {
+    const p = designing();
+    p.pad(3);
+    p.press(B.ERASE);
+    expect(p.line).toBe('Design · Review · Lane 3 · Delay');
+    expect(p.screen(1).keys.map((k) => k?.label)).toEqual([undefined, 'Remove', undefined, undefined]);
+    expect([...p.press(B.ERASE), ...p.press(B.PUSH_ENCODER), ...p.key(8)]).toEqual([]);
+    expect(p.key(1)).toEqual([]);
+    expect(p.line).toBe('Design · Rack · Lane 3');
+    p.press(B.ERASE);
+    expect(edits(p.key(6))).toEqual([{ kind: 'remove', id: 'Delay' }]);
+    expect(p.picked()).toBe('01 Tidy VCO');
+  });
+
+  it('BROWSER and ERASE are lit where they do something', () => {
+    const p = designing();
+    const lit = () => [p.light(MaschineLed.BROWSER) > 0, p.light(MaschineLed.ERASE) > 0];
+    p.pad(3);
+    expect(lit()).toEqual([true, true]);
+    p.pad(2); // empty
+    expect(lit()).toEqual([true, false]);
+    p.press(B.BROWSER);
+    expect(lit()).toEqual([false, false]);
+    p.key(1);
+    p.pad(10);
+    expect(lit()).toEqual([false, true]);
+  });
+
+  it('what may not be removed says so, and nothing opens', () => {
+    const p = designing(rack(() => ({ ...designWorld(), plan: (e) => planned(e, { why: "Can't be removed", edit: null }) })));
+    p.pad(10);
+    p.press(B.ERASE);
+    expect(p.overlays[0]).toBe("Can't be removed");
+    expect(p.m.design.draft).toBeNull();
+  });
+
+  it('a question answered after the rack changed is asked again', () => {
+    let sig = 'one';
+    const p = designing(rack(() => ({ ...designWorld(), plan: (e) => planned(e, { sig, review: ['x'] }) })));
+    p.press(B.ERASE);
+    sig = 'two';
+    expect(p.key(6)).toEqual([]);
+    expect(p.overlays[0]).toBe('It changed: look');
+    expect(edits(p.key(6))).toHaveLength(1);
+  });
+
+  it('a lane changed by somebody else stops a move in it', () => {
+    let more = false;
+    const p = designing(rack(() => designWorld(more ? { 'lane:3': stack('New', 'Tidy VCO', 'Filter', 'Delay') } : {})));
+    p.pad(3);
+    p.key(6);
+    p.turn(-1);
+    more = true;
+    expect(p.key(8)).toEqual([]);
+    expect(p.overlays[0]).toBe('The lane changed');
+  });
+
+  it('SHIFT + pad 1 drops an open edit and leaves the rack; the next one is the app’s undo', () => {
+    for (const open of [(p: Panel) => p.key(5), (p: Panel) => p.key(6), (p: Panel) => p.press(B.ERASE)]) {
+      const p = designing(rack(() => designWorld({}, { canUndo: true })));
+      p.pad(3);
+      open(p);
+      p.down(B.SHIFT);
+      expect(p.overlays[0]).toBe('Pad 1: drop this');
+      expect(p.pad(1)).toEqual([]);
+      p.up(B.SHIFT);
+      expect(p.overlays[0]).toBe('Preview cancelled');
+      expect(p.line).toBe('Design · Rack · Lane 3');
+      p.down(B.SHIFT);
+      expect(p.pad(1)).toEqual([{ kind: 'rackUndo' }]);
+    }
+  });
+
+  it('LOCK, PLUG-IN, REC, a view button and a lost device all drop an open edit', () => {
+    for (const go of [(p: Panel) => p.press(B.LOCK), (p: Panel) => p.press(B.PLUGIN), (p: Panel) => p.press(B.REC), (p: Panel) => p.press(B.STEP), (p: Panel) => p.m.dropDesign()]) {
+      // A free clip, for REC to record into.
+      const p = designing({ ...rack(), lanes: rack().lanes.map((l) => ({ ...l, clips: new Array<ClipPadState>(16).fill('empty') })) });
+      p.pad(3);
+      p.key(6);
+      p.turn(-1);
+      go(p);
+      expect(p.m.design.draft).toBeNull();
+      expect(p.m.design.active).toBe(false);
+    }
   });
 });
 
@@ -465,7 +734,12 @@ describe('Design: what keeps working, and SHIFT', () => {
     const out: MaschineAction[] = [];
     const reached = new Set<string>();
     const note = () => reached.add(p.line);
-    for (const open of [() => {}, () => p.key(7), () => p.key(8)]) {
+    // Rack, both pickers, and every way an edit can be on the screens.
+    for (const open of [
+      () => {}, () => p.key(7), () => p.key(8), () => p.key(5), () => p.key(6),
+      () => { p.key(5); p.key(6); }, () => { p.key(6); p.key(6); }, () => p.press(B.ERASE),
+    ]) {
+      p.pad(3);
       open();
       for (let n = 1; n <= 16; n++) {
         out.push(...p.pad(n));
@@ -475,15 +749,17 @@ describe('Design: what keeps working, and SHIFT', () => {
         for (const b of [B.ENCODER_UP, B.ENCODER_DOWN, B.ENCODER_LEFT, B.ENCODER_RIGHT, B.LEFT, B.RIGHT, B.MIXER]) out.push(...p.press(b));
         note();
       }
-      if (p.m.design.picker) out.push(...p.key(8), ...p.press(B.PUSH_ENCODER), ...p.key(1));
+      if (p.m.design.picker) out.push(...p.key(8), ...p.press(B.PUSH_ENCODER));
+      // The buttons that only look: not the one that confirms.
+      while (p.m.design.picker || p.m.design.draft) out.push(...p.key(1));
       for (let k = 1; k <= 8; k++) {
         out.push(...p.key(k));
         note();
-        if (p.m.design.picker) out.push(...p.key(1));
+        while (p.m.design.picker || p.m.design.draft) out.push(...p.key(1));
       }
-      p.pad(3);
     }
     expect(out).toEqual([]);
+    for (const what of ['Add · Lane 3', 'Move · Lane 3', 'Review · Lane 3']) expect([...reached].join()).toContain(what);
     expect([...reached].filter((l) => l.includes('Pick to'))).not.toEqual([]);
     expect([...reached].filter((l) => l.includes('Pick from'))).not.toEqual([]);
   });
@@ -509,7 +785,9 @@ describe('Design: what the device is told', () => {
       for (let k = 5; k <= 8; k++) {
         p.key(k);
         check();
-        if (p.m.design.picker) p.key(1);
+        p.key(6);
+        check();
+        while (p.m.design.picker || p.m.design.draft) p.key(1);
       }
       for (const t of [B.TOUCH_KNOB_1, B.TOUCH_KNOB_2, B.TOUCH_KNOB_8]) {
         p.down(t);

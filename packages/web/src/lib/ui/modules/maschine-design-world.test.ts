@@ -15,7 +15,8 @@ import { getModuleDef } from '$lib/audio/module-registry';
 import { getVideoModuleDef } from '$lib/video/module-registry';
 import { getMetaModuleDef } from '$lib/meta/module-registry';
 import type { MaschineDesignPlaceKey, MaschineDesignWorld } from '$lib/control/maschine/maschine-design';
-import { maschineDesignWorld, maschineDesignWorldOf } from './maschine-design-world';
+import { maschineDesignWorldOf } from './maschine-design-world';
+import { maschineDesignWorld } from './maschine-design-live';
 
 const defs = (type: string) => (getModuleDef(type as never) ?? getVideoModuleDef(type as never) ?? getMetaModuleDef(type as never)) as never;
 const OUT1 = OUTPUT_SLOTS[0]!.id;

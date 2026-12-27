@@ -286,7 +286,8 @@ scenes and still play with the lane.
 ## Design
 
 Being built on the branch `feat/maschine-design`; the design is in
-`evidence/active/2026-12-26-maschine-design-mode/`. So far it only looks.
+`evidence/active/2026-12-26-maschine-design-mode/`. Looking, adding, moving and
+removing are built; making cables is not.
 
 **PLUG-IN** opens Design over the mode you are in, on the lane or the video
 module you were on, and **PLUG-IN** again goes back there. CHANNEL's round of
@@ -311,10 +312,28 @@ screen. The pads, by their printed numbers:
 | 15 | the clip player |
 | 16 | Output 1 |
 
+No pad, knob or turn changes the rack. Add, Move and Remove are drafts, tried on
+a copy of the rack, and a labelled button makes the edit. The pads are dark while
+a draft is open.
+
+| | Opens with | Makes the edit |
+| --- | --- | --- |
+| Add | button 5 or BROWSER | button 8, or pushing the encoder |
+| Move | button 6 | button 8, or pushing the encoder |
+| Remove | ERASE | button 6 only |
+
+Add goes at the end of a lane or a send, or in the gap picked with knob 4. In the
+video area the module is placed and not connected: the screen says `Placed, not on
+air`. A full video area refuses. Details shows the rack before and after. Where an
+edit would lose something, or change what is heard, button 8 says `Review`, and
+Review is confirmed with button 6. If the rack changed since the question was read,
+it asks again. Each edit is one step in the app's own undo.
+
 Patch out and Patch in hold the module on one screen and pick the other end on
-the other. Add, Move, Remove and the patching itself are not built: their labels
-are dim and say `Not built yet`. SHIFT with pads 1 and 2 is the app's own undo
-and redo, the same as Cmd-Z; the other shifted pads do nothing here.
+the other. The patching itself is not built: `Use` is dim and says `Not built
+yet`. SHIFT with pads 1 and 2 is the app's own undo and redo, the same as Cmd-Z;
+with a draft open they only drop it (`Preview cancelled`). The other shifted pads
+do nothing here.
 
 DOOM is not listed in Design: it needs the owner's own approval first.
 

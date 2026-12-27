@@ -76,10 +76,12 @@ import {
   type MaschineHelpPage,
   type MaschineHelpScreen,
 } from './maschine-help';
+import type { RackEdit } from '$lib/graph/rack-edit';
 import {
   MaschineDesign,
   MASCHINE_DESIGN_PADS,
   emptyMaschineDesignWorld,
+  type MaschineDesignReply,
   type MaschineDesignScreen,
   type MaschineDesignWorld,
 } from './maschine-design';
@@ -403,6 +405,8 @@ export type MaschineAction =
   | { kind: 'redo' }
   /** The app's own undo and redo, Cmd-Z's (Design's SHIFT+pad 1 and 2). */
   | { kind: 'rackUndo' }
+  /** Make an edit Design has shown (Add, Place, Remove). */
+  | { kind: 'rackEdit'; edit: RackEdit }
   | { kind: 'rackRedo' }
   /** Move every note in the clip a step earlier or later (SHIFT+pad 7, 8). */
   | { kind: 'nudgeNotes'; lane: number; slot: number; delta: number }
@@ -851,9 +855,9 @@ export class MaschineModes {
     this.closeDesign(null, false);
   }
 
-  private reply(r: { say?: [string | null, string | null] }, now: number): [] {
+  private reply(r: MaschineDesignReply, now: number): MaschineAction[] {
     if (r.say) this.show(r.say, '#ffffff', now);
-    return [];
+    return r.edit ? [{ kind: 'rackEdit', edit: r.edit }] : [];
   }
 
   /** SHIFT + pad in Design: 1 and 2 are the app's undo and redo. */
@@ -862,6 +866,8 @@ export class MaschineModes {
     const f = MASCHINE_SHIFT_PADS[n]!;
     const w = this.designWorld(world);
     if (n > 1) return this.reply({ say: [f.name, 'Not used here'] }, now);
+    // An edit is open: this drops it, and the rack is left alone.
+    if (this.design.cancelDraft()) return this.reply({ say: ['Preview cancelled', null] }, now);
     const can = n === 0 ? w.canUndo : w.canRedo;
     const done = n === 0 ? 'Undone' : 'Redone';
     this.reply({ say: [f.name, can ? done : `Nothing to ${f.name.toLowerCase()}`] }, now);
@@ -1015,7 +1021,7 @@ export class MaschineModes {
     if (!delta) return [];
     const volume = this.holding.has(MaschineButton.VOLUME);
     if (this.design.active && !volume) {
-      this.design.knob(slot, delta, this.designWorld(world));
+      this.design.knob(slot, delta, this.designWorld(world), this.shiftDown);
       return [];
     }
     const edit = volume ? null : this.stepEdit(world);
@@ -1817,7 +1823,9 @@ export class MaschineModes {
           return { mode: MaschineScreenMode.Picture, title: d.title, accentHex: d.accentHex, sourceId: null, overlay: null, design: { ...d, keys } };
         }) as [MaschineScreenSpec, MaschineScreenSpec]);
     this.heldOverlays(world, lane, screens);
-    if (this.shiftDown) {
+    if (this.shiftDown && this.design.draft) {
+      screens[0].overlay = { text: 'Pad 1: drop this', colorHex: '#ffffff' };
+    } else if (this.shiftDown) {
       screens[0].overlay = { text: w.canUndo ? 'Pad 1: undo' : 'Nothing to undo', colorHex: '#ffffff' };
       screens[1].overlay = { text: w.canRedo ? 'Pad 2: redo' : 'Nothing to redo', colorHex: '#ffffff' };
     }
@@ -1847,6 +1855,9 @@ export class MaschineModes {
     white(MaschineLed.CHANNEL, true);
     white(MaschineLed.PLUGIN, true, true);
     white(MaschineLed.MIXER, true);
+    const can = this.design.helpFacts(w);
+    white(MaschineLed.BROWSER, can.add);
+    white(MaschineLed.ERASE, can.remove);
     for (const b of ['SCENE', 'PATTERN', 'SELECT', 'DUPLICATE', 'LEFT', 'RIGHT'] as const) white(MaschineLed[b], false);
     for (const b of ['PAD_MODE', 'KEYBOARD', 'CHORDS', 'STEP'] as const) white(MaschineLed[b], true);
     if (!this.holding.has(MaschineButton.MUTE) && !this.holding.has(MaschineButton.SOLO)) {

@@ -6,15 +6,13 @@
 // module is heard, so the words on the screens ("On Output 1", "No route to
 // Mixer") come from following the cables that are there, never from the place.
 //
-// `maschineDesignWorldOf` is pure. `maschineDesignWorld` is the live rack's, kept
-// until the rack changes: the screens ask on every refresh.
+// PURE. maschine-design-live.ts reads the live rack through it, and what an edit
+// would make of the rack too.
 
-import * as store from '$lib/graph/store';
-import { copyRack, type RackGraph } from '$lib/graph/rack-graph';
+import type { RackGraph } from '$lib/graph/rack-graph';
 import type { Edge, ModuleNode, PortDef } from '$lib/graph/types';
 import { isVideoCableType } from '$lib/graph/types';
-import { canonicalLaneColors, canonicalClipPlayerId } from '$lib/graph/lane-colors';
-import { defaultLaneColorHex } from '$lib/audio/modules/clip-types';
+import { canonicalClipPlayerId } from '$lib/graph/lane-colors';
 import {
   DEFAULT_RECORDERBOX_ID,
   SEND_BOX_COUNT,
@@ -31,12 +29,8 @@ import { derivedStereoPairs, type PortDirection } from '$lib/graph/stereo-pairs'
 import { ALL_WORKFLOW_PINNED } from '$lib/graph/workflow-pins';
 import { isReservedDefaultName, readName } from '$lib/multiplayer/module-naming';
 import { laneMembers } from '$lib/control/push2/push-lane';
-import { latestEdit, latestRedo } from '$lib/control/edit-undo';
 import { resolveVerboseLabel } from '$lib/ui/patch-panel-labels';
 import { collapsedPairLabel } from '$lib/ui/stereo-jack-collapse';
-import { getModuleDef } from '$lib/audio/module-registry';
-import { getVideoModuleDef } from '$lib/video/module-registry';
-import { getMetaModuleDef } from '$lib/meta/module-registry';
 import { MASCHINE_LANES } from '$lib/control/maschine/maschine-modes';
 import {
   emptyMaschineDesignWorld,
@@ -47,13 +41,13 @@ import {
   type MaschineDesignWorld,
 } from '$lib/control/maschine/maschine-design';
 
-type Def = ConvenienceDef & { label?: string; domain?: string };
-type Defs = (type: string) => Def | undefined;
+export type Def = ConvenienceDef & { label?: string; domain?: string };
+export type Defs = (type: string) => Def | undefined;
 
 /** DOOM is left out of Design's lists by name: it needs the owner's own
  *  approval before the device may build with it. A lane's other modules keep
  *  their real slot numbers. */
-const NOT_LISTED: ReadonlySet<string> = new Set(['doom']);
+export const NOT_LISTED: ReadonlySet<string> = new Set(['doom']);
 
 /** Two of the devices are ordinary modules that can be deleted. */
 const SEEDS = [
@@ -64,7 +58,7 @@ const SEEDS = [
 const SHORT_WORDS = /^(vco|vca|vcf|lfo|eq|fm|am|cv|adsr|midi|lr|dx7|tv|crt|l|r|hp|lp|bp|pwm|io)$/i;
 
 /** "tidy vco" → "Tidy VCO". */
-function words(s: string): string {
+export function words(s: string): string {
   return s
     .toLowerCase()
     .split(/\s+/)
@@ -75,7 +69,7 @@ function words(s: string): string {
 
 /** Every module's name: the player's own, else its type's, numbered where the
  *  app numbered it. Two that would read the same get a number each. */
-function moduleNames(rack: RackGraph, defs: Defs, clips: string | null): Map<string, string> {
+export function moduleNames(rack: RackGraph, defs: Defs, clips: string | null): Map<string, string> {
   const out = new Map<string, string>();
   const used = new Set<string>();
   for (const id of Object.keys(rack.nodes).sort()) {
@@ -108,7 +102,7 @@ function jack(def: Def | undefined, portId: string, direction: PortDirection): {
 }
 
 /** The cables between two jacks: one line, however many legs. */
-interface Link {
+export interface Link {
   from: string;
   to: string;
   fromPort: string;
@@ -119,7 +113,7 @@ interface Link {
   legs: number;
 }
 
-function linksOf(rack: RackGraph, defs: Defs): Link[] {
+export function linksOf(rack: RackGraph, defs: Defs): Link[] {
   const out = new Map<string, Link>();
   const edges = Object.entries(rack.edges)
     .filter((e): e is [string, Edge] => !!e[1] && !!rack.nodes[e[1].source.nodeId] && !!rack.nodes[e[1].target.nodeId])
@@ -171,6 +165,18 @@ export interface MaschineDesignSource {
   laneHexes: readonly string[];
   canUndo: boolean;
   canRedo: boolean;
+  /** Names to use, so a rack before an edit and after it say the same ones. */
+  names?: ReadonlyMap<string, string>;
+}
+
+/** What sort of module a type is, in a word. */
+export function kindOf(def: Def): string {
+  if (def.domain === 'meta') return 'Device';
+  if (def.outputs.some((p) => isVideoCableType(p.type)) || (def.domain === 'video' && !def.outputs.length)) return 'Video';
+  const role = chainRole(def);
+  if (role === 'both' || role === 'dsp') return 'FX';
+  if (role === 'source' || isClipEligible(def)) return 'Voice';
+  return 'CV';
 }
 
 /** The rack as Design reads it. PURE. */
@@ -178,7 +184,7 @@ export function maschineDesignWorldOf(rack: RackGraph, src: MaschineDesignSource
   const { defs } = src;
   const nodes = Object.fromEntries(Object.entries(rack.nodes).filter((e): e is [string, ModuleNode] => !!e[1]));
   const clips = canonicalClipPlayerId(nodes);
-  const names = moduleNames({ nodes, edges: rack.edges }, defs, clips);
+  const names = src.names ?? moduleNames({ nodes, edges: rack.edges }, defs, clips);
   const name = (id: string) => names.get(id) ?? id;
   const links = linksOf({ nodes, edges: rack.edges }, defs);
   const out = group(links, 'from');
@@ -214,14 +220,7 @@ export function maschineDesignWorldOf(rack: RackGraph, src: MaschineDesignSource
     return n2 === 0 ? 'Nothing patched' : n2 === 1 ? '1 cable' : `${n2} cables`;
   };
 
-  const tag = (id: string, def: Def): string => {
-    if (devices.has(id) || def.domain === 'meta') return 'Device';
-    if (def.outputs.some((p) => isVideoCableType(p.type)) || (def.domain === 'video' && !def.outputs.length)) return 'Video';
-    const role = chainRole(def);
-    if (role === 'both' || role === 'dsp') return 'FX';
-    if (role === 'source' || isClipEligible(def)) return 'Voice';
-    return 'CV';
-  };
+  const tag = (id: string, def: Def): string => (devices.has(id) ? 'Device' : kindOf(def));
 
   const cables = (id: string): MaschineDesignRow[] => [
     ...(out.get(id) ?? []).map((l) => ({ left: `${l.fromLabel}${lr(l)}`, right: `→ ${name(l.to)} · ${l.toLabel}` })),
@@ -309,7 +308,7 @@ export function maschineDesignWorldOf(rack: RackGraph, src: MaschineDesignSource
     if (id) builtins.push(...views([id]));
     else {
       builtins.push({
-        id: `missing:${s.device}`, name: s.name, tag: 'Device', missing: true, hasInputs: false, hasOutputs: false,
+        id: `missing:${s.device}`, name: s.name, tag: 'Device', missing: true, type: s.type, hasInputs: false, hasOutputs: false,
         status: 'Missing · Add to Video', cables: [],
       });
     }
@@ -337,9 +336,12 @@ export function maschineDesignWorldOf(rack: RackGraph, src: MaschineDesignSource
     routes[maschineLaneKey(i)] = route(ids);
   });
 
+  const orders: Partial<Record<MaschineDesignPlaceKey, string[]>> = { 'send:1': sends[0] ?? [], 'send:2': sends[1] ?? [] };
+  lanes.forEach((ids, i) => (orders[maschineLaneKey(i)] = ids));
+
   const empty = emptyMaschineDesignWorld(src.laneHexes);
   return {
-    places: empty.places.map((p) => ({ ...p, modules: modules[p.key] ?? [], route: routes[p.key] ?? [] })),
+    places: empty.places.map((p) => ({ ...p, modules: modules[p.key] ?? [], route: routes[p.key] ?? [], order: orders[p.key] })),
     devices: {
       mixer,
       clips,
@@ -350,38 +352,4 @@ export function maschineDesignWorldOf(rack: RackGraph, src: MaschineDesignSource
     canUndo: src.canUndo,
     canRedo: src.canRedo,
   };
-}
-
-// ──────────────────────────── the live rack ────────────────────────────
-
-const liveDef: Defs = (type) =>
-  (getModuleDef(type as never) ?? getVideoModuleDef(type as never) ?? getMetaModuleDef(type as never)) as Def | undefined;
-
-let watched: typeof store.ydoc | null = null;
-let kept: MaschineDesignWorld | null = null;
-const forget = () => {
-  kept = null;
-};
-
-/** The live rack as Design reads it. */
-export function maschineDesignWorld(): MaschineDesignWorld {
-  if (watched !== store.ydoc) {
-    // Another rack is open.
-    watched?.off('update', forget);
-    watched = store.ydoc;
-    watched.on('update', forget);
-    kept = null;
-  }
-  const canUndo = latestEdit() !== null;
-  const canRedo = latestRedo() !== null;
-  if (!kept || kept.canUndo !== canUndo || kept.canRedo !== canRedo) {
-    const colors = canonicalLaneColors(store.patch.nodes as never);
-    kept = maschineDesignWorldOf(copyRack(store.patch as unknown as RackGraph), {
-      defs: liveDef,
-      laneHexes: Array.from({ length: MASCHINE_LANES }, (_, i) => colors[i] ?? defaultLaneColorHex(i)),
-      canUndo,
-      canRedo,
-    });
-  }
-  return kept;
 }
