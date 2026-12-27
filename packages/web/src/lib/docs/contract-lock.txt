@@ -1694,7 +1694,7 @@ lines in phase cv param=phase cvScale=linear
 lines in thickness cv param=thickness cvScale=linear
 lines out out mono-video
 lines param amp 0.5..50 linear default=12 unit=lpx
-lines param fmDepth 0..1 linear default=0
+lines param fmDepth 0..1 linear default=0.5
 lines param orient 0..1 linear default=0
 lines param phase 0..1 linear default=0
 lines param thickness 0..1 linear default=0.35

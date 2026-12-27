@@ -3,14 +3,14 @@
 //   1. The card mounts cleanly + renders its 16-bit canvas.
 //   2. The game-loop ticks deterministically — pieces appear + advance
 //      under gravity without any inputs.
-//   3. A CV/gate source patched into a move/rotate/drop gate input
-//      produces visible state evolution (board changes between snapshot
-//      samples). We don't try to play a full Tetris from Playwright;
+//   3. A known number of short triggers patched into an input makes the same
+//      number of moves. We don't try to play a full Tetris from Playwright;
 //      smoke + the load-bearing "CV → game-state" path only.
 
 import { test, expect } from './_fixtures';
 import { type Page } from '@playwright/test';
 import { spawnPatch } from './_helpers';
+import { sendTriggers } from './_trigger-pulses';
 import { SLOW_BOOT_TEST_TIMEOUT_MS } from '../_helpers/boot-budget';
 
 test.describe.configure({ mode: 'parallel' });
@@ -19,6 +19,8 @@ interface ModtrisSnapshot {
   tick: number;
   lines: number;
   wellLength: number;
+  /** Filled cells / 4: whole pieces, while no line has been cleared. */
+  piecesLanded: number;
   hasPiece: boolean;
   pieceRow: number | null;
 }
@@ -43,6 +45,7 @@ async function readModtrisSnapshot(page: Page, nodeId: string): Promise<ModtrisS
       tick: (snap.tick as number) ?? 0,
       lines: (snap.lines as number) ?? 0,
       wellLength: well ? well.length : 0,
+      piecesLanded: well ? Array.from(well).filter((c) => c !== 0).length / 4 : -1,
       hasPiece: piece != null,
       pieceRow: piece?.row ?? null,
     };
@@ -83,40 +86,29 @@ test('modtris: game-loop ticks (piece spawns + state evolves)', async ({ page, r
     .toBeGreaterThan(snap1.tick);
 });
 
-test('modtris: BUGGLES.clock patched into drop_fast produces game-state evolution', async ({ page, rack }) => {
-  // BUGGLES.clock is a real gate source (5 ms pulses at ~2 Hz). Patching
-  // it into MODTRIS's drop_fast input should produce hard-drop events,
-  // which advance the well + tick counter and may produce locks.
+test('modtris: 8 short triggers into drop_fast drop exactly 8 pieces', async ({ page, rack }) => {
   await spawnPatch(
     page,
     [
-      { id: 'b', type: 'buggles', position: { x: 100, y: 100 } },
-      { id: 'm', type: 'modtris', position: { x: 400, y: 100 } },
+      { id: 's', type: 'scaler', position: { x: 100, y: 100 }, params: { amount: 1 } },
+      // The slowest gravity: no piece lands by itself while the test runs.
+      { id: 'm', type: 'modtris', position: { x: 400, y: 100 }, params: { gravityBpm: 30 } },
     ],
     [
-      { id: 'e1', from: { nodeId: 'b', portId: 'clock' }, to: { nodeId: 'm', portId: 'drop_fast' } },
+      { id: 'e1', from: { nodeId: 's', portId: 'out' }, to: { nodeId: 'm', portId: 'drop_fast' }, sourceType: 'gate', targetType: 'gate' },
     ],
   );
-  await page.locator('button:has-text("Tap to start")').first().click({ timeout: 2000 }).catch(() => { /* */ });
-
   await expect
-    .poll(() => readModtrisSnapshot(page, 'm'), {
-      timeout: 10_000,
-      message: 'modtris snapshot must become readable',
-    })
-    .not.toBeNull();
-  const initial = (await readModtrisSnapshot(page, 'm'))!;
+    .poll(async () => (await readModtrisSnapshot(page, 'm'))?.tick ?? 0, { timeout: 10_000 })
+    .toBeGreaterThan(0);
+  expect((await readModtrisSnapshot(page, 'm'))!.piecesLanded, 'nothing has been dropped yet').toBe(0);
 
-  // Tick MUST advance (scheduler-clock keeps running regardless). The old form
-  // slept 2 s "for BUGGLES.clock to fire several pulses at ~1-2 Hz" — a bet on
-  // the arrival time of a stochastic source. Poll the tick instead: the same
-  // claim, without the bet.
+  await sendTriggers(page, 's', 8);
+  // 8 pieces of 4 cells stacked in the middle columns fill no row, so the well
+  // still holds every one of them.
   await expect
-    .poll(async () => (await readModtrisSnapshot(page, 'm'))?.tick ?? -1, {
-      timeout: 15_000,
-      message: `tick never advanced past the baseline (${initial.tick}) under BUGGLES.clock`,
-    })
-    .toBeGreaterThan(initial.tick);
+    .poll(async () => (await readModtrisSnapshot(page, 'm'))?.piecesLanded, { timeout: 10_000 })
+    .toBe(8);
 });
 
 // THE FACE, ON THE DEFAULT SHELL.

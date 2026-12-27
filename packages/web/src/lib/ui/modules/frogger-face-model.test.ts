@@ -326,7 +326,7 @@ describe('frogger — CLAIM 5: the VRT tick pin can actually pin', () => {
     // again removes the question instead of narrowing it.
     expect(DEF_SRC).toMatch(/if \(vrtPinned\) return;/);
     const pinReturnAt = DEF_SRC.indexOf('if (vrtPinned) return;');
-    const stepAt = DEF_SRC.indexOf('state = stepFroggerState(state, inputs, params, dtSeconds);');
+    const stepAt = DEF_SRC.indexOf('state = stepFroggerCounted(state, counts');
     expect(stepAt).toBeGreaterThan(-1);
     expect(
       pinReturnAt,
