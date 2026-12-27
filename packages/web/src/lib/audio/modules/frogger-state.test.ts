@@ -6,7 +6,7 @@ import {
   initFroggerState,
   startGame,
   stepFroggerState,
-  detectRisingEdge,
+  stepFroggerCounted,
   Direction,
   SpriteType,
   PlayerResult,
@@ -286,13 +286,16 @@ describe('frogger-state — sprites advance via spriteTick', () => {
   });
 });
 
-describe('detectRisingEdge', () => {
-  it('matches the standard prev<0.5 ≤ curr threshold', () => {
-    expect(detectRisingEdge(0, 1)).toBe(true);
-    expect(detectRisingEdge(0.49, 0.5)).toBe(true);
-    expect(detectRisingEdge(0.5, 0.6)).toBe(false); // prev not < threshold
-    expect(detectRisingEdge(0.6, 1)).toBe(false);
-    expect(detectRisingEdge(1, 0)).toBe(false);     // falling edge
+describe('stepFroggerCounted', () => {
+  const none = { up: 0, down: 0, left: 0, right: 0, start: 0 };
+  it('START wins its tick: a hop that arrived with it is not carried into the new game', () => {
+    const p = { initialTime: 60 };
+    let s = stepFroggerCounted(initFroggerState(p), { ...none, start: 1 }, p, 0.025);
+    s = stepFroggerCounted(s, { ...none, right: 2 }, p, 0.025);
+    expect(s.player.x).toBe(INITIAL_PLAYER_X + 2);
+    s = stepFroggerCounted(s, { ...none, right: 2, start: 1 }, p, 0.025);
+    expect(s.player.x).toBe(INITIAL_PLAYER_X);
+    expect(s.tick).toBe(3);
   });
 });
 
