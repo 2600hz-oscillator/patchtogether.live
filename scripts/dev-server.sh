@@ -12,7 +12,9 @@
 #   start        Start the server in the background (idempotent — no-op if the
 #                port is already serving). DSP dist + registry manifest are made
 #                ready first (see `task e2e:serve`, which calls this).
-#   stop         Stop the server we started (by PID file); also frees the port.
+#   stop         Stop the server we started (by PID file), free the port, and
+#                stop any `workerd` an older site build of THIS checkout left
+#                behind. Says what it stopped, and names what still listens.
 #   status       Print whether the server is up + which mode (dev|preview).
 #   wait         Block until the server answers on its port (used by callers).
 #
@@ -270,6 +272,31 @@ cmd_start() {
   fi
 }
 
+# Listeners whose cwd is this checkout's packages/web, one "<pid> <ppid> <name>"
+# per line. The exact directory, not "$ROOT"/*: other worktrees live UNDER the
+# primary checkout, and theirs are not ours to touch.
+our_web_listeners() {
+  command -v lsof >/dev/null 2>&1 || return 0
+  local web pid cwd
+  web="$(cd "$ROOT/packages/web" 2>/dev/null && pwd -P)" || return 0
+  for pid in $(lsof -nP -iTCP -sTCP:LISTEN -t 2>/dev/null | sort -un); do
+    cwd="$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1)"
+    [ "$cwd" = "$web" ] || continue
+    ps -o pid=,ppid=,comm= -p "$pid" 2>/dev/null | awk '{ n=split($3, a, "/"); print $1, $2, a[n] }'
+  done
+}
+
+# Wait, bounded, until nothing listens on $PORT.
+port_is_free_soon() {
+  local i=0
+  while [ "$i" -lt 50 ]; do
+    [ -z "$(lsof -ti tcp:"$PORT" -sTCP:LISTEN 2>/dev/null || true)" ] && return 0
+    sleep 0.1
+    i=$((i + 1))
+  done
+  return 1
+}
+
 cmd_stop() {
   local stopped=0
   if [ -f "$PID_FILE" ]; then
@@ -309,10 +336,28 @@ cmd_stop() {
     esac
   fi
   if [ "$stopped" = "1" ]; then
-    echo "[dev-server] stopped mode=$MODE (port $PORT freed)"
+    if port_is_free_soon; then
+      echo "[dev-server] stopped mode=$MODE (port $PORT freed)"
+    else
+      echo "[dev-server] ⚠ asked mode=$MODE to stop, but port $PORT is STILL in use" >&2
+    fi
   else
     echo "[dev-server] nothing to stop for mode=$MODE (port $PORT)"
   fi
+  # A site build used to leave a `workerd` whose parent is gone. No pid file and
+  # no known port leads to it, so look for it by what it is.
+  local lpid lppid lname
+  while read -r lpid lppid lname; do
+    [ -n "$lpid" ] || continue
+    if [ "$lname" = "workerd" ] && [ "$lppid" = "1" ]; then
+      kill "$lpid" 2>/dev/null || true
+      echo "[dev-server] stopped workerd (pid $lpid), left behind by a site build of this checkout"
+    else
+      echo "[dev-server] note: $lname (pid $lpid) from this checkout is still listening; this command did not start it and has not stopped it"
+    fi
+  done <<EOF
+$(our_web_listeners)
+EOF
 }
 
 # `assert-up` — used by `task e2e:one` to fail fast with a clear hint when the

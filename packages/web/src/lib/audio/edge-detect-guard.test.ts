@@ -1,6 +1,7 @@
 // Source-scan regression guard for the overlap-rescan double-count bug class.
 // The main-thread consumers that had the bug (NUMPAD+; ATLANTIS-CATALYST had
-// it too before its deletion) must stay on the shared windowed
+// it too before its deletion; FROGGER and MODTRIS had the opposite fault, one
+// sample per tick, and dropped short pulses) must stay on the shared windowed
 // `createEdgeCounter` seam and must NOT reintroduce a whole-buffer rising-edge
 // rescan. This is a cheap static guard so a future refactor can't silently
 // regress the fix.
@@ -23,11 +24,12 @@ function src(file: string): string {
 const WHOLE_BUFFER_SCAN = /for\s*\(\s*let\s+\w+\s*=\s*0\s*;\s*\w+\s*<\s*\w+\.length/;
 
 describe('edge-detect seam — main-thread consumers stay windowed (no whole-buffer rescan)', () => {
-  for (const file of ['numpad-plus.ts']) {
+  for (const file of ['numpad-plus.ts', 'frogger.ts', 'modtris.ts']) {
     it(`${file} routes trigger/clock detection through createEdgeCounter`, () => {
       const code = src(file);
       expect(code, `${file} should import the shared edge counter`).toMatch(
-        /createEdgeCounter/,
+        // `createTriggerTap` is createEdgeCounter with its three nodes around it.
+        /createEdgeCounter|createTriggerTap/,
       );
     });
 
