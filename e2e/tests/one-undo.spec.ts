@@ -219,6 +219,95 @@ test('Deleted does not cover the save chip, with a pane open or without; Space o
   expect(await clips(page), 'the last clear stands').not.toContain('2');
 });
 
+test('undoing a delete puts modules back where they were in their lane', async ({ page }) => {
+  await page.goto('/rack');
+  await expect(page.getByTestId('workflow-topbar')).toBeVisible({ timeout: BOOT_MS });
+  await page.waitForFunction(() => !!(globalThis as unknown as Partial<W>).__patch?.nodes['pinned-mixmstrs'], undefined, {
+    timeout: BOOT_MS,
+  });
+  await spawnPatch(page, [
+    { id: 'lane-a', type: 'filter' },
+    { id: 'lane-b', type: 'filter' },
+    { id: 'lane-c', type: 'filter' },
+    { id: 'pic', type: 'lines', domain: 'video', position: { x: 5400, y: 4700 } },
+  ]);
+  await page.evaluate(() => {
+    const w = globalThis as unknown as { __patch: { nodes: Record<string, { data?: { channel?: number } }> } } & Pick<W, '__ydoc'>;
+    w.__ydoc.transact(() => {
+      for (const id of ['lane-a', 'lane-b', 'lane-c']) {
+        const n = w.__patch.nodes[id]!;
+        if (!n.data) n.data = {};
+        n.data.channel = 8;
+      }
+    });
+  });
+  // What is stored, and the tiles as they stand on screen. A lane fills from the bottom up.
+  const lane = () =>
+    page.evaluate(() => {
+      const mixer = (globalThis as unknown as W).__patch.nodes['pinned-mixmstrs'] as unknown as {
+        data?: { columns?: Record<string, string[]> };
+      };
+      const drawn = [...document.querySelectorAll<HTMLElement>('.svelte-flow__node[data-id^="lane-"]')]
+        .sort((a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().top)
+        .map((el) => el.dataset.id);
+      return { stored: [...(mixer.data?.columns?.['8'] ?? [])], drawn };
+    });
+  const reads = (...ids: string[]) => expect.poll(lane).toEqual({ stored: ids, drawn: ids });
+  const place = () =>
+    page.evaluate(() => {
+      const p = (globalThis as unknown as W).__patch.nodes['pic']?.position;
+      return p ? [p.x, p.y] : null;
+    });
+  const name = (id: string) => page.locator(`.svelte-flow__node[data-id="${id}"] .tile-name`);
+  const undoButton = page.getByTestId('dock-toast').getByTestId('dock-toast-action');
+  await reads('lane-a', 'lane-b', 'lane-c');
+  // Bring the lane into view, with the video module just below it.
+  await page.evaluate(() => {
+    const w = globalThis as unknown as W & {
+      __flow: {
+        getInternalNode: (id: string) => { position: { x: number; y: number } };
+        setViewport: (v: { x: number; y: number; zoom: number }) => void;
+      };
+    };
+    const { x, y } = w.__flow.getInternalNode('lane-a').position;
+    w.__ydoc.transact(() => {
+      w.__patch.nodes['pic']!.position.x = x;
+      w.__patch.nodes['pic']!.position.y = y + 450;
+    });
+    w.__flow.setViewport({ x: 450 - x * 0.4, y: 330 - y * 0.4, zoom: 0.4 });
+  });
+  const pic = await place();
+
+  // One module from the middle, with the message's button and then the keys.
+  await name('lane-b').click({ button: 'right' });
+  await page.locator('[role="menu"][aria-label="Module actions"]').getByRole('menuitem', { name: /^delete/i }).click();
+  await reads('lane-a', 'lane-c');
+  await undoButton.click();
+  await reads('lane-a', 'lane-b', 'lane-c');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await reads('lane-a', 'lane-c');
+  await page.keyboard.press('ControlOrMeta+z');
+  await reads('lane-a', 'lane-b', 'lane-c');
+
+  // Two from the lane and one from the video area, all at once.
+  // Added to the selection by keyboard: on a Mac a Control-click is a right-click.
+  await name('lane-a').click();
+  for (const id of ['lane-b', 'pic']) await page.locator(`.svelte-flow__node[data-id="${id}"]`).press('Control+Enter');
+  await expect(page.locator('.svelte-flow__node.selected')).toHaveCount(3);
+  await page.keyboard.press('Backspace');
+  await reads('lane-c');
+  expect(await place()).toBeNull();
+  await page.keyboard.press('ControlOrMeta+z');
+  await reads('lane-a', 'lane-b', 'lane-c');
+  expect(await place()).toEqual(pic);
+
+  // The whole rack.
+  await fileMenuClick(page, 'workflow-file-clear');
+  await reads();
+  await undoButton.click();
+  await reads('lane-a', 'lane-b', 'lane-c');
+});
+
 test('Organize modules is one undo step', async ({ page }) => {
   await page.goto('/rack?seed=none');
   await spawnPatch(page, [

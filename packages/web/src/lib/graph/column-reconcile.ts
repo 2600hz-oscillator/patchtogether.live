@@ -37,6 +37,7 @@ import {
   automationAssignmentFor,
   listClipPlayers,
 } from './automation-assign';
+import { PINNED_MIXER_ID, writeOrder } from './lane-order';
 import type { Edge, ModuleNode } from './types';
 import { makeAdoptionGraph, validateEdge } from './validate-edge';
 import {
@@ -62,7 +63,7 @@ import {
 import { allocateCvBuddySlots , type CvBuddyInstance } from '$lib/audio/cv-buddy/slot-alloc';
 
 /** Deterministic ids of the workflow pinned singletons the columns anchor to. */
-export const PINNED_MIXER_ID = 'pinned-mixmstrs';
+export { PINNED_MIXER_ID };
 export const PINNED_CLIP_ID = 'pinned-clipplayer';
 
 /** Namespace prefix for reconciler-owned edges (wcolEdgeId writes this). */
@@ -149,17 +150,14 @@ export function reconcileColumnMembership(): boolean {
     const d = live.data as MixerColumnsData;
     if (!d.columns) d.columns = {};
     if (!d.sends) d.sends = {};
-    // Single-key in-place writes — only the arrays that changed. Assigning a new
-    // plain array to ONE key of the columns/sends map is the allowed pattern
-    // (mirrors assignAutomationLane's d.autoAssign[id] = L); we never rebuild the
-    // whole columns/sends Y.Map.
+    // Only the arrays that changed, each edited in place (lane-order.ts).
     for (let ch = 1; ch <= COLUMN_COUNT; ch++) {
       const key = String(ch);
-      if (!arrayEq(d.columns[key] ?? [], nextCols[key]!)) d.columns[key] = nextCols[key]!;
+      if (!arrayEq(d.columns[key] ?? [], nextCols[key]!)) writeOrder(d.columns, key, nextCols[key]!);
     }
     for (let s = 1; s <= SEND_BOX_COUNT; s++) {
       const key = String(s);
-      if (!arrayEq(d.sends[key] ?? [], nextSends[key]!)) d.sends[key] = nextSends[key]!;
+      if (!arrayEq(d.sends[key] ?? [], nextSends[key]!)) writeOrder(d.sends, key, nextSends[key]!);
     }
   }, AUTO_JANITOR_ORIGIN);
   return true;

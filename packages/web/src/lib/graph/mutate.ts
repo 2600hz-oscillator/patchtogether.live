@@ -42,6 +42,7 @@
 
 import { patch, ydoc, LOCAL_ORIGIN } from '$lib/graph/store';
 import { isDeviceSlotId } from '$lib/graph/device-slots';
+import { leaveLanes } from '$lib/graph/lane-order';
 import type { Edge, ModuleNode } from '$lib/graph/types';
 import {
   planDeleteBridge,
@@ -200,6 +201,7 @@ export function removePatchNode(
         delete patch.edges[eid];
       }
     }
+    leaveLanes([nodeId]);
     delete patch.nodes[nodeId];
     removed = true;
   }, origin);
