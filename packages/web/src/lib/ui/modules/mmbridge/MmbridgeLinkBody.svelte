@@ -73,7 +73,9 @@
   }
   p {
     margin: 0;
-    max-width: 44ch;
+    /* Wraps to the width of the jack rows below; never makes the plate wider. */
+    width: 0;
+    min-width: 100%;
     color: var(--text);
   }
   a {
@@ -85,6 +87,10 @@
     display: flex;
     align-items: center;
     gap: 12px;
+  }
+  .row {
+    flex-wrap: wrap;
+    row-gap: 6px;
   }
   label {
     gap: 6px;
