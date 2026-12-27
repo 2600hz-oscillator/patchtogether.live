@@ -9394,6 +9394,18 @@
         };
         return true;
       };
+      // Simulated MONOME GRID for e2e: an in-memory grid (no WebSerial prompt)
+      // bound to a clip player; presses take the path a real grid's do.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (globalThis as any).__monomeTestInstall = async (clipNodeId: string) => {
+        const { installSimulatedGrid } = await import('$lib/control/monome/monome-device.svelte');
+        const { bindGridToClip } = await import('$lib/control/monome/monome-control.svelte');
+        const sim = await installSimulatedGrid();
+        bindGridToClip(clipNodeId);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (globalThis as any).__monomeSim = { press: sim.press, release: sim.release };
+        return true;
+      };
       // midi-learn singleton API for e2e. The midi REGRESSION spec needs to
       // drive exportBindings/importBindings/connect against the SAME module
       // singleton the app uses. It previously did `import('/src/lib/midi/...')`

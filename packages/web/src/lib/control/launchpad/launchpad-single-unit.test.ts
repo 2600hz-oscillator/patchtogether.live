@@ -1,7 +1,7 @@
 // SINGLE-UNIT (S2b) mode for the Launchpad clip-launcher — the 4-VIEW surface
 // (Grid / Clip / Arranger / Control) over a PERMANENT top-CC nav row, with KEYS
 // as a Clip sub-view + a built-in arp, hybrid shift latch/hold, Grid-shift
-// tap-to-arm, per-clip div + per-lane swing, and launchpad-scoped undo/redo.
+// tap-to-arm, per-clip div + per-lane swing, and undo/redo.
 //
 // The owner-locked PAIR invariant (L = clip matrix ALWAYS LIVE; R = deck/editor)
 // must hold byte-for-byte — the 4-view surface exists ONLY in single mode. This
@@ -25,6 +25,7 @@ vi.mock('$lib/audio/scheduler-clock', () => ({
 }));
 
 import { patch as livePatch, ydoc } from '$lib/graph/store';
+import { __test_resetClipUndo } from '$lib/control/clip-undo';
 import {
   installSimulatedLaunchpad,
   installSimulatedLaunchpadSingle,
@@ -185,6 +186,7 @@ const tlRunning = () => (livePatch.nodes['tl']!.params as Record<string, number>
 beforeEach(() => {
   hoisted.tick = null;
   __test_resetBinding();
+  __test_resetClipUndo();
   __test_resetLaunchpad();
   clearPatch();
   clearPlayheads(NODE_ID);
@@ -319,18 +321,19 @@ describe('SINGLE — Grid view (transposed clip matrix + scene/row launch)', () 
     expect(queued()![0]).toBe('stop');
   });
 
-  it('a DOUBLE-TAP selects the clip + switches to Clip view (and reverts the lane)', () => {
+  it('a DOUBLE-TAP launches the clip now and stays in the grid', () => {
     const idx = clipIndex(1, 1);
     seedClipPlayer({ clips: { [idx]: noteClip() } });
     seedTimelorde(1);
     bindLaunchpadToClip(NODE_ID);
-    pressClip(sim, 1, 1); // 1st tap → launch immediately
-    expect(queued()![1], 'first tap launched').toBe(1);
+    pressClip(sim, 1, 1); // 1st tap: waits for the loop
+    expect(queued()![1]).toBe(1);
+    expect((liveData().queuedImmediate as boolean[] | undefined)?.[1] ?? false).toBe(false);
+    pressClip(sim, 1, 1); // 2nd tap: now
+    expect(queued()![1]).toBe(1);
+    expect((liveData().queuedImmediate as boolean[])[1]).toBe(true);
     expect(__test_mode().singleView).toBe('grid');
-    pressClip(sim, 1, 1); // 2nd tap → select + Clip view
-    expect(__test_mode().singleView, 'double-tap → Clip view').toBe('clip');
-    expect(__test_mode().selectedClipIndex, 'selected the double-tapped clip').toBe(idx);
-    expect(queued()![1], 'the queued start was reverted (double-tap does not change play state)').toBeNull();
+    expect(__test_mode().selectedClipIndex, 'the selection is left alone').toBe(0);
   });
 
   it('a DOUBLE-TAP of a PLAYING clip keeps it playing even after the stop applied (NOW) [regression]', () => {
@@ -342,9 +345,8 @@ describe('SINGLE — Grid view (transposed clip matrix + scene/row launch)', () 
     // simulate the engine applying that stop before the 2nd tap (immediate: NOW /
     // QNT-off). Whole-array reassignment — the synced store rejects index writes.
     liveData().playing = [null, null, null, null, null, null, null, null];
-    pressClip(sim, 1, 1); // 2nd tap (double-tap) → Clip view AND must RESTART the clip
-    expect(__test_mode().singleView).toBe('clip');
-    expect(queued()![1], 'double-tap restarted the clip — play state preserved in both directions').toBe(1);
+    pressClip(sim, 1, 1); // 2nd tap: the clip starts again
+    expect(queued()![1]).toBe(1);
   });
 
   it('paints the transposed matrix + the permanent top row on the lone device', () => {

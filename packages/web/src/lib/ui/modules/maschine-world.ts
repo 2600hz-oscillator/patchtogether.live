@@ -294,7 +294,7 @@ const recorder = new MaschineRecorder({
   transportRunning,
   startTransport: () => {
     const t = transportNode();
-    if (t) setNodeParam(t.id, 'running', 1);
+    if (t) setNodeParam(t.id, 'running', 1, { origin: CONTROLLER_TRANSPORT_ORIGIN });
   },
   nowMs: () => performance.now(),
 });
@@ -359,6 +359,9 @@ function clipboardWorld(): MaschineWorld['clipboard'] {
   };
 }
 
+/** Play and stop from the Maschine are not edits, so they stay off the undo. */
+const CONTROLLER_TRANSPORT_ORIGIN = Symbol('maschine-transport');
+
 /** The actions that are one undo step each. */
 const UNDO_STEPS = new Set<MaschineRackAction['kind']>(['toggleStep', 'emptyClip', 'deleteClip', 'pasteClip', 'nudgeNotes', 'clearAuto']);
 
@@ -368,7 +371,7 @@ export function maschineAct(action: MaschineRackAction): void {
   if (action.kind === 'transport' || action.kind === 'tempo') {
     const t = transportNode();
     if (!t) return;
-    if (action.kind === 'transport') setNodeParam(t.id, 'running', action.running ? 1 : 0);
+    if (action.kind === 'transport') setNodeParam(t.id, 'running', action.running ? 1 : 0, { origin: CONTROLLER_TRANSPORT_ORIGIN });
     else setNodeParam(t.id, 'bpm', action.bpm);
     return;
   }
@@ -406,7 +409,7 @@ export function maschineAct(action: MaschineRackAction): void {
       return;
     }
     case 'newClip':
-      ensureClipplayerClip(clipNodeId, clipIndex(action.slot, action.lane));
+      ensureClipplayerClip(clipNodeId, clipIndex(action.slot, action.lane), true);
       return;
     case 'deleteClip':
       deleteClipplayerClip(clipNodeId, clipIndex(action.slot, action.lane));

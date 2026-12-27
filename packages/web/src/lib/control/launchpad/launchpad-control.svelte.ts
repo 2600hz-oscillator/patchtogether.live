@@ -30,11 +30,12 @@
 import { patch as livePatch, ydoc } from '$lib/graph/store';
 import { liveNodeKeysOfType } from '$lib/graph/live-graph-index';
 import { AUDIO_ENTRY, AUDIO_COLOR, isAudioEntry, audioRight, pairAudioPad, paintAudioCapture, paintAudioMatrix, type AudioAction } from './launchpad-audio-map';
-import { clipplayerInspectClip, clipplayerSelectedSlotForLane } from '$lib/ui/modules/clipplayer/clipplayer-face-selection.svelte';
-import { setClipplayerAudioTarget, toggleClipplayerLaneRecArm, toggleClipplayerLaneRecMode, toggleClipplayerClipLive } from '$lib/ui/modules/clipplayer/clipplayer-face-actions';
+import { clipplayerInspectClip, clipplayerNowSticky, clipplayerSelectedSlotForLane } from '$lib/ui/modules/clipplayer/clipplayer-face-selection.svelte';
+import { launchClipplayerPad, launchClipplayerPadNow, setClipplayerAudioTarget, toggleClipplayerLaneRecArm, toggleClipplayerLaneRecMode, toggleClipplayerClipLive } from '$lib/ui/modules/clipplayer/clipplayer-face-actions';
 import { setClipplayerAudioFeedback } from '$lib/ui/modules/clipplayer/clipplayer-audio-feedback.svelte';
-import * as Y from 'yjs';
-import { getYjsValue } from '@syncedstore/core';
+import { clipCanRedo, clipCanUndo, clipRedo, clipUndo, clipUndoGesture, clipUndoTransact } from '$lib/control/clip-undo';
+import { DOUBLE_TAP_MS, DoubleTap } from '$lib/control/double-tap';
+import { setNodeParam } from '$lib/graph/mutate';
 import { getSchedulerClock } from '$lib/audio/scheduler-clock';
 import {
   connect as deviceConnect,
@@ -157,7 +158,6 @@ import {
   laneOf,
   slotOf,
   lanePlaying,
-  laneQueued,
   laneMono,
   coerceClipRecord,
   defaultNoteClip,
@@ -392,7 +392,7 @@ let tickCount = 0;
 // to the active view's handler. Pair mode never reads `singleView`.
 let deployment: 'pair' | 'single' = 'pair';
 let singleView: SingleView = 'grid';
-// The Clip/Keys edit target (single mode). Set by a Grid double-tap, or defaults
+// The Clip/Keys edit target (single mode). Set by GRID + a clip pad, or defaults
 // to 0. The permanent CLIP button opens Clip on this index; KEYS is entered for it.
 let selectedClipIndex = 0;
 
@@ -560,9 +560,9 @@ let probEditHeld: { step: number; midi: number } | null = null;
 // an undoable edit) and clears the latch; any other tap cancels. Reset in
 // resetSingleState. Single-unit editor gesture — mirrors the PROB page.
 let playEveryViewHeld: { step: number; midi: number } | null = null;
-// tickCount when the PROB page opened — a second shift-tap on the SAME note
-// within DOUBLE_TAP_TICKS escalates it to the PLAY-EVERY view (the double-tap).
-let probEditTick = 0;
+// When the PROB page opened (ms) — a second shift-tap on the SAME note
+// within DOUBLE_TAP_MS escalates it to the PLAY-EVERY view (the double-tap).
+let probEditAt = 0;
 
 // ── CLIP-DEFAULT PROBABILITY page (owner-spec'd — the clip-level sibling of
 // probEditHeld, opened from the GRID view). SHIFT + press a Grid clip pad (with
@@ -576,28 +576,11 @@ let probEditTick = 0;
 // a clip (an empty pad is a no-op — no clip to default).
 let clipProbEditHeld: { clipIdx: number } | null = null;
 
-// SINGLE-mode Grid DOUBLE-TAP → select the clip + switch to Clip view. The FIRST
-// tap launches IMMEDIATELY (no debounce/latency — owner: never slow a launch); a
-// SECOND tap on the SAME clip within the window instead sets selectedClipIndex +
-// opens the Clip view on it (and reverts the lane's play/queue state — see
-// handleGridLaunch). We track the last tap's clip index + tickCount and call it a
-// double-tap when the index matches AND the tick gap is within the window.
-let lastTapClipIndex = -1; // -1 = no pending tap to pair with
-let lastTapTick = 0; // tickCount snapshot of the last clip-pad tap
-// The lane's PRIOR intent, snapshotted on the FIRST tap (BEFORE its toggle is
-// applied) so a double-tap can REVERT the lane to exactly the play/queue state it
-// was in before the double-tap began. Owner rule: a double-tap opens the editor
-// WITHOUT changing whether the clip plays — EXCEPT a clip that was already QUEUED
-// to start must still start (restoring the prior queued value leaves it queued).
-//   · lastTapPrevQueued — the lane's `d.queued[lane]` value before the first tap.
-//   · lastTapWasPlaying — whether the lane was already playing THIS clip's slot.
-// See handleL's double-tap branch for how these reconcile the three prior states.
-let lastTapPrevQueued: number | 'stop' | null = null;
-let lastTapWasPlaying = false;
-// ~11 ticks ≈ 275ms at 25ms/tick — between the card's 220ms click-debounce and a
-// comfortable two-finger tap. Long enough to be hittable on hardware, short
-// enough that two deliberate separate launches of the same clip don't trip it.
-const DOUBLE_TAP_TICKS = 11;
+// DOUBLE TAP on a clip pad = launch it now (owner, 2026-12-26). The first tap acts
+// at once, as a single tap; the second replaces what the first one queued.
+const clipTap = new DoubleTap();
+// Holding note-REC or note-OVERDUB on R, a double tap on L opens KEYS instead.
+const keysTap = new DoubleTap();
 
 /** Empty the copy buffer — turns off the turquoise source glow on L + the deck
  *  COPY-INDICATOR. (Tapping the COPY-INDICATOR pad clears it; the buffer also
@@ -763,13 +746,10 @@ function start(): void {
   lengthReturnMode = 'edit';
   lengthReturnView = 'grid';
   resetSingleState();
-  lastTapClipIndex = -1;
-  lastTapTick = 0;
-  lastTapPrevQueued = null;
-  lastTapWasPlaying = false;
+  clipTap.clear();
+  keysTap.clear();
   resetKeysState();
   // NOTE: copyBuffer survives a re-bind (it's the machine's clipboard).
-  setupLaunchpadUndo(); // launchpad-scoped, origin-tagged undo/redo (single mode)
   unsubKey = onKey(handleKey);
   unsubTick = getSchedulerClock().subscribe(renderLeds);
   renderLeds(); // paint immediately so binding lights the units without waiting a tick
@@ -783,7 +763,6 @@ function stopLoops(): void {
   }
   if (unsubKey) { unsubKey(); unsubKey = null; }
   if (unsubTick) { unsubTick(); unsubTick = null; }
-  teardownLaunchpadUndo();
 }
 /** Reset the single-mode transient state (shift/arm/div-preview/swing/arp). */
 function resetSingleState(): void {
@@ -1161,52 +1140,16 @@ export function restoreLaunchpadDeployment(): void {
 function liveData(nodeId: string): ClipPlayerData | undefined {
   return livePatch.nodes[nodeId]?.data as ClipPlayerData | undefined;
 }
-// ── Launchpad-scoped UNDO/REDO (multiplayer-safe). A per-instance transaction
-// ORIGIN tags PERSISTENT clip edits (div/swing/length/paste/content/scale); a
-// Yjs UndoManager scoped to that origin captures ONLY those, so CC96/CC97 undo
-// the launchpad's own persistent edits without ever reverting a collaborator (a
-// different origin) or a transient launch (no origin). Transient launches
-// (queueLane / restoreQueued / activateLaneClearQueue) transact WITHOUT the
-// origin, so they never land on the stack. The origin is only APPLIED in single
-// mode, so pair transactions stay byte-for-byte (undefined origin). ──
-const LAUNCHPAD_UNDO_ORIGIN = Symbol('launchpad-undo-origin');
-let lpUndo: Y.UndoManager | null = null;
-
-/** Construct the launchpad UndoManager over the bound doc's nodes Y.Map, scoped
- *  to the launchpad origin. Reuses syncedStore's underlying Y type (no map
- *  rebuild — the yjs-save-load discipline). No-op / null on any failure. */
-function setupLaunchpadUndo(): void {
-  teardownLaunchpadUndo();
-  try {
-    const yNodes = getYjsValue(livePatch.nodes) as Y.AbstractType<unknown> | undefined;
-    if (yNodes) {
-      lpUndo = new Y.UndoManager(yNodes, {
-        trackedOrigins: new Set<unknown>([LAUNCHPAD_UNDO_ORIGIN]),
-        captureTimeout: 300,
-      });
-    }
-  } catch {
-    lpUndo = null;
-  }
-}
-function teardownLaunchpadUndo(): void {
-  if (lpUndo) {
-    try { lpUndo.destroy(); } catch { /* ignore */ }
-    lpUndo = null;
-  }
-}
-function lpCanUndo(): boolean {
-  return !!lpUndo && lpUndo.undoStack.length > 0;
-}
-function lpCanRedo(): boolean {
-  return !!lpUndo && lpUndo.redoStack.length > 0;
-}
-function lpDoUndo(): void {
-  if (lpUndo && lpUndo.undoStack.length > 0) lpUndo.undo();
+// ── UNDO/REDO. A PERSISTENT clip edit goes on the clip player's own stack
+// (control/clip-undo.ts), the one the screen's edits use, so Cmd-Z on the
+// screen and the undo button here see the same steps. A launch, a stop, a mute
+// or an arm is not an edit and is written without it. ──
+function lpDoUndo(nodeId: string): void {
+  clipUndo(nodeId);
   renderLeds();
 }
-function lpDoRedo(): void {
-  if (lpUndo && lpUndo.redoStack.length > 0) lpUndo.redo();
+function lpDoRedo(nodeId: string): void {
+  clipRedo(nodeId);
   renderLeds();
 }
 
@@ -1217,13 +1160,12 @@ function editData(
 ): void {
   const node = livePatch.nodes[nodeId];
   if (!node) return;
-  // Tag PERSISTENT edits with the launchpad origin so lpUndo captures them —
-  // single mode ONLY (pair keeps the undefined origin, byte-for-byte).
-  const origin = opts.undoable && deployment === 'single' ? LAUNCHPAD_UNDO_ORIGIN : undefined;
-  ydoc.transact(() => {
+  const write = () => {
     if (!node.data) node.data = {};
     mut(node.data as ClipPlayerData);
-  }, origin);
+  };
+  if (opts.undoable) clipUndoTransact(nodeId, write);
+  else ydoc.transact(write);
 }
 function queueLane(nodeId: string, lane: number, action: number | 'stop' | null, immediate = false): void {
   editData(nodeId, (d) => {
@@ -1241,23 +1183,6 @@ function queueLane(nodeId: string, lane: number, action: number | 'stop' | null,
       imm[lane] = true;
       d.queuedImmediate = imm;
     }
-  });
-}
-/** Restore a lane's `d.queued[lane]` to a snapshotted prior value (in-place Y
- *  write, mirroring queueLane's array build). Used by the double-tap revert: it
- *  un-does the first tap's queued write so the lane's INTENT matches what it was
- *  before the double-tap (a queued start stays queued; a queued stop is cancelled;
- *  a fresh start is un-queued). Does NOT touch queuedImmediate — playback
- *  reconciliation (the rare "already crossed a boundary" case) is a separate
- *  explicit queueLane(stop, immediate) call in the caller. */
-function restoreQueued(nodeId: string, lane: number, prev: number | 'stop' | null): void {
-  editData(nodeId, (d) => {
-    const base: (number | 'stop' | null)[] = new Array(CLIP_LANES).fill(null);
-    if (Array.isArray(d.queued)) {
-      for (let i = 0; i < d.queued.length && i < CLIP_LANES; i++) base[i] = d.queued[i];
-    }
-    base[lane] = prev;
-    d.queued = base;
   });
 }
 function clipAtIndex(data: ClipPlayerData | undefined, index: number): NoteClipRecord | null {
@@ -1446,14 +1371,9 @@ function cycleRate(nodeId: string, lane: number): void {
 function nudgeTempo(delta: number): void {
   const t = timelordeNode();
   if (!t) return;
-  ydoc.transact(() => {
-    const n = livePatch.nodes[t.id];
-    if (!n) return;
-    if (!n.params) n.params = {};
-    const p = n.params as Record<string, number>;
-    const cur = typeof p.bpm === 'number' ? p.bpm : 120;
-    p.bpm = Math.max(10, Math.min(300, cur + delta));
-  });
+  const cur = typeof t.node.params?.bpm === 'number' ? t.node.params.bpm : 120;
+  // An edit, as the tempo buttons on the screen are.
+  setNodeParam(t.id, 'bpm', Math.max(10, Math.min(300, cur + delta)));
 }
 
 // KEYS mode (note/keyboard + clip-record). Pair AND single deployments — the
@@ -1695,7 +1615,7 @@ function enterKeys(
   keysStopAtWrap = false;
   keysOctaveShift = 0;
   editArmed = false;
-  lastTapClipIndex = -1;
+  clipTap.clear();
   // Fresh KEYS session → clear the arp note-set + turn it OFF (params preserved).
   arp = createArpState(arp.params);
   arpOn = false;
@@ -1979,10 +1899,13 @@ function serviceKeysRecord(nodeId: string, data: ClipPlayerData | undefined): vo
   keysPrevStep = step;
 }
 
-// Inbound key routing — split by unit.
+// Inbound key routing — split by unit. One press is one undo step.
 function handleKey(e: LaunchpadKeyEvent): void {
   const nodeId = boundNodeId;
   if (!nodeId || !livePatch.nodes[nodeId]) return;
+  clipUndoGesture(nodeId, e.ev.s === 1, () => routeKey(nodeId, e));
+}
+function routeKey(nodeId: string, e: LaunchpadKeyEvent): void {
   if (mode === 'audio' && audioReplace && e.ev.s === 1) {
     const replacing = deployment === 'single'
       ? e.ev.type === 'scene' && audioRight(sceneIndexForCc(e.ev.cc) ?? -1) === 'replace'
@@ -2141,10 +2064,10 @@ function handleTopRow(
       if (s === 1) selectView(nodeId, action);
       break;
     case 'undo':
-      if (s === 1) lpDoUndo();
+      if (s === 1) lpDoUndo(nodeId);
       break;
     case 'redo':
-      if (s === 1) lpDoRedo();
+      if (s === 1) lpDoRedo(nodeId);
       break;
     case 'shift':
       handleShift(nodeId, s);
@@ -2251,13 +2174,13 @@ function handleSingleGrid(nodeId: string, e: LaunchpadKeyEvent): void {
     // SCENE-REPEAT COUNT VIEW: while GRID + a scene button are both held, pad
     // taps SET the held scene's repeat count — pad k (row-major from the
     // upper-left) = k repeats, pad 64 = back to INFINITE. A persistent musical
-    // edit → undoable (launchpad-scoped undo); the LED bar updates live.
+    // edit → undoable (the clip player's undo); the LED bar updates live.
     if (repeatViewHeld) {
       if (ev.s !== 1) return;
       const k = repeatPadOrdinal(ev.x, ev.y);
       if (k !== null) {
         const slot = repeatViewHeld.slot;
-        lastTapClipIndex = -1; // a count tap is never a launch double-tap half
+        clipTap.clear(); // a count tap is never a launch double-tap half
         editData(nodeId, (d) => setSceneRepeat(d, slot, repeatCountForOrdinal(k)), {
           undoable: true,
         });
@@ -2301,7 +2224,7 @@ function handleSingleGrid(nodeId: string, e: LaunchpadKeyEvent): void {
       consumeGridArm(nodeId, clipIdx, data);
       return;
     }
-    handleGridLaunch(nodeId, clipIdx, data);
+    tapClip(nodeId, clipIdx);
     return;
   }
   if (ev.type === 'scene') {
@@ -2353,7 +2276,7 @@ function openClipProbPage(nodeId: string, clipIdx: number): void {
   if (refuseAudioNoteAction(nodeId, clipIdx, 'Note probability')) return;
   if (!clipAtIndex(liveData(nodeId), clipIdx)) return; // no clip here → nothing to default
   clipProbEditHeld = { clipIdx };
-  lastTapClipIndex = -1; // a prob-page open is never a launch double-tap half
+  clipTap.clear(); // a prob-page open is never a launch double-tap half
   renderLeds();
 }
 
@@ -2361,12 +2284,10 @@ function openClipProbPage(nodeId: string, clipIdx: number): void {
  *  editor window, materializing a default clip if the pad was empty so there is
  *  something to edit. NAVIGATION ONLY — never touches `queued` / calls queueLane,
  *  so entering a clip cannot change whether it plays (owner rule). This is the
- *  shared seam BOTH enter gestures route through: the GRID-held clip tap (clean,
- *  no launch at all) and the double-tap (which first reverts its own launch tap,
- *  then enters). A future Push adapter enters a clip by calling THIS via the same
- *  gridHeldSingle-modifier path in handleSingleGrid. */
+ *  shared seam both enter gestures route through: the GRID-held clip tap, and
+ *  a double tap on an EMPTY pad (there is nothing there to launch). */
 function enterClipEditor(nodeId: string, clipIdx: number, data: ClipPlayerData | undefined): void {
-  lastTapClipIndex = -1; // an ENTER is never half of a launch double-tap
+  clipTap.clear(); // an ENTER is never half of a launch double-tap
   setSelectedClip(clipIdx);
   if (readClip(data, clipIdx)?.kind === 'audio') { enterAudioMode(nodeId, clipIdx); return; }
   // Materialize a default clip if the pad was empty so Clip view can edit it.
@@ -2390,40 +2311,24 @@ function enterClipEditor(nodeId: string, clipIdx: number, data: ClipPlayerData |
   renderLeds();
 }
 
-/** No-shift grid clip tap: single-tap = launch/stop; DOUBLE-TAP (same clip within
- *  the window) = select it + open Clip view on it (reverting the lane's play/queue
- *  state so the double-tap never changes whether it plays — owner rule). The
- *  GRID-held clip tap is the explicit decoupled way in (handleSingleGrid, no
- *  launch tap at all); this double-tap keeps the legacy path by reverting first. */
-function handleGridLaunch(nodeId: string, clipIdx: number, data: ClipPlayerData | undefined): void {
-  const lane = laneOf(clipIdx);
-  const slot = slotOf(clipIdx);
-  if (clipIdx === lastTapClipIndex && tickCount - lastTapTick <= DOUBLE_TAP_TICKS) {
-    lastTapClipIndex = -1; // consume — a 3rd tap must not re-fire off this pair
-    // Revert the lane to its prior intent (snapshotted on the first tap) so the
-    // double-tap NEVER changes whether the clip plays (owner rule) — in BOTH
-    // directions, including the immediate case (NOW held / QNT off) where the
-    // first tap's launch/stop already applied within the double-tap window.
-    restoreQueued(nodeId, lane, lastTapPrevQueued);
-    const nowPlaying = lanePlaying(liveData(nodeId), lane) === slot;
-    if (!lastTapWasPlaying && nowPlaying) {
-      queueLane(nodeId, lane, 'stop', /* immediate */ true); // first tap launched it → undo
-    } else if (lastTapWasPlaying && !nowPlaying) {
-      queueLane(nodeId, lane, slot, /* immediate */ true); // first tap stopped it → restart
-    }
-    // Now ENTER (select + Clip view) via the shared navigation seam — the revert
-    // above already restored play/stop, so the enter itself changes nothing.
-    enterClipEditor(nodeId, clipIdx, data);
+/** Does a launch or a stop from here go off at once? The NOW pad held on the
+ *  deck, or NOW switched on on the clip player's screen. */
+function launchesNow(nodeId: string): boolean {
+  return nowHeld || clipplayerNowSticky(nodeId);
+}
+
+/** A plain tap on a clip pad, on one Launchpad, a Push 2 or the pair's left unit.
+ *  One tap launches the clip, or stops it when it is the one playing, when NOW
+ *  and QNT say; a second quick tap launches it now. On an empty pad the second
+ *  tap makes a clip and opens it (one device only; the pair has hold-EDIT). */
+function tapClip(nodeId: string, clipIdx: number): void {
+  if (!clipTap.tap(clipIdx, nowMs())) {
+    launchClipplayerPad(nodeId, clipIdx, launchesNow(nodeId));
     return;
   }
-  // First tap: snapshot prior intent, record the tap, then launch/stop.
-  lastTapPrevQueued = laneQueued(data, lane);
-  lastTapWasPlaying = lanePlaying(data, lane) === slot;
-  lastTapClipIndex = clipIdx;
-  lastTapTick = tickCount;
-  if (lanePlaying(data, lane) === slot) queueLane(nodeId, lane, 'stop', nowHeld);
-  else if (data?.clips?.[String(clipIdx)]) queueLane(nodeId, lane, slot, nowHeld);
-  // else empty: no launch, but the tap is recorded (double-tap of empty → creates + selects).
+  if (!launchClipplayerPadNow(nodeId, clipIdx) && deployment === 'single') {
+    enterClipEditor(nodeId, clipIdx, liveData(nodeId));
+  }
 }
 
 /** No-shift scene/row launch: a grid ROW = one clip per channel (a scene). The 8
@@ -2441,7 +2346,7 @@ function handleSceneLaunch(nodeId: string, sceneIndex: number, data: ClipPlayerD
   // EMPTY scene writes nothing (content-gated — matches the dark scene button;
   // no stop-all storm).
   editData(nodeId, (d) => {
-    applySceneLaunchWrite(d, slot, nowHeld);
+    applySceneLaunchWrite(d, slot, launchesNow(nodeId));
   });
 }
 
@@ -2530,7 +2435,7 @@ function commitDivPreview(nodeId: string): void {
  *  Clip-Div cycles a LOCAL preview (stays armed; one write on disarm).
  *  Empty/illegal targets are no-ops that simply disarm. */
 function consumeGridArm(nodeId: string, clipIdx: number, data: ClipPlayerData | undefined): void {
-  lastTapClipIndex = -1; // an armed tap isn't a launch
+  clipTap.clear(); // an armed tap isn't a launch
   if ((armedRightAction === 'len' || armedRightAction === 'clipDiv') &&
       refuseAudioNoteAction(nodeId, clipIdx, 'Note length / division')) return;
   switch (armedRightAction) {
@@ -2607,7 +2512,7 @@ function consumeSceneArm(
   sceneIndex: number,
   data: ClipPlayerData | undefined,
 ): void {
-  lastTapClipIndex = -1; // an armed tap isn't a launch
+  clipTap.clear(); // an armed tap isn't a launch
   const slot = slotForScene(sceneScrollOffset + sceneIndex);
   if (slot === null) { disarmGridArm(nodeId); return; } // scene out of range
   if (armedRightAction === 'copy') {
@@ -2801,7 +2706,7 @@ function handleSingleClip(nodeId: string, e: LaunchpadKeyEvent): void {
       // SHIFT + a SECOND tap on the SAME note within the double-tap window (shift
       // still held) → ESCALATE the PROB page to the PLAY-EVERY view instead of
       // picking a probability level.
-      if (shift && tickCount - probEditTick <= DOUBLE_TAP_TICKS) {
+      if (shift && nowMs() - probEditAt <= DOUBLE_TAP_MS) {
         const clip0 = clipAtIndex(liveData(nodeId), selectedClipIndex);
         const n0 = clip0
           ? editPadToNote(clip0, ev.x, ev.y, { ...editScaleRows(clip0, liveData(nodeId), selectedClipIndex), colOffset: shownWindowStart(clip0), page: 0 })
@@ -2841,7 +2746,7 @@ function handleSingleClip(nodeId: string, e: LaunchpadKeyEvent): void {
       const cov = noteCovering(clip, note.step, note.midi);
       if (cov) {
         probEditHeld = { step: cov.step, midi: cov.midi };
-        probEditTick = tickCount; // start the double-tap window for the play-every escalation
+        probEditAt = nowMs(); // start the double-tap window for the play-every escalation
         renderLeds();
       }
     }
@@ -3223,7 +3128,7 @@ function handleSingleControl(nodeId: string, e: LaunchpadKeyEvent): void {
     if (sceneIndex === null) return;
     const lane = controlRight(sceneIndex);
     if (lane === null) return;
-    if (lanePlaying(data, lane) !== null) queueLane(nodeId, lane, 'stop', nowHeld);
+    if (lanePlaying(data, lane) !== null) queueLane(nodeId, lane, 'stop', launchesNow(nodeId));
   }
 }
 
@@ -3243,15 +3148,8 @@ function handleL(nodeId: string, e: LaunchpadKeyEvent): void {
     // overdub ON. The double-tap (two taps of the same clip within the window) is
     // the safety layer against accidental entry into a destructive mode.
     if (keysRecHeld || keysOverdubHeld) {
-      if (clipIdx === lastTapClipIndex && tickCount - lastTapTick <= DOUBLE_TAP_TICKS) {
-        lastTapClipIndex = -1;
-        enterKeys(nodeId, clipIdx, keysOverdubHeld, data);
-        return;
-      }
-      lastTapClipIndex = clipIdx;
-      lastTapTick = tickCount;
-      lastTapPrevQueued = laneQueued(data, laneOf(clipIdx));
-      lastTapWasPlaying = lanePlaying(data, laneOf(clipIdx)) === slotOf(clipIdx);
+      clipTap.clear();
+      if (keysTap.tap(clipIdx, nowMs())) enterKeys(nodeId, clipIdx, keysOverdubHeld, data);
       return; // single tap while a KEYS-hold is held = suppressed (no launch)
     }
     // Held-modifier branches FIRST (the modifiers live on R, read here).
@@ -3259,12 +3157,12 @@ function handleL(nodeId: string, e: LaunchpadKeyEvent): void {
       if (readClip(data, clipIdx)?.kind === 'audio') { editArmed = false; enterAudioMode(nodeId, clipIdx); return; }
       // hold-EDIT (on R) + tap a clip (on L) → enter the editor on R. Not a
       // launch → clear the double-tap tracker so it can't mis-pair later.
-      lastTapClipIndex = -1;
+      clipTap.clear();
       if (!data?.clips?.[String(clipIdx)]) {
         editData(nodeId, (d) => {
           if (!d.clips) d.clips = {};
           if (!d.clips[String(clipIdx)]) d.clips[String(clipIdx)] = defaultNoteClip();
-        });
+        }, { undoable: true });
       }
       editClipIndex = clipIdx;
       mode = 'edit';
@@ -3312,10 +3210,7 @@ function handleL(nodeId: string, e: LaunchpadKeyEvent): void {
       );
       return;
     }
-    const lane = laneOf(clipIdx);
-    const slot = slotOf(clipIdx);
-    if (lanePlaying(data, lane) === slot) queueLane(nodeId, lane, 'stop', nowHeld);
-    else if (data?.clips?.[String(clipIdx)]) queueLane(nodeId, lane, slot, nowHeld);
+    tapClip(nodeId, clipIdx);
     return;
   }
 
@@ -3328,7 +3223,7 @@ function handleL(nodeId: string, e: LaunchpadKeyEvent): void {
     // tracker re-anchors from. Content-gated like the single-mode launch (an
     // empty scene is a no-op, not a stop-all).
     editData(nodeId, (d) => {
-      applySceneLaunchWrite(d, slot, nowHeld);
+      applySceneLaunchWrite(d, slot, launchesNow(nodeId));
     });
     return;
   }
@@ -3428,7 +3323,7 @@ function handleRDeck(nodeId: string, e: LaunchpadKeyEvent): void {
     if (ev.s !== 1) return;
     const lane = rStopLaneForRow(ev.row);
     if (lane === null) return;
-    if (lanePlaying(data, lane) !== null) queueLane(nodeId, lane, 'stop', nowHeld);
+    if (lanePlaying(data, lane) !== null) queueLane(nodeId, lane, 'stop', launchesNow(nodeId));
     return;
   }
 
@@ -3498,7 +3393,7 @@ function handleREdit(nodeId: string, e: LaunchpadKeyEvent): void {
         const ns = nextScale(c.scale);
         if (ns) c.scale = ns;
         else delete c.scale;
-      });
+      }, { undoable: true });
       return;
     }
     if (ev.cc === CC_EDIT_FOLLOW) {
@@ -3728,8 +3623,8 @@ function buildTopOpts(): PermanentTopOpts {
     keysActive: mode === 'keys',
     transportRunning: transportRunning(),
     shift: { held: shiftHeldSingle },
-    canUndo: lpCanUndo(),
-    canRedo: lpCanRedo(),
+    canUndo: boundNodeId !== null && clipCanUndo(boundNodeId),
+    canRedo: boundNodeId !== null && clipCanRedo(boundNodeId),
     laneArms: armedAutomationLanes(data),
     blinkOn: Math.floor(tickCount / BLINK_TICKS) % 2 === 0,
   };
@@ -4018,10 +3913,8 @@ export function __test_resetBinding(): void {
   lengthReturnMode = 'edit';
   lengthReturnView = 'grid';
   resetSingleState();
-  lastTapClipIndex = -1;
-  lastTapTick = 0;
-  lastTapPrevQueued = null;
-  lastTapWasPlaying = false;
+  clipTap.clear();
+  keysTap.clear();
   clearClipboard();
   keysSounding.clear();
   keysOrphanFlushes = 0;
@@ -4123,8 +4016,8 @@ export function __test_mode(): {
     arpRangeIndex: arp.params.octaveRangeIndex,
     arpLatch: arp.params.latch,
     arpPoolLen: arp.pool.length,
-    canUndo: lpCanUndo(),
-    canRedo: lpCanRedo(),
+    canUndo: boundNodeId !== null && clipCanUndo(boundNodeId),
+    canRedo: boundNodeId !== null && clipCanRedo(boundNodeId),
   };
 }
 
