@@ -1532,7 +1532,7 @@ test('simulated device: a pulled cable says so, and plugging it back in carries 
   await expect(board.getByTestId('maschine-control-disconnect')).toHaveCount(0);
 });
 
-// ── DESIGN (PLUG-IN), read-only so far. Every screen is walked with the pads,
+// ── DESIGN (PLUG-IN). Every screen is walked with the pads,
 // the knobs, the encoder and the buttons above the screens, and the rack must
 // not get one edit: Y.Doc updates are counted in the page, where they happen.
 async function walkUntilTitle(page: Page, screen: number, title: string) {
@@ -1639,16 +1639,43 @@ test('simulated device: PLUG-IN opens Design on both screens, a walk through all
   await lineIs(/^Design · Rack · Lane 1$/);
   await panel(page, { hit: [12, 100] });
   await panel(page, { release: 12 });
+  // The Matrix: Patch out opens it on the module the voice goes into. The pads
+  // pick crossings, whatever is behind them, and nothing is ever patched.
   await panel(page, { press: MaschineButton.BUTTON_8 });
-  await lineIs(/^Design · Pick to · /);
-  await everyPad(/^Design · Pick to · /, MaschineButton.PUSH_ENCODER);
-  await pictures('design-pick');
+  await lineIs(/^Design · Matrix · L1 → Loose$/);
+  await everyPad(/^Design · Matrix · /);
+  await pictures('design-matrix');
+  await panel(page, { press: MaschineButton.BUTTON_3 });
+  await lineIs(/^Design · Cables · /);
+  await everyPad(/^Design · Cables · /);
+  await pictures('design-cables');
   await panel(page, { press: MaschineButton.BUTTON_1 });
-  await lineIs(/^Design · Rack · Lane 1$/);
+  // Its two pickers. A push there is Use, which only opens the Matrix again.
+  for (const [button, picking, picture] of [
+    [MaschineButton.BUTTON_5, /^Design · Pick to · /, 'design-pick'], [MaschineButton.BUTTON_2, /^Design · Pick from · /, null],
+  ] as const) {
+    await panel(page, { press: button });
+    await lineIs(picking);
+    await everyPad(picking);
+    if (picture) await pictures(picture);
+    await panel(page, { press: MaschineButton.BUTTON_1 });
+    await lineIs(/^Design · Matrix · /);
+  }
+  await panel(page, { press: MaschineButton.BUTTON_1 });
+  await lineIs(/^Design · Rack · /);
+  // Patch out again, on a cable that is there: the question about unplugging it,
+  // and every pad and a push while it is open.
+  await panel(page, { press: MaschineButton.BUTTON_8 });
+  await panel(page, { nav: 1 });
+  await panel(page, { nav: -1 });
   await panel(page, { press: MaschineButton.BUTTON_7 });
-  await lineIs(/^Design · Pick from · /);
-  await everyPad(/^Design · Pick from · /, MaschineButton.PUSH_ENCODER);
+  await lineIs(/^Design · Review · /);
+  await everyPad(/^Design · Review · /, MaschineButton.PUSH_ENCODER);
+  await pictures('design-unplug');
   await panel(page, { press: MaschineButton.BUTTON_1 });
+  await panel(page, { press: MaschineButton.BUTTON_1 });
+  await panel(page, { hit: [12, 100] });
+  await panel(page, { release: 12 });
   await lineIs(/^Design · Rack · Lane 1$/);
   await walkUntilTitle(page, 0, 'DESIGN / LANE 1');
   await panel(page, { press: MaschineButton.IDEAS }); // a tap keeps it up
@@ -1773,6 +1800,126 @@ test('simulated device: Design adds a voice to an empty lane, and the keyboard p
     .map(([n, v]) => `${n as string}: L ${(v as { l: number }).l.toFixed(4)} R ${(v as { r: number }).r.toFixed(4)}`).join(', ');
   testInfo.annotations.push({ type: 'master peaks', description: what });
   console.log(`[design voice] ${what}`);
+  for (const v of [first, back]) {
+    expect(v.l, `left leg is heard: ${what}`).toBeGreaterThan(0.02);
+    expect(v.r, `right leg is heard: ${what}`).toBeGreaterThan(0.02);
+  }
+  expect(Math.max(without.l, without.r), `silent without it: ${what}`).toBeLessThan(0.002);
+  expect((await readSim(page)).errors).toEqual([]);
+});
+
+// ── THE MATRIX MAKES THE CABLE (AGENTS rule 8). A voice in a lane is heard; its
+// cable to the mixer is unplugged from the panel, and the same key is silent;
+// the cable is made again by hand from the panel, and it is heard on BOTH legs of
+// the master. Then the app's undo takes the two back, one from the device and one
+// from the computer's keys. The test draws only the two meter cables.
+test('simulated device: the Matrix unplugs a voice from the mixer and patches it back, and both master legs follow', async ({ page }, testInfo) => {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack');
+  await waitForPinnedTrio(page);
+  await dropFromPalette(page, 'tidyVco', LANE1_DROP);
+  await expect.poll(async () => (await laneMembers(page, 1)).length).toBe(1);
+  const voice = (await laneMembers(page, 1))[0]!;
+  await addToRack(
+    page,
+    [
+      { ...MC, position: { x: 700, y: 60 } },
+      { id: 'scp-l', type: 'scope', position: { x: 1400, y: 60 }, domain: 'audio', params: { timeMs: 200 } },
+      { id: 'scp-r', type: 'scope', position: { x: 1400, y: 400 }, domain: 'audio', params: { timeMs: 200 } },
+    ],
+    [
+      { id: 'e-l', from: { nodeId: 'pinned-mixmstrs', portId: 'masterL' }, to: { nodeId: 'scp-l', portId: 'ch1' } },
+      { id: 'e-r', from: { nodeId: 'pinned-mixmstrs', portId: 'masterR' }, to: { nodeId: 'scp-r', portId: 'ch1' } },
+    ],
+  );
+  /** The voice's cables to the mixer, however they were made. */
+  const toMixer = () =>
+    page.evaluate((id) => {
+      const w = globalThis as unknown as { __patch: { edges: Record<string, { source: { nodeId: string; portId: string }; target: { nodeId: string; portId: string } } | undefined> } };
+      return Object.values(w.__patch.edges)
+        .filter((e) => e?.source.nodeId === id && e.target.nodeId === 'pinned-mixmstrs')
+        .map((e) => `${e!.source.portId}->${e!.target.portId}`).sort();
+    }, voice);
+  const PAIR = ['out_l->ch1L', 'out_r->ch1R'];
+  await expect.poll(toMixer, 'the lane wires it').toEqual(PAIR);
+  await connectFromDock(page);
+  const line = page.getByTestId('maschine-control-mode-line');
+  await expect(line).toHaveText('Play · Pad · Lane 1');
+
+  // Several presses in one call: on a slow machine every call to the page counts.
+  const run = (...steps: Array<{ press?: number; hit?: number; nav?: number; shiftHit?: number }>) =>
+    page.evaluate(([list, shift]) => {
+      const m = (globalThis as unknown as { __maschineSim: Sim }).__maschineSim;
+      for (const e of list) {
+        if (e.shiftHit !== undefined) m.down(shift);
+        const pad = e.hit ?? e.shiftHit;
+        if (pad !== undefined) {
+          m.hit(pad, 100);
+          m.release(pad);
+        }
+        if (e.shiftHit !== undefined) m.up(shift);
+        if (e.nav !== undefined) m.nav(e.nav);
+        if (e.press !== undefined) m.press(e.press);
+      }
+    }, [steps, MaschineButton.SHIFT] as const);
+  const play = async (windowMs: number, opts?: Parameters<typeof readScopePeakOverWindow>[3]) => {
+    await panel(page, { hit: [12, 127] });
+    const [l, r] = await Promise.all(['scp-l', 'scp-r'].map((id) => readScopePeakOverWindow(page, id, windowMs, opts)));
+    await panel(page, { release: 12 });
+    return { l: l!.peak, r: r!.peak };
+  };
+  const quiet = () => Promise.all(['scp-l', 'scp-r'].map((id) => waitForScopeQuiet(page, id, 0.0005)));
+  const heard = { untilPeak: 0.02, minMs: 200 };
+  const KEYS = { press: MaschineButton.KEYBOARD };
+  const pictures = (name: string) =>
+    Promise.all([0, 1].map(async (screen) => {
+      const jpeg = await page.evaluate((i) => (globalThis as unknown as { __maschineSim: Sim }).__maschineSim.last[i]!.jpeg, screen);
+      await writeFile(testInfo.outputPath(`${name}-${screen}.jpg`), Uint8Array.from(jpeg));
+    }));
+
+  await run(KEYS);
+  await expect(line).toHaveText('Play · Keyboard · Lane 1');
+  await quiet();
+  const first = await play(3000, heard);
+  await quiet();
+
+  // Patch out opens on the cable the lane made. A turn on and back picks it;
+  // button 7 asks, and neither 7, 8, a push nor a pad answers.
+  await run({ press: MaschineButton.PLUGIN }, { press: MaschineButton.BUTTON_8 }, { nav: 1 }, { nav: -1 });
+  await expect(line).toHaveText('Design · Matrix · L1 → Built-ins');
+  await run({ press: MaschineButton.BUTTON_7 }, { press: MaschineButton.BUTTON_7 }, { press: MaschineButton.BUTTON_8 }, { press: MaschineButton.PUSH_ENCODER }, { hit: 0 });
+  await expect(line).toHaveText('Design · Review · L1 → Built-ins');
+  expect(await toMixer()).toEqual(PAIR);
+  await run({ press: MaschineButton.BUTTON_6 });
+  await expect.poll(toMixer).toEqual([]);
+  await run(KEYS);
+  await expect(line).toHaveText('Play · Keyboard · Lane 1');
+  const without = await play(1000);
+  expect(await toMixer(), 'the lane leaves it out').toEqual([]);
+
+  // Back in the Matrix, on the same crossing: Connect.
+  await run({ press: MaschineButton.PLUGIN }, { press: MaschineButton.BUTTON_8 }, { nav: 1 }, { nav: -1 });
+  await expect(line).toHaveText('Design · Matrix · L1 → Built-ins');
+  await waitForFrames(page, 1, 2);
+  await pictures('matrix-free');
+  expect(await toMixer(), 'picking patches nothing').toEqual([]);
+  await run({ press: MaschineButton.BUTTON_8 });
+  await expect.poll(toMixer).toEqual(PAIR);
+  await run(KEYS);
+  await expect(line).toHaveText('Play · Keyboard · Lane 1');
+  const back = await play(3000, heard);
+
+  // Two steps: SHIFT + printed pad 1 takes back the cable, Cmd-Z the unplugging.
+  await run({ press: MaschineButton.PLUGIN }, { shiftHit: 12 });
+  await expect.poll(toMixer).toEqual([]);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(toMixer).toEqual(PAIR);
+
+  const what = [['by the lane', first], ['unplugged', without], ['patched', back]]
+    .map(([n, v]) => `${n as string}: L ${(v as { l: number }).l.toFixed(4)} R ${(v as { r: number }).r.toFixed(4)}`).join(', ');
+  testInfo.annotations.push({ type: 'master peaks', description: what });
+  console.log(`[design matrix] ${what}`);
   for (const v of [first, back]) {
     expect(v.l, `left leg is heard: ${what}`).toBeGreaterThan(0.02);
     expect(v.r, `right leg is heard: ${what}`).toBeGreaterThan(0.02);

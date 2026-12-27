@@ -286,8 +286,8 @@ scenes and still play with the lane.
 ## Design
 
 Being built on the branch `feat/maschine-design`; the design is in
-`evidence/active/2026-12-26-maschine-design-mode/`. Looking, adding, moving and
-removing are built; making cables is not.
+`evidence/active/2026-12-26-maschine-design-mode/`. Looking, adding, moving,
+removing and patching are built.
 
 **PLUG-IN** opens Design over the mode you are in, on the lane or the video
 module you were on, and **PLUG-IN** again goes back there. CHANNEL's round of
@@ -329,9 +329,34 @@ edit would lose something, or change what is heard, button 8 says `Review`, and
 Review is confirmed with button 6. If the rack changed since the question was read,
 it asks again. Each edit is one step in the app's own undo.
 
-Patch out and Patch in hold the module on one screen and pick the other end on
-the other. The patching itself is not built: `Use` is dim and says `Not built
-yet`. SHIFT with pads 1 and 2 is the app's own undo and redo, the same as Cmd-Z;
+Patch out and Patch in open the Matrix: outputs on the left screen, inputs on the
+right, one module on each. The four rows of pads are four outputs, the four
+columns four inputs, and a pad picks where they cross. It opens on the module at
+the other end of a cable that is there, or the next one in the lane; with neither,
+it asks for one.
+
+| Pad | The crossing | Button 8 |
+| --- | --- | --- |
+| dark | these two do not go together; the screen says why | dim |
+| dim white | free | Connect |
+| dim, in the cable's colour | free; that output has other cables, which stay | Connect |
+| bright, in the cable's colour | connected | dim; button 7 is Unplug |
+| orange | the input has a cable | Review, then button 6: Replace |
+
+The encoder goes through the inputs and its up and down tilts through the outputs;
+the arrow buttons page the inputs, and with SHIFT the outputs. After a change of
+module, group or page, a crossing has to be picked again before button 8 lights.
+Unplug, and anything that takes a cable out, makes a loop or changes an output that
+is already fed, asks first, and only button 6 answers. Where one end is stereo and
+the other is not, button 8 says `Choose`: Left, Right or Both, asked every time.
+Legs (button 6) shows the two sides of each pair as jacks of their own. Unplug
+takes both sides, as it does in the app.
+
+From and To find another module; BROWSER there adds one and comes back. Cables
+lists what is connected, and Show pair puts one on the pads; Back returns. A cable
+the lane made stays out once it is unplugged, until the lane is changed.
+
+SHIFT with pads 1 and 2 is the app's own undo and redo, the same as Cmd-Z;
 with a draft open they only drop it (`Preview cancelled`). The other shifted pads
 do nothing here.
 

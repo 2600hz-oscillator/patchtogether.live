@@ -427,7 +427,9 @@
         <li><strong>Move</strong> slides the module up or down its lane while you turn. Button 8 puts it there.</li>
         <li>ERASE asks before it takes a module out. Button 6 takes it out, button 1 keeps it.</li>
         <li>If an edit would cost you something, like a cable you made yourself, button 8 says <strong>Review</strong>. Read it, then press button 6.</li>
-        <li><strong>Patch out</strong> and <strong>Patch in</strong> keep the module on one screen and let you look for the other end on the other. Cancel goes back. Making the cable from here isn’t built yet.</li>
+        <li><strong>Patch out</strong> and <strong>Patch in</strong> open the Matrix. Outputs are on the left, inputs on the right, and each pad is where one output meets one input. Press a pad to pick it, then button 8 to connect. A bright pad is already connected, an orange one means the input has a cable, and a dark one won’t go together.</li>
+        <li>In the Matrix, <strong>From</strong> and <strong>To</strong> find another module, <strong>Cables</strong> lists what’s connected, and <strong>Unplug</strong> asks first. If the input is taken, button 8 says Review, and button 6 swaps the cable.</li>
+        <li>When one end is stereo and the other isn’t, you’re asked which side. <strong>Legs</strong> shows left and right as jacks of their own.</li>
         <li>SHIFT with pads 1 and 2 is undo and redo, the same ones as Cmd-Z on the computer. While you’re in the middle of an edit, undo just drops it.</li>
       </ul>
       <p>The clock, the scenes, MUTE, SOLO, VOLUME, TEMPO and REC work here as they do everywhere. With LOCK on, Design doesn’t open.</p>
