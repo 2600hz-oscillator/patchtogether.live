@@ -39,7 +39,7 @@
 
 import { execSync } from 'node:child_process';
 import { cpus, loadavg } from 'node:os';
-import { parsePs, foreignCoTenants, type PsRow } from './webgl-cotenancy';
+import { parsePs, foreignCoTenants, howToStop, parseParentAndName, type PsRow } from './webgl-cotenancy';
 
 /** Per-process aggregate across the whole sampling window. */
 export interface CoTenantOffender {
@@ -195,6 +195,14 @@ export function measureCoTenants(thresholdCpu: number, load1: number, cores: num
   };
 }
 
+function parentAndName(pid: number) {
+  try {
+    return parseParentAndName(execSync(`ps -o ppid=,comm= -p ${pid}`, { encoding: 'utf8' }));
+  } catch {
+    return null;
+  }
+}
+
 export interface PreflightOptions {
   /** e.g. 'webgl:attest' — names the caller in every message. */
   label: string;
@@ -252,9 +260,12 @@ export function preflightSolo(opts: PreflightOptions): CoTenantProfile | null {
     // the CHECKOUT, but it never stops a dev server that worktree started. A
     // leaked vite keeps compiling and serving, which is CPU and (through the
     // browser that may still be pointed at it) GPU.
-    console.error('  LEAKED dev servers from other checkouts:');
-    for (const s of opts.leaked) console.error(`    pid ${s.pid} on :${s.port} — ${s.cwd}`);
-    console.error('    → stop each from its own worktree: flox activate -- task e2e:stop');
+    console.error('  STILL LISTENING from other checkouts:');
+    for (const s of opts.leaked) {
+      const what = parentAndName(s.pid);
+      console.error(`    pid ${s.pid} (${what?.name ?? 'unknown'}) on :${s.port} — ${s.cwd}`);
+      console.error(`      → ${howToStop(s.pid, what)}`);
+    }
   }
   console.error('  The real-GPU attest needs the GPU SOLO. A co-tenant browser or');
   console.error('  native GL app steals GPU cycles from the attest\'s single ANGLE/');
