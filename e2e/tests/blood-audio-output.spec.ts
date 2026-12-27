@@ -150,7 +150,6 @@ test('BLOOD audio_l → SCOPE: the game-audio mixer produces audible signal in-g
   // and after the promotion it is the ONLY one that exercises the face's engine
   // boot. `seed=none` keeps the rack empty so spawnPatch owns the graph.
   await page.goto('/rack?shell=1&seed=none');
-  await page.waitForLoadState('networkidle');
 
   await spawnPatch(
     page,

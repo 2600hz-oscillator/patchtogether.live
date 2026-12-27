@@ -211,7 +211,6 @@ test('gibribbon: card mounts cleanly + the playfield renders the white ribbon', 
   const errors = collectPageErrors(page);
 
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, [
     { id: 'g', type: 'gibribbon', position: { x: 200, y: 200 }, domain: 'video' },
   ]);

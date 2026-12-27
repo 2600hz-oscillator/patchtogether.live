@@ -142,7 +142,6 @@ const SETUP_TIMEOUT_MS = spawnTimeout(SETUP_NODES.length);
 
 async function setup(page: Page): Promise<void> {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, SETUP_NODES, []);
   // spawnPatch already waited for every node wrapper to mount
   // (.svelte-flow__node[data-id=...]) so __patch + __handleConnect are live.

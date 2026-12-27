@@ -106,7 +106,6 @@ test.describe('ACIDWARP face — the screen', () => {
 
   test('SCREEN ON: the plasma display paints a live picture on the faceplate', async ({ page }) => {
     await page.goto('/rack?shell=1&seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, NODES, []);
 
     const dockShell = await openAcidwarpDock(page);
@@ -132,7 +131,6 @@ test.describe('ACIDWARP face — the screen', () => {
 
   test('SCREEN OFF unmounts the canvas, persists on node.data, and comes back LIVE', async ({ page }) => {
     await page.goto('/rack?shell=1&seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, NODES, []);
 
     const dockShell = await openAcidwarpDock(page);
@@ -207,7 +205,6 @@ test.describe('ACIDWARP face — the screen', () => {
   // capturable. So what is lost is the RUNTIME re-proof, not the record.
   test.fixme('⚠ freeze does NOT stop the picture — the reason this face has no VRT scene', { annotation: { type: 'fixme', description: 'FLAKE-PARK #1847 — under-budgeted on hot shards, the THIRD module in the *-face-screen class (both quadralogical legs already parked): a boot plus a multi-hundred-frame rAF sample against a flat boot-sized bound; root cause is the fleet timeout default, pending the owner option-B call' } }, async ({ page }) => {
     await page.goto('/rack?shell=1&seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, NODES, []);
     await openAcidwarpDock(page);
 

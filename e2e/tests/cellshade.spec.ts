@@ -102,7 +102,6 @@ async function captureCell(
   params: { threshold?: number; thickness?: number; bits?: number },
 ): Promise<CellStats> {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(
     page,
     [

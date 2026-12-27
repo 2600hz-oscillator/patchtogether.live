@@ -119,7 +119,6 @@ test.describe('B3NTB0X — NTSC composite re-arch output', () => {
 
     await freezeB3ntb0x(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     await spawnPatch(
       page,
@@ -161,7 +160,6 @@ test.describe('B3NTB0X — NTSC composite re-arch output', () => {
 
     await freezeB3ntb0x(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // ONE page-load (was two full goto+spawn captures): spawn CLEAN, read a
     // frozen burst, then setParam the BEND and read a second frozen burst. Both
@@ -248,7 +246,6 @@ test.describe('B3NTB0X — NTSC composite re-arch output', () => {
     // then flip ONE control at a time and read again.
     await freezeB3ntb0x(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // Clean baseline: every audited control at its inert value, tbc=1 (steady,
     // no wobble), feedback=0 + noise=0 (kill the time-varying / random sources)

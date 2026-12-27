@@ -327,7 +327,6 @@ test('cameraInput: spawns without errors (no live camera in headless CI; just sm
   });
 
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
 
   // Just spawn it — getUserMedia will fail in headless Chromium and
   // the card will show a "no camera" state, but the engine should not
