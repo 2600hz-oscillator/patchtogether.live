@@ -19,6 +19,10 @@ export interface TriggerTap {
   node: AudioNode;
   /** Rising edges since the previous call. Call once per scheduler tick. */
   poll(): number;
+  /** The same edges as audio-clock times. Call this or `poll` per tick, not both. */
+  pollTimes(): number[];
+  /** Forget everything before now. */
+  reset(): void;
   dispose(): void;
 }
 
@@ -38,6 +42,8 @@ export function createTriggerTap(ctx: BaseAudioContext): TriggerTap {
   return {
     node: gain,
     poll: () => counter.poll(ctx.currentTime),
+    pollTimes: () => counter.pollTimes(ctx.currentTime),
+    reset: () => counter.reset(),
     dispose() {
       try { silence.stop(); } catch { /* already stopped */ }
       silence.disconnect();

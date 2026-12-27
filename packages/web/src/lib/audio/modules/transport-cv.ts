@@ -1,6 +1,6 @@
 // Engine-side wiring for the shared transport CV inputs (play_cv, reset_cv,
-// queue1_cv..queue4_cv). Each input is a GainNode → AnalyserNode tap that
-// the host module's tick() polls each iteration to scan for rising edges.
+// queue1_cv..queue4_cv). Each input is a `createTriggerTap`, polled once per
+// host tick().
 //
 // The host module owns its tick loop; this helper just gives it a uniform
 // way to:
@@ -16,19 +16,17 @@
 // looks slightly different (sequencer + drumseqz use stepIndex, score uses
 // tickIndex / nextStepTime).
 
-import { createRisingEdgeDetector, type RisingEdgeDetector, type SlotKey } from './transport-helpers';
+import { createTriggerTap, type TriggerTap } from '$lib/audio/trigger-tap';
+import type { SlotKey } from './transport-helpers';
 
 export interface TransportCvNodes {
   /** Map of input-port id → { node, input, param? } shape that the engine
    *  expects from `AudioDomainNodeHandle.inputs`. Includes all 6 ports. */
   inputs: Map<string, { node: AudioNode; input: number }>;
-  /** Drain all 6 analysers and return how many rising edges fired since
-   *  the last call. Updates internal state to track cross-tick last-sample. */
-  drain(elapsedSec: number): TransportCvEvents;
+  /** How many rising edges fired on each port since the last call. */
+  drain(): TransportCvEvents;
   /** Disconnect + free the underlying nodes. */
   dispose(): void;
-  /** Reset all per-port edge detectors (e.g. on PLAY transition). */
-  resetEdges(): void;
 }
 
 export interface TransportCvEvents {
@@ -59,19 +57,6 @@ const EXTENDED_PORT_IDS = [
   'next_cv', 'prev_cv', 'random_cv',
 ] as const;
 
-interface PortEntry {
-  gain: GainNode;
-  analyser: AnalyserNode;
-  // Tightly-typed Float32Array<ArrayBuffer> so AnalyserNode#getFloatTimeDomainData
-  // accepts it under the recent TS lib defs (which made Float32Array generic
-  // over ArrayBuffer | SharedArrayBuffer; the WebAudio API only accepts the
-  // ArrayBuffer arm).
-  buf: Float32Array<ArrayBuffer>;
-  silence: ConstantSourceNode;
-  detector: RisingEdgeDetector;
-  lastSampleTime: number;
-}
-
 export interface TransportCvOptions {
   /** Include the extended ports (queue5..8_cv + next/prev/random_cv).
    *  Default false — only Sequencer + MACSEQ opt in. The other consumers
@@ -81,80 +66,38 @@ export interface TransportCvOptions {
 }
 
 export function createTransportCv(ctx: AudioContext, opts: TransportCvOptions = {}): TransportCvNodes {
-  const ports = new Map<string, PortEntry>();
   const portIds = opts.extended ? [...BASE_PORT_IDS, ...EXTENDED_PORT_IDS] : BASE_PORT_IDS;
-
-  for (const id of portIds) {
-    const gain = ctx.createGain();
-    const analyser = ctx.createAnalyser();
-    // 2048 samples ≈ 46 ms at 44.1 kHz — must comfortably exceed TICK_MS (25 ms).
-    analyser.fftSize = 2048;
-    analyser.smoothingTimeConstant = 0;
-    gain.connect(analyser);
-    // Silence keeps the gain + analyser in the active graph even when nothing
-    // is patched in (same trick the existing clock-in uses).
-    const silence = ctx.createConstantSource();
-    silence.offset.value = 0;
-    silence.start();
-    silence.connect(gain);
-    ports.set(id, {
-      gain,
-      analyser,
-      buf: new Float32Array(2048),
-      silence,
-      detector: createRisingEdgeDetector(0.5),
-      lastSampleTime: ctx.currentTime,
-    });
-  }
-
-  function drainOne(id: string, elapsedSec: number): number {
-    const p = ports.get(id);
-    if (!p) return 0;
-    p.analyser.getFloatTimeDomainData(p.buf);
-    const newSamples = Math.min(
-      p.buf.length,
-      Math.max(1, Math.ceil(elapsedSec * ctx.sampleRate)),
-    );
-    const start = p.buf.length - newSamples;
-    return p.detector.scan(p.buf, start, p.buf.length);
-  }
+  const ports = new Map<string, TriggerTap>(portIds.map((id) => [id, createTriggerTap(ctx)]));
+  const drainOne = (id: string): number => ports.get(id)?.poll() ?? 0;
 
   return {
     inputs: new Map(
       Array.from(ports.entries()).map(([id, p]) => [
         id,
-        { node: p.gain as AudioNode, input: 0 },
+        { node: p.node, input: 0 },
       ]),
     ),
-    drain(elapsedSec) {
+    drain() {
       // drainOne returns 0 for ports that don't exist (non-extended), so the
       // extended fields are safe to always read.
       return {
-        play: drainOne('play_cv', elapsedSec),
-        reset: drainOne('reset_cv', elapsedSec),
-        queue1: drainOne('queue1_cv', elapsedSec),
-        queue2: drainOne('queue2_cv', elapsedSec),
-        queue3: drainOne('queue3_cv', elapsedSec),
-        queue4: drainOne('queue4_cv', elapsedSec),
-        queue5: drainOne('queue5_cv', elapsedSec),
-        queue6: drainOne('queue6_cv', elapsedSec),
-        queue7: drainOne('queue7_cv', elapsedSec),
-        queue8: drainOne('queue8_cv', elapsedSec),
-        next: drainOne('next_cv', elapsedSec),
-        prev: drainOne('prev_cv', elapsedSec),
-        random: drainOne('random_cv', elapsedSec),
+        play: drainOne('play_cv'),
+        reset: drainOne('reset_cv'),
+        queue1: drainOne('queue1_cv'),
+        queue2: drainOne('queue2_cv'),
+        queue3: drainOne('queue3_cv'),
+        queue4: drainOne('queue4_cv'),
+        queue5: drainOne('queue5_cv'),
+        queue6: drainOne('queue6_cv'),
+        queue7: drainOne('queue7_cv'),
+        queue8: drainOne('queue8_cv'),
+        next: drainOne('next_cv'),
+        prev: drainOne('prev_cv'),
+        random: drainOne('random_cv'),
       };
     },
-    resetEdges() {
-      for (const p of ports.values()) p.detector.reset();
-    },
     dispose() {
-      for (const p of ports.values()) {
-        try { p.silence.stop(); } catch { /* already stopped */ }
-        p.silence.disconnect();
-        p.gain.disconnect();
-        p.analyser.disconnect();
-      }
+      for (const p of ports.values()) p.dispose();
       ports.clear();
     },
   };

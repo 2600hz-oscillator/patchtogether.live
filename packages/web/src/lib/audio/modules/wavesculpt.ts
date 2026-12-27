@@ -90,6 +90,8 @@ import {
   DEFAULT_FACTORY_TABLE_ID,
 } from '$lib/audio/wavetable-factory-tables';
 import { detectPitch } from '$lib/audio/pitch-detect';
+import { createEdgeCounter } from '$lib/audio/edge-detect';
+import { TRIGGER_TAP_FFT_SIZE } from '$lib/audio/trigger-tap';
 
 // ---------- card → module frame-drawer registry ----------
 
@@ -1542,7 +1544,12 @@ export const wavesculptDef: AudioModuleDef = {
       sil.connect(gain);
       return { gain, an, buf, sil };
     }
-    const gateTaps = Array.from({ length: NUM_OSC }, () => makeAnalyserTap());
+    const gateTaps = Array.from({ length: NUM_OSC }, () => {
+      const tap = makeAnalyserTap();
+      // Long enough to outlast a held-up main thread; 256 samples is shorter than one tick.
+      tap.an.fftSize = TRIGGER_TAP_FFT_SIZE;
+      return { ...tap, counter: createEdgeCounter({ ctx, analyser: tap.an, threshold: GATE_HIGH }) };
+    });
     // Per-osc pitch_cv goes BOTH to the worklet (for audio-rate pitch) AND
     // to a tap (so the JS side can sample for any future use — kept for
     // symmetry with v1's structure even though we don't currently need
@@ -1556,10 +1563,6 @@ export const wavesculptDef: AudioModuleDef = {
     // ---------------- ADSR scheduler + distGain mirror ----------------
     const voices: VoiceState[] = Array.from({ length: NUM_OSC }, newVoiceState);
     let lastTick = (typeof performance !== 'undefined' ? performance.now() : Date.now());
-
-    function readTail(buf: Float32Array<ArrayBuffer>): number {
-      return buf[buf.length - 1] ?? 0;
-    }
 
     // Cached signatures so we only re-post a routing message to the
     // worklet when the patched/unpatched state actually changes — not
@@ -1724,11 +1727,10 @@ export const wavesculptDef: AudioModuleDef = {
       const dtMs = now - lastTick;
       lastTick = now;
 
-      const gateRead: number[] = new Array(NUM_OSC);
-      for (let i = 0; i < NUM_OSC; i++) {
-        gateTaps[i]!.an.getFloatTimeDomainData(gateTaps[i]!.buf);
-        gateRead[i] = readTail(gateTaps[i]!.buf);
-      }
+      const gateRead = gateTaps.map(({ counter }) => ({
+        rises: counter.poll(ctx.currentTime),
+        high: counter.high,
+      }));
 
       const unison = (live.unison ?? 0) >= 0.5;
       const chordMode = (live.chord_mode ?? 0) >= 0.5;
@@ -1784,9 +1786,12 @@ export const wavesculptDef: AudioModuleDef = {
         // normalled) gate so the envelope fires for every voice in the
         // chain, even those whose own gate input is unpatched.
         const gateSourceIdx = gateRoute[i]!;
-        const gateNow = gateRead[gateSourceIdx]! >= GATE_HIGH;
+        const { rises, high } = gateRead[gateSourceIdx]!;
         const v = voices[i]!;
-        if (gateNow && !v.gateHigh) {
+        // Level-sensitive, but a pulse that rose and fell between two ticks still
+        // counts as high for this one, and a fall and rise between them restarts it.
+        const gateNow = high || rises > 0;
+        if (gateNow && (!v.gateHigh || rises > 0)) {
           v.gateHigh = true;
           v.phase = 'attack';
           v.phaseT = 0;

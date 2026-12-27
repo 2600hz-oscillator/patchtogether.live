@@ -72,6 +72,7 @@ import {
 } from './transport-helpers';
 import { liveInputConnected } from '$lib/graph/live-graph-index';
 import { getSchedulerClock, SCHEDULER_TICK_MS } from '$lib/audio/scheduler-clock';
+import { createTriggerTap } from '$lib/audio/trigger-tap';
 import { createPlayheadTracker, createPlayheadTrackerOf } from './playhead-tracker';
 
 const ADSR_PREFIX = '/ADSR';
@@ -399,23 +400,11 @@ export const scoreDef: AudioModuleDef = {
     dynGain.gain.value = DYNAMIC_SCALE.mf;
     adsr.connect(dynGain);
 
-    // External clock input: AnalyserNode taps to detect rising edges.
-    const clockInGain = ctx.createGain();
-    const clockInAnalyser = ctx.createAnalyser();
-    clockInAnalyser.fftSize = 2048;
-    clockInGain.connect(clockInAnalyser);
-    const clockInBuffer = new Float32Array(clockInAnalyser.fftSize);
-    const clockInSilence = ctx.createConstantSource();
-    clockInSilence.offset.value = 0;
-    clockInSilence.start();
-    clockInSilence.connect(clockInGain);
-    let lastClockSample = 0;
-    let lastClockSampleTime = ctx.currentTime;
-    const CLOCK_THRESHOLD = 0.5;
+    // External clock input: one step per rising edge.
+    const clockTap = createTriggerTap(ctx);
 
     // Shared transport CV inputs (play_cv, reset_cv, queue{1..4}_cv).
     const transportCv = createTransportCv(ctx);
-    let lastTransportPollTime = ctx.currentTime;
     let totalSequenceEnds = 0;
 
     function isClockInConnected(): boolean {
@@ -659,10 +648,7 @@ export const scoreDef: AudioModuleDef = {
     /** Drain transport CV and dispatch effects. Returns the CURRENT
      *  isPlaying value (after any play_cv toggle). */
     function pollTransportCv(): boolean {
-      const nowAt = ctx.currentTime;
-      const elapsed = nowAt - lastTransportPollTime;
-      lastTransportPollTime = nowAt;
-      const ev = transportCv.drain(elapsed);
+      const ev = transportCv.drain();
       const live = livePatch.nodes[nodeId];
       let isPlaying = readParam('isPlaying', 0) >= 0.5;
       if (ev.play % 2 === 1) {
@@ -760,10 +746,7 @@ export const scoreDef: AudioModuleDef = {
           gateSrc.offset.cancelScheduledValues(ctx.currentTime);
           gateSrc.offset.setValueAtTime(0, ctx.currentTime);
           tiedGateHoldUntilTick = -1;
-          lastClockSample = 0;
-          lastClockSampleTime = ctx.currentTime;
-          transportCv.resetEdges();
-          lastTransportPollTime = ctx.currentTime;
+          clockTap.reset();
         } else if (!shouldRun && prevPlaying) {
           gateSrc.offset.cancelScheduledValues(ctx.currentTime);
           gateSrc.offset.setValueAtTime(0, ctx.currentTime);
@@ -784,44 +767,34 @@ export const scoreDef: AudioModuleDef = {
         const stop16ths = Math.max(1, Math.floor(stopGrid / 3));
 
         if (externalClock) {
-          clockInAnalyser.getFloatTimeDomainData(clockInBuffer);
           const nowAt = ctx.currentTime;
-          const elapsed = nowAt - lastClockSampleTime;
-          const newSamples = Math.min(
-            clockInBuffer.length,
-            Math.max(1, Math.ceil(elapsed * ctx.sampleRate)),
-          );
-          const start = clockInBuffer.length - newSamples;
           const bpm = readParam('bpm', 120);
           const slotDur = 60 / Math.max(1, bpm) / 4;
-          for (let i = start; i < clockInBuffer.length; i++) {
-            const cur = clockInBuffer[i] ?? 0;
-            if (lastClockSample < CLOCK_THRESHOLD && cur >= CLOCK_THRESHOLD) {
-              if (tickIndex >= stop16ths) {
-                totalSequenceEnds++;
-                if (maybeApplyQueuedSlot()) {
-                  // Pattern swapped + tickIndex reset to 0; emit the
-                  // new pattern's first slot on this very pulse.
-                } else if (readScoreData(nodeId).loop) {
-                  tickIndex = 0;
-                } else {
-                  // Stop the sequencer.
-                  silenceGate(nowAt + 0.005);
-                  // Clear isPlaying so the next tick takes the !isPlaying path.
-                  const live = livePatch.nodes[nodeId];
-                  if (live?.params) live.params.isPlaying = 0;
-                  break;
-                }
+          for (let pulse = clockTap.poll(); pulse > 0; pulse--) {
+            if (tickIndex >= stop16ths) {
+              totalSequenceEnds++;
+              if (maybeApplyQueuedSlot()) {
+                // Pattern swapped + tickIndex reset to 0; emit the
+                // new pattern's first slot on this very pulse.
+              } else if (readScoreData(nodeId).loop) {
+                tickIndex = 0;
+              } else {
+                // Stop the sequencer.
+                silenceGate(nowAt + 0.005);
+                // Clear isPlaying so the next tick takes the !isPlaying path.
+                const live = livePatch.nodes[nodeId];
+                if (live?.params) live.params.isPlaying = 0;
+                break;
               }
-              tickPlayhead.schedule(tickIndex, nowAt + 0.005);
-              emitSlot(tickIndex, nowAt + 0.005, slotDur);
-              tickIndex = (tickIndex + 1) % total16ths;
-              totalAdvances++;
             }
-            lastClockSample = cur;
+            tickPlayhead.schedule(tickIndex, nowAt + 0.005);
+            emitSlot(tickIndex, nowAt + 0.005, slotDur);
+            tickIndex = (tickIndex + 1) % total16ths;
+            totalAdvances++;
           }
-          lastClockSampleTime = nowAt;
         } else {
+          // Keep the clock input read, so a cable landing mid-play starts from now.
+          clockTap.poll();
           while (nextStepTime < ctx.currentTime + LOOKAHEAD_S) {
             const bpm = readParam('bpm', 120);
             const slotDur = 60 / bpm / 4;
@@ -865,7 +838,7 @@ export const scoreDef: AudioModuleDef = {
     unsubscribeTick = getSchedulerClock().subscribe(tick);
 
     const inputsMap = new Map<string, { node: AudioNode; input: number; param?: AudioParam }>([
-      ['clock', { node: clockInGain, input: 0 }],
+      ['clock', { node: clockTap.node, input: 0 }],
       ['attack', { node: adsr, input: 0, param: adsrParams.get(`${ADSR_PREFIX}/attack`)! }],
       ['decay', { node: adsr, input: 0, param: adsrParams.get(`${ADSR_PREFIX}/decay`)! }],
       ['sustain', { node: adsr, input: 0, param: adsrParams.get(`${ADSR_PREFIX}/sustain`)! }],
@@ -919,13 +892,10 @@ export const scoreDef: AudioModuleDef = {
         try { pitchSrc.stop(); } catch { /* already stopped */ }
         try { gateSrc.stop(); } catch { /* already stopped */ }
         try { clockOutSrc.stop(); } catch { /* already stopped */ }
-        try { clockInSilence.stop(); } catch { /* already stopped */ }
         pitchSrc.disconnect();
         gateSrc.disconnect();
         clockOutSrc.disconnect();
-        clockInGain.disconnect();
-        clockInAnalyser.disconnect();
-        clockInSilence.disconnect();
+        clockTap.dispose();
         dynGain.disconnect();
         adsr.disconnect();
         transportCv.dispose();

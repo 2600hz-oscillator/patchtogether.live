@@ -69,8 +69,9 @@ class FakeAnalyser {
   disconnect() {}
   getFloatTimeDomainData(out: Float32Array) {
     const buf = this._source?.injected;
-    if (buf) out.set(buf.subarray(0, out.length));
-    else out.fill(0);
+    out.fill(0);
+    // The newest sample is the last one, whatever the ring's size.
+    if (buf) out.set(buf.subarray(-out.length), Math.max(0, out.length - buf.length));
   }
 }
 class FakeAudioContext {

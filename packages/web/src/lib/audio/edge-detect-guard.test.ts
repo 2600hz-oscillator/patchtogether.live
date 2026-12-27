@@ -24,7 +24,10 @@ function src(file: string): string {
 const WHOLE_BUFFER_SCAN = /for\s*\(\s*let\s+\w+\s*=\s*0\s*;\s*\w+\s*<\s*\w+\.length/;
 
 describe('edge-detect seam — main-thread consumers stay windowed (no whole-buffer rescan)', () => {
-  for (const file of ['numpad-plus.ts', 'frogger.ts', 'modtris.ts']) {
+  for (const file of [
+    'numpad-plus.ts', 'frogger.ts', 'modtris.ts', 'score.ts', 'cartesian.ts', 'moog960.ts',
+    'midi-out-buddy.ts', 'timelorde.ts', 'transport-cv.ts', 'wavesculpt.ts',
+  ]) {
     it(`${file} routes trigger/clock detection through createEdgeCounter`, () => {
       const code = src(file);
       expect(code, `${file} should import the shared edge counter`).toMatch(

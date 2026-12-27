@@ -48,6 +48,7 @@ import type { AudioModuleDef } from '$lib/audio/module-registry';
 import { patch as livePatch } from '$lib/graph/store';
 import { liveInputConnected } from '$lib/graph/live-graph-index';
 import { getSchedulerClock } from '$lib/audio/scheduler-clock';
+import { createTriggerTap } from '$lib/audio/trigger-tap';
 import { createPlayheadTracker } from './playhead-tracker';
 import {
   Seq960Stepper,
@@ -375,66 +376,10 @@ export const moog960Def: AudioModuleDef = {
     row3Src.start();
     clockOutSrc.start();
 
-    // --- Gate-input edge detectors (clock / start / stop) -------------------
-    // Each gate input is a GainNode patch port feeding an AnalyserNode the tick
-    // polls for rising edges. A silent ConstantSource keeps each port live in
-    // the graph even when nothing is patched in (sequencer.ts's clockInSilence
-    // trick). The analyser ring is widened to 16384 (~341 ms @ 48 kHz) so main-
-    // thread stalls don't drop edges — same headroom sequencer.ts uses.
-    const GATE_THRESHOLD = 0.5;
-    interface GatePort {
-      gain: GainNode;
-      analyser: AnalyserNode;
-      buffer: Float32Array<ArrayBuffer>;
-      silence: ConstantSourceNode;
-      lastSample: number;
-      lastTime: number;
-    }
-    function makeGatePort(): GatePort {
-      const gain = ctx.createGain();
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 16384;
-      gain.connect(analyser);
-      const silence = ctx.createConstantSource();
-      silence.offset.value = 0;
-      silence.start();
-      silence.connect(gain);
-      return {
-        gain,
-        analyser,
-        buffer: new Float32Array(analyser.fftSize),
-        silence,
-        lastSample: 0,
-        lastTime: ctx.currentTime,
-      };
-    }
-    const clockPort = makeGatePort();
-    const startPort = makeGatePort();
-    const stopPort = makeGatePort();
-
-    /** Count rising edges that arrived on a gate port since the last tick.
-     *  Mirrors sequencer.ts's external-clock edge scan (inspect only the
-     *  samples that landed since the last read to avoid double-counting). */
-    function countRisingEdges(port: GatePort): number {
-      port.analyser.getFloatTimeDomainData(port.buffer);
-      const nowAt = ctx.currentTime;
-      const elapsed = nowAt - port.lastTime;
-      const newSamples = Math.min(
-        port.buffer.length,
-        Math.max(1, Math.ceil(elapsed * ctx.sampleRate)),
-      );
-      const start = port.buffer.length - newSamples;
-      let edges = 0;
-      let prev = port.lastSample;
-      for (let i = start; i < port.buffer.length; i++) {
-        const cur = port.buffer[i] ?? 0;
-        if (prev < GATE_THRESHOLD && cur >= GATE_THRESHOLD) edges++;
-        prev = cur;
-      }
-      port.lastSample = prev;
-      port.lastTime = nowAt;
-      return edges;
-    }
+    // --- Trigger inputs (clock / start / stop) -----------------------------
+    const clockTap = createTriggerTap(ctx);
+    const startTap = createTriggerTap(ctx);
+    const stopTap = createTriggerTap(ctx);
 
     // --- Stepper + transport state -----------------------------------------
     const stepper = new Seq960Stepper();
@@ -518,15 +463,15 @@ export const moog960Def: AudioModuleDef = {
         // Transport gates: a rising edge on start runs; on stop halts. Drained
         // every tick regardless of running state so a start gate can wake a
         // halted sequencer.
-        const startEdges = countRisingEdges(startPort);
-        const stopEdges = countRisingEdges(stopPort);
+        const startEdges = startTap.poll();
+        const stopEdges = stopTap.poll();
         if (stopEdges > 0) stopTransport();
         if (startEdges > 0) startTransport();
 
         // Clock edges are always consumed (so the detector's lastSample stays
         // current even when not running); they only advance while running.
         const externalClock = isClockConnected();
-        const clockEdges = countRisingEdges(clockPort);
+        const clockEdges = clockTap.poll();
 
         if (!running) return;
 
@@ -573,9 +518,9 @@ export const moog960Def: AudioModuleDef = {
     return {
       domain: 'audio',
       inputs: new Map<string, { node: AudioNode; input: number; param?: AudioParam }>([
-        ['clock', { node: clockPort.gain, input: 0 }],
-        ['start', { node: startPort.gain, input: 0 }],
-        ['stop', { node: stopPort.gain, input: 0 }],
+        ['clock', { node: clockTap.node, input: 0 }],
+        ['start', { node: startTap.node, input: 0 }],
+        ['stop', { node: stopTap.node, input: 0 }],
       ]),
       outputs: new Map([
         ['row1', { node: row1Src, output: 0 }],
@@ -614,12 +559,7 @@ export const moog960Def: AudioModuleDef = {
           try { s.stop(); } catch { /* already stopped */ }
         }
         try { clockOutSrc.stop(); } catch { /* already stopped */ }
-        for (const port of [clockPort, startPort, stopPort]) {
-          try { port.silence.stop(); } catch { /* already stopped */ }
-          port.silence.disconnect();
-          port.gain.disconnect();
-          port.analyser.disconnect();
-        }
+        for (const tap of [clockTap, startTap, stopTap]) tap.dispose();
         for (const s of rowSrcs) s.disconnect();
         clockOutSrc.disconnect();
       },
