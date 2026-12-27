@@ -157,6 +157,7 @@ export const TUTORIAL_SLIDES: readonly TutorialSlide[] = [
     title: 'Make a beat',
     text: [
       'This takes about five minutes. You will make a bass line and a kick drum, then make the picture move to the kick.',
+      'If your rack came with a synth in lane 1, press Space to hear it. Space again stops it.',
       'Use the arrow keys to step through. Press T to hide this, and T again to bring it back.',
     ],
     picture: () => [
@@ -178,7 +179,7 @@ export const TUTORIAL_SLIDES: readonly TutorialSlide[] = [
     text: [
       'The numbered columns across the top are lanes. Right-click inside lane 1.',
       `In the menu pick ${path(P.synth)}.`,
-      'It is already hooked up. The clip player plays it and it comes out of mixer channel 1.',
+      'It is already hooked up. The clip player plays it and it comes out of mixer channel 1. If lane 1 already has a synth in it, leave it there and go to the next step.',
     ],
     picks: [P.synth],
     picture: () => [...lanes(4, 0), pointer(52, 52), ...menu(70, 62, P.synth)],
@@ -291,7 +292,7 @@ export const TUTORIAL_SLIDES: readonly TutorialSlide[] = [
     text: [
       'Click the Play tab, then double-click the top square in column 1.',
       'The lighter row is C. D is the row above it, and E is the row above that.',
-      'Add eight notes, one on every other square: C C D C E C D C.',
+      'Add eight notes, one on every other square: C C D C E C D C. If there are notes there already, that is this same line, so leave them.',
     ],
     picture: () => [
       ...roll(
@@ -314,7 +315,7 @@ export const TUTORIAL_SLIDES: readonly TutorialSlide[] = [
   {
     id: 'play',
     title: 'Play it',
-    text: ['Click the Play tab.', 'Click the arrow at the left of the top row. That starts both clips.'],
+    text: ['Click the Play tab.', 'Click the arrow at the left of the top row. That starts both clips.', 'If you hear nothing, press Space.'],
     picture: () => {
       const out: HelpNode[] = [
         rect(28, 30, 40, 40, { f: '#2a1c3a', s: INK.video, r: 6 }),

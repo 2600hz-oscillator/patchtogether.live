@@ -74,7 +74,7 @@ export function createSimulatedMaschine(opts: SimulatedMaschineOptions = {}) {
   /** The daemon is running (the port is there either way). */
   let running = opts.answersHello !== false;
   let socketOpens = opts.socketOpens !== false;
-  let version = opts.version ?? MASCHINE_PROTOCOL_VERSION;
+  const version = opts.version ?? MASCHINE_PROTOCOL_VERSION;
   let sockets = 0;
 
   const input: MidiInputLike = { id: 'in', name, state: 'connected', onmidimessage: null };
@@ -113,7 +113,6 @@ export function createSimulatedMaschine(opts: SimulatedMaschineOptions = {}) {
       if (msg.cmd === 'hello') {
         hellos++;
         if (!running) return;
-        leds.fill(0);
         overlays.clear();
         toApp(frameMaschineSysex(MaschineCmd.HelloReply, [version]));
       } else if (!running) {
@@ -249,10 +248,11 @@ export function createSimulatedMaschine(opts: SimulatedMaschineOptions = {}) {
       leds.fill(0);
       dropSockets();
     },
-    /** The daemon starts. It says nothing until it hears HELLO. */
-    startDaemon(v = version): void {
-      version = v;
+    /** The daemon starts, and says so with an unasked HELLO reply. One built
+     *  before 2026-12-26 says nothing until it hears HELLO: `announces: false`. */
+    startDaemon({ announces = true }: { announces?: boolean } = {}): void {
       running = true;
+      if (announces) toApp(frameMaschineSysex(MaschineCmd.HelloReply, [version]));
     },
     /** Send every held ack ('manual' mode). */
     /** SysEx frames given up incomplete (each acked as Dropped). */

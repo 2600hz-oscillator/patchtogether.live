@@ -76,6 +76,9 @@ test('the panel looks controls up like IDEAS, and draws the help on its screens'
   await expect(guide.getByRole('tab', { name: 'Chords', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(guide.locator('#mx-panel')).toHaveAttribute('data-view', 'chord');
 
+  // On a phone, the long line to type wraps, so all of it can be read.
   await page.setViewportSize({ width: 390, height: 844 });
+  const copyLine = guide.locator('pre').filter({ hasText: 'pt-maschine-stick.tar.gz' });
+  expect(await copyLine.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 });

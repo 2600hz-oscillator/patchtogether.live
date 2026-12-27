@@ -10,6 +10,7 @@
   import type { HTMLAttributes } from 'svelte/elements';
   import { onDestroy, onMount, untrack } from 'svelte';
   import ControlContextMenu from './ControlContextMenu.svelte';
+  import { isRackKey, takeControlWheel } from './control-gestures';
   import { makeMidiAssignable } from './midi-assignable.svelte';
   import { clampMenu, portal } from '$lib/ui/menu-viewport-action';
   import {
@@ -57,8 +58,9 @@
      *  from — e.g. the shell's family cells). */
     testid?: string;
     disabled?: boolean;
-    /** Step the roster on a plain wheel over the chip (the default, and what
-     *  every param roster wants: a filter mode is cheap to flick through).
+    /** Step the roster on a plain wheel over the chip while it has focus (the
+     *  default, and what every param roster wants: a filter mode is cheap to
+     *  flick through).
      *  `false` for a roster whose entry has SIDE EFFECTS outside the patch —
      *  audioOut's output DEVICE re-routes the AudioContext on every step, and a
      *  stray scroll over the 🎧 tray must not hop the sound between speakers
@@ -154,18 +156,23 @@
     if (!open) anchorMenu();
     open = !open;
   }
-  function choose(v: Val) { open = false; if (v !== value) onchange(v); }
+  /** Closing the list gives focus back to the chip, so its keys and wheel work
+   *  on the value just picked. */
+  function closeMenu() { open = false; chipEl?.focus({ preventScroll: true }); }
+  function choose(v: Val) { closeMenu(); if (v !== value) onchange(v); }
   function onKeydown(e: KeyboardEvent) {
     if (disabled) return;
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleOpen(); }
     else if (e.key === 'Escape') { open = false; }
     else if (e.key === 'ArrowDown') { e.preventDefault(); onchange(cycleOptionValue(value, options, +1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); onchange(cycleOptionValue(value, options, -1)); }
+    else if (isRackKey(e)) chipEl?.blur();
   }
   function onWheel(e: WheelEvent) {
-    if (!wheelCycles || disabled || open) return;
-    e.preventDefault();
-    onchange(cycleOptionValue(value, options, e.deltaY < 0 ? +1 : -1));
+    // Cmd/Ctrl+wheel is the pane's zoom: a list has no fine step to give it.
+    if (!wheelCycles || disabled || open || e.ctrlKey || e.metaKey) return;
+    const dir = takeControlWheel(e);
+    if (dir !== 0) onchange(cycleOptionValue(value, options, dir));
   }
 
   // ── MIDI context menu ──
@@ -213,7 +220,7 @@
          topbar's menus) can tell "working the roster" from "clicked away". -->
     <div use:portal data-selector-menu>
       <!-- transparent backdrop closes the menu on any outside click -->
-      <button class="backdrop" type="button" aria-label="close" onclick={() => (open = false)}></button>
+      <button class="backdrop" type="button" aria-label="close" onclick={closeMenu}></button>
       <ul class="menu" use:clampMenu={{ x: menuX, y: menuY, flip: false }} role="listbox">
         {#each options as opt (opt.value)}
           <li>
@@ -243,7 +250,7 @@
     open={ctxOpen}
     x={ctxX}
     y={ctxY}
-    title={`${moduleId} · ${label ?? shownLabel}`}
+    title={`${midi.moduleName} · ${label ?? shownLabel}`}
     hasBinding={!!midi.binding}
     bindingLabel={midi.bindingLabel}
     onlearn={midi.learn}
