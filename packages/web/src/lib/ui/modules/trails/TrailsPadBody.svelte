@@ -338,7 +338,12 @@
   .mon-toggle {
     font-size: 9px;
   }
-  .hint,
+  .hint {
+    margin: 0;
+    font-size: 10px;
+    line-height: 1.3;
+    max-width: 30ch;
+  }
   .hint {
     color: var(--muted, #888);
   }

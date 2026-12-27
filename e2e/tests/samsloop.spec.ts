@@ -262,9 +262,9 @@ test.describe('SAMSLOOP module', () => {
       return ok;
     });
     expect(present, '__spawnFromPalette must be exposed in dev mode').toBe(true);
-    // Error band (Canvas's pre.error) surfaces the exact brief-mandated
-    // string. The band auto-clears after 4s — assert within that window.
-    await expect(page.locator('pre.error'))
+    // The rack's toast says the exact brief-mandated string, and goes away by
+    // itself — assert while it is up.
+    await expect(page.getByTestId('dock-toast'))
       .toContainText('sorry, SAMSLOOP limit exceeded', { timeout: 4000 });
     // And the patch did NOT acquire a 21st samsloop.
     const samsloopCount = await page.evaluate(() => {

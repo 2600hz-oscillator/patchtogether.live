@@ -235,7 +235,12 @@
     background: rgba(120, 80, 200, 0.14);
     opacity: 1;
   }
-  .hint,
+  .hint {
+    margin: 0;
+    font-size: 10px;
+    line-height: 1.3;
+    max-width: 34ch;
+  }
   .hint { color: var(--muted, #888); }
   .lamps {
     display: inline-flex;

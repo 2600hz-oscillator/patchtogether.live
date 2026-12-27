@@ -825,6 +825,11 @@
     background: var(--bg);
     color: var(--text);
   }
+  /* In a row with the buttons, not on a line of its own. */
+  .workflow-topbar > :global(.error-notice) {
+    width: auto;
+    min-width: 0;
+  }
   .workflow-topbar h1 {
     margin: 0;
     font-weight: 500;

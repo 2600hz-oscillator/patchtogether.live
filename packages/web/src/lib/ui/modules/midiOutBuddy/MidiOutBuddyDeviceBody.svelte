@@ -226,7 +226,12 @@
      uncapped hint sizes the whole plate and leaves empty space beside every
      control. This strip carries THREE lamps rather than two, so it has even
      less room to spend on prose. `ch` rather than px so it tracks the font. */
-  .hint,
+  .hint {
+    margin: 0;
+    font-size: 10px;
+    line-height: 1.3;
+    max-width: 20ch;
+  }
   .hint { color: var(--muted, #888); }
   .row {
     display: flex;

@@ -346,7 +346,12 @@
     border-radius: 3px;
     background: var(--panel, #1b1b1b);
   }
-  .hint,
+  .hint {
+    margin: 0;
+    font-size: 10px;
+    line-height: 1.3;
+    max-width: 34ch;
+  }
   .hint { color: var(--muted, #888); }
   .row {
     display: flex;

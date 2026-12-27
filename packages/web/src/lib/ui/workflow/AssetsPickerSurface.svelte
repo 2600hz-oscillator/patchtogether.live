@@ -274,7 +274,11 @@
     padding: 4px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
   }
-  .empty,
+  .empty {
+    color: var(--text-dim);
+    font-size: 0.72rem;
+    padding: 8px;
+  }
   .section-row {
     display: flex;
     align-items: center;

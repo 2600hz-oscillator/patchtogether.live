@@ -374,7 +374,12 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .hint,
+  .hint {
+    margin: 0;
+    font-size: 10px;
+    line-height: 1.3;
+    max-width: 34ch;
+  }
   .hint { color: var(--muted, #888); }
   .lamps { display: inline-flex; align-items: center; gap: 12px; }
 </style>

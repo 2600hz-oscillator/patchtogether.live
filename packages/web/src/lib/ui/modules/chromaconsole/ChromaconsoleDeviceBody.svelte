@@ -420,7 +420,12 @@
     gap: 12px;
     flex-wrap: wrap;
   }
-  .hint,
+  .hint {
+    margin: 0;
+    font-size: 10px;
+    line-height: 1.3;
+    max-width: 34ch;
+  }
   .hint { color: var(--muted, #888); }
   .row {
     display: flex;

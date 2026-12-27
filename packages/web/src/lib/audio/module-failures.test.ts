@@ -5,6 +5,7 @@ import * as Y from 'yjs';
 import { syncedStore, getYjsDoc } from '@syncedstore/core';
 import type { Edge, ModuleNode } from '$lib/graph/types';
 import { createSnapshotBus } from '$lib/graph/snapshot';
+import { registerMetaModule, type MetaModuleDef } from '$lib/meta/module-registry';
 import { PatchEngine, type DomainEngine } from './engine';
 import { attachReconciler } from './reconciler';
 import { letWorkletFilesRetry, recordWorkletError } from './worklet-guard';
@@ -121,6 +122,14 @@ describe('a module whose engine could not be made', () => {
     doc.transact(() => { delete store.nodes['b']; delete store.edges['ab']; });
     await settle();
     expect(allModuleFailures().size).toBe(0);
+  });
+
+  it('a control surface has no engine, so it is never marked', async () => {
+    registerMetaModule({ type: 'testSurface', domain: 'meta' } as unknown as MetaModuleDef);
+    bad.add('s');
+    store.nodes['s'] = node('s', 'testSurface');
+    await settle();
+    expect(moduleFailure('s')).toBeUndefined();
   });
 
   it('a different module at the same place starts clean', async () => {

@@ -20,6 +20,7 @@ import {
   type PatchSnapshot,
 } from '$lib/graph/snapshot';
 import { planInertSlots } from '$lib/graph/device-slots';
+import { getMetaModuleDef } from '$lib/meta/module-registry';
 import { onWorkletError } from './worklet-guard';
 import {
   clearAllModuleFailures,
@@ -313,7 +314,9 @@ export function attachReconciler(
         moduleStarted(node.id);
       } catch (err) {
         failedNodes.set(node.id, node.type);
-        noteModuleFailure(node, 'start');
+        // A control surface has no engine, so it cannot be missing one, whatever
+        // domain its node was saved with.
+        if (!getMetaModuleDef(node.type)) noteModuleFailure(node, 'start');
         console.warn(
           `[reconciler] skipping node ${node.id} (type ${node.type}): ${(err as Error).message}`,
         );

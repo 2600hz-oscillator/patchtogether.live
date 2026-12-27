@@ -444,6 +444,11 @@
     gap: 10px;
     margin-left: auto;
   }
-  .p2-hint,
+  .p2-hint {
+    margin: 0;
+    font-size: 10px;
+    line-height: 1.3;
+    max-width: 58ch;
+  }
   .p2-hint { color: var(--muted, #888); }
 </style>

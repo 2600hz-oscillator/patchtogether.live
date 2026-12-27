@@ -192,7 +192,12 @@
      A narrow column of instructional copy keeps the CONTROLS as the thing that
      sizes the plate, which is what "compact is the default" means here. `ch`
      rather than px so it tracks the font. */
-  .hint,
+  .hint {
+    margin: 0;
+    font-size: 10px;
+    line-height: 1.3;
+    max-width: 20ch;
+  }
   .hint { color: var(--muted, #888); }
   .row {
     display: flex;
