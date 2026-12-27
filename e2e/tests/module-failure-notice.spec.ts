@@ -144,8 +144,8 @@ test('the mixer has no face on the canvas: a toast says so, and starts it again'
   await toast.getByRole('button', { name: 'Try again' }).click();
   await expect(toast).toHaveCount(0);
   await page.waitForFunction(() => {
-    const w = globalThis as unknown as W & { __engine: () => { getDomain(d: string): { nodes: Map<string, unknown> } } };
-    return w.__engine().getDomain('audio').nodes.has('mix');
+    const audio = (globalThis as unknown as W).__engine()?.getDomain('audio') as { nodes: Map<string, unknown> } | undefined;
+    return audio?.nodes.has('mix');
   });
 });
 
