@@ -4414,6 +4414,14 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
         // headroom of NULL_NOISE_SIGMAS (see its comment).
         maxNullZ = Math.max(maxNullZ, delta.nullZ);
         const identical = samplesBitIdentical(controlSample, patchedSample);
+        // One machine-readable line per row, whatever the verdict, so the
+        // sweep can be tallied from any lane's log.
+        // eslint-disable-next-line no-console
+        console.log(`[behavioral][row] ${JSON.stringify({
+          row: `${mod.type}.${port.id}`, type: port.type, out: observed.outPort,
+          verdict: delta.exceeded ? 'PASS' : delta.inconclusive ? 'INCONCLUSIVE' : identical ? 'IDENTICAL' : 'FAIL',
+          z: Number(delta.nullZ.toFixed(2)), detail: delta.description,
+        })}`);
         if (identical && negativeControl) {
           // Expected here: this arm has no perturbation edge at all.
           ncIdentityHits++;
