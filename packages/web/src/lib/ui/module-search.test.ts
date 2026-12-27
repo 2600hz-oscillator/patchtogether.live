@@ -19,14 +19,10 @@ const defs: SearchableModule[] = [
 const find = (q: string) => searchModules(defs, q).map((d) => d.type);
 
 describe('every module in the palette says what it is', () => {
-  // DOOM has no line because no DOOM file may change without the owner's
-  // explicit approval (AGENTS.md, boundary 1). Its row shows the name alone.
-  const WITHOUT = ['doom'];
-
   it('has a `docs.blurb` on its def', () => {
     expect(defs.length).toBeGreaterThan(0);
     const missing = defs.filter((d) => !d.docs?.blurb?.trim()).map((d) => d.type);
-    expect(missing, 'add `docs: { blurb }` to the def').toEqual(WITHOUT);
+    expect(missing, 'add `docs: { blurb }` to the def').toEqual([]);
   });
 
   it('is short, and plain in its punctuation', () => {
