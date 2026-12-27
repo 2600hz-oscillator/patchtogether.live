@@ -237,7 +237,9 @@
     gap: 4px;
     align-items: center;
   }
+  /* To the left, so the SCREEN switch has the corner to itself. */
   .viz-row {
+    align-self: flex-start;
     display: flex;
     gap: 4px;
   }

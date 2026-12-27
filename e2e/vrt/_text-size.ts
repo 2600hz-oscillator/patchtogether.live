@@ -38,6 +38,14 @@ export async function readDrawnText(root: Locator): Promise<DrawnText[]> {
       if (p instanceof SVGGraphicsElement) {
         const m = p.getScreenCTM();
         if (m) scale = Math.hypot(m.b, m.d) / zoom;
+      } else {
+        // `transform: scale()` shrinks the letters and leaves `font-size` alone.
+        for (let a: Element | null = p; a && a !== host; a = a.parentElement) {
+          const t = getComputedStyle(a).transform;
+          if (t === 'none') continue;
+          const m = new DOMMatrixReadOnly(t);
+          scale *= Math.hypot(m.m21, m.m22);
+        }
       }
       const h = p instanceof HTMLElement ? p : null;
       out.push({

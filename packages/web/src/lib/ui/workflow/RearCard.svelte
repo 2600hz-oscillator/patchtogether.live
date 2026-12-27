@@ -368,10 +368,9 @@
       >{hole.label}{#if hole.audioRate}<span class="ar" title="audio-rate">~</span>{/if}{#if hole.edge}<span
           class="edge"
           aria-hidden="true">{hole.edge === 'trigger' ? '▲' : '▬'}</span
-        >{/if}{#if hole.pitch}<span class="voct">1v/oct</span>{/if}{#if remotes.length > 1}<span
-          class="fan">+{remotes.length - 1}</span
-        >{/if}</span
+        >{/if}{#if hole.pitch}<span class="voct">1v/oct</span>{/if}</span
     >
+    {#if remotes.length > 1}<span class="fan">+{remotes.length - 1}</span>{/if}
     {#if patched}<span class="ep">{hole.direction === 'input' ? '←' : '→'} {remoteName(remotes[0])}</span>{/if}
   </button>
 {/snippet}
@@ -488,9 +487,10 @@
        WORD cannot shrink as fast as the space around it.
 
          --rc-s  SPACE — hole diameter, padding, gaps, row height, chrome.
-         --rc-t  TYPE  — every font-size, PLUS the widths whose job is to
-                 contain text (--rc-col-min/max). Type never goes under
-                 --text-floor (10px) whatever this says.
+         --rc-t  TYPE  — every font-size. Type never goes under --text-floor
+                 (10px) whatever this says, so the widths that contain text
+                 (--rc-col-min/max) do not scale: the labels in them are at
+                 the floor.
                  Measured over all 1242 rear labels in the registry, intrinsic
                  width at 9px: median 35.8px, p95 71.5px, max 95.3px — so a
                  column must keep ~80px of label room to truncate no more often
@@ -505,8 +505,8 @@
     /* A SECTION COLUMN, floored by the label + jack it must hold and capped so
        one wide label cannot stretch the whole card (#1800: "we do not want
        useless gray horizontal space on cards, ever"). */
-    --rc-col-min: calc(140px * var(--rc-t));
-    --rc-col-max: calc(200px * var(--rc-t));
+    --rc-col-min: 140px;
+    --rc-col-max: 200px;
     --rc-gap: calc(14px * var(--rc-s));
     color: var(--rc-ink);
     /* The field is exactly as wide as its columns need. `.faceplate-body`
@@ -684,7 +684,7 @@
     gap: calc(8px * var(--rc-s));
     font-family: var(--rc-mono);
     font-size: max(calc(9px * var(--rc-t)), var(--text-floor));
-    letter-spacing: 0.14em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--rc-faint);
   }
@@ -828,7 +828,7 @@
     max-width: 40%;
     font-family: var(--rc-mono);
     font-size: max(calc(9px * var(--rc-t)), var(--text-floor));
-    letter-spacing: 0.03em;
+    letter-spacing: 0;
     color: var(--rcd);
     background: var(--rcd-soft);
     border: 1px solid var(--rcd-d);
@@ -893,12 +893,12 @@
   .rj .fan {
     font-family: var(--rc-mono);
     font-size: max(8.5px, var(--text-floor)); /* already at the legibility floor — does not scale */
+    flex: none; /* outside the label, so a long name cannot cut the count */
     color: var(--rcd-on);
     font-weight: 800;
     background: var(--rcd);
     border-radius: 999px;
     padding: 0 calc(5px * var(--rc-s));
-    margin-left: calc(4px * var(--rc-s));
   }
 
   /* ---- THE HIGH-PORT-COUNT STEP (plan.dense) ------------------------------

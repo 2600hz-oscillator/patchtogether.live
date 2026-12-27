@@ -4148,7 +4148,7 @@
     align-items: center;
     gap: 4px;
   }
-  .cv-knob { flex: 0 0 auto; transform: scale(0.82); transform-origin: left center; }
+  .cv-knob { flex: 0 0 auto; }
   .cv-scope {
     flex: 1 1 auto;
     min-width: 0;

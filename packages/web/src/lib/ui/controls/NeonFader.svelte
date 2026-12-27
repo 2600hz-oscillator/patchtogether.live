@@ -357,6 +357,8 @@
     return best;
   }
   let activeGlyphIdx = $derived(nearestIdx(glyphs, displayFrac));
+  /** The tick labels are positioned, so the rail reserves the longest one. */
+  let tickChars = $derived(Math.max(0, ...(ticks ?? []).map((t) => t.label.length)));
   let activeTickIdx = $derived(nearestIdx(ticks, displayFrac));
 
   /** A rail entry's centre, in px from the rail top. Mirrors the thumb's own
@@ -431,7 +433,7 @@
       </div>
     {/if}
     {#if ticks && ticks.length > 0}
-      <div class="tick-rail" style:height="{TRACK_HEIGHT}px" aria-hidden="true">
+      <div class="tick-rail" style:height="{TRACK_HEIGHT}px" style:width="{tickChars}ch" aria-hidden="true">
         {#each ticks as t, i (i)}
           <div
             class="tick-anchor"
@@ -523,8 +525,10 @@
     pointer-events: none;
   }
   .tick-rail {
-    width: auto;
     min-width: 20px;
+    /* The labels' own font, so `ch` above measures them. */
+    font-family: var(--mono, ui-monospace, monospace);
+    font-size: max(9px, var(--text-floor));
   }
   .glyph-anchor,
   .tick-anchor {

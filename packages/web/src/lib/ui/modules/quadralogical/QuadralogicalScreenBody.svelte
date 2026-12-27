@@ -624,7 +624,8 @@
   .corner.tl { top: 4px; left: 6px; }
   .corner.tr { top: 4px; right: 6px; }
   .corner.bl { bottom: 4px; left: 6px; }
-  .corner.br { bottom: 4px; right: 6px; }
+  /* Above the SCREEN switch, which sits in this corner. */
+  .corner.br { bottom: 26px; right: 6px; }
   .cross-h, .cross-v {
     position: absolute;
     background: rgba(255, 255, 255, 0.08);
