@@ -7,6 +7,7 @@
   import { ydoc, bindRackspace, unbindRackspace } from '$lib/graph/store';
   import { attachLocalReplica, type LocalSaveState } from '$lib/multiplayer/local-replica';
   import { getOrCreateLocalScratchId, isScratchIdRemembered } from '$lib/storage/local-scratch';
+  import { firstRackDone, firstRackIsWaiting } from '$lib/storage/first-rack-mark';
   import { rigBindings } from '$lib/graph/device-slot-bindings';
   import { evaluateRigRelaunch } from '$lib/graph/rig-relaunch-guard';
   import { nativeAvailable } from '$lib/platform/native';
@@ -104,6 +105,15 @@
   // until the browser has answered, and in test runs with no replica.
   let localSave = $state<LocalSaveState | undefined>(undefined);
 
+  // THE FIRST RACK in this browser comes with a synth and a loop in it, so that
+  // pressing play makes a sound (graph/first-rack.ts). Never under a test
+  // browser, the same signal as the two above: every spec and picture sees the
+  // rack it always saw. A spec about this hides `navigator.webdriver`.
+  // Asked here, before <Canvas> mounts the tutorial, which marks the browser.
+  const firstRackWaiting = typeof window !== 'undefined' && navigator.webdriver !== true && firstRackIsWaiting();
+  // True once we know that nothing was saved for this rack.
+  let firstRack = $state(false);
+
   // ── BIND BEFORE <Canvas> EXISTS, not in an $effect ────────────────────────
   //
   // ⚠ THE BIND MUST HAPPEN AT COMPONENT INIT. This used to live only in the
@@ -174,8 +184,14 @@
       onSaveState: (s) => { localSave = isScratchIdRemembered(id) ? s : 'blocked'; },
     });
     let cancelled = false;
-    void replica.whenSeeded.then(() => {
-      if (!cancelled) seeded = true;
+    void replica.whenSeeded.then((result) => {
+      if (cancelled) return;
+      if (firstRackWaiting) {
+        // 'fresh': nothing saved. 'disabled': this browser saves nothing.
+        if (result === 'fresh' || result === 'disabled') firstRack = true;
+        else firstRackDone();
+      }
+      seeded = true;
     });
     return () => {
       cancelled = true;
@@ -236,6 +252,8 @@
     {audioGate}
     rackspaceId={scratchId}
     scratchSeeded={replicaEnabled ? seeded : undefined}
+    {firstRack}
+    onFirstRackDone={firstRackDone}
     {localSave}
   />
 {/key}

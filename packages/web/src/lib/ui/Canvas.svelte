@@ -53,6 +53,7 @@
     PINNED_CLIP_ID as WCOL_CLIP_ID,
     type ColumnDefResolver,
   } from '$lib/graph/column-reconcile';
+  import { FIRST_CLIP_KEY, FIRST_VOICE, FIRST_VOICE_NAME, firstClip } from '$lib/graph/first-rack';
   import {
     COLUMN_COUNT,
     SEND_BOX_COUNT,
@@ -566,6 +567,11 @@
     // `roomRackLoaded` instead, the same race against the room's rack). Canvas
     // otherwise mounts immediately regardless — only the ensures wait.
     scratchSeeded?: boolean;
+    /** /rack only: this is the first rack in this browser and nothing was saved
+     *  for it, so it comes with a synth and a loop (graph/first-rack.ts). */
+    firstRack?: boolean;
+    /** Called once that has been dealt with, whether or not anything was added. */
+    onFirstRackDone?: () => void;
     // True on /r/[id], a rack reached by a share link. Said outright by the
     // route because `provider` cannot say it in time: the route creates its
     // provider in an effect, so Canvas MOUNTS with `provider === null` there,
@@ -594,6 +600,8 @@
     audioGate,
     rackspaceId = undefined,
     scratchSeeded = undefined,
+    firstRack = false,
+    onFirstRackDone = undefined,
     sharedRoom = false,
     clearBlocked = null,
     roomRackLoaded = undefined,
@@ -2257,6 +2265,44 @@
       }, WORKFLOW_PIN_SPAWN_ORIGIN);
       trace(`workflow: spawned + wired default ${spec.type} in the video zone (one-shot)`);
     }
+  });
+
+  // THE FIRST RACK's synth and loop. Same rules as the defaults above: once,
+  // after the rack has loaded, never on the undo stack, and never over anything
+  // that is already there. The lane makes the cables, as for any module in it.
+  // The loop is on and the clock is stopped, so pressing play starts it.
+  let firstRackSettled = false;
+  $effect(() => {
+    if (!firstRack || firstRackSettled || awaitingLoad || !seedShellDefaults || sharedRoom) return;
+    const born = new Set(snapshot.nodes.map((n) => n.id));
+    if (![WCOL_MIXER_ID, WCOL_CLIP_ID, 'pinned-timelorde', 'pinned-audioOut'].every((id) => born.has(id))) return;
+    firstRackSettled = true;
+    untrack(() => {
+      if (!rackHasContent(Object.values(patch.nodes), Object.values(patch.edges))) {
+        ydoc.transact(() => {
+          const { id, type, lane } = FIRST_VOICE;
+          const at = columnFlushPositions(lane, [wcolCardHeightPx(type)], [wcolCardWidthPx(type)], wcolPitch, wcolStackAnchorY)[0]!;
+          patch.nodes[id] = {
+            id,
+            type,
+            domain: 'audio',
+            position: at,
+            params: {},
+            data: { name: FIRST_VOICE_NAME, channel: lane },
+          };
+          const player = patch.nodes[WCOL_CLIP_ID]!;
+          if (!player.data) player.data = {};
+          const d = player.data as AutoClipPlayerData;
+          if (!d.clips) d.clips = {};
+          d.clips[FIRST_CLIP_KEY] = firstClip();
+          d.playing = Array.from({ length: COLUMN_COUNT }, (_, l) => (l === lane - 1 ? 0 : null));
+          setNodeParam('pinned-timelorde', 'running', 0, { origin: WORKFLOW_PIN_SPAWN_ORIGIN });
+          reconcileColumns(wcolResolveDef);
+        }, WORKFLOW_PIN_SPAWN_ORIGIN);
+        trace('workflow: first rack, added a synth and a loop in lane 1');
+      }
+      onFirstRackDone?.();
+    });
   });
 
   // DOCK KEYMAP: M / E / C each toggle their pinned singleton's dock PANE —
