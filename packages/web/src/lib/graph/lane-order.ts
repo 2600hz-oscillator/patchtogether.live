@@ -5,6 +5,7 @@
 // only put an entry back where it was while the list it was taken from is still
 // the live one, and two people editing one lane both keep their edit.
 
+import { listClipPlayers } from './automation-assign';
 import { patch } from './store';
 import type { ModuleNode } from './types';
 
@@ -40,10 +41,11 @@ export function writeOrder(lists: Record<string, string[]>, key: string, next: r
   if (put.length > 0) live.splice(from, 0, ...put);
 }
 
-/** Take modules that are being deleted out of the lane they are in. Call it in
- *  the SAME transaction as the delete, so that one undo brings back the module
- *  and its place. Left to the reconciler, which undo does not track, the place
- *  is lost and the module comes back at the end of the lane. */
+/** Take modules that are being deleted out of the lane they are in, and off the
+ *  automation lane they were given. Call it in the SAME transaction as the
+ *  delete, so that one undo brings back the module and both of those. Left to
+ *  the reconcilers, which undo does not track, the module comes back at the end
+ *  of its lane, and without its automation lane. */
 export function leaveLanes(nodeIds: readonly string[]): void {
   const data = (patch.nodes[PINNED_MIXER_ID] as ModuleNode | undefined)?.data as LaneOrders | undefined;
   const gone = new Set(nodeIds);
@@ -52,5 +54,10 @@ export function leaveLanes(nodeIds: readonly string[]): void {
     for (const [key, order] of Object.entries(lists)) {
       if (order?.some((id) => gone.has(id))) writeOrder(lists, key, order.filter((id) => !gone.has(id)));
     }
+  }
+  for (const player of listClipPlayers(patch.nodes)) {
+    const given = (patch.nodes[player]?.data as { autoAssign?: Record<string, number> } | undefined)?.autoAssign;
+    if (!given) continue;
+    for (const id of gone) if (id in given) delete given[id];
   }
 }

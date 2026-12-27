@@ -9,7 +9,8 @@ import { redoLatestEdit, undoLatestEdit } from '$lib/control/edit-undo';
 import { LOCAL_ORIGIN, patch, undoManager, ydoc } from './store';
 import type { ModuleNode } from './types';
 import { leaveLanes, writeOrder } from './lane-order';
-import { removePatchNode, removePatchNodeBridging } from './mutate';
+import { assignAutomationLane, pruneAllAutoAssignDangling } from './automation-assign';
+import { removeAllPatchNodes, removePatchNode, removePatchNodeBridging } from './mutate';
 import {
   PINNED_MIXER_ID,
   __resetColumnReconcileBudget,
@@ -28,7 +29,10 @@ function add(id: string, type: string, data: Record<string, unknown>): void {
   patch.nodes[id] = { id, type, domain: 'audio', position: { x: 0, y: 0 }, params: {}, data } as ModuleNode;
 }
 /** What the canvas does after any change to the graph, this person's or a peer's. */
-const settle = () => reconcileColumns(def);
+const settle = () => {
+  pruneAllAutoAssignDangling();
+  reconcileColumns(def);
+};
 const undo = () => { undoLatestEdit(); settle(); };
 const redo = () => { redoLatestEdit(); settle(); };
 
@@ -146,6 +150,135 @@ describe('undoing a delete', () => {
     settle();
     undo();
     expect(lane()).toEqual(['z-synth', 'a-fx', 'm-fx', 'b-new']);
+  });
+});
+
+describe('an automation lane given to a module outside the lanes', () => {
+  const given = () =>
+    Object.fromEntries(
+      ['pinned-clipplayer', 'clips-2'].map((id) => [
+        id,
+        { ...((patch.nodes[id]?.data as { autoAssign?: Record<string, number> } | undefined)?.autoAssign ?? {}) },
+      ]),
+    );
+  beforeEach(() => {
+    ydoc.transact(() => {
+      add('pinned-clipplayer', 'clipplayer', { pinned: true });
+      add('clips-2', 'clipplayer', {});
+      add('free', 'filter', {});
+      add('free-2', 'filter', {});
+    });
+    assignAutomationLane('pinned-clipplayer', 'free', 4);
+    assignAutomationLane('clips-2', 'free-2', 6);
+    settle();
+    undoManager.clear();
+  });
+
+  it('comes back with the module, again after redo and undo', () => {
+    const before = given();
+    expect(before['pinned-clipplayer']).toHaveProperty('free', 4);
+    removePatchNode('free');
+    settle();
+    expect(given()['pinned-clipplayer']).not.toHaveProperty('free');
+    for (let round = 0; round < 2; round++) {
+      undo();
+      expect(given()).toEqual(before);
+      redo();
+      expect(given()['pinned-clipplayer']).not.toHaveProperty('free');
+    }
+  });
+
+  it('comes back after Clear rack, also on a clip player that was cleared with it', () => {
+    const before = given();
+    removeAllPatchNodes();
+    settle();
+    expect(patch.nodes['clips-2']).toBeUndefined();
+    undo();
+    expect(given()).toEqual(before);
+  });
+});
+
+describe('two people in a room', () => {
+  /** The other person: their own copy of the rack and their own undo. */
+  function join() {
+    const doc = new Y.Doc();
+    const pull = () => Y.applyUpdate(doc, Y.encodeStateAsUpdate(ydoc, Y.encodeStateVector(doc)));
+    const push = () => Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(doc, Y.encodeStateVector(ydoc)));
+    pull();
+    const undoer = new Y.UndoManager([doc.getMap('nodes'), doc.getMap('edges')], {
+      trackedOrigins: new Set([LOCAL_ORIGIN]),
+    });
+    const list = () =>
+      ((doc.getMap('nodes').get(PINNED_MIXER_ID) as Y.Map<unknown>).get('data') as Y.Map<Y.Map<Y.Array<string>>>)
+        .get('columns')!.get('1')!;
+    return { doc, pull, push, undoer, list, has: (id: string) => doc.getMap('nodes').has(id) };
+  }
+
+  it('undoing Clear rack brings back the order of every lane for the second person too', () => {
+    ydoc.transact(() => {
+      add('y2', 'filter', { channel: 5 });
+      add('x2', 'filter', { channel: 5 });
+      (patch.nodes[PINNED_MIXER_ID]!.data as unknown as Orders).columns['5'] = ['y2', 'x2'];
+    });
+    settle();
+    undoManager.clear();
+    const second = join();
+    const before = ordersOf(ydoc);
+    removeAllPatchNodes();
+    settle();
+    second.pull();
+    expect(lane(1, second.doc)).toEqual([]);
+    expect(lane(5, second.doc)).toEqual([]);
+    undo();
+    second.pull();
+    expect(ordersOf(second.doc)).toEqual(before);
+    expect(lane(1, second.doc)).toEqual(['z-synth', 'a-fx', 'm-fx']);
+    expect(lane(5, second.doc)).toEqual(['y2', 'x2']);
+  });
+
+  it('the second person cannot undo a delete or a clear the first one made', () => {
+    const first = join();
+    first.doc.transact(() => {
+      first.list().delete(1);
+      first.doc.getMap('nodes').delete('a-fx');
+    }, LOCAL_ORIGIN);
+    first.push();
+    settle();
+    expect(undoLatestEdit(), 'the app has nothing to undo here').toBe(false);
+    expect(patch.nodes['a-fx']).toBeUndefined();
+    expect(lane()).toEqual(['z-synth', 'm-fx']);
+
+    const second = join();
+    removeAllPatchNodes();
+    second.pull();
+    expect(second.undoer.undo()).toBeNull();
+    expect(second.has('z-synth')).toBe(false);
+  });
+
+  it('their undo of an earlier move of that module does not bring it back, and the first person still can', () => {
+    const second = join();
+    second.doc.transact(() => {
+      second.list().delete(1);
+      second.list().insert(2, ['a-fx']);
+    }, LOCAL_ORIGIN);
+    second.push();
+    settle();
+    expect(lane()).toEqual(['z-synth', 'm-fx', 'a-fx']);
+    removePatchNode('a-fx');
+    settle();
+    second.pull();
+    second.undoer.undo();
+    second.push();
+    settle();
+    second.pull();
+    expect(second.has('a-fx')).toBe(false);
+    expect(lane()).toEqual(['z-synth', 'm-fx']);
+    expect(lane(1, second.doc)).toEqual(['z-synth', 'm-fx']);
+    undo();
+    second.pull();
+    expect(second.has('a-fx')).toBe(true);
+    expect([...lane()!].sort()).toEqual(['a-fx', 'm-fx', 'z-synth']);
+    expect(lane(1, second.doc)).toEqual(lane());
   });
 });
 

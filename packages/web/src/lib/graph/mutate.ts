@@ -208,6 +208,27 @@ export function removePatchNode(
   return removed;
 }
 
+/**
+ * Clear rack: every cable and every module, in one undo step. Two kinds of
+ * module stay:
+ *   - PINNED workflow singletons, which are structural to a rack. Their cables
+ *     still go (Clear = unpatch everything).
+ *   - RESERVED DEVICE SLOTS, by their id rather than a data flag: an OUTPUT slot
+ *     cannot carry `data.pinned` without losing the card it presents from (see
+ *     device-slots.ts), and deleting the id would retire the registries that own
+ *     the camera's MediaStream.
+ */
+export function removeAllPatchNodes(): void {
+  ydoc.transact(() => {
+    for (const id of Object.keys(patch.edges)) delete patch.edges[id];
+    for (const [id, node] of Object.entries(patch.nodes)) {
+      if (node?.data?.pinned === true || isDeviceSlotId(id)) continue;
+      leaveLanes([id]);
+      delete patch.nodes[id];
+    }
+  }, LOCAL_ORIGIN);
+}
+
 /** What `removePatchNodeBridging` reports back to its caller. */
 export interface BridgingDeleteOutcome {
   /** Edges written to re-join upstream directly to downstream. */
