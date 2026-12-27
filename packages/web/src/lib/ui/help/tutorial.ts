@@ -18,6 +18,7 @@
 // The pictures are drawn (help-svg.ts), not screenshots.
 //
 // PURE — no DOM, no Svelte.
+import { shortcutLabel } from '$lib/graph/shortcuts';
 import { FULL_VOICES, MODULAR_COMPLEX } from '$lib/ui/module-categories';
 import {
   INK,
@@ -148,6 +149,11 @@ function dropHead(a: string, b: string, y = 12): HelpNode[] {
 }
 
 const P = TUTORIAL_PICKS;
+/** The keys the slides name, from the shortcut table. */
+const SPACE = shortcutLabel('play');
+const TUTORIAL = shortcutLabel('tutorial');
+const CLIPS = shortcutLabel('clip-player');
+const FLIP = shortcutLabel('bay-flip');
 
 // ── the slides ─────────────────────────────────────────────────────────────
 
@@ -157,8 +163,8 @@ export const TUTORIAL_SLIDES: readonly TutorialSlide[] = [
     title: 'Make a beat',
     text: [
       'This takes about five minutes. You will make a bass line and a kick drum, then make the picture move to the kick.',
-      'If your rack came with a synth in lane 1, press Space to hear it. Space again stops it.',
-      'Use the arrow keys to step through. Press T to hide this, and T again to bring it back.',
+      `If your rack came with a synth in lane 1, press ${SPACE} to hear it. ${SPACE} again stops it.`,
+      `Use the arrow keys to step through. Press ${TUTORIAL} to hide this, and ${TUTORIAL} again to bring it back.`,
     ],
     picture: () => [
       ...lanes(2, -1),
@@ -248,11 +254,11 @@ export const TUTORIAL_SLIDES: readonly TutorialSlide[] = [
     id: 'clip',
     title: 'Open the clip player',
     text: [
-      'Press C.',
+      `Press ${CLIPS}.`,
       'It opens on the Play tab. Each column corresponds to one of the lanes of instruments. Each square holds a clip, which is a short loop of notes.',
     ],
     picture: () => {
-      const out: HelpNode[] = [...keycap(18, 14, 'C'), text(46, 27, 'clip player', { z: 10.5, c: INK.dim })];
+      const out: HelpNode[] = [...keycap(18, 14, CLIPS), text(46, 27, 'clip player', { z: 10.5, c: INK.dim })];
       for (let c = 0; c < 8; c++) {
         out.push(rect(60 + c * 40, 40, 34, 10, { f: laneInk(c), s: laneInk(c), r: 2 }));
         for (let r = 0; r < 4; r++) out.push(rect(60 + c * 40, 56 + r * 26, 34, 22, { f: '#15181c', r: 3 }));
@@ -315,7 +321,7 @@ export const TUTORIAL_SLIDES: readonly TutorialSlide[] = [
   {
     id: 'play',
     title: 'Play it',
-    text: ['Click the Play tab.', 'Click the arrow at the left of the top row. That starts both clips.', 'If you hear nothing, press Space.'],
+    text: ['Click the Play tab.', 'Click the arrow at the left of the top row. That starts both clips.', `If you hear nothing, press ${SPACE}.`],
     picture: () => {
       const out: HelpNode[] = [
         rect(28, 30, 40, 40, { f: '#2a1c3a', s: INK.video, r: 6 }),
@@ -339,7 +345,7 @@ export const TUTORIAL_SLIDES: readonly TutorialSlide[] = [
     // included, and the next slide drops a module on output1. Found by walking
     // the tutorial (tutorial-walkthrough.spec.ts), not by reading it.
     text: [
-      'Press C to close the clip player. The music keeps playing.',
+      `Press ${CLIPS} to close the clip player. The music keeps playing.`,
       'Right-click in the purple VIDEO area.',
       `Pick ${shortPath(P.lines)}.`,
     ],
@@ -359,14 +365,14 @@ export const TUTORIAL_SLIDES: readonly TutorialSlide[] = [
     title: 'Patch by dropping',
     text: [
       'Grab lines by the small gray word under its name and drop it on output1. A patch bay opens.',
-      "The top line shows which way you're patching the two modules, which picks a sane default based on which module has inputs that match the other module's output. Tab flips the direction that you're patching in.",
+      `The top line shows which way you're patching the two modules, which picks a sane default based on which module has inputs that match the other module's output. ${FLIP} flips the direction that you're patching in.`,
       'Click OUT on the left, click IN on the right, then press patch. Lines is on the screen now.',
     ],
     picture: () => [
       ...dropHead('lines', 'output1'),
       text(200, 66, 'lines feeds the screen', { z: 10, c: INK.good, a: 'middle' }),
       rect(98, 92, 34, 18, { f: '#262b33', s: '#454c58', r: 4 }),
-      text(115, 105, 'tab', { z: 10, c: INK.text, b: true, m: true, a: 'middle' }),
+      text(115, 105, FLIP.toLowerCase(), { z: 10, c: INK.text, b: true, m: true, a: 'middle' }),
       text(140, 105.5, 'flips it if it points the wrong way', { z: 10.5, c: INK.text }),
     ],
   },

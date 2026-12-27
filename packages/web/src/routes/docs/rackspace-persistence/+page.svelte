@@ -34,6 +34,13 @@
   opens it.
 </p>
 <p>
+  If you leave before your last changes are written, your browser sets them
+  aside and puts them back when you return. In a shared rack they go back once
+  the rack has arrived, and the others get them too. If someone has changed the
+  same control since, their value stays. Changes set aside for a shared rack
+  you don't open for 30 days are dropped.
+</p>
+<p>
   To take a rack <em>with you</em>, use <strong>File → Save performance</strong>.
   It writes a single portable
   <code>.ptperf.zip</code> that carries the WHOLE show — the patch graph +

@@ -17,6 +17,7 @@
   // calls. During a DRAG only LOCAL state moves; ONE commitMove write lands on
   // DROP (the live-store-write-storm guard).
 
+  import { isShortcut, shortcutLabel } from '$lib/graph/shortcuts';
   import { onMount, onDestroy } from 'svelte';
   import { portal } from '$lib/ui/menu-viewport-action';
   import { useEngine } from '$lib/audio/engine-context';
@@ -168,11 +169,12 @@
     selectBlock(b);
   }
 
+  // Capture, and stopped: on the way up the same Esc closes every pane.
   function onKey(ev: KeyboardEvent): void {
-    if (ev.key === 'Escape') { ev.preventDefault(); onClose(); }
+    if (isShortcut('close', ev)) { ev.preventDefault(); ev.stopPropagation(); onClose(); }
   }
-  onMount(() => { window.addEventListener('keydown', onKey); });
-  onDestroy(() => { window.removeEventListener('keydown', onKey); });
+  onMount(() => { window.addEventListener('keydown', onKey, true); });
+  onDestroy(() => { window.removeEventListener('keydown', onKey, true); });
 
   let bars = $derived(Math.max(1, Math.ceil(arrangeLen / 4)));
 </script>
@@ -224,7 +226,7 @@
         class="bar-btn close"
         onclick={onClose}
         data-testid="cliparrange-editor-close"
-        title="Close (Esc)"
+        title={`Close (${shortcutLabel('close')})`}
       >✕</button>
     </div>
 

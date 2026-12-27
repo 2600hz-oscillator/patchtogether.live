@@ -53,6 +53,14 @@ import {
   WAIT_BLIND_SPOTS,
   readLedger,
 } from './wait-ledger.mjs';
+import {
+  NETWORKIDLE_BLIND_SPOTS,
+  NETWORKIDLE_FOUND,
+  NETWORKIDLE_LEDGER_PATH,
+  NETWORKIDLE_RULE,
+  readNetworkidleLedger,
+  staleNetworkidleEntries,
+} from './networkidle-ledger.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -143,6 +151,38 @@ const CONTROLS = [
     code:
       'export async function control(page: { waitForTimeout(ms: number): Promise<void> }): Promise<void> {\n' +
       '  await page.waitForTimeout(250);\n}\n',
+    mustBeSilent: true,
+  },
+
+  // ── the networkidle ratchet: both ways of writing it, a comment, the scope ──
+  {
+    name: 'networkidle / a new waitForLoadState must report',
+    filePath: 'e2e/tests/__control__.spec.ts',
+    code:
+      "import { test } from '@playwright/test';\n\n" +
+      "test('control', async ({ page }) => {\n  await page.waitForLoadState('networkidle');\n});\n",
+    mustReport: NETWORKIDLE_RULE,
+  },
+  {
+    name: 'networkidle / a new waitUntil must report',
+    filePath: 'e2e/tests/__control__.spec.ts',
+    code:
+      "import { test } from '@playwright/test';\n\n" +
+      "test('control', async ({ page }) => {\n  await page.goto('/', { waitUntil: 'networkidle' });\n});\n",
+    mustReport: NETWORKIDLE_RULE,
+  },
+  {
+    name: 'networkidle / a comment about it must be silent',
+    filePath: 'e2e/tests/__control__.spec.ts',
+    code:
+      "import { test } from '@playwright/test';\n\n" +
+      "test('control', async ({ page }) => {\n  // No waitForLoadState('networkidle') here.\n  await page.goto('/');\n});\n",
+    mustBeSilent: true,
+  },
+  {
+    name: 'networkidle / identical code outside e2e must be silent',
+    filePath: 'packages/web/src/lib/__control__.ts',
+    code: "export const state = 'networkidle';\n",
     mustBeSilent: true,
   },
 ];
@@ -329,7 +369,20 @@ async function main() {
     }
   }
 
-  report({ filesLinted, blockingCount, stagedCount, seen, eslint, ledger });
+  // 6. THE NETWORKIDLE LEDGER, the same way: a count above the tree's is slack
+  //    a new wait could hide in.
+  const idleLedger = readNetworkidleLedger(ROOT);
+  const idleStale = staleNetworkidleEntries(idleLedger, NETWORKIDLE_FOUND);
+  if (idleStale.length > 0) {
+    fail(
+      `${idleStale.length} STALE count(s) in ${NETWORKIDLE_LEDGER_PATH}`,
+      `${idleStale.map((k) => `    ${k}`).join('\n')}\n\n` +
+        `These files have fewer waits than the ledger says. That is the ratchet working: run ` +
+        `\`flox activate -- task lint:networkidle:accept\` and commit the smaller ledger.`,
+    );
+  }
+
+  report({ filesLinted, blockingCount, stagedCount, seen, eslint, ledger, idleLedger });
 }
 
 /** Run git; return stdout on success, null on non-zero exit. */
@@ -341,7 +394,7 @@ function git(args) {
   }
 }
 
-async function report({ filesLinted, blockingCount, stagedCount, seen, eslint, ledger }) {
+async function report({ filesLinted, blockingCount, stagedCount, seen, eslint, ledger, idleLedger }) {
   // Everything printed here is DERIVED. Per CLAUDE.md there is no hand-typed
   // population count anywhere in this gate: the numbers below are computed from
   // the run that just happened, so they cannot go stale or be merged wrongly.
@@ -372,9 +425,13 @@ async function report({ filesLinted, blockingCount, stagedCount, seen, eslint, l
   console.log(`  #1523 waitForTimeout ratchet — ${WAIT_RULE}`);
   console.log(`    outstanding pre-rule waits  ${ledger.size} (derived from ${LEDGER_PATH}; shrink-only)`);
   console.log(`    matched against the tree    ${MATCHED.size} (every entry must name a live site)`);
+  const idleLeft = [...idleLedger.values()].reduce((a, b) => a + b, 0);
+  console.log('');
+  console.log(`  networkidle ratchet — ${NETWORKIDLE_RULE}`);
+  console.log(`    waits left                  ${idleLeft} in ${idleLedger.size} files (${NETWORKIDLE_LEDGER_PATH}; shrink-only)`);
   console.log('');
   console.log('  THIS GATE CANNOT SEE:');
-  for (const spot of [...BLIND_SPOTS, ...WAIT_BLIND_SPOTS]) {
+  for (const spot of [...BLIND_SPOTS, ...WAIT_BLIND_SPOTS, ...NETWORKIDLE_BLIND_SPOTS]) {
     console.log(`    · ${wrap(spot, 4)}`);
   }
   console.log('─────────────────────────────────────────────────────────────');

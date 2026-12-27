@@ -62,7 +62,8 @@
   import CameraSurface from './CameraSurface.svelte';
   import type { ModuleNode } from '$lib/graph/types';
   import { nativeAvailable, exitNative } from '$lib/platform/native';
-  import { GLOBAL_HOTKEY_HINTS, ADD_MODULE_HOTKEY } from '$lib/graph/workflow-pins';
+  import { GLOBAL_HOTKEY_HINTS } from '$lib/graph/workflow-pins';
+  import { isShortcut, shortcutKey, shortcutLabel, type ShortcutId } from '$lib/graph/shortcuts';
   import { isTransportRunning, transportBpm } from '$lib/graph/rack-transport';
   import type { LocalSaveState } from '$lib/multiplayer/local-replica';
 
@@ -143,9 +144,9 @@
     cameraAtCap?: boolean;
     // ---- the hotkeys, as buttons ----
     /** Is the thing this key opens open, and is it there to open? */
-    hotkeyState?: (key: string) => { open: boolean; available: boolean };
+    hotkeyState?: (id: ShortcutId) => { open: boolean; available: boolean };
     /** Do what this key does (Canvas runs the same code for the key). */
-    onHotkey?: (key: string) => void;
+    onHotkey?: (id: ShortcutId) => void;
     /** Play / stop the rack: what Space does. */
     onToggleTransport?: () => void;
     /** Is this browser keeping a copy of the rack? Undefined = not known. */
@@ -294,7 +295,7 @@
       closeMenus();
     }
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape' && openMenu !== null) {
+      if (isShortcut('close', e) && openMenu !== null) {
         // Capture-phase + stopPropagation so the Canvas ESC keymap (which
         // closes the dock drawer) doesn't ALSO fire off this press.
         e.stopPropagation();
@@ -611,10 +612,10 @@
     class="file-trigger add-module"
     data-testid="workflow-add-module"
     aria-haspopup="dialog"
-    aria-expanded={hotkeyState(ADD_MODULE_HOTKEY).open}
-    onclick={(e) => press(e, () => { closeMenus(); onHotkey(ADD_MODULE_HOTKEY); })}
+    aria-expanded={hotkeyState('add-module').open}
+    onclick={(e) => press(e, () => { closeMenus(); onHotkey('add-module'); })}
     title="Add a module in the middle of the view. Right-click in a lane to add one to that lane."
-  >Add module <span class="key">[{ADD_MODULE_HOTKEY}]</span></button>
+  >Add module <span class="key">[{shortcutKey('add-module')}]</span></button>
 
   <!-- Toolbar slots, in the owner's left→right order: P3 placeholders,
        then the LIVE P2 surfaces (clock / DIN / audio I/O), then the P4
@@ -656,7 +657,7 @@
       data-running={running ? 'true' : 'false'}
       disabled={!timelordeNode}
       onclick={(e) => press(e, onToggleTransport)}
-      title={running ? 'Stop (Space)' : 'Play (Space)'}
+      title={`${running ? 'Stop' : 'Play'} (${shortcutLabel('play')})`}
       aria-label={running ? 'Stop' : 'Play'}
     >{running ? '■' : '▶'}</button>
 
@@ -762,6 +763,18 @@
 
   <span class="spacer"></span>
 
+  <!-- Every shortcut, as a list. `?` opens it too. -->
+  <button
+    class="slot-trigger"
+    class:open={hotkeyState('sheet').open}
+    data-testid="workflow-shortcuts"
+    aria-haspopup="dialog"
+    aria-expanded={hotkeyState('sheet').open}
+    aria-label="Keyboard shortcuts"
+    title={`All the keyboard shortcuts (${shortcutLabel('sheet')})`}
+    onclick={(e) => press(e, () => { closeMenus(); onHotkey('sheet'); })}
+  >{shortcutLabel('sheet')}</button>
+
   <!-- GLOBAL HOTKEYS (owner 2026-12-19): right-justified, two lines, small
        type. It is sized to sit inside the bar's existing 26px control height,
        so the bar does not grow ("i don't want to expand that bar"). The keys
@@ -797,7 +810,7 @@
     >Hotkeys ▾</button>
     <span class="hk-list" class:unfolded={openMenu === 'keys'}>
       {#each lineHints as h (h.key)}
-        {@const st = hotkeyState(h.key)}
+        {@const st = hotkeyState(h.id)}
         <button
           class="hk"
           class:lit={st.open}
@@ -807,7 +820,7 @@
           title={st.available
             ? `${st.open ? 'Close' : 'Open'} the ${h.label}`
             : `There is no ${h.label} in this rack`}
-          onclick={(e) => press(e, () => { closeMenus(); onHotkey(h.key); })}
+          onclick={(e) => press(e, () => { closeMenus(); onHotkey(h.id); })}
         >[{h.key}] - {h.label}</button>
       {/each}
     </span>
@@ -1080,7 +1093,7 @@
   }
   /* No room for the line beside the controls: it folds into a menu. The chip
      then wraps to two short lines, which still fit the 26px control height. */
-  @media (max-width: 1140px) {
+  @media (max-width: 1180px) {
     .hotkey-hints {
       position: relative;
       flex-direction: row;

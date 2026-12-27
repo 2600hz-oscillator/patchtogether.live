@@ -30,7 +30,6 @@ test.describe('GRAPHIC EQ — deterministic render smoke', () => {
     await installRenderSmokeHooks(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // GRAPHIC EQ standalone → OUTPUT so it definitely renders. We read GRAPHIC
     // EQ's OWN output texture (the always-on dim meter frame, no audio needed).

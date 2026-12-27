@@ -108,7 +108,7 @@ export function clipSessionGrid(): GridSpec {
     callouts,
     sideLabels,
     caption:
-      'Session view — press a clip pad to launch it in its lane (green = playing). ' +
+      'Session view — press a clip pad to launch it in its lane (green = playing), twice quickly to launch it now. ' +
       'Col 8 stops a lane; col 9 launches a whole scene. Right column (held modifiers): ' +
       'hold COPY + tap a clip to grab it (the buffer indicator pulses), then hold PASTE (or PASTE↺ for a reversed copy) + tap a destination to drop it in.',
   };

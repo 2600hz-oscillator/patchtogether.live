@@ -44,7 +44,6 @@ async function readSlots(page: Page, electraId: string) {
 
 async function setup(page: Page) {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, [
     { id: 'ec-1', type: 'electraControl', position: { x: 700, y: 60 }, domain: 'meta' },
     { id: 'adsr-1', type: 'adsr', position: { x: 60, y: 60 }, domain: 'audio' },

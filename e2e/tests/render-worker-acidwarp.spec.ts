@@ -126,7 +126,6 @@ test.describe('Fix E render worker — acidwarp', () => {
     });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     await spawnPatch(
       page,
@@ -212,7 +211,6 @@ test.describe('Fix E render worker — acidwarp', () => {
     await installRenderSmokeHooks(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     await spawnPatch(
       page,
@@ -249,7 +247,6 @@ test.describe('Fix E render worker — acidwarp', () => {
     test.setTimeout(60_000);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     await spawnPatch(
       page,
@@ -310,7 +307,6 @@ test.describe('Fix E render worker — acidwarp', () => {
     });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     await spawnPatch(
       page,

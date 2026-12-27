@@ -149,12 +149,13 @@
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation(); // or the same Esc closes every pane
         onclose();
       }
     };
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     return () => {
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
     };
   });
 
@@ -215,6 +216,7 @@
       onclick={onclose}
       oncontextmenu={(e) => {
         e.preventDefault();
+        e.stopPropagation(); // or the same Esc closes every pane
         onclose();
       }}
       role="presentation"

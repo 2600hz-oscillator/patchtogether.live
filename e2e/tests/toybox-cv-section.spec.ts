@@ -48,7 +48,6 @@ test.describe('TOYBOX console + CV/MOD section', () => {
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(
       page,
       [{ id: 'tb', type: 'toybox', position: { x: 80, y: 40 }, domain: 'video' }],

@@ -163,7 +163,6 @@ test.describe('FOXY FREEZE TABLE locks the wavetable end-to-end (regression for 
     });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // FOXY (self-driving audio source) → SCOPE (ch1 audio in). SCOPE is the
     // canonical audio probe — its analyser samples the bridged audio path

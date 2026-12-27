@@ -1,14 +1,14 @@
 <script lang="ts">
   // THE DEFAULT WIRING KEY (hotkey K). A picture over the rack of how a new
   // rack is wired. See wiring-key.ts for what each line style claims.
-  import { WIRING_KEY_HOTKEY } from '$lib/graph/workflow-pins';
+  import { shortcutLabel } from '$lib/graph/shortcuts';
   import HelpSvg from './HelpSvg.svelte';
   import { INK } from './help-svg';
   import { helpOverlay } from './help-overlay.svelte';
   import { WIRING_KEY_SIZE, wiringKeyDrawing } from './wiring-key';
 
   const drawing = wiringKeyDrawing();
-  const key = WIRING_KEY_HOTKEY.toUpperCase();
+  const key = shortcutLabel('wiring-key');
 
   let closeBtn = $state<HTMLButtonElement | null>(null);
 
@@ -49,7 +49,7 @@
         data-testid="wiring-key-close"
         aria-label="Close the wiring key"
       >
-        <kbd>{key}</kbd> or <kbd>Esc</kbd> to close
+        <kbd>{key}</kbd> or <kbd>{shortcutLabel('close')}</kbd> to close
       </button>
     </header>
     <div class="art">

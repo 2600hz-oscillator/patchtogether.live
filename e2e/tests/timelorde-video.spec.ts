@@ -83,7 +83,6 @@ test.describe('TIMELORDE big display: owl ↔ live video + passthrough', () => {
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(
       page,
       [{ id: TL, type: 'timelorde', position: { x: 200, y: 80 }, domain: 'audio', params: { bpm: 240 } }],
@@ -120,7 +119,6 @@ test.describe('TIMELORDE big display: owl ↔ live video + passthrough', () => {
     page.on('pageerror', (e) => errors.push(e.message));
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // ACIDWARP (self-running video source) + TIMELORDE; patch the feed in.
     const nodes: SpawnNode[] = [
@@ -171,7 +169,6 @@ test.describe('TIMELORDE big display: owl ↔ live video + passthrough', () => {
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // ACIDWARP → TIMELORDE.video_in → (display) → TIMELORDE.video_out → OUTPUT.
     const nodes: SpawnNode[] = [

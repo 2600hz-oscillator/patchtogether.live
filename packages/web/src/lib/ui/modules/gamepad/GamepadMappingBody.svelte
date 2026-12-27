@@ -110,6 +110,7 @@
   // remap". Three named regression legs in `gamepad-remap-ydoc.test.ts` pin it.
   // Any body that rebuilt `data.bindings` would be a shipped crash.
 
+  import { heldFor, shortcutLabel } from '$lib/graph/shortcuts';
   import { onDestroy, onMount } from 'svelte';
   import { patch } from '$lib/graph/store';
   import { mutateNode } from '$lib/graph/mutate';
@@ -430,7 +431,7 @@
     return out?.type === 'cv' ? `the ${outputId} CV output` : `the ${outputId} gate output`;
   }
 
-  const LED_GESTURES = 'Right-click to rebind it, alt-click to reset it.';
+  const LED_GESTURES = `Right-click to rebind it, ${shortcutLabel('pad-clear')} to reset it.`;
   // ⚠ THE ARM GESTURE IS RIGHT-CLICK ON EVERY CELL OF THIS BOARD, AND THAT USED
   // TO BE FALSE HERE. The axis buttons alone armed on LEFT-click and used
   // right-click to RESET — the exact inverse of the LEDs and the trigger rows
@@ -441,8 +442,8 @@
   // never listening, and the axis "could not be assigned". Right-click now arms
   // everywhere; alt-click resets everywhere; left-click still arms an axis
   // button, because that is what shipped and nothing is served by taking it away.
-  const AXIS_GESTURES = 'Right-click (or click) to rebind it, alt-click to reset it.';
-  const TRIGGER_GESTURES = 'Right-click to rebind it, alt-click to reset it.';
+  const AXIS_GESTURES = `Right-click (or click) to rebind it, ${shortcutLabel('pad-clear')} to reset it.`;
+  const TRIGGER_GESTURES = `Right-click to rebind it, ${shortcutLabel('pad-clear')} to reset it.`;
 
   // The three stick BLOCKS. `aux` is the third X/Y pair — a flight stick's
   // twist / rudder / lever — and is not calibratable (no record to sweep into).
@@ -538,7 +539,7 @@
               class="mini"
               class:armed={remap?.outputId === a.port}
               class:bound={!!bindings[a.port]}
-              onclick={(e) => { if (e.altKey) clearRemap(a.port); else armRemap(a.port, 'axis'); }}
+              onclick={(e) => { if (heldFor('pad-clear', e)) clearRemap(a.port); else armRemap(a.port, 'axis'); }}
               oncontextmenu={(e) => { e.preventDefault(); armRemap(a.port, 'axis'); }}
               aria-label={remapSentence({
                 outputId: a.port,
@@ -692,7 +693,7 @@
           class:armed={remap?.outputId === t.id}
           class:bound={!!bindings[t.id]}
           oncontextmenu={(e) => { e.preventDefault(); armRemap(t.id, 'button'); }}
-          onclick={(e) => { if (e.altKey) clearRemap(t.id); }}
+          onclick={(e) => { if (heldFor('pad-clear', e)) clearRemap(t.id); }}
           aria-label={remapSentence({
             outputId: t.id,
             caption: t.label,
@@ -728,7 +729,7 @@
         class:armed={remap?.outputId === btn.id}
         class:bound={!!bindings[btn.id]}
         oncontextmenu={(e) => { e.preventDefault(); armRemap(btn.id, 'button'); }}
-        onclick={(e) => { if (e.altKey) clearRemap(btn.id); }}
+        onclick={(e) => { if (heldFor('pad-clear', e)) clearRemap(btn.id); }}
         aria-label={remapSentence({
           outputId: btn.id,
           caption: btn.label,

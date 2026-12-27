@@ -1,11 +1,13 @@
 // packages/web/src/lib/ui/help/help-overlay.svelte.ts
 //
-// Which of the two help overlays is open, and which tutorial slide is showing.
+// Which of the help overlays is open, and which tutorial slide is showing.
 //
 //   K  the default wiring key   a picture OVER the rack; K, Esc or a click
 //                               outside closes it
 //   T  the tutorial             a card in the corner that does NOT block the
 //                               rack, so each step can be done while it is up
+//
+//   ?  every shortcut           a dialog; the other shortcuts are off behind it
 //
 // They are separate switches: the key can be opened for a look while the
 // tutorial stays where it was.
@@ -13,11 +15,12 @@
 // One module-level store, like the dock store: there is one rack on screen.
 // The key handling lives here as a plain function (`handleHelpKey`) so the
 // rack's one keydown listener calls it and nothing adds a second listener.
-import { TUTORIAL_HOTKEY, WIRING_KEY_HOTKEY } from '$lib/graph/workflow-pins';
+import { hitShortcut, type KeyEventLike } from '$lib/graph/shortcuts';
 import { TUTORIAL_SLIDES } from './tutorial';
 
 let wiringOpen = $state(false);
 let tutorialOpen = $state(false);
+let sheetOpen = $state(false);
 let slide = $state(0);
 
 const lastSlide = TUTORIAL_SLIDES.length - 1;
@@ -30,6 +33,9 @@ export const helpOverlay = {
   get tutorialOpen(): boolean {
     return tutorialOpen;
   },
+  get sheetOpen(): boolean {
+    return sheetOpen;
+  },
   /** 0-based. Kept while the tutorial is hidden, so T brings back the slide
    *  that was left. */
   get slide(): number {
@@ -40,6 +46,12 @@ export const helpOverlay = {
   },
   closeWiring(): void {
     wiringOpen = false;
+  },
+  toggleSheet(): void {
+    sheetOpen = !sheetOpen;
+  },
+  closeSheet(): void {
+    sheetOpen = false;
   },
   toggleTutorial(): void {
     tutorialOpen = !tutorialOpen;
@@ -61,16 +73,13 @@ export const helpOverlay = {
   reset(): void {
     wiringOpen = false;
     tutorialOpen = false;
+    sheetOpen = false;
     slide = 0;
   },
 };
 
 // ── keys ───────────────────────────────────────────────────────────────────
 
-interface KeyLike {
-  key: string;
-  target?: unknown;
-}
 interface ElementLike {
   closest?: (selector: string) => unknown;
 }
@@ -93,15 +102,15 @@ function arrowsBelongToSomethingElse(target: unknown): boolean {
  * The help overlays' share of the rack's keydown. Returns true when the key
  * was theirs, so the caller stops there.
  *
- * The caller has already ruled out modifier chords and typing targets.
+ * The keys, and when each is off, are in the shortcut table. `?` is not here:
+ * the sheet closes itself, and the rack opens it.
  *
  * Esc closes the wiring key first, then hides the tutorial, and only then
  * falls through to whatever Esc did before (closing the dock). One press, one
  * thing closed.
  */
-export function handleHelpKey(e: KeyLike): boolean {
-  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  if (key === 'Escape') {
+export function handleHelpKey(e: KeyEventLike): boolean {
+  if (hitShortcut('close', e)) {
     if (wiringOpen) {
       wiringOpen = false;
       return true;
@@ -112,17 +121,17 @@ export function handleHelpKey(e: KeyLike): boolean {
     }
     return false;
   }
-  if (key === WIRING_KEY_HOTKEY) {
+  if (hitShortcut('wiring-key', e)) {
     wiringOpen = !wiringOpen;
     return true;
   }
-  if (key === TUTORIAL_HOTKEY) {
+  if (hitShortcut('tutorial', e)) {
     tutorialOpen = !tutorialOpen;
     return true;
   }
-  if (tutorialOpen && !wiringOpen && (key === 'ArrowRight' || key === 'ArrowLeft')) {
+  if (tutorialOpen && !wiringOpen && hitShortcut('tutorial-step', e)) {
     if (arrowsBelongToSomethingElse(e.target)) return false;
-    slide = clampSlide(slide + (key === 'ArrowRight' ? 1 : -1));
+    slide = clampSlide(slide + (e.key === 'ArrowRight' ? 1 : -1));
     return true;
   }
   return false;

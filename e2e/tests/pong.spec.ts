@@ -54,7 +54,6 @@ test('pong: drop module → the shell mounts with no console errors', async ({ p
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, [{ id: 'p', type: 'pong', position: { x: 200, y: 200 } }]);
   const tile = page.locator('.svelte-flow__node:has([data-shell-type="pong"])');
   await expect(tile).toBeVisible();

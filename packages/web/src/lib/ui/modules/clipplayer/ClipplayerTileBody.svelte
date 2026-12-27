@@ -20,6 +20,7 @@
   // EXPAND. Everything else the deck offers can wait for one click; a panic
   // stop cannot.
 
+  import { heldFor, shortcutLabel } from '$lib/graph/shortcuts';
   import { patch } from '$lib/graph/store';
   import { nodeVersion } from '$lib/graph/node-versions.svelte';
   import type { ModuleNode } from '$lib/graph/types';
@@ -68,10 +69,10 @@
   </div>
   <button
     class="stop"
-    title={now ? 'Stop every lane now' : 'Stop every lane at the end of its loop. Shift-click: stop now'}
+    title={now ? 'Stop every lane now' : `Stop every lane at the end of its loop. ${shortcutLabel('clip-now')}: stop now`}
     aria-label="stop all lanes"
     data-testid={`clipplayer-tile-stopall-${nodeId}`}
-    onclick={(e) => stopAllClipplayerLanes(nodeId, e.shiftKey || now)}>■ ALL</button
+    onclick={(e) => stopAllClipplayerLanes(nodeId, heldFor('clip-now', e) || now)}>■ ALL</button
   >
 </div>
 

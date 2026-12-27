@@ -163,7 +163,7 @@
   function onKeydown(e: KeyboardEvent) {
     if (disabled) return;
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleOpen(); }
-    else if (e.key === 'Escape') { open = false; }
+    else if (e.key === 'Escape') { if (open) e.preventDefault(); open = false; }
     else if (e.key === 'ArrowDown') { e.preventDefault(); onchange(cycleOptionValue(value, options, +1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); onchange(cycleOptionValue(value, options, -1)); }
     else if (isRackKey(e)) chipEl?.blur();

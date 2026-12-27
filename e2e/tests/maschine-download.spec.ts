@@ -26,7 +26,6 @@ function tarNames(tar: Buffer): string[] {
 
 test('the Maschine module downloads the stick files, whole, and the guide shows the same SHA-256', async ({ page }) => {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, [{ id: 'mc-1', type: 'maschineControl', position: { x: 700, y: 60 }, domain: 'meta' }]);
   await page.locator('.svelte-flow__node[data-id="mc-1"] [data-testid="module-shell"]').getByTestId('shell-open-dock').click();
   const stick = page.getByTestId('dock-full-view').getByTestId('maschine-stick');

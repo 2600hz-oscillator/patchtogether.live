@@ -15,6 +15,7 @@ import { PINNED_CLIP_ID } from '$lib/graph/column-reconcile';
 import { PUSH_CARD_CONTROLS } from '$lib/control/push2/push-card-config';
 import { __test_resetClipboard } from '$lib/audio/modules/clip-clipboard';
 import { __test_resetClipUndo } from '$lib/control/clip-undo';
+import { undoLatestEdit } from '$lib/control/edit-undo';
 import { flushGraphCcCommits } from '$lib/midi/graph-param-dispatch';
 import { maschineAct, maschineWorld } from './maschine-world';
 
@@ -272,6 +273,20 @@ describe('maschineAct', () => {
     expect(patch.nodes[TL]!.params.running).toBe(0);
   });
 
+  it('Cmd-Z on the screen takes back a clip made here or a new tempo, never play or a launch', () => {
+    const made = String(clipIndex(5, 0));
+    maschineAct({ kind: 'tempo', bpm: 141 });
+    maschineAct({ kind: 'newClip', lane: 0, slot: 5 });
+    maschineAct({ kind: 'transport', running: true });
+    maschineAct({ kind: 'queueLane', lane: 0, slot: 0, immediate: true });
+    expect(undoLatestEdit()).toBe(true);
+    expect(clipData().clips?.[made]).toBeUndefined();
+    expect(undoLatestEdit()).toBe(true);
+    expect(patch.nodes[TL]!.params.bpm).toBeUndefined();
+    expect(patch.nodes[TL]!.params.running, 'still playing').toBe(1);
+    expect(clipData().queued?.[0]).toBe(0);
+  });
+
   it('plays a note on the lane through the clip player', () => {
     maschineAct({ kind: 'note', lane: 2, midi: 60, velocity: 90, on: true });
     maschineAct({ kind: 'note', lane: 2, midi: 60, velocity: 0, on: false });
@@ -350,11 +365,16 @@ describe('maschineAct and maschineWorld: the printed buttons', () => {
     expect(at(3).steps.some((n) => n.step === 5)).toBe(true);
   });
 
-  it('mute, solo, tempo and restart reach the clip player and the clock', () => {
+  it('mute and solo reach the mixer, tempo and restart the clock and the clip player', () => {
+    makeNode('pinned-mixmstrs', 'mixmstrs', 'audio');
     maschineAct({ kind: 'muteLane', lane: 1 });
     expect(maschineWorld().lanes.map((l) => l.muted)).toEqual([false, true, false, false, false, false, false, false]);
-    maschineAct({ kind: 'setMutes', muted: [true, false, true, true, true, true, true, true] });
-    expect(clipData().muted).toEqual([true, false, true, true, true, true, true, true]);
+    maschineAct({ kind: 'soloLane', lane: 4 });
+    expect(maschineWorld().lanes.map((l) => l.soloed)).toEqual([false, false, false, false, true, false, false, false]);
+    maschineAct({ kind: 'soloLane', lane: null });
+    expect(maschineWorld().lanes.some((l) => l.soloed)).toBe(false);
+    expect(clipData().muted, 'the clip player is not touched').toBeUndefined();
+    delete patch.nodes['pinned-mixmstrs'];
     expect(maschineWorld().bpm).toBe(120); // TIMELORDE's default
     maschineAct({ kind: 'tempo', bpm: 97.5 });
     flushGraphCcCommits();

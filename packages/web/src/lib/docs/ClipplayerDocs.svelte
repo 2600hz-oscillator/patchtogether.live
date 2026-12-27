@@ -47,7 +47,7 @@
       <thead><tr><th>Where</th><th>What is there</th></tr></thead>
       <tbody>
         <tr><td><strong>The header</strong><br />on every tab</td><td>▶ / ■ starts and stops TIMELORDE. ● records the arrangement. − and + nudge the tempo by 2 bpm. ↶ and ↷ undo and redo edits to this clip player. Cmd-Z (Ctrl-Z on Windows) undoes your last edit of any kind, clips included. Four lamps show the state. The first reads SESSION, ARRANGE or PRINT and says what drives playback. ARR REC lights while the arrangement records. AUDIO and AUTO count the lanes armed for each recorder. Click a lamp to open its tab.</td></tr>
-        <tr><td><strong>Play</strong></td><td>The launch grid. NOW and a mute (M) for each lane sit above the pads. A stop (■) for each lane stays at the bottom of the panel, with ■ ALL in the corner. SLOTS at the top picks which eight slots you see, 1–8 or 9–16. ▶ at the left of a row launches that scene. The line under the grid names the selected clip, and EDIT ▸ opens it.</td></tr>
+        <tr><td><strong>Play</strong></td><td>The launch grid. NOW and a mute (M) for each lane sit above the pads. M stops the lane’s notes and takes before they reach the mixer. MUTE on a Launchpad, Push or Maschine+ is the mixer’s own, so look there too. A stop (■) for each lane stays at the bottom of the panel, with ■ ALL in the corner. SLOTS at the top picks which eight slots you see, 1–8 or 9–16. ▶ at the left of a row launches that scene. The line under the grid names the selected clip, and EDIT ▸ opens it.</td></tr>
         <tr><td><strong>Edit</strong></td><td>The selected clip. ‹ and › step through the slots of its lane. NOW and QUEUE launch it. Under them are the clip tools and the piano roll. When the clip has a take, its waveform and the NOTES / AUDIO TAKE choice are under the roll.</td></tr>
         <tr><td><strong>Audio Recorder</strong></td><td>One column per lane. CLIP shows where a take will go, AUDIO is the arm, and LENGTH picks 1 (one loop) or ∞ (until you stop). The automation recorder is the card under it, with an AUTO arm for each lane.</td></tr>
         <tr><td><strong>Arrange</strong></td><td>PLAYS FROM picks SESSION or ARRANGEMENT. REPLACE / OVERDUB sets what the header’s ● does. The timeline shows the recorded launches. The scene chain sets repeat counts. The Print section is collapsed at the bottom.</td></tr>
@@ -185,6 +185,7 @@
       <a href="/docs/modules/launchpadControlLeft"><strong>Launchpad →</strong><span>One-device views, paired matrix/deck, modifiers, keys, recording and LED meanings.</span></a>
       <a href="#monome"><strong>monome grid 128 ↓</strong><span>Serial setup, monochrome Session map, note editor and length pages.</span></a>
     </div>
+    <p>On every controller, tap a clip pad twice quickly to launch the clip now. Edits made on a controller are undone with Cmd-Z like edits made on the screen; launches and stops are not edits.</p>
     <p>Push 2 and Launchpad expose audio recording at <strong>CONTROL → AUDIO</strong>. The hardware guides explain how to pick a clip, arm, finish, switch between the clip’s notes and its take, and confirm replacement without disturbing their permanent controls. The hardware guides and the Push display call the take RECORDED; the screen calls it AUDIO TAKE. They use the same clip layers and routing as the screen. The shared Push/Launchpad layer has one active controller surface at a time; a Launchpad pair is one surface.</p>
     <ClipplayerMonomeDocs />
   </section>
@@ -194,7 +195,7 @@
     <table>
       <thead><tr><th>What you see</th><th>What to check</th></tr></thead>
       <tbody>
-        <tr><td>Notes are visible but silent</td><td>Choose NOTES, enable audio, run TIMELORDE, launch the clip, unmute the lane, and connect pitch/gate to a sounding voice.</td></tr>
+        <tr><td>Notes are visible but silent</td><td>Choose NOTES, enable audio, run TIMELORDE, launch the clip, unmute the lane here and its channel on the mixer, and connect pitch/gate to a sounding voice.</td></tr>
         <tr><td>A saved take is silent</td><td>Choose AUDIO TAKE on that same clip, launch it, and check mute, media availability and the mixer’s output path. Keep its instrument-input cables connected. For custom routing, check audioN L/R.</td></tr>
         <tr><td>AUDIO is armed but waiting</td><td>Start transport and launch the target clip. Capture waits for that clip’s own loop boundary. Read the status line on the Audio Recorder tab for the target and any refusal.</td></tr>
         <tr><td>A lane refuses to record</td><td>Its arm turns amber and its tooltip gives the reason. Select an existing clip, confirm replacement if it already has audio, wait for a finishing take, or let the collaborator who armed it finish. Existing notes and automation remain intact.</td></tr>

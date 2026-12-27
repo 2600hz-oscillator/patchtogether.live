@@ -183,6 +183,7 @@
       e.preventDefault();
       openGrid();
     } else if (e.key === 'Escape') {
+      if (open) e.preventDefault();
       open = false;
     }
   }

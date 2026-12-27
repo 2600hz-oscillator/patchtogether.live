@@ -151,7 +151,7 @@
       // ONLY when this card handled it. At the page bounds `onNavKey` returns
       // false and the event propagates ON PURPOSE — the rack flips, which is
       // the global gesture doing its job, not a fallback. (Shift+Tab never
-      // gets here as a flip either: `isRackFlipKey` rejects every modifier,
+      // gets here as a flip either: the shortcut table rejects every modifier,
       // and the hosts read `e.shiftKey` purely for direction.)
       //
       // Scoped to Tab BY NAME rather than "every key we handled": the arrows

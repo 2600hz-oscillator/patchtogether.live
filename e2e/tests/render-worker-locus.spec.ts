@@ -391,7 +391,6 @@ test.describe('#1811 render-locus parity', () => {
     // test a configuration nobody runs and hide a regression in
     // `workerLocusEligible`'s default-state branch.
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // Boot the engine so the registry hooks are installed, then read the roster
     // from the live defs.
@@ -589,7 +588,6 @@ test.describe('#1811 render-locus parity', () => {
   }) => {
     test.setTimeout(120_000);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // Two ACIDWARPs on DIFFERENT scenes + palettes. Same module, deliberately
     // different pictures: if the two agree, the only explanations are that the

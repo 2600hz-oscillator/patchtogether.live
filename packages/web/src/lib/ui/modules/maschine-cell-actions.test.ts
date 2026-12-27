@@ -13,7 +13,7 @@ import type { ModuleNode } from '$lib/graph/types';
 import { getModuleDef } from '$lib/audio/module-registry';
 import { flushGraphCcCommits } from '$lib/midi/graph-param-dispatch';
 import { MASCHINE_CONTROL_TYPE } from '$lib/graph/maschine-control';
-import { PINNED_CLIP_ID } from '$lib/graph/column-reconcile';
+import { PINNED_CLIP_ID, PINNED_MIXER_ID } from '$lib/graph/column-reconcile';
 import { columnPitch, videoAreaBand } from '$lib/graph/channel-columns';
 import { resolvePushCardControls, type PushCardDefLike } from '$lib/control/push2/push-card-schema';
 import {
@@ -496,20 +496,25 @@ describe('maschineConnect — clips, record and help (owner, 2026-12-24)', () =>
     expect(notesAt(2)).toEqual([8]);
   });
 
-  it('MUTE and SOLO + a lane button set the clip player’s lane mutes', async () => {
+  it('MUTE and SOLO + a lane button are the mixer channel’s, and the clip player’s lane mutes are left alone', async () => {
+    makeNode(PINNED_MIXER_ID, 'mixmstrs', 'audio');
+    const on = (what: string) => [1, 2, 3, 4, 5, 6, 7, 8].filter((ch) => (patch.nodes[PINNED_MIXER_ID]?.params?.[`ch${ch}_${what}`] ?? 0) === 1);
+    const before = JSON.stringify(data().muted ?? null);
     const sim = createSimulatedMaschine();
     await connect(sim);
     sim.hold(MaschineButton.MUTE);
     sim.press(MaschineButton.BUTTON_3);
     sim.letGo(MaschineButton.MUTE);
-    expect(data().muted?.[2]).toBe(true);
+    expect(on('mute')).toEqual([3]);
     sim.hold(MaschineButton.SOLO);
     sim.press(MaschineButton.BUTTON_2);
-    expect(data().muted).toEqual([true, false, true, true, true, true, true, true]);
+    expect(on('solo')).toEqual([2]);
+    expect(on('mute'), 'a solo never touches the mutes').toEqual([3]);
     sim.press(MaschineButton.BUTTON_2);
     sim.letGo(MaschineButton.SOLO);
-    // the mute from before the solo is back
-    expect(data().muted).toEqual([false, false, true, false, false, false, false, false]);
+    expect([on('solo'), on('mute')]).toEqual([[], [3]]);
+    expect(JSON.stringify(data().muted ?? null)).toBe(before);
+    delete patch.nodes[PINNED_MIXER_ID];
   });
 
   it('TEMPO + turn and TAP set the clock’s tempo; RESTART takes the lanes to their start', async () => {

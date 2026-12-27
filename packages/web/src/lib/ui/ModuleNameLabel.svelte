@@ -18,6 +18,7 @@
   // resolve via Y.Map last-write-wins — the loser sees the value snap to
   // the winner on the next tick.
 
+  import { isShortcut } from '$lib/graph/shortcuts';
   import { patch, ydoc, undoManager, LOCAL_ORIGIN } from '$lib/graph/store';
   import { nodeVersion } from '$lib/graph/node-versions.svelte';
   import {
@@ -95,10 +96,10 @@
     });
   }
 
-  /** Enter only. Space is the button's other native key, and it is tap tempo
-   *  while a TIMELORDE is selected. */
+  /** Enter only. Space is the button's other native key, and it plays and
+   *  stops the rack. */
   function onNameKey(e: KeyboardEvent) {
-    if (e.key === 'Enter' && !e.repeat) startEdit(e);
+    if (isShortcut('rename', e) && !e.repeat) startEdit(e);
   }
 
   function commit() {

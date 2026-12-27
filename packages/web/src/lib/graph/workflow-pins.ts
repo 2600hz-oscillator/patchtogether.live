@@ -29,9 +29,11 @@
 // the random-id TIMELORDE auto-spawn (which needs the elected-deleter
 // cleanup pass to mop up).
 //
-// PURE + framework-free (no Svelte, no Yjs, no $lib imports beyond types)
+// PURE + framework-free (no Svelte, no Yjs, the shortcut table the only import)
 // so the plan is unit-testable against plain fixtures; the actual Yjs
 // transact lives in Canvas.svelte's workflow ensure $effect.
+
+import { shortcutKey, type ShortcutId } from './shortcuts';
 
 /** Transaction origin for the pinned-trio auto-spawn. NOT in the
  *  UndoManager's trackedOrigins → the ensure is never undoable (Cmd-Z must
@@ -65,18 +67,18 @@ export interface PinnedSpawnSpec {
   presence?: 'pinned' | 'type';
 }
 
-/** One pinned singleton spec with a HOTKEY (the M/E/C trio): a spawn spec plus
- *  the key that toggles its dock pane. */
+/** One pinned singleton spec with a shortcut (the M/E/C trio): a spawn spec
+ *  plus the shortcut that toggles its dock pane. */
 export interface PinnedModuleSpec extends PinnedSpawnSpec {
-  /** Toggle key (lowercase). */
-  key: 'm' | 'e' | 'c';
+  /** The row of the shortcut table that toggles its pane. */
+  shortcut: 'mixer' | 'electra' | 'clip-player';
 }
 
 /** The workflow trio, in M / E / C order. */
 export const WORKFLOW_PINNED_MODULES: readonly PinnedModuleSpec[] = [
-  { type: 'mixmstrs', domain: 'audio', id: 'pinned-mixmstrs', key: 'm' },
-  { type: 'electraControl', domain: 'meta', id: 'pinned-electraControl', key: 'e' },
-  { type: 'clipplayer', domain: 'audio', id: 'pinned-clipplayer', key: 'c' },
+  { type: 'mixmstrs', domain: 'audio', id: 'pinned-mixmstrs', shortcut: 'mixer' },
+  { type: 'electraControl', domain: 'meta', id: 'pinned-electraControl', shortcut: 'electra' },
+  { type: 'clipplayer', domain: 'audio', id: 'pinned-clipplayer', shortcut: 'clip-player' },
 ] as const;
 
 /**
@@ -111,31 +113,11 @@ export const ALL_WORKFLOW_PINNED: readonly PinnedSpawnSpec[] = [
   ...WORKFLOW_PINNED_SURFACES,
 ] as const;
 
-/**
- * `s` — opens the rack's SYNESTHESIA as a dock full-view pane (owner
- * 2026-12-19: "make it so S pops our global synesthesia control"). It is not
- * in WORKFLOW_PINNED_MODULES because synesthesia is not pinned; the target is
- * resolved per keystroke by `resolveSynesthesiaHotkeyTarget` (channel-columns).
- */
-export const SYNESTHESIA_HOTKEY = 's';
-
-/**
- * `k` — the DEFAULT WIRING KEY: a picture, over the rack, of how a new rack is
- * wired (owner 2026-12-19: "lets have a 'k' hotkey to open "default wiring
- * key""). `t` — the TUTORIAL card (same message: "also 't' for a tutorial
- * that also opens as an overlay"). Neither opens a module, so neither is a
- * pinned spec; both are owned by `ui/workflow/help-overlay.svelte.ts`.
- */
-export const WIRING_KEY_HOTKEY = 'k';
-export const TUTORIAL_HOTKEY = 't';
-
-/** `a` — opens the "add module" menu, the same one a right-click on the rack
- *  opens. The new module goes in the middle of the view. */
-export const ADD_MODULE_HOTKEY = 'a';
-
-/** One key the topbar teaches. Each is drawn as a button that does what the
- *  key does. */
+/** One shortcut the topbar teaches. Each is drawn as a button that does what
+ *  the key does. */
 export interface GlobalHotkeyHint {
+  id: ShortcutId;
+  /** As the button prints it, lower case. */
   key: string;
   label: string;
   /** Where the topbar draws it: in the "Global Hotkeys" line, or on a button of
@@ -144,18 +126,12 @@ export interface GlobalHotkeyHint {
   place: 'line' | 'button';
 }
 
-const pinnedKeyFor = (type: string): string => {
-  const spec = WORKFLOW_PINNED_MODULES.find((s) => s.type === type);
-  if (!spec) throw new Error(`no pinned hotkey for ${type}`);
-  return spec.key;
-};
-
 /**
  * What the topbar advertises. The first three of the line are the owner's words and order
  * (2026-12-19): "[c] - clip editor [m] - mixer [s] - synesthesia". The KEYS
- * are read from the bindings themselves, so a rebind cannot leave the hint
- * lying. `e` (electra control) is a live hotkey the owner did not list — left
- * off the hint on purpose, not forgotten.
+ * come from the shortcut table, so a rebind cannot leave the hint lying. `e`
+ * (Electra Control) is a live key the owner did not list: left off the line on
+ * purpose, and listed in the `?` sheet with everything else.
  *
  * ⚠ `k` and `t` ARE LISTED ON A RECOMMENDATION, NOT A RULING. The owner's
  * wording for the hint did not include them. The design page proposed adding
@@ -163,25 +139,20 @@ const pinnedKeyFor = (type: string): string => {
  * — about the page as a whole, not this line. Dropping those two entries is
  * the whole undo.
  */
-export const GLOBAL_HOTKEY_HINTS: readonly GlobalHotkeyHint[] = [
-  { key: pinnedKeyFor('clipplayer'), label: 'clip editor', place: 'line' },
-  { key: pinnedKeyFor('mixmstrs'), label: 'mixer', place: 'line' },
-  { key: SYNESTHESIA_HOTKEY, label: 'synesthesia', place: 'line' },
-  { key: WIRING_KEY_HOTKEY, label: 'wiring key', place: 'line' },
-  { key: TUTORIAL_HOTKEY, label: 'tutorial', place: 'line' },
-  { key: ADD_MODULE_HOTKEY, label: 'add module', place: 'button' },
-];
+export const GLOBAL_HOTKEY_HINTS: readonly GlobalHotkeyHint[] = (
+  [
+    { id: 'clip-player', label: 'clip editor', place: 'line' },
+    { id: 'mixer', label: 'mixer', place: 'line' },
+    { id: 'synesthesia', label: 'synesthesia', place: 'line' },
+    { id: 'wiring-key', label: 'wiring key', place: 'line' },
+    { id: 'tutorial', label: 'tutorial', place: 'line' },
+    { id: 'add-module', label: 'add module', place: 'button' },
+  ] as const
+).map((h) => ({ ...h, key: shortcutKey(h.id) }));
 
-/** Bare Space plays and stops the rack. The caller still checks for typing
- *  targets and for a focused control that already used the key. */
-export function isTransportKey(e: FlipKeyEventLike & { code?: string }): boolean {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return false;
-  return e.key === ' ' || e.code === 'Space';
-}
-
-/** Lowercase key → pinned spec (the M/E/C dock-pane toggles). */
-export const DOCK_KEY_TO_PINNED: ReadonlyMap<string, PinnedModuleSpec> = new Map(
-  WORKFLOW_PINNED_MODULES.map((s) => [s.key, s]),
+/** Shortcut → pinned spec (the M/E/C dock-pane toggles). */
+export const SHORTCUT_TO_PINNED: ReadonlyMap<ShortcutId, PinnedModuleSpec> = new Map(
+  WORKFLOW_PINNED_MODULES.map((s) => [s.shortcut, s]),
 );
 
 /** Minimal node shape the planner inspects. */
@@ -464,27 +435,6 @@ export function planDefaultWires(
   };
 }
 
-/** Minimal event-target shape for the typing guard (structural, so unit
- *  tests need no DOM). Matches HTMLElement's relevant surface. */
-export interface TypingTargetLike {
-  tagName?: string;
-  isContentEditable?: boolean;
-}
-
-/**
- * True when a keydown landed in a text-entry context — an <input>,
- * <textarea>, <select> or contenteditable — where the M/E/C dock keys
- * (and every other single-letter shortcut) must stay INERT so typing
- * "mec" into a module-name box doesn't strobe three panes.
- */
-export function isTypingTarget(target: unknown): boolean {
-  if (!target || typeof target !== 'object') return false;
-  const t = target as TypingTargetLike;
-  const tag = typeof t.tagName === 'string' ? t.tagName.toUpperCase() : '';
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  return t.isContentEditable === true;
-}
-
 // ── THE RACK-FLIP SHORTCUT ────────────────────────────────────────────────
 // BARE TAB, by owner ruling (#1629, 2026-08-14): "this app is not intended to
 // be keyboard navigable by visually disabled users, and tab flipping is a
@@ -495,44 +445,14 @@ export function isTypingTarget(target: unknown): boolean {
 //
 // Do not re-litigate this toward a letter key or native traversal without an
 // explicit owner decision — this constant is the single definition both flip
-// owners (canvas rear view + dock full-view panes) read, and the unit test
-// beside this file re-derives the collision check against
-// DOCK_KEY_TO_PINNED + the viewport-nav keys so a future binding claiming
-// the flip key reddens instead of silently double-binding.
+// owners (canvas rear view + dock full-view panes) read, and the shortcut
+// table's own test fails if another rack shortcut claims the same key.
 
 /** The rack-flip / dock-flip shortcut key (KeyboardEvent.key). Bare — no modifiers. */
-export const RACK_FLIP_KEY = 'Tab';
-
-/** Minimal keyboard-event shape for the flip predicate (structural, so unit
- *  tests need no DOM). Matches KeyboardEvent's relevant surface. */
-export interface FlipKeyEventLike {
-  key?: string;
-  metaKey?: boolean;
-  ctrlKey?: boolean;
-  altKey?: boolean;
-  shiftKey?: boolean;
-}
-
-/**
- * True when a keydown is the bare rack-flip shortcut.
- *
- * ONE definition, imported by BOTH Tab owners (the canvas-wide `rearView`
- * flip and the dock full-view pane flip) so the two can never drift onto
- * different keys — the same "a range comes from one place" rule the repo
- * applies to a def and its card.
- *
- * Every modifier combination is rejected: Shift-Tab stays native traversal
- * (the one keyboard path deliberately kept), and Cmd/Ctrl/Alt-Tab belong to
- * the OS. The caller is still responsible for the `isTypingTarget` guard, so
- * Tab inside an input/textarea/select/contenteditable behaves natively.
- */
-export function isRackFlipKey(e: FlipKeyEventLike): boolean {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return false;
-  return typeof e.key === 'string' && e.key.toLowerCase() === RACK_FLIP_KEY.toLowerCase();
-}
+export const RACK_FLIP_KEY = shortcutKey('flip');
 
 // ── WHO OWNS THE FLIP KEY ────────────────────────────────────────────────
-// `isRackFlipKey` says WHICH key. This says WHO ACTS, and it exists because
+// The table's `flip` row says WHICH key. This says WHO ACTS, and it exists because
 // the previous answer was a hand-maintained complement pair.
 //
 // THE BUG THIS PREVENTS (already had once, fixed by hand in 7e21befe2): both
@@ -606,7 +526,7 @@ export function setFlipKeyOccupancy(who: FlipKeyClaimant, isOccupied: () => bool
  * The innermost occupied claimant. Never null — `canvas` is the floor.
  *
  * Call it from a guard that names only itself:
- *     if (!isRackFlipKey(e) || isTypingTarget(e.target)) return;
+ *     if (!hitShortcut('flip', e)) return;
  *     if (flipKeyOwner() !== 'canvas') return;
  */
 export function flipKeyOwner(): FlipKeyClaimant {

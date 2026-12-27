@@ -7,7 +7,8 @@ import '$lib/meta/modules';
 import { listModuleDefs } from '$lib/audio/module-registry';
 import { listVideoModuleDefs } from '$lib/video/module-registry';
 import { listMetaModuleDefs } from '$lib/meta/module-registry';
-import { SYNESTHESIA_HOTKEY, WORKFLOW_PINNED_MODULES } from '$lib/graph/workflow-pins';
+import { shortcutLabel } from '$lib/graph/shortcuts';
+import { WORKFLOW_PINNED_MODULES } from '$lib/graph/workflow-pins';
 import { CLIP_LANES } from '$lib/audio/modules/clip-types';
 import { INK, wordsIn } from './help-svg';
 import { DEFAULT_CABLES, WIRING_KEY_SIZE, wiringKeyDrawing } from './wiring-key';
@@ -63,9 +64,9 @@ describe('wiring key: the drawing', () => {
   });
 
   it('shows the real hotkey on each box that has one', () => {
-    const key = (type: string) => WORKFLOW_PINNED_MODULES.find((s) => s.type === type)!.key.toUpperCase();
+    const key = (type: string) => shortcutLabel(WORKFLOW_PINNED_MODULES.find((s) => s.type === type)!.shortcut);
     const caps = nodes.filter((n) => n.t === 'text' && n.mono && n.bold && n.s.length === 1).map((n) => (n as { s: string }).s);
-    expect(caps.sort()).toEqual([key('clipplayer'), key('mixmstrs'), SYNESTHESIA_HOTKEY.toUpperCase()].sort());
+    expect(caps.sort()).toEqual([key('clipplayer'), key('mixmstrs'), shortcutLabel('synesthesia')].sort());
   });
 
   it('draws every lane and a mixer channel for each', () => {
