@@ -67,8 +67,8 @@
 //     file-conditional get a whole-module skip in BEHAVIORAL_MODULE_EXEMPT.
 //     The existing `inputs-accept` dim still pins wire-up for them.
 //
-// WHERE IT RUNS: pull requests run six modules of it (ci.yml `behavioral-smoke`,
-// required). The whole sweep runs once a night on main, on 6 shards
+// WHERE IT RUNS: pull requests run six fixed modules and every module they touch
+// (ci.yml `behavioral-smoke`, required; scripts/behavioral-touched.mjs picks them). The whole sweep runs once a night on main, on 6 shards
 // (.github/workflows/behavioral-flake-purge.yml), and by hand from the same
 // workflow. The e2e shards exclude it.
 //
@@ -94,7 +94,7 @@ import {
 import { REGISTRY, type RegistryModule } from './_registry';
 import { driverFor, type ModuleDriver } from './_drivers';
 import { collectPageErrors } from './_page-errors';
-import { classifyRow, judgeRow, RESOLVED_AFTER } from './_behavioral-verdict';
+import { classifyRow, judgeRow, needsAnotherLook, type RowResult } from './_behavioral-verdict';
 import { UNRESOLVED_ROWS } from './_behavioral-unresolved';
 
 // ────────── Module-level skips ──────────
@@ -4489,10 +4489,10 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
       // Largest |Δ|/σ observed on any at-risk term across this module's rows.
       let maxNullZ = 0;
 
-      // A listed row is measured again each time it resolves decisively, so one
-      // lucky capture cannot call it resolved. See RESOLVED_AFTER.
-      const queue = drivableInputs.map((port) => ({ port, measurement: 1 }));
-      for (const { port, measurement } of queue) {
+      // A listed row that resolves, or does nothing, is measured again, so one odd
+      // capture decides neither. See needsAnotherLook.
+      const queue = drivableInputs.map((port) => ({ port, results: [] as RowResult[] }));
+      for (const { port, results } of queue) {
         // OBSERVE THE OUTPUT THIS PORT ACTUALLY FEEDS. The module-level pick
         // above is the default and is right for the common single-output case;
         // a per-port entry overrides it where inputs route to different
@@ -4653,16 +4653,19 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
         }
         const where = `${mod.type}.${port.id} (type=${port.type}) → ${observed.outPort} (type=${observed.outType})`;
         const listedReason = UNRESOLVED_ROWS[row];
-        if (!negativeControl && listedReason !== undefined && decisive && measurement < RESOLVED_AFTER) {
+        results.push({ row, verdict, decisive });
+        if (!negativeControl && listedReason !== undefined && needsAnotherLook(results)) {
           test.setTimeout(test.info().timeout
             + perPortBudgetMs(sinkKindOf(observed.sink), waitMsFor(mod.domain, observed.sink)));
-          queue.push({ port, measurement: measurement + 1 });
+          queue.push({ port, results });
           continue;
         }
-        const objection = negativeControl ? null : judgeRow({ row, verdict, decisive }, UNRESOLVED_ROWS);
+        const objection = negativeControl ? null : judgeRow(results, UNRESOLVED_ROWS);
         if (verdict === 'PASS' && (objection || listedReason === undefined || negativeControl)) {
           passes.push(`${where}: ${delta.description}`);
           if (objection) failures.push(`${objection} (${delta.description})`);
+        } else if (objection && listedReason !== undefined) {
+          failures.push(`${objection} (${where}: ${delta.description})`);
         } else if (!negativeControl && listedReason !== undefined) {
           // A NAMED unresolved row: printed with its reason, never silent.
           unresolvedRows.push(`${where}: ${verdict} — listed: ${listedReason} (${delta.description})`);
