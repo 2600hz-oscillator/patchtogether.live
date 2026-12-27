@@ -50,7 +50,6 @@ test.describe('MILKDROP — deterministic render smoke (butterchurn)', () => {
     });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // CAPABILITY PROBE: WebGL2 must be available (the video engine needs it).
     const hasWebgl2 = await page.evaluate(() => {

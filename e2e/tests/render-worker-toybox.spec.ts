@@ -151,7 +151,6 @@ test.describe('Fix E render worker — toybox', () => {
     });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     await spawnPatch(
       page,
@@ -310,7 +309,6 @@ test.describe('Fix E render worker — toybox', () => {
     });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // ── PHASE 1: warm the MAIN thread ──
     await spawnPatch(

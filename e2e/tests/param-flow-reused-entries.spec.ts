@@ -79,7 +79,6 @@ const control = (page: Page, id: string, param: string): Locator =>
 
 test('knob drag, undo and a non-local write reach the engine and the control on a multi-module rack', async ({ page }) => {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, [
     { id: 'env', type: 'adsr', params: { attack: 0.5 } },
     { id: 'amp', type: 'vca', params: { base: 0.25 } },

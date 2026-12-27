@@ -178,7 +178,6 @@ test('AMOUNT scales the CV reaching LINES.orient — high AMOUNT moves orient mo
   page.on('pageerror', (e) => errors.push(e.message));
 
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
 
   await spawnPatch(
     page,

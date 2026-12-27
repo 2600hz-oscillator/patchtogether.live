@@ -135,7 +135,6 @@ test.describe('MANDLEBLOT — deterministic render smoke', () => {
     await installRenderSmokeHooks(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // MANDLEBLOT is a pure generated SOURCE (no decode/getUserMedia/asset) →
     // OUTPUT so it definitely renders. Spawn with the proven non-black view
@@ -211,7 +210,6 @@ test.describe('MANDLEBLOT — deterministic render smoke', () => {
     await installRenderSmokeHooks(page, T_A);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // The same painting view as the test above, but with `color_cycle` at the
     // SHIPPED default of 1 rather than 0. That difference is the whole point:

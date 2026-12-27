@@ -23,7 +23,6 @@ test.describe('INWARDS — deterministic render smoke', () => {
     await installRenderSmokeHooks(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // INWARDS is a pure generated source (no decode / getUserMedia / asset) → OUTPUT
     // so it definitely renders. We read INWARDS's OWN output texture.
