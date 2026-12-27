@@ -54,6 +54,7 @@
   // iTime to a constant (so the shader render is pixel-stable) AND pauses
   // the on-card preview pull so the captured canvas matches the frozen FBO.
 
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { onMount, onDestroy } from 'svelte';
   import Knob from '$lib/ui/controls/Knob.svelte';
   import { useEngine } from '$lib/audio/engine-context';
@@ -2707,7 +2708,7 @@
     {/if}
 
     {#if presetError}
-      <div class="input-error" data-testid="toybox-preset-error">{presetError}</div>
+      <ErrorNotice testid="toybox-preset-error">{presetError}</ErrorNotice>
     {/if}
     {#if presetNotice}
       <div class="sync-hint" data-testid="toybox-preset-notice">{presetNotice}</div>
@@ -2840,7 +2841,7 @@
         >Use bundled model</button>
       {/if}
       {#if inputError}
-        <div class="input-error" data-testid="toybox-input-error">{inputError}</div>
+        <ErrorNotice testid="toybox-input-error">{inputError}</ErrorNotice>
       {/if}
     </div>
     <div class="content-row">
@@ -3013,7 +3014,7 @@
         >Use bundled shader</button>
       {/if}
       {#if inputError}
-        <div class="input-error" data-testid="toybox-input-error">{inputError}</div>
+        <ErrorNotice testid="toybox-input-error">{inputError}</ErrorNotice>
       {/if}
     </div>
 
@@ -3049,7 +3050,7 @@
         <div class="sync-hint" data-testid="toybox-image-synced">synced ({SYNC_IMG_W}×{SYNC_IMG_H})</div>
       {/if}
       {#if inputError}
-        <div class="input-error" data-testid="toybox-input-error">{inputError}</div>
+        <ErrorNotice testid="toybox-input-error">{inputError}</ErrorNotice>
       {/if}
     </div>
   {:else if currentKind === 'video'}
@@ -3102,9 +3103,7 @@
           {#if activeVideoLoaded}
             <div class="sync-hint" data-testid="toybox-video-local">local file (not synced)</div>
           {:else}
-            <div class="input-error" data-testid="toybox-video-relink">
-              not loaded in this session — re-pick the file to see it (export is blocked until you do)
-            </div>
+            <ErrorNotice testid="toybox-video-relink">not loaded in this session — re-pick the file to see it (export is blocked until you do)</ErrorNotice>
           {/if}
         {/if}
       {:else if currentVideoSource === 'camera'}
@@ -3123,7 +3122,7 @@
       {/if}
 
       {#if inputError}
-        <div class="input-error" data-testid="toybox-input-error">{inputError}</div>
+        <ErrorNotice testid="toybox-input-error">{inputError}</ErrorNotice>
       {/if}
     </div>
   {/if}
@@ -3822,12 +3821,6 @@
     font-family: ui-monospace, monospace;
     opacity: 0.6;
   }
-  .input-picker .input-error {
-    margin-top: 6px;
-    font-size: 0.58rem;
-    color: #f87171;
-    font-family: ui-monospace, monospace;
-  }
   /* ───────── user presets: SAVE / EXPORT / IMPORT (#61) ───────── */
   .preset-section { margin-bottom: 6px; }
   .preset-actions,
@@ -3861,12 +3854,6 @@
     border: 1px solid var(--text-dim);
     border-radius: 2px;
     font-size: 0.6rem;
-    font-family: ui-monospace, monospace;
-  }
-  .preset-section .input-error {
-    margin-top: 4px;
-    font-size: 0.55rem;
-    color: #f87171;
     font-family: ui-monospace, monospace;
   }
   .preset-section .sync-hint {

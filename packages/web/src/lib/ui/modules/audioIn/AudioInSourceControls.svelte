@@ -30,6 +30,7 @@
   // component reads a projection and invokes an action, and it must never call
   // `getUserMedia` or `MediaStreamTrack.stop()` itself.
 
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import StatusLed from '$lib/ui/controls/StatusLed.svelte';
   import { patch } from '$lib/graph/store';
   import type { ModuleNode } from '$lib/graph/types';
@@ -227,7 +228,7 @@
          for a rejected `setSinkId`. At rest there is no error and therefore no
          text. `role="alert"` makes the failure an announcement as well as a line. -->
     {#if view.errorMsg}
-      <p class="err" role="alert" data-testid="{testidPrefix}-error">{view.errorMsg}</p>
+      <ErrorNotice testid="{testidPrefix}-error">{view.errorMsg}</ErrorNotice>
     {/if}
   {/if}
 </div>
@@ -352,12 +353,4 @@
     cursor: pointer;
   }
   .music input { margin: 0; accent-color: var(--cable-audio, #22c55e); }
-  .err {
-    margin: 0;
-    font-size: 0.6rem;
-    color: #fca5a5;
-    line-height: 1.3;
-    width: 100%;
-    min-width: 0;
-  }
 </style>

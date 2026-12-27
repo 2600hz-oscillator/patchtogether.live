@@ -111,6 +111,15 @@
   } from '$lib/ui/workflow/shell-glyph-live';
   import { loadShellExtension, type ShellExtension } from '$lib/ui/workflow/shell-extensions';
   import ModuleNameLabel from '$lib/ui/ModuleNameLabel.svelte';
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
+  import {
+    canRemoveFailedModule,
+    canRetry,
+    failureText,
+    moduleFailure,
+    removeFailedModule,
+    retryModule,
+  } from '$lib/audio/module-failures.svelte';
   import {
     sineWaveSamples,
     burstWaveSamples,
@@ -289,6 +298,9 @@
   // (tidyVco/kickdrum trace, vca/cloudseed RMS), a param-reactive envelope
   // (adsr) or wave-morph (lfo) curve, else the deterministic static fallback.
   let binding = $derived(glyphBinding(def));
+
+  /** Set while this module is not running on this computer. */
+  let failure = $derived(moduleFailure(id));
 
   // ── THE EXTENSION SEAM (#1512) — def-declared bespoke components ──
   // A def may declare `face.extension: '<id>'`; the registry resolves it to a
@@ -920,6 +932,7 @@
 <div
   class="module-shell rl-tile"
   class:dock-full={faceplateView}
+  class:not-running={!!failure}
   data-testid="module-shell"
   data-shell-node={id}
   data-shell-type={node.type}
@@ -1576,9 +1589,30 @@
   {/snippet}
 
   {#if extFailed}
-    <div class="extension-error nodrag nopan" role="alert" data-testid="shell-extension-error">
-      <span>Panel could not load. Save your patch, then reload if retry does not help.</span>
-      <Button label="RETRY PANEL" onTrigger={() => { extAttempt += 1; }} />
+    <ErrorNotice
+      testid="shell-extension-error"
+      actions={[{ label: 'Try again', run: () => { extAttempt += 1; } }]}
+    >This panel did not load. If trying again does not help, save your rack and reload the page.</ErrorNotice>
+  {/if}
+
+  <!-- NOT RUNNING. In a lane the notice takes the place of the controls, so the
+       tile cannot pass for a working module that happens to be quiet. The pane
+       has room for both, so there the controls stay, faded, under the notice.
+       The jacks stay in both: the cables are still there and come back with it. -->
+  {#if failure}
+    {@const f = failure}
+    <div class="failure">
+      <ErrorNotice
+        testid="module-failure"
+        actions={[
+          ...(canRetry(f)
+            ? [{ label: f.trying ? 'Trying' : 'Try again', run: () => retryModule(id), disabled: f.trying, testid: 'module-failure-retry' }]
+            : []),
+          ...(canRemoveFailedModule(id)
+            ? [{ label: 'Remove', run: () => removeFailedModule(id), testid: 'module-failure-remove' }]
+            : []),
+        ]}
+      >{failureText(f)}</ErrorNotice>
     </div>
   {/if}
 
@@ -1855,7 +1889,7 @@
     {#if def?.ossAttribution?.author}
       <OssAttribution author={def.ossAttribution.author} />
     {/if}
-  {:else}
+  {:else if !failure}
     <!-- The lane body, FIT-PLANNED (laneBodyPlan — the no-clip guarantee):
          either the mock .body row (whole knob columns LEFT + the fluid glyph
          filling RIGHT; a lone glyph centres) or, at the full tier when the
@@ -1933,7 +1967,7 @@
        It sits BELOW the param bands and ABOVE the jack rail deliberately: it is
        module state, not patching, and the rail must stay the last thing in the
        tile so the cable surface is always in the same place. -->
-  {#if !extBody && ext?.tileBody}
+  {#if !extBody && ext?.tileBody && !failure}
     {@const ExtTileBody = ext.tileBody}
     <ExtTileBody nodeId={id} />
   {/if}
@@ -1977,13 +2011,16 @@
 {/snippet}
 
 <style>
-  .extension-error {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    padding: 8px;
-    font-size: 11px;
+  .failure {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 6px 9px 2px 11px;
+  }
+  .dock-full .failure {
+    flex: 0 0 auto;
+  }
+  .not-running > :is(.dock-pages, .dock-hero, .dock-ext-body) {
+    opacity: 0.4;
   }
   /* INERT family/static cell — a family/static face key with NO registered
      shell-cell spec (shell-cells.ts). It is a LOUD FAILURE MARKER, not a

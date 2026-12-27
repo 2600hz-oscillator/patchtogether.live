@@ -67,6 +67,7 @@
   // added instance — an OS-device dropdown on the one face that should be
   // narrowest, with a baseline full of machine-specific text. The def says so
   // at length. The body reuses the cell's primitive, not its registration.
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { patch } from '$lib/graph/store';
   import { onMeterFrame } from '$lib/ui/meter-frame';
   import { useEngine } from '$lib/audio/engine-context';
@@ -313,7 +314,7 @@
        well as a line, so the failure reaches a screen reader without a second
        mechanism. -->
   {#if sinkError}
-    <div class="sink-err" role="alert" data-testid="audioout-face-sink-error">{sinkError}</div>
+    <ErrorNotice testid="audioout-face-sink-error">{sinkError}</ErrorNotice>
   {/if}
 </div>
 
@@ -407,12 +408,5 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .sink-err {
-    font-size: 0.6rem;
-    color: #fca5a5;
-    line-height: 1.2;
-    width: 100%;
-    min-width: 0;
   }
 </style>

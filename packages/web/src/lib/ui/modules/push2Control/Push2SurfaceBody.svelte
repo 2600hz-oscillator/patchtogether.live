@@ -71,6 +71,7 @@
   //
   // ⚠ THIS BODY OWNS ITS SUBSCRIPTION AND RELEASES IT.
 
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { onDestroy } from 'svelte';
   import { StatusLed } from '$lib/ui/controls';
   import { nodesStructuralVersion, docVersion } from '$lib/graph/node-versions.svelte';
@@ -334,7 +335,7 @@
   </div>
 
   {#if errorLine}
-    <p class="p2-err" data-testid="push2-face-error-{nodeId}">{errorLine}</p>
+    <ErrorNotice testid="push2-face-error-{nodeId}">{errorLine}</ErrorNotice>
   {:else if emptyLine}
     <p class="p2-hint" data-testid="push2-face-empty-{nodeId}">{emptyLine}</p>
   {/if}
@@ -444,12 +445,5 @@
     margin-left: auto;
   }
   .p2-hint,
-  .p2-err {
-    margin: 0;
-    font-size: 10px;
-    line-height: 1.3;
-    max-width: 58ch;
-  }
   .p2-hint { color: var(--muted, #888); }
-  .p2-err { color: #d66; }
 </style>

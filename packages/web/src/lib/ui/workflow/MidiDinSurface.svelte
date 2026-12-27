@@ -14,6 +14,7 @@
   // surface's tap/knob flip to the externally-clocked state purely off
   // edge-presence, same as a hand-patched clock cable.
 
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { onDestroy } from 'svelte';
   import { patch, ydoc, LOCAL_ORIGIN } from '$lib/graph/store';
   import { useEngine } from '$lib/audio/engine-context';
@@ -190,9 +191,7 @@
       Connect MIDI…
     </button>
     {#if bridgeState.permissionDenied}
-      <div class="hint err" data-testid="workflow-din-denied">
-        MIDI permission denied or unsupported browser.
-      </div>
+      <ErrorNotice testid="workflow-din-denied">MIDI permission denied or unsupported browser.</ErrorNotice>
     {:else}
       <div class="hint">Grant MIDI access to list clock sources (one-time per origin).</div>
     {/if}
@@ -236,9 +235,6 @@
     color: var(--text-dim);
     line-height: 1.35;
     padding: 2px 4px;
-  }
-  .hint.err {
-    color: #fca5a5;
   }
   .connect {
     padding: 8px 12px;

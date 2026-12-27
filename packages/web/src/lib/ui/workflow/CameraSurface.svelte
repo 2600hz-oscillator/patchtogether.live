@@ -51,6 +51,7 @@
   // exactly, because the stale note made a rendering bug look like it could
   // stop a camera, which is the fastest way to make someone afraid to fix it.
 
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { SvelteFlow } from '@xyflow/svelte';
   import type { ModuleNode } from '$lib/graph/types';
   import { laneRenderKind, emittedTypeFor, isLaneNative } from '$lib/ui/workflow/legacy-fallback';
@@ -303,7 +304,7 @@
   bind:this={panelEl}
 >
   {#if camError}
-    <div class="error" data-testid="workflow-cameras-error">{camError}</div>
+    <ErrorNotice testid="workflow-cameras-error">{camError}</ErrorNotice>
   {/if}
 
   <button
@@ -440,14 +441,10 @@
     visibility: visible;
     pointer-events: auto;
   }
-  .error,
   .empty {
     color: var(--text-dim);
     font-size: 0.72rem;
     padding: 8px;
-  }
-  .error {
-    color: var(--cable-gate, #f97316);
   }
   .add-row {
     display: flex;

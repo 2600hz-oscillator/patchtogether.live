@@ -70,6 +70,7 @@
   // screen, is not what "remember my layout" means, and persisting it would be
   // the module's first `node.data` key.
 
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { StatusLed } from '$lib/ui/controls';
   import {
@@ -274,7 +275,7 @@
   </div>
 
   {#if lamp.errorLine}
-    <p class="err" role="alert" data-testid="trails-face-status-{nodeId}">{lamp.errorLine}</p>
+    <ErrorNotice testid="trails-face-status-{nodeId}">{lamp.errorLine}</ErrorNotice>
   {:else if lamp.hint}
     <p class="hint">{lamp.hint}</p>
   {/if}
@@ -338,17 +339,8 @@
     font-size: 9px;
   }
   .hint,
-  .err {
-    margin: 0;
-    font-size: 10px;
-    line-height: 1.3;
-    max-width: 30ch;
-  }
   .hint {
     color: var(--muted, #888);
-  }
-  .err {
-    color: #d66;
   }
   .mon-counters {
     margin: 0;

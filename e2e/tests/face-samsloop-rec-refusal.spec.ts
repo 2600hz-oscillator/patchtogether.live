@@ -142,8 +142,8 @@ test.describe('SAMSLOOP faceplate — a refused REC press', () => {
     await expect(failure).toBeVisible();
     expect(blocked.size, 'the negative control actually blocked the surface download').toBe(1);
     await expect(dock.getByTestId('samsloop-output-body')).toHaveCount(0);
-    await expect(failure).toContainText('Save your patch');
-    await failure.getByRole('button', { name: 'RETRY PANEL' }).click();
+    await expect(failure).toContainText('save your rack');
+    await failure.getByRole('button', { name: 'Try again' }).click();
     await expect(failure, 'a persistent missing chunk remains actionable').toBeVisible();
     expect(errors, 'the import rejection must be handled').toEqual([]);
     await testInfo.attach('panel-download-failure', { body: await dock.screenshot(), contentType: 'image/png' });

@@ -21,6 +21,7 @@
   // downstream of this module can tell whether the country list ever loaded, and
   // no CV input reaches it — so it is fetched on THIS component's lifetime, and
   // a rack with no surface mounted correctly never fetches it.
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { onMount } from 'svelte';
   import { patch, ydoc, LOCAL_ORIGIN } from '$lib/graph/store';
   import { nodeHlsSource } from '$lib/ui/media/node-hls-source.svelte';
@@ -199,7 +200,7 @@
   </div>
 
   {#if datasetError}
-    <div class="error" data-testid="tv-error">{datasetError}</div>
+    <ErrorNotice testid="tv-error">{datasetError}</ErrorNotice>
   {/if}
 
   {#if viewMode === 'map'}
@@ -365,7 +366,6 @@
   }
   .muted { color: var(--text-dim); font-size: 0.62rem; padding: 4px; font-family: ui-monospace, monospace; }
 
-  .error { font-size: 0.6rem; color: #ff8c6b; font-family: ui-monospace, monospace; }
 
   .disclaimer {
     margin-top: auto;

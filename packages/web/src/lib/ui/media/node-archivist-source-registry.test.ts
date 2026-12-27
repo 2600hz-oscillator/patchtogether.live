@@ -349,7 +349,7 @@ describe('the load chain', () => {
     r.sync([node('a')], h.deps.engine);
     r.request('a', { kind: 'search' });
     await h.settle();
-    expect(r.view('a').errorMsg).toMatch(/Search failed/);
+    expect(r.view('a').errorMsg).toMatch(/search did not work/);
     expect(r.view('a').loading).toBe(false);
   });
 

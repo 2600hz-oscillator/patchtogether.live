@@ -8,6 +8,7 @@
   // node owns the connection via $lib/audio/vst/bridge-owner; this panel
   // only SUBSCRIBES and sends control messages. Mount/unmount of the card
   // never touches the socket.
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { onMount } from 'svelte';
   import type { VstPluginKind } from '$lib/audio/vst/vst-protocol';
   import type { VstConnectionState } from '$lib/audio/vst/bridge-client';
@@ -181,9 +182,7 @@
       {/if}
     </div>
     {#if snap.mountError}
-      <div class="detail err" data-testid="vst-mount-error-{id}">
-        {snap.mountError.pluginId}: {snap.mountError.message}
-      </div>
+      <ErrorNotice testid="vst-mount-error-{id}">{snap.mountError.pluginId}: {snap.mountError.message}</ErrorNotice>
     {/if}
     <div class="detail" data-testid="vst-meters-{id}">
       {#if snap.meters}
@@ -213,7 +212,6 @@
   .state { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .linkish { background: none; border: none; color: var(--accent, #93c5fd); cursor: pointer; font-size: 10px; padding: 0; text-decoration: underline; }
   .detail { font-size: 10px; opacity: 0.7; }
-  .detail.err { color: #f87171; opacity: 1; }
   .picker-row { display: flex; gap: 4px; align-items: center; }
   .filter { width: 64px; font-size: 10px; background: var(--card-input-bg, #22252b); color: inherit; border: 1px solid var(--card-input-border, #3a3f4a); border-radius: 3px; padding: 1px 4px; }
   select { flex: 1; min-width: 0; font-size: 10px; background: var(--card-input-bg, #22252b); color: inherit; border: 1px solid var(--card-input-border, #3a3f4a); border-radius: 3px; }

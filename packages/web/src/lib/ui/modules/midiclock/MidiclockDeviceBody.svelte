@@ -82,6 +82,7 @@
   //     rest exactly like trails' MON readout, painted only while a player is
   //     holding the panel open to read them.
 
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { onDestroy } from 'svelte';
   import { patch } from '$lib/graph/store';
   import { mutateNode } from '$lib/graph/mutate';
@@ -245,7 +246,7 @@
          a second thing to keep in sync. This branch is the EMPTY STATE: what to
          do, and why nothing is listed yet. -->
     {#if cardState.accessMessage}
-      <p class="err" data-testid="midiclock-access-error-{nodeId}">{cardState.accessMessage}</p>
+      <ErrorNotice testid="midiclock-access-error-{nodeId}">{cardState.accessMessage}</ErrorNotice>
     {:else}
       <p class="hint">Press Connect MIDI to grant access and pick a device. One-time per origin.</p>
     {/if}
@@ -346,14 +347,7 @@
     background: var(--panel, #1b1b1b);
   }
   .hint,
-  .err {
-    margin: 0;
-    font-size: 10px;
-    line-height: 1.3;
-    max-width: 34ch;
-  }
   .hint { color: var(--muted, #888); }
-  .err { color: #d66; }
   .row {
     display: flex;
     align-items: center;

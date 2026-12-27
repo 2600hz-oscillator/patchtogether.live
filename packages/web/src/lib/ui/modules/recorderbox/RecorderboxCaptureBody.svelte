@@ -38,6 +38,7 @@
   // pull set 1.5 s after its last mark — so without it, SCREEN OFF on an idle
   // recorderbox would idle the whole upstream chain feeding `in` and stall the
   // `out` pass-through every downstream module is reading.
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { onDestroy, untrack } from 'svelte';
   import { patch } from '$lib/graph/store';
   import { nodeVersion } from '$lib/graph/node-versions.svelte';
@@ -382,7 +383,7 @@
   </div>
 
   {#if failure}
-    <p class="hint" role="alert" data-testid="recorderbox-face-error">{failure}</p>
+    <ErrorNotice testid="recorderbox-face-error">{failure}</ErrorNotice>
   {/if}
 
   <div class="controls">

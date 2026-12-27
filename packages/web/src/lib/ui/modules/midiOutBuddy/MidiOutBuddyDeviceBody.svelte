@@ -55,6 +55,7 @@
   // promotion parks no live card off-screen and the MIDI sender lives on the
   // engine handle. There is no second owner to coordinate with.
 
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { onDestroy } from 'svelte';
   import { patch } from '$lib/graph/store';
   import { mutateNode } from '$lib/graph/mutate';
@@ -165,7 +166,7 @@
          second button on the same plate would be one gesture with two
          affordances. This branch is the EMPTY STATE. -->
     {#if errorLine}
-      <p class="err" data-testid="midi-out-buddy-access-error-{nodeId}">{errorLine}</p>
+      <ErrorNotice testid="midi-out-buddy-access-error-{nodeId}">{errorLine}</ErrorNotice>
     {:else}
       <p class="hint">Press Connect MIDI to grant access and pick an output. One-time per origin.</p>
     {/if}
@@ -226,14 +227,7 @@
      control. This strip carries THREE lamps rather than two, so it has even
      less room to spend on prose. `ch` rather than px so it tracks the font. */
   .hint,
-  .err {
-    margin: 0;
-    font-size: 10px;
-    line-height: 1.3;
-    max-width: 20ch;
-  }
   .hint { color: var(--muted, #888); }
-  .err { color: #d66; }
   .row {
     display: flex;
     align-items: center;
