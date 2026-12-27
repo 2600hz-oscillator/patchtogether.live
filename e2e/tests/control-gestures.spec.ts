@@ -283,13 +283,17 @@ test('a run of wheel or arrows, and a typed value, are one undo step each', asyn
 test('on the mixer, a fader in use covers and moves none of the mute and solo buttons or lamps', async ({ page, rack }) => {
   await spawnPatch(page, [{ id: 'mx', type: 'mixmstrs', position: { x: 80, y: 80 }, domain: 'audio' }]);
   const pane = await openPane(page, 'mx');
-  const fixed = [1, 2, 3, 4, 5, 6, 7, 8].flatMap((ch) => [
-    pane.getByTestId(`control-ch${ch}_mute`),
-    pane.getByTestId(`control-ch${ch}_solo`),
-    pane.getByTestId(`signal-lamp-${ch}`),
-  ]);
-  const boxes = async (): Promise<{ x: number; y: number; width: number; height: number }[]> =>
-    Promise.all(fixed.map(async (l) => (await l.boundingBox())!));
+  const fixed = [1, 2, 3, 4, 5, 6, 7, 8].flatMap((ch) => [`control-ch${ch}_mute`, `control-ch${ch}_solo`, `signal-lamp-${ch}`]);
+  // All 24 in one call. One call each, twice for every control, ran the test out
+  // of its time on CI (main, run 52074908640).
+  const boxes = (): Promise<{ x: number; y: number; width: number; height: number }[]> =>
+    pane.evaluate((root, ids) => ids.map((id) => {
+      const found = root.querySelectorAll(`[data-testid="${id}"]`);
+      if (found.length !== 1) throw new Error(`${found.length} of ${id}`);
+      const { x, y, width, height } = found[0]!.getBoundingClientRect();
+      if (!width || !height) throw new Error(`${id} is not on screen`);
+      return { x, y, width, height };
+    }), fixed);
 
   // The first and last channel: the ones between repeat the same column.
   const controls = await pane

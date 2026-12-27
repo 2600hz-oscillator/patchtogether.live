@@ -69,18 +69,22 @@ export interface SaveGauge {
   /** `provider.synced` — the initial sync completed and the unacked gauge
    *  has drained to zero at least once. */
   synced: boolean;
+  /** This browser is keeping a copy. In a room with no server the copy each
+   *  browser keeps is the only saving there is. */
+  keptHere: boolean;
 }
 
 /**
  * Pure mapping for the "Saving… / All changes saved" chip.
  *   saving — there are un-ACKed local edits in flight.
- *   saved  — synced with nothing outstanding.
+ *   saved  — synced with nothing outstanding, and this browser keeps a copy.
+ *            Without one the chip stays quiet; the top bar says "Not saved".
  *   idle   — not synced yet and nothing outstanding (initial connect); the
  *            restore/offline banner covers this phase, so the chip stays quiet.
  */
-export function computeSaveStatus({ hasUnsyncedChanges, synced }: SaveGauge): SaveStatus {
+export function computeSaveStatus({ hasUnsyncedChanges, synced, keptHere }: SaveGauge): SaveStatus {
   if (hasUnsyncedChanges) return 'saving';
-  if (synced) return 'saved';
+  if (synced && keptHere) return 'saved';
   return 'idle';
 }
 
