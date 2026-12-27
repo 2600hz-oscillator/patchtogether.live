@@ -152,15 +152,21 @@ func (d *Display) Close() error { return nil }
 
 // ── MIDI over an in-memory pipe ─────────────────────────────────────────────
 
-// Pipe is a MIDI port whose other end is the test: To feeds the daemon,
-// From collects what the daemon sent.
+// Pipe is a MIDI port whose other end is the test: Send feeds the daemon,
+// Sent collects what the daemon sent.
 type Pipe struct {
-	in  chan []byte
-	out chan []byte
+	in     chan []byte
+	out    chan []byte
+	reopen chan struct{}
 }
 
 // NewPipe returns a connected pipe.
-func NewPipe() *Pipe { return &Pipe{in: make(chan []byte, 256), out: make(chan []byte, 256)} }
+func NewPipe() *Pipe {
+	return &Pipe{in: make(chan []byte, 256), out: make(chan []byte, 256), reopen: make(chan struct{}, 1)}
+}
+
+// Reopen is the port going away and coming back.
+func (p *Pipe) Reopen() { p.reopen <- struct{}{} }
 
 // Send gives the daemon bytes, as if the app had sent them.
 func (p *Pipe) Send(b []byte) { p.in <- append([]byte{}, b...) }
@@ -169,11 +175,14 @@ func (p *Pipe) Send(b []byte) { p.in <- append([]byte{}, b...) }
 func (p *Pipe) Sent() <-chan []byte { return p.out }
 
 // Run implements device.MIDIPort.
-func (p *Pipe) Run(ctx context.Context, onBytes func([]byte)) error {
+func (p *Pipe) Run(ctx context.Context, onOpen func(), onBytes func([]byte)) error {
+	onOpen()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-p.reopen:
+			onOpen()
 		case b := <-p.in:
 			onBytes(b)
 		}
@@ -212,8 +221,8 @@ func ListenTCPMIDI(addr string) (*TCPMIDI, error) {
 // Addr is the bound address.
 func (t *TCPMIDI) Addr() string { return t.ln.Addr().String() }
 
-// Run implements device.MIDIPort.
-func (t *TCPMIDI) Run(ctx context.Context, onBytes func([]byte)) error {
+// Run implements device.MIDIPort. A client connecting is the port opening.
+func (t *TCPMIDI) Run(ctx context.Context, onOpen func(), onBytes func([]byte)) error {
 	var readMu sync.Mutex // one MIDI stream: a replaced client's last bytes never interleave
 	deliver := func(b []byte) {
 		readMu.Lock()
@@ -243,6 +252,7 @@ func (t *TCPMIDI) Run(ctx context.Context, onBytes func([]byte)) error {
 		}
 		t.conn = c
 		t.mu.Unlock()
+		onOpen()
 		go func(c net.Conn) {
 			buf := make([]byte, 4096)
 			for {

@@ -1,0 +1,20 @@
+# Runs the patchtogether.live daemon instead of NI's demo. Installed by
+# stick.sh, on the stick only. NI's own services stay enabled and are only
+# stopped, once the USB link is up.
+[Unit]
+Description=patchtogether.live: Maschine+ daemon
+RequiresMountsFor=/data/pt-maschine
+Wants=pt-maschine-usb.service
+After=pt-maschine-usb.service ni-maschine-plus-demo.service ni-mh1071-console.service
+# Keep trying for as long as the Maschine+ is on.
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/bin/sh /data/pt-maschine/stick.sh run
+Restart=on-failure
+RestartSec=5
+# SIGTERM turns the panel's lights off and closes the ports.
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

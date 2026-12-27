@@ -22,9 +22,10 @@ follows it.
 **What has run on the owner's Maschine+ (2026-12-22, protocol version 1):**
 the stick boot, the USB link, the handshake, knob names on the screens, and
 video on a screen, fast over the socket in Chrome and slow over MIDI in Edge.
-**Not yet run on the device:** version 2 — the buttons, pads, the 4-D encoder,
-the lights, screen colours, messages and the two new screen modes. Those ran
-on a Mac against a fake device only (see "What is tested").
+Protocol version 2 went on the device on 2026-12-23, and the pads were measured
+with it. "Not yet proven on hardware" lists what is still open.
+**Not yet run on the device:** starting by itself at power-on (step 7), the
+daemon saying it has started, and lights that stay on through a reconnect.
 
 ---
 
@@ -131,8 +132,7 @@ ni-system-tools-cli otg set ethernet midi
 With ethernet, NI says, the switch "takes 5 s or more". The device now appears on
 the Mac as a USB network device and as a MIDI device named "MASCHINE Plus".
 
-**Type this again after every restart of the Maschine+.** The setting does not
-survive a restart, and without it the daemon finds no MIDI port.
+The setting does not survive a restart. Step 7 types it for you from then on.
 The device is at `192.168.99.1` on that link. From here on, work from the
 Mac over SSH:
 
@@ -143,9 +143,9 @@ ssh root@192.168.99.1      # no password
 If ssh complains that the host key changed, the image made a new one:
 `ssh-keygen -R 192.168.99.1`, then try again.
 
-### 6. Build the daemon and copy it onto the stick
+### 6. Build the stick files
 
-*Reversible: delete `/data/pt-maschine`.*
+*Changes nothing on the Maschine+.*
 
 On the Mac, in this repository:
 
@@ -153,26 +153,73 @@ On the Mac, in this repository:
 flox activate -- task maschine:build
 ```
 
-This writes `packages/maschine-plus/bin/pt-maschine-linux-amd64`, a static
-x86-64 Linux program, plus its SHA-256. Copy both to the stick the way NI
-suggests, by streaming a tar over SSH:
+This writes `packages/maschine-plus/bin/pt-maschine-stick.tar.gz`. It holds the
+daemon (a static x86-64 Linux program), its SHA-256, `stick.sh` and two service
+files. CI builds the same file for every pull request and keeps it for 30 days
+as the `pt-maschine-stick` artifact of the `maschine+ daemon` job. GitHub wraps
+an artifact in a zip, and you have to be signed in to download it.
+
+### 7. Copy them to the stick, and start at power-on
+
+*Reversible: `sh /data/pt-maschine/stick.sh uninstall`.* **Not yet run on a
+Maschine+.** If it goes wrong, start the daemon by hand, below.
 
 ```sh
-tar -C packages/maschine-plus/bin -cf - pt-maschine-linux-amd64 pt-maschine-linux-amd64.sha256 \
-  | ssh root@192.168.99.1 'mkdir -p /data/pt-maschine && tar -C /data/pt-maschine -xf -'
-ssh root@192.168.99.1 'cd /data/pt-maschine && sha256sum -c pt-maschine-linux-amd64.sha256'
+ssh root@192.168.99.1 'tar -C /data -xzf - && sh /data/pt-maschine/stick.sh install' \
+  < packages/maschine-plus/bin/pt-maschine-stick.tar.gz
 ```
 
-The second line checks the copy. It needs `sha256sum` on the device, which is
-not checked yet. If it is missing, skip the check.
+Then switch the Maschine+ off and on. From now on, each time it starts from the
+stick it turns on the USB link, stops NI's demo and console, and starts the
+daemon. The screens show "waiting for patchtogether.live". Until the USB link is
+up it leaves the demo and console running, so a stick that does not work still
+has a console to look at.
 
-### 7. Start the daemon
+Run the same line again to update the daemon later. If one is running, it
+restarts at once, and the browser reconnects by itself.
 
-*Reversible: Ctrl-C stops it. Then reboot, or start the two services again
-(below).*
+Every file this adds is on the stick. Pull the stick out and none of it exists:
 
-Over SSH, stop NI's demo and the console. The demo holds the panel and the
-left screen, and the console holds the right screen. Then start the daemon:
+| file on the stick | what it is | how it goes away |
+|---|---|---|
+| `/data/pt-maschine/` | the daemon, `stick.sh`, the logs `run.log` and `run.log.1` (about 1 MB each), and your `options` file if you make one | delete the folder |
+| `/etc/systemd/system/pt-maschine-usb.service` | turns on the USB link, once per start | `stick.sh uninstall` |
+| `/etc/systemd/system/pt-maschine.service` | runs the daemon, and starts it again if it stops by accident | `stick.sh uninstall` |
+| `/etc/systemd/system/multi-user.target.wants/` | the two links that `systemctl enable` makes | `stick.sh uninstall` |
+
+`install` first checks that the running system was itself started from a USB
+drive, and writes nothing if it was not. NI's two services are stopped, never
+disabled or changed.
+
+`stick.sh` also takes `off` (NI's demo back until the next restart), `on`, and
+`status` (what is running, and the end of the log).
+
+#### Try it
+
+Nobody has done this on a Maschine+ yet. What to look for:
+
+1. The line above ends with "Installed. Switch the Maschine+ off and on again".
+   "This system was not started from a USB drive" means it changed nothing:
+   send back what `cat /proc/self/mountinfo` prints.
+2. Switch off and on, with the USB cable in and the stick in. NI's demo may show
+   first. Within about a minute both screens should say "waiting for
+   patchtogether.live".
+3. Press Connect Maschine in the browser. Turn a knob and hit a pad.
+4. Switch off and on again with the page still open. It should connect by
+   itself, and the lights should come back.
+5. Do it once more with the cable out, and plug it in after a minute. Whether
+   the USB link comes up without a computer on the other end is not known.
+6. Hold nothing, run `sh /data/pt-maschine/stick.sh off`: the panel's lights go
+   out and the demo comes back.
+
+If it does not work, look at the log: `ssh root@192.168.99.1 'sh
+/data/pt-maschine/stick.sh status'`, or plug in a keyboard and use the console
+on the right screen. To back out, run `stick.sh uninstall`, or switch off, pull
+the stick and switch on: the Maschine+ starts its usual system.
+
+#### Starting it by hand
+
+*Reversible: Ctrl-C stops it. Then reboot, or start the two services again.*
 
 ```sh
 ssh root@192.168.99.1
@@ -180,12 +227,9 @@ systemctl stop ni-maschine-plus-demo ni-mh1071-console
 /data/pt-maschine/pt-maschine-linux-amd64
 ```
 
-To keep it running after you log out, start it detached and keep its output
-in a file:
-
-```sh
-cd /data/pt-maschine && setsid ./pt-maschine-linux-amd64 > run.log 2>&1 < /dev/null &
-```
+The demo holds the panel and the left screen, and the console holds the right
+one, so both have to stop first. Without step 7, the line from step 5 has to be
+typed again after every restart.
 
 With no options, the daemon uses the panel, both screens and the USB MIDI
 gadget it finds, and serves video at `ws://192.168.99.1:7177/ptm` on the USB
@@ -195,9 +239,8 @@ link only. When it is up, it prints one line:
 pt-maschine ready backend=device video=ws://192.168.99.1:7177/ptm midi=/dev/snd/midiC1D0
 ```
 
-The screens show "waiting for patchtogether.live" until the app connects.
-
-Useful options:
+Useful options. For step 7, put them on one line in
+`/data/pt-maschine/options`; an update leaves that file alone.
 
 | option | what it does |
 |---|---|
@@ -210,12 +253,17 @@ Useful options:
 
 *Reversible.*
 
-On the Mac, open patchtogether.live (or a PR preview) in Chrome 147 or newer.
-Add a Maschine Control module and press Connect. Chrome asks twice. Allow MIDI
-with SysEx, so the panel works. Allow access to devices on your local network,
-so video can reach `192.168.99.1`. If the socket cannot open, the app sends
-video over MIDI instead, slower. On the owner's Mac, Edge never asked about the
-local network (macOS blocked it), so in Edge video always goes over MIDI.
+On the Mac, open patchtogether.live (or a PR preview) in Chrome. Add a clip
+player and a maschine control module, and press **Connect Maschine**. Chrome
+asks twice. Allow MIDI, so the panel works. Allow access to devices on your
+local network, so video can reach `192.168.99.1`; that needs Chrome 147 or
+newer. The button then says **Connected**.
+
+If the socket cannot open, the app sends video over MIDI instead, slower, and
+the button says **Connected · slow screens**. On the owner's Mac, Edge never
+asked about the local network (macOS blocked it), so in Edge video always goes
+over MIDI. After the first time, the page connects by itself, also after a
+reload or a restart of the Maschine+.
 
 There is nothing to assign. The panel follows the rack: see
 [docs/maschine-modes.md](../../docs/maschine-modes.md) for what each button,
@@ -225,15 +273,17 @@ pad and knob does.
 
 *Reversible, all of it.*
 
-1. Ctrl-C the daemon. You can also just switch the device off.
-2. Optional, to get the demo and console back without a reboot:
-   `systemctl start ni-mh1071-console ni-maschine-plus-demo`.
+1. `sh /data/pt-maschine/stick.sh uninstall` takes the services away and brings
+   NI's demo and console back. You can also just switch the device off.
+2. If you started the daemon by hand: Ctrl-C it, then, to get the demo and
+   console back without a reboot, `systemctl start ni-mh1071-console
+   ni-maschine-plus-demo`.
 3. Optional: `ni-system-tools-cli otg off`.
 4. Switch the Maschine+ off, unplug the stick and switch it on again. It
    starts its usual system, untouched. The unlock from step 2 stays.
 
 To install a newer developer image later, write it to the stick again. That
-erases `/data`, so copy the daemon again afterwards.
+erases everything on it, so do steps 5 and 7 again afterwards.
 
 **Never run these on the device:** `ni-factory-reset`, `ni-boot-selector`
 and `ni-barebox-editenv`. NI warns that they erase user data or change what
@@ -269,6 +319,15 @@ Settled on the owner's device (2026-12-23):
 
 Still open:
 
+- **Starting by itself.** Step 7 follows NI's own description of a boot service
+  on the developer image, and ran on CI's Linux with stand-ins for NI's
+  services. Not known: whether the image keeps the service files through a
+  restart, whether `otg set` works that early and without a cable, and whether
+  the demo lets go of the panel in time (the daemon tries again every 5
+  seconds).
+- **The new daemon.** It says it has started, and it leaves the lights alone on
+  a reconnect. Both ran against the fake device only.
+
 - **The panel reports for version 2.** Buttons, pads and the 4-D encoder are
   read from the byte layout NI describes in the header of
   `/usr/bin/ni-maschine-plus-demo` (no code of that script is used): report
@@ -290,23 +349,23 @@ Still open:
 
 ## What is tested
 
-The Go tests and the round trip run **on this computer only**. Go is in this
-package's own Flox environment and in no CI lane.
+CI's `maschine+ daemon` job runs all of this on every pull request, and has to
+pass. Go is in this package's own Flox environment.
 
 | command | what it runs |
 |---|---|
 | `flox activate -- task maschine:test` | Go unit tests, with the race detector. They cover the protocol (checked byte for byte against the app's own encoders), the WebSocket server and its origin allowlist, the panel report parsers (knobs, buttons, pads, the 4-D encoder) and the LED reports, the drawing of all four screen modes, and the daemon end to end on the fake device. |
-| `flox activate -- task maschine:build` | The device binary (static, checked as x86-64 Linux) and a fake-device binary for this computer. |
-| `flox activate -- task maschine:roundtrip` | The app's real session (`MaschineController`, with the modes), frame pump and both video links against the daemon binary's fake device. The run covers the handshake, names and colours on the screen, the lights reaching the panel, a knob turn becoming a parameter write, a screen button changing the lane, a pad launching a clip, a keyboard pad playing a note, the mode's name over the screen, a refused page origin, video mode over the WebSocket with acks, and the MIDI fallback with acks. |
+| `flox activate -- task maschine:build` | The device binary (static, checked as x86-64 Linux), packed for the stick, and a fake-device binary for this computer. |
+| `flox activate -- task maschine:roundtrip` | The app's real session (`MaschineController`, with the modes), frame pump and both video links against the daemon binary's fake device. The run covers the daemon saying it has started, the handshake, names and colours on the screen, the lights reaching the panel, a knob turn becoming a parameter write, a screen button changing the lane, a pad launching a clip, a keyboard pad playing a note, the mode's name over the screen, a refused page origin, video mode over the WebSocket with acks, the MIDI fallback with acks, and a daemon restart that the app repaints. |
+| `flox activate -- npx vitest run --config vitest.scripts.config.ts maschine-plus-stick` | `stick.sh` against stand-ins for `systemctl` and NI's tool: install, the refusal on any system not started from USB, power-on, the log, uninstall. |
+| `scripts/ci-stick.sh` (CI only) | The two service files under a real systemd, with stand-ins for NI's services: start, crash and restart, update, clean stop, uninstall. |
 
-CI sees the daemon in one place:
 `scripts/maschine-plus-protocol-vectors.test.ts`, part of
-`task test:scripts`. It rebuilds `testdata/protocol-vectors.json` from the
+`task test:scripts`, rebuilds `testdata/protocol-vectors.json` from the
 app's encoders and fails if the committed file differs. The Go tests read the
 same file. When the protocol changes, regenerate the file with
 `UPDATE_MASCHINE_VECTORS=1 flox activate -- task test:scripts`, review the
-diff, then run `task maschine:test` until it passes. CI cannot tell whether
-that last step was done.
+diff, then run `task maschine:test` until it passes.
 
 To try the fake device by hand:
 
@@ -339,5 +398,7 @@ place of the USB port. The `/debug` pages exist only on the fake device.
 | `internal/hw` | the real backend: usbfs panel, framebuffers, raw MIDI (Linux) |
 | `internal/fake` | the fake backend and its debug pages |
 | `harness` | the app ⇄ daemon round trip |
-| `scripts/build-target.sh` | the device build |
+| `stick` | what starts the daemon at power-on: `stick.sh` and two service files |
+| `scripts/build-target.sh` | the device build, and the archive for the stick |
+| `scripts/ci-stick.sh` | CI's run of the service files |
 | `testdata` | the shared protocol vectors and two test frames |
