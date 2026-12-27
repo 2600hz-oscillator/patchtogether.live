@@ -25,6 +25,7 @@
   // STICKINESS: an open submenu stays open until an asset is SELECTED or
   // ESC — WorkflowTopbar exempts this menu from its outside-pointerdown
   // close (its ESC handler still applies).
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { mediaLibrary, type MediaItem } from '$lib/media/library.svelte';
   import { assetLinks } from '$lib/media/asset-links.svelte';
   import {
@@ -153,7 +154,7 @@
 
 <div class="assets-menu" data-testid="workflow-assets-menu" role="menu" bind:this={menuEl}>
   {#if errorMsg}
-    <div class="error" data-testid="workflow-assets-error">{errorMsg}</div>
+    <ErrorNotice testid="workflow-assets-error">{errorMsg}</ErrorNotice>
   {/if}
   {#if mediaLibrary.count === 0}
     <div class="empty" data-testid="workflow-assets-empty">
@@ -273,14 +274,10 @@
     padding: 4px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
   }
-  .empty,
-  .error {
+  .empty {
     color: var(--text-dim);
     font-size: 0.72rem;
     padding: 8px;
-  }
-  .error {
-    color: var(--cable-gate, #f97316);
   }
   .section-row {
     display: flex;

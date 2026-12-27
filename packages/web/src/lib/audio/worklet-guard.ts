@@ -303,3 +303,26 @@ export function releaseOwnedWorklets(
 export function __ownedWorkletCount(owner: object): number {
   return ownedWorklets.get(owner)?.length ?? 0;
 }
+
+/**
+ * A browser remembers a worklet file that failed to load and refuses the same
+ * address at once from then on, so a second try would never reach the network.
+ * After a failure, ask for the file under a slightly different address.
+ */
+export function letWorkletFilesRetry(worklet: Pick<AudioWorklet, 'addModule'>): void {
+  const load = worklet.addModule.bind(worklet);
+  const failed = new Map<string, number>();
+  worklet.addModule = async (url, options) => {
+    const key = String(url);
+    const tries = failed.get(key) ?? 0;
+    // data: and blob: addresses hold the file itself; there is nothing to fetch.
+    const fresh = tries > 0 && !/^(data|blob):/.test(key);
+    try {
+      await load(fresh ? `${key}${key.includes('?') ? '&' : '?'}retry=${tries}` : url, options);
+      // Not forgotten on success: the plain address stays refused.
+    } catch (err) {
+      failed.set(key, tries + 1);
+      throw err;
+    }
+  };
+}

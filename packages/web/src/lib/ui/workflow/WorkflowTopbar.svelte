@@ -48,6 +48,7 @@
   // Clicks inside PORTALED overlay children (the MIDI-learn context menu a
   // topbar Knob opens, the patch-to picker) do NOT count as outside.
 
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { replaceBlocked, type ReplaceAction, type ReplaceLock } from '$lib/ui/canvas/replace-rack';
   import { onMount } from 'svelte';
   import SkinSwitcher from '$lib/ui/SkinSwitcher.svelte';
@@ -234,7 +235,7 @@
   async function exitDesktop() {
     exitError = '';
     try { await exitNative(); }
-    catch (err) { exitError = err instanceof Error ? err.message : String(err); }
+    catch (err) { console.error('[exit]', err); exitError = 'The app could not close. Try again.'; }
   }
 
   function toggleMenu(id: MenuId) {
@@ -603,7 +604,7 @@
     {/if}
   </div>
 
-  {#if exitError}<span role="alert">{exitError}</span>{/if}
+  {#if exitError}<ErrorNotice>{exitError}</ErrorNotice>{/if}
 
   <!-- ADD MODULE: the right-click menu, for people who have not found the
        right click. `a` does the same. -->
@@ -823,6 +824,11 @@
     border-bottom: 1px solid #1f242c;
     background: var(--bg);
     color: var(--text);
+  }
+  /* In a row with the buttons, not on a line of its own. */
+  .workflow-topbar > :global(.error-notice) {
+    width: auto;
+    min-width: 0;
   }
   .workflow-topbar h1 {
     margin: 0;

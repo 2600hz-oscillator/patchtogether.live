@@ -46,6 +46,7 @@
   // `$lib/ui/media/loopback-status-registry` — a remote control, not a second
   // machine. Two callers would be two owners, and each would be able to prompt
   // the user with a picker the other did not ask for.
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { patch } from '$lib/graph/store';
   import { mutateNode } from '$lib/graph/mutate';
   import { loopbackStatus, type LoopbackStatus } from '$lib/ui/media/loopback-status-registry';
@@ -246,7 +247,7 @@
          exception the resting-text rule is built to allow: it is not derived
          state restating a control, it is an ERROR with instructions, and it is
          absent whenever nothing is wrong. -->
-    <p class="error" role="alert" data-testid="loopback-face-error">{errorMsg}</p>
+    <ErrorNotice testid="loopback-face-error">{errorMsg}</ErrorNotice>
   {/if}
 
   <div class="capture-row">
@@ -359,18 +360,6 @@
      running. A red lamp for "you have not started a capture yet" would cry
      wolf, and idle is where every LOOPBACK begins. */
 
-  .error {
-    margin: 0;
-    width: 100%;
-    max-width: 480px;
-    font-size: 0.65rem;
-    color: #fca5a5;
-    background: rgba(220, 38, 38, 0.08);
-    border: 1px solid rgba(220, 38, 38, 0.3);
-    padding: 4px 6px;
-    border-radius: 2px;
-    line-height: 1.3;
-  }
   .acquire {
     flex: 1 1 auto;
     min-width: 0;

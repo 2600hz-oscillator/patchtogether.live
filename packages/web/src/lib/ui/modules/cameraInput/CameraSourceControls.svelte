@@ -29,6 +29,7 @@
   // would resolve to two elements and every Playwright strict locator over it
   // would throw. Each mount site passes its own prefix.
 
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { patch } from '$lib/graph/store';
   import { mutateNode } from '$lib/graph/mutate';
   import { cameraStatus, type CameraStatus } from '$lib/ui/media/camera-status-registry';
@@ -183,7 +184,7 @@
 </script>
 
 {#if !compact && errorMsg}
-  <p class="error" role="alert" data-testid="{testidPrefix}-error">{errorMsg}</p>
+  <ErrorNotice testid="{testidPrefix}-error">{errorMsg}</ErrorNotice>
 {/if}
 
 {#if !compact && rebindNotice}
@@ -275,18 +276,6 @@
     color: var(--text-dim);
     border-left: 2px solid var(--cable-video);
     padding-left: 6px;
-  }
-  .error {
-    margin: 0;
-    width: 100%;
-    max-width: 480px;
-    font-size: 0.65rem;
-    color: #fca5a5;
-    background: rgba(220, 38, 38, 0.08);
-    border: 1px solid rgba(220, 38, 38, 0.3);
-    padding: 4px 6px;
-    border-radius: 2px;
-    line-height: 1.3;
   }
   .acquire {
     flex: 0 0 auto;

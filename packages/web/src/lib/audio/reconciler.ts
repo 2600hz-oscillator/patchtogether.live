@@ -20,11 +20,21 @@ import {
   type PatchSnapshot,
 } from '$lib/graph/snapshot';
 import { planInertSlots } from '$lib/graph/device-slots';
+import { getMetaModuleDef } from '$lib/meta/module-registry';
+import { onWorkletError } from './worklet-guard';
+import {
+  clearAllModuleFailures,
+  clearModuleFailure,
+  moduleStarted,
+  noteModuleFailure,
+} from './module-failures.svelte';
 import { boundDeviceSlotIds, rigBindings, type RigBindingStore } from '$lib/graph/device-slot-bindings';
 
 interface ReconcilerHandle {
   /** Run a reconcile pass immediately against the current snapshot. */
   reconcile(): Promise<void>;
+  /** Make one module's engine again, and its cables. Nothing else is touched. */
+  retry(nodeId: string): Promise<void>;
   /** Detach. */
   dispose(): void;
 }
@@ -36,6 +46,8 @@ interface AttachOpts {
   rig?: Pick<RigBindingStore, 'snapshot' | 'subscribe'>;
   /** Notify node-owned sources once asynchronous engine materialization finishes. */
   onReconciled?(): void;
+  /** TEST SEAM: may throw, as a factory would, to make one module fail. */
+  beforeAdd?(node: ModuleNode): void;
 }
 
 export function attachReconciler(
@@ -56,7 +68,8 @@ export function attachReconciler(
    *
    * Its two jobs: warn ONCE per node id rather than on every pass, and stop us
    * re-attempting a factory that will throw identically every time (the module
-   * registry is static for the life of the build, so a retry cannot succeed).
+   * registry is static for the life of the build). A file that failed to
+   * download can succeed later, so the PLAYER can ask for another try: `retry`.
    *
    * ⚠ KEYED BY id → TYPE, NOT BY id ALONE. That stated rationale — "the same
    * factory throws identically every time" — is about the TYPE, so the mark has
@@ -76,6 +89,9 @@ export function attachReconciler(
    * and is simply diffed in full, as before.
    */
   const diffedEntries = new Map<string, ModuleNode>();
+
+  /** Asked for by `retry`, taken at the start of the next pass. */
+  const retries = new Set<string>();
 
   let latest: PatchSnapshot = bus.current();
   let scheduled = false;
@@ -178,6 +194,32 @@ export function attachReconciler(
       return targetNode?.domain ?? 'audio';
     }
 
+    // 0. A module the player asked to start again: take it out, cables and all,
+    // and let the steps below add it like a new one. Here rather than in
+    // `retry`, so it can never cut into a pass that is waiting on a factory.
+    for (const id of [...retries].sort()) {
+      retries.delete(id);
+      failedNodes.delete(id);
+      for (const [edgeId, edge] of [...appliedEdges]) {
+        if (edge.source.nodeId !== id && edge.target.nodeId !== id) continue;
+        try {
+          engine.removeEdge(edge, edgeDomain(edge));
+        } catch (err) {
+          console.warn(`[reconciler] retry ${id}: could not take out cable ${edgeId}`, err);
+        }
+        appliedEdges.delete(edgeId);
+      }
+      const prev = appliedNodes.get(id);
+      if (!prev) continue;
+      appliedNodes.delete(id);
+      diffedEntries.delete(id);
+      try {
+        engine.removeNode(prev);
+      } catch (err) {
+        console.warn(`[reconciler] retry ${id}: could not take the old engine out cleanly`, err);
+      }
+    }
+
     // 1. Removed edges first (release node references).
     const removedEdgeIds = [...appliedEdges.keys()]
       .filter((id) => !currentEdges.has(id))
@@ -229,13 +271,18 @@ export function attachReconciler(
       engine.removeNode(prev);
       appliedNodes.delete(id);
       diffedEntries.delete(id);
+      clearModuleFailure(id);
     }
     // Drop the failed mark for any node no longer in the snapshot, so the map
     // cannot grow without bound across a long session and so a node that is
     // deleted and re-added gets a genuine second attempt.
     if (failedNodes.size > 0) {
       const live = new Set(snap.nodes.map((n) => n.id));
-      for (const id of [...failedNodes.keys()]) if (!live.has(id)) failedNodes.delete(id);
+      for (const id of [...failedNodes.keys()]) {
+        if (live.has(id)) continue;
+        failedNodes.delete(id);
+        clearModuleFailure(id);
+      }
     }
 
     // 3. Added nodes (await — async factories). Snapshot is sorted; we
@@ -253,6 +300,7 @@ export function attachReconciler(
       if (appliedNodes.has(node.id)) continue;
       // already known bad AT THIS TYPE — do not retry or re-warn
       if (failedNodes.get(node.id) === node.type) continue;
+      if (failedNodes.delete(node.id)) clearModuleFailure(node.id); // a different module now
       // engine.addNode THROWS on an unknown/removed module type or a factory
       // that blows up. Unguarded, ONE bad node aborted the rest of THIS pass —
       // every later node, every edge, and every param below it — and on a live
@@ -261,9 +309,14 @@ export function attachReconciler(
       // Same per-item containment the edge loop below already has: log it once,
       // remember it, and let all the VALID work in the pass still land.
       try {
+        opts.beforeAdd?.(node);
         await engine.addNode(node);
+        moduleStarted(node.id);
       } catch (err) {
         failedNodes.set(node.id, node.type);
+        // A control surface has no engine, so it cannot be missing one, whatever
+        // domain its node was saved with.
+        if (!getMetaModuleDef(node.type)) noteModuleFailure(node, 'start');
         console.warn(
           `[reconciler] skipping node ${node.id} (type ${node.type}): ${(err as Error).message}`,
         );
@@ -341,11 +394,22 @@ export function attachReconciler(
   // reconcile each time; the inFlight chain serializes them.
   const unsubscribe = bus.subscribe((snap) => schedule(snap));
   const unsubscribeRig = rig.subscribe(() => schedule(latest));
+  // A processor that throws is silent from then on (worklet-guard.ts).
+  const unsubscribeCrash = onWorkletError(({ nodeId }) => {
+    const node = latest.nodes.find((n) => n.id === nodeId);
+    if (node) noteModuleFailure(node, 'stopped');
+  });
 
   return {
     reconcile: enqueue,
+    retry(nodeId) {
+      retries.add(nodeId);
+      return enqueue();
+    },
     dispose() {
       disposed = true;
+      unsubscribeCrash();
+      clearAllModuleFailures();
       unsubscribe();
       unsubscribeRig();
     },

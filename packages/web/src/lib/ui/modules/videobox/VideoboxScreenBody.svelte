@@ -38,6 +38,7 @@
   // never persist a handle, never restore a file on rack reload, never set
   // `pendingHandleName`, and would leave the re-allow overlay permanently
   // unreachable dead code. `videobox-face-model.test.ts` pins this at source.
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { patch } from '$lib/graph/store';
   import { mutateNode } from '$lib/graph/mutate';
   import { useEngine } from '$lib/audio/engine-context';
@@ -163,7 +164,8 @@
       loadFile(file, { handle });
     } catch (e) {
       if ((e as { name?: string })?.name !== 'AbortError') {
-        loadError = `Could not open file: ${(e as Error)?.message ?? 'unknown error'}`;
+        loadError = 'That file could not be opened.';
+        console.error('[videobox]', e);
       }
     }
     return true;
@@ -527,7 +529,7 @@
   </label>
 
   {#if loadError}
-    <div class="error" data-testid="videobox-error">{loadError}</div>
+    <ErrorNotice testid="videobox-error">{loadError}</ErrorNotice>
   {/if}
 
   <div class="transport">
@@ -681,11 +683,6 @@
     border-color: #6a7282;
   }
 
-  .error {
-    font-size: 0.6rem;
-    color: #ff6b6b;
-    font-family: ui-monospace, monospace;
-  }
 
   .transport {
     display: flex;
@@ -784,7 +781,7 @@
   .videobox-body.full-frame .pick-btn,
   .videobox-body.full-frame .transport,
   .videobox-body.full-frame .filename,
-  .videobox-body.full-frame .error {
+  .videobox-body.full-frame :global(.error-notice) {
     display: none;
   }
   .videobox-body.full-frame { align-items: stretch; }

@@ -61,6 +61,7 @@
   // SHOULD die with the mount, because an element that is not in the DOM cannot
   // be drawn to.
 
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { onDestroy } from 'svelte';
   import { patch } from '$lib/graph/store';
   import { mutateNode } from '$lib/graph/mutate';
@@ -272,7 +273,7 @@
     </div>
 
     {#if errorLine}
-      <p class="err" data-testid="out-to-launch-binder-error-{nodeId}">{errorLine}</p>
+      <ErrorNotice testid="out-to-launch-binder-error-{nodeId}">{errorLine}</ErrorNotice>
     {:else if emptyLine}
       <p class="hint" data-testid="out-to-launch-binder-empty-{nodeId}">{emptyLine}</p>
     {/if}
@@ -373,14 +374,12 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .hint,
-  .err {
+  .hint {
     margin: 0;
     font-size: 10px;
     line-height: 1.3;
     max-width: 34ch;
   }
   .hint { color: var(--muted, #888); }
-  .err { color: #d66; }
   .lamps { display: inline-flex; align-items: center; gap: 12px; }
 </style>

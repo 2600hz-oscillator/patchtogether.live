@@ -43,6 +43,7 @@
   // engine-side through an identity-scoped claim in the factory. There is no
   // second owner to coordinate with.
 
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { onDestroy } from 'svelte';
   import { patch } from '$lib/graph/store';
   import { mutateNode } from '$lib/graph/mutate';
@@ -131,7 +132,7 @@
          a second thing to keep in sync. This branch is the EMPTY STATE: what to
          do, and why nothing is listed yet. -->
     {#if errorLine}
-      <p class="err" data-testid="midi-cv-buddy-access-error-{nodeId}">{errorLine}</p>
+      <ErrorNotice testid="midi-cv-buddy-access-error-{nodeId}">{errorLine}</ErrorNotice>
     {:else}
       <p class="hint">Press Connect MIDI to grant access and pick a device. One-time per origin.</p>
     {/if}
@@ -191,15 +192,13 @@
      A narrow column of instructional copy keeps the CONTROLS as the thing that
      sizes the plate, which is what "compact is the default" means here. `ch`
      rather than px so it tracks the font. */
-  .hint,
-  .err {
+  .hint {
     margin: 0;
     font-size: 10px;
     line-height: 1.3;
     max-width: 20ch;
   }
   .hint { color: var(--muted, #888); }
-  .err { color: #d66; }
   .row {
     display: flex;
     align-items: center;

@@ -443,7 +443,8 @@ export function createNodeArchivistSourceRegistry<E>(
       extras(c)?.fireLoaded();
       return true;
     } catch (e) {
-      publish(c, { errorMsg: `Load failed: ${(e as Error)?.message ?? 'unknown error'}` });
+      console.error('[archivist] load', e);
+      publish(c, { errorMsg: 'That one could not be loaded. Try another.' });
       return false;
     } finally {
       if (!c.disposed) publish(c, { loading: false });
@@ -484,9 +485,10 @@ export function createNodeArchivistSourceRegistry<E>(
       await loadRandomFromDocs(c);
     } catch (e) {
       if (c.disposed) return;
+      console.error('[archivist] search', e);
       publish(c, {
         statusMsg: null,
-        errorMsg: `Search failed: ${(e as Error)?.message ?? 'unknown error'}`,
+        errorMsg: 'The search did not work. Try again.',
       });
     } finally {
       if (!c.disposed) publish(c, { loading: false });

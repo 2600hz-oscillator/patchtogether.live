@@ -252,3 +252,42 @@ body {
   object-fit: contain !important;
 }
 
+
+/* Every error a player sees: ErrorNotice.svelte, and the toast when it carries one. */
+:root {
+  --notice-error-line: rgba(248, 113, 113, 0.5);
+  --notice-error-text: #fca5a5;
+}
+.error-notice {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  /* As wide as what it sits in, and never the reason that gets wider: a long
+     message wraps, it does not stretch the module. */
+  width: 0;
+  min-width: 100%;
+  margin: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--notice-error-line);
+  border-radius: 4px;
+  background: rgba(248, 113, 113, 0.08);
+  color: var(--notice-error-text);
+  font-size: 0.7rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.error-notice button {
+  padding: 2px 8px;
+  border: 1px solid #404652;
+  border-radius: 3px;
+  background: #2a2f3a;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.error-notice button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

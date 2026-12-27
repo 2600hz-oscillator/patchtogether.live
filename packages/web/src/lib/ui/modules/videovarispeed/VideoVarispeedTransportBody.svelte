@@ -42,6 +42,7 @@
   // PER-CONTROL by `ControlContextMenu` (MIDI-learn / automation). An affordance
   // whose only opener is a gesture another owner has taken is an affordance with
   // no opener, so the bank is a section of this body.
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { patch } from '$lib/graph/store';
   import { mutateNode } from '$lib/graph/mutate';
   import { useEngine } from '$lib/audio/engine-context';
@@ -182,7 +183,8 @@
       requestLoad(0, file, handle);
     } catch (e) {
       if ((e as { name?: string })?.name !== 'AbortError') {
-        pickError = `Could not open file: ${(e as Error)?.message ?? 'unknown error'}`;
+        pickError = 'That file could not be opened.';
+        console.error('[videovarispeed]', e);
       }
     }
     return true;
@@ -532,7 +534,7 @@
   </label>
 
   {#if loadError || pickError}
-    <div class="error" data-testid="videovarispeed-error">{loadError ?? pickError}</div>
+    <ErrorNotice testid="videovarispeed-error">{loadError ?? pickError}</ErrorNotice>
   {/if}
 
   <div class="transport">
@@ -744,7 +746,6 @@
   .pick-btn input { display: none; }
   .pick-btn:hover { color: var(--text); border-color: #6a7282; }
 
-  .error { font-size: 0.6rem; color: #ff6b6b; font-family: ui-monospace, monospace; }
   .warn { font-size: 0.6rem; color: #ffb347; font-family: ui-monospace, monospace; }
 
   .transport { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 360px; }

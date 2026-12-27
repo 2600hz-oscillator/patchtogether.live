@@ -49,6 +49,7 @@
   //
   // ⚠ THIS BODY OWNS ITS SUBSCRIPTION AND RELEASES IT.
 
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { onDestroy } from 'svelte';
   import { StatusLed } from '$lib/ui/controls';
   import {
@@ -164,7 +165,7 @@
   </div>
 
   {#if errorLine}
-    <p class="err" data-testid="launchpad-binder-error-{nodeId}">{errorLine}</p>
+    <ErrorNotice testid="launchpad-binder-error-{nodeId}">{errorLine}</ErrorNotice>
   {:else if pairingLine}
     <p class="hint" data-testid="launchpad-binder-pairing-{nodeId}">{pairingLine}</p>
   {:else if emptyLine}
@@ -234,15 +235,13 @@
     background: rgba(120, 80, 200, 0.14);
     opacity: 1;
   }
-  .hint,
-  .err {
+  .hint {
     margin: 0;
     font-size: 10px;
     line-height: 1.3;
     max-width: 34ch;
   }
   .hint { color: var(--muted, #888); }
-  .err { color: #d66; }
   .lamps {
     display: inline-flex;
     align-items: center;

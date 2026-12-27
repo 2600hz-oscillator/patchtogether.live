@@ -31,6 +31,7 @@
   // search box. Everything DERIVED FROM THE ITEM arrives as a LEAF PROP instead
   // — never the `data` object, whose SyncedStore proxy has a stable identity a
   // value-equal `$derived` would never re-run on.
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { onMount } from 'svelte';
   import { patch, ydoc, LOCAL_ORIGIN } from '$lib/graph/store';
   import {
@@ -316,7 +317,7 @@
        It is also the only thing that distinguishes "no results for that term"
        from a button that did nothing. -->
   {#if errorMsg}
-    <div class="error" data-testid="{testidPrefix}-error">{errorMsg}</div>
+    <ErrorNotice testid="{testidPrefix}-error">{errorMsg}</ErrorNotice>
   {/if}
 
   {#if isTimeMedia}
@@ -410,7 +411,6 @@
   .search-btn:disabled, .reroll-btn:disabled { opacity: 0.5; cursor: default; }
   .search-btn:hover:not(:disabled) { filter: brightness(1.1); }
 
-  .error { font-size: 0.6rem; color: #ff6b6b; font-family: ui-monospace, monospace; }
 
   .transport { display: flex; align-items: center; gap: 4px; }
   .play-btn {

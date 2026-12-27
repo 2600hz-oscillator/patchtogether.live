@@ -56,6 +56,7 @@
   // plus `onDestroy` is the card's own pattern; a body that subscribed without
   // unsubscribing is the node-resource-leak class from the other side.
 
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { onDestroy } from 'svelte';
   import { patch } from '$lib/graph/store';
   import { mutateNode } from '$lib/graph/mutate';
@@ -145,9 +146,7 @@
 <div class="midi-lane-device" data-testid="midi-lane-device-body-{nodeId}">
   {#if !cardState.connected}
     {#if cardState.permissionDenied}
-      <p class="err" data-testid="midi-lane-access-error-{nodeId}">
-        MIDI access was refused, or this browser has no Web MIDI.
-      </p>
+      <ErrorNotice testid="midi-lane-access-error-{nodeId}">MIDI access was refused, or this browser has no Web MIDI.</ErrorNotice>
     {:else}
       <p class="hint">Press Connect MIDI to grant access and pick a device. One-time per origin.</p>
     {/if}
@@ -206,15 +205,13 @@
     border-radius: 3px;
     background: var(--panel, #1b1b1b);
   }
-  .hint,
-  .err {
+  .hint {
     margin: 0;
     font-size: 10px;
     line-height: 1.3;
     max-width: 34ch;
   }
   .hint { color: var(--muted, #888); }
-  .err { color: #d66; }
   .row {
     display: flex;
     align-items: center;

@@ -13,6 +13,7 @@
   // recomputed. Writing `op.coarse` straight into the store would move the
   // pitch row and leave the engine playing the old ratio.
 
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { patch } from '$lib/graph/store';
   import { nodeVersion } from '$lib/graph/node-versions.svelte';
   import { dx7OpRole } from '$lib/audio/dx7-op-role';
@@ -121,7 +122,7 @@
   </header>
 
   {#if storeError}
-    <p class="err" role="alert" data-testid="dx7-store-error">{storeError}</p>
+    <ErrorNotice testid="dx7-store-error">{storeError}</ErrorNotice>
   {/if}
 
   <!-- A · PITCH -->
@@ -244,7 +245,6 @@
   }
   button:disabled { opacity: 0.4; cursor: not-allowed; }
   .store-name { width: 72px; }
-  .err { margin: 0; color: var(--danger, #f0685e); font-size: 10px; }
 
   .row { display: flex; flex-direction: column; gap: 4px; }
   h4 {

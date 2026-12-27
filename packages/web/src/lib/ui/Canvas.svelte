@@ -204,6 +204,16 @@
 
   import { AudioEngine, PatchEngine } from '$lib/audio/engine';
   import { attachReconciler } from '$lib/audio/reconciler';
+  import { letWorkletFilesRetry } from '$lib/audio/worklet-guard';
+  import {
+    allModuleFailures,
+    canRetry,
+    failureText,
+    noteModuleFailure,
+    retryModule,
+    setFailureActions,
+  } from '$lib/audio/module-failures.svelte';
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { getModuleDef, listModuleDefs } from '$lib/audio/module-registry';
   import { provideEngineContext } from '$lib/audio/engine-context';
   import { setActiveEngine } from '$lib/audio/engine-ref';
@@ -726,7 +736,7 @@
 
   let audioCtx: AudioContext | null = $state(null);
   let engine: PatchEngine | null = $state(null);
-  let reconciler: { reconcile: () => Promise<void>; dispose: () => void } | null = $state(null);
+  let reconciler: ReturnType<typeof attachReconciler> | null = $state(null);
   let error = $state<string | null>(null);
   /** Non-blocking summary of the last load's diagnostics (null = clean). */
   let loadNotice = $state<string | null>(null);
@@ -2614,14 +2624,17 @@
    *  spot. A refused patch passes the drop point. */
   let dockToastAt = $state<{ x: number; y: number } | null>(null);
   let dockToastTimer: ReturnType<typeof setTimeout> | null = null;
+  let dockToastError = $state(false);
   function hideDockToast(): void {
     if (dockToastTimer) clearTimeout(dockToastTimer);
     dockToast = null;
+    dockToastError = false;
     dockToastAction = null;
     dockToastAt = null;
   }
-  function showDockToast(msg: string, { at = null, action = null, ms }: ToastOptions = {}): void {
+  function showDockToast(msg: string, { at = null, action = null, ms, error: bad = false }: ToastOptions = {}): void {
     dockToast = msg;
+    dockToastError = bad;
     dockToastAt = at;
     dockToastAction = action;
     if (dockToastTimer) clearTimeout(dockToastTimer);
@@ -2642,6 +2655,40 @@
       if (deleted && dockToastAction === deleted.action && latestEdit() !== deleted.step) hideDockToast();
     }),
   );
+
+  // A module that is not running says so on its face (ModuleShell). The mixer,
+  // the clip player and the rest of the pinned set have no face on the canvas,
+  // so theirs is said here too: with the mixer gone the whole rack is silent.
+  setFailureActions({
+    retry: (id) => void reconciler?.retry(id),
+    // The tape is in the engine that a new one would replace.
+    mayRetry: (id) => {
+      const recording = recordingHere().includes(id);
+      if (recording) showDockToast(RECORDING_HERE, { error: true });
+      return !recording;
+    },
+    remove: (id) => deleteNode(id),
+    canRemove: (id) => {
+      const node = patch.nodes[id];
+      return !!node && !isPinnedNode(node) && !defLookup(node.type)?.undeletable;
+    },
+  });
+  const saidFailures = new Set<unknown>();
+  $effect(() => {
+    for (const [id, f] of allModuleFailures()) {
+      if (f.trying || saidFailures.has(f)) continue;
+      saidFailures.add(f);
+      untrack(() => {
+        const node = patch.nodes[id];
+        if (!node || !isPinnedNode(node)) return;
+        showDockToast(failureText(f, dockDisplayName(node as ModuleNode)), {
+          error: true,
+          ms: 12_000,
+          action: canRetry(f) ? { label: 'Try again', run: () => { hideDockToast(); retryModule(id); } } : null,
+        });
+      });
+    }
+  });
 
   /** Display name for dock chrome (rail headers, toasts). */
   function dockDisplayName(node: ModuleNode): string {
@@ -3953,14 +4000,14 @@
    *  again after every wait: somebody else may be first by then. */
   function refuseReplace(action: ReplaceAction): boolean {
     const why = replaceBlocked(replaceLock, action);
-    if (why) showDockToast(why);
+    if (why) showDockToast(why, { error: true });
     return why !== null || refuseWhileRecording(Object.keys(patch.nodes));
   }
 
   /** True, and says why, when one of these modules is recording a take. */
   function refuseWhileRecording(nodeIds: string[]): boolean {
     const why = recordingBlocksRemoval(nodeIds);
-    if (why) showDockToast(why);
+    if (why) showDockToast(why, { error: true });
     return why !== null;
   }
 
@@ -4076,7 +4123,7 @@
   async function mayStartNewRack(): Promise<boolean> {
     // Somebody else's recording does not matter: in a room this only leaves it.
     if (recordingHere().length > 0) {
-      showDockToast(RECORDING_HERE);
+      showDockToast(RECORDING_HERE, { error: true });
       return false;
     }
     if (!inSharedRoom()) {
@@ -4201,7 +4248,8 @@
         showDockToast('Rack exported');
       }
     } catch (e) {
-      error = `Export JSON failed: ${e instanceof Error ? e.message : String(e)}`;
+      error = 'The rack could not be exported. Try again.';
+      console.error('[export-json]', e);
       trace(`export JSON failed: ${String(e)}`);
     }
   }
@@ -4269,7 +4317,8 @@
       }
     } catch (e) {
       const msg = e instanceof EnvelopeParseError ? e.message : (e instanceof Error ? e.message : String(e));
-      error = `Import JSON failed: ${msg}`;
+      error = 'That file could not be imported. It may be damaged, or not a rack file.';
+      console.error('[import-json]', e);
       trace(`import JSON failed: ${msg}`);
     }
   }
@@ -4595,7 +4644,8 @@
       showDockToast(stateOnly ? 'Patch exported' : 'Performance saved');
       trace(`exported performance .zip (${(written / 1024).toFixed(0)} KB${stateOnly ? ', state-only' : ''})`);
     } catch (e) {
-      error = `Export performance failed: ${e instanceof Error ? e.message : String(e)}`;
+      error = 'The performance could not be saved. Try again.';
+      console.error('[export-performance]', e);
       trace(`export performance failed: ${String(e)}`);
     } finally {
       perfZipBusy = false;
@@ -4903,7 +4953,8 @@
       }
     } catch (e) {
       const msg = e instanceof BundleParseError || e instanceof EnvelopeParseError ? e.message : (e instanceof Error ? e.message : String(e));
-      error = `Load performance failed: ${msg}`;
+      error = 'That file could not be loaded. It may be damaged, or not a performance file.';
+      console.error('[load-performance]', e);
       trace(`load performance .zip failed: ${msg}`);
     } finally {
       perfZipBusy = false;
@@ -4941,7 +4992,8 @@
     subscribeNativeLoadPatch({
       onFile: (file) => { void loadPerformanceZip(file); },
       onError: (message) => {
-        error = `Load performance failed: ${message}`;
+        error = 'That file could not be opened.';
+        console.error('[load-performance]', message);
         trace(`load patch (desktop menu) failed: ${message}`);
       },
     }),
@@ -4986,7 +5038,8 @@
       showDockToast(`File stored in slot ${index + 1}`);
       trace(`slot ${index + 1}: stored "${file.name}" (${(bytes.length / 1024).toFixed(0)} KB)`);
     } catch (e) {
-      error = `Slot ${index + 1} load failed: ${e instanceof Error ? e.message : String(e)}`;
+      error = `That file could not be stored in slot ${index + 1}. It may be damaged, or not a performance file.`;
+      console.error('[slot-store]', e);
       trace(`slot ${index + 1} load failed: ${String(e)}`);
     } finally {
       slotBusy = false;
@@ -5009,7 +5062,8 @@
       trace(`slot ${index + 1}: loaded "${rec.label ?? 'preset'}"`);
     } catch (e) {
       const msg = e instanceof BundleParseError || e instanceof EnvelopeParseError ? e.message : (e instanceof Error ? e.message : String(e));
-      error = `Slot ${index + 1} switch failed: ${msg}`;
+      error = `Slot ${index + 1} could not be loaded.`;
+      console.error('[slot-load]', e);
       trace(`slot ${index + 1} switch failed: ${msg}`);
     } finally {
       slotBusy = false;
@@ -5035,7 +5089,8 @@
       showDockToast(`Saved to slot ${index + 1}`);
       trace(`slot ${index + 1}: quicksaved current rack (${(bytes.length / 1024).toFixed(0)} KB)`);
     } catch (e) {
-      error = `Quicksave ${index + 1} failed: ${e instanceof Error ? e.message : String(e)}`;
+      error = `The rack could not be saved to slot ${index + 1}. Try again.`;
+      console.error('[quicksave]', e);
       trace(`quicksave ${index + 1} failed: ${String(e)}`);
     } finally {
       slotBusy = false;
@@ -5076,7 +5131,8 @@
       showDockToast('Set saved');
       trace(`saved .set (${(bytes.length / 1024).toFixed(0)} KB)`);
     } catch (e) {
-      error = `Save Set failed: ${e instanceof Error ? e.message : String(e)}`;
+      error = 'The set could not be saved. Try again.';
+      console.error('[save-set]', e);
       trace(`save set failed: ${String(e)}`);
     } finally {
       slotBusy = false;
@@ -5115,7 +5171,8 @@
       await loadSetBytes(bytes);
       showDockToast('Set loaded into the slots');
     } catch (e) {
-      error = `Load Set failed: ${e instanceof Error ? e.message : String(e)}`;
+      error = 'That file could not be loaded. It may be damaged, or not a set.';
+      console.error('[load-set]', e);
       trace(`load set failed: ${String(e)}`);
     } finally {
       slotBusy = false;
@@ -5239,7 +5296,7 @@
 
   /** Say why a patch was refused, where it was dropped. */
   function showPatchRefusal(a: RefusedEnd, b: RefusedEnd): void {
-    showDockToast(patchRefusalText(a, b), { at: { x: lastPointer.x, y: lastPointer.y } });
+    showDockToast(patchRefusalText(a, b), { error: true, at: { x: lastPointer.x, y: lastPointer.y } });
   }
 
   /** THE ONE audio commit writer. Every hand-made cable — drag, carry, picker —
@@ -8342,12 +8399,9 @@
     const def = audioDef ?? videoDef ?? metaDef;
     if (def?.maxInstances !== undefined && wouldExceedCap(patch.nodes, def)) {
       const existing = instanceCount(patch.nodes, source.type);
-      const msg = `${def.label ?? source.type}: at instance cap (${existing}/${def.maxInstances})`;
+      const msg = `A rack can hold only ${def.maxInstances} ${def.label ?? source.type}.`;
       trace(`duplicate refused: ${source.type} at cap (${existing}/${def.maxInstances})`);
-      error = msg;
-      setTimeout(() => {
-        if (error === msg) error = null;
-      }, 4000);
+      showDockToast(msg, { error: true });
       return;
     }
     if (source.type === PICTUREBOX_TYPE) {
@@ -8358,10 +8412,7 @@
       if (!decision.ok) {
         const msg = explainSpawnDenial(decision);
         trace(`duplicate refused: ${source.type} ${decision.reason} ${decision.current}/${decision.cap}`);
-        error = msg;
-        setTimeout(() => {
-          if (error === msg) error = null;
-        }, 4000);
+        showDockToast(msg, { error: true });
         return;
       }
     }
@@ -8377,10 +8428,7 @@
       if (!decision.ok) {
         trace(`duplicate refused: ${source.type} ${decision.reason} ${decision.current}/${decision.cap}`);
         const msg = SAMSLOOP_LIMIT_MESSAGE;
-        error = msg;
-        setTimeout(() => {
-          if (error === msg) error = null;
-        }, 4000);
+        showDockToast(msg, { error: true });
         return;
       }
     }
@@ -8521,13 +8569,7 @@
       if (!decision.ok) {
         const msg = explainSpawnDenial(decision);
         trace(`refused spawn ${type}: ${decision.reason} ${decision.current}/${decision.cap}`);
-        // Surface to the user via the same `error` band the rest of
-        // Canvas uses (loadPatch failures, etc). Auto-clear after 4s
-        // so the band doesn't stick around forever.
-        error = msg;
-        setTimeout(() => {
-          if (error === msg) error = null;
-        }, 4000);
+        showDockToast(msg, { error: true });
         return;
       }
     }
@@ -8543,10 +8585,7 @@
       if (!decision.ok) {
         trace(`refused spawn ${type}: ${decision.reason} ${decision.current}/${decision.cap}`);
         const msg = SAMSLOOP_LIMIT_MESSAGE;
-        error = msg;
-        setTimeout(() => {
-          if (error === msg) error = null;
-        }, 4000);
+        showDockToast(msg, { error: true });
         return;
       }
     }
@@ -8932,6 +8971,7 @@
           latencyHint: audioLatencyStore.latencyHint,
           sampleRate: 48000,
         });
+        letWorkletFilesRetry(audioCtx.audioWorklet);
         audioLatencyStore.bootedWith(chosenLatencyMode);
         if (audioCtx.state === 'suspended') await audioCtx.resume();
         const e = new PatchEngine();
@@ -8948,6 +8988,7 @@
           // at the right size from the first frame. 4:3 by default.
           const ve = new VideoEngine({ res: videoAspectStore.engineRes });
           e.registerDomain(ve);
+          ve.onContextLost((lost) => { for (const n of lost) noteModuleFailure(n, 'picture'); });
           // Wire the store ↔ engine: set() drives an IN-PLACE realloc (NOT a
           // teardown — the patched OUTPUT survives the switch). The applier
           // also runs once now to apply the boot res.
@@ -8965,6 +9006,14 @@
           trace(`video engine unavailable: ${videoErr instanceof Error ? videoErr.message : videoErr}`);
         }
         reconciler = attachReconciler(e, {
+          // A test names modules here to make their engines fail. Off, and not
+          // looked at, in a build made for people.
+          beforeAdd: testHooksEnabled()
+            ? (node) => {
+                const ids = (globalThis as unknown as { __ptFailModules?: string[] }).__ptFailModules;
+                if (ids?.includes(node.id)) throw new Error('failed on purpose by a test');
+              }
+            : undefined,
           // A camera can already be streaming before an async factory is ready.
           // Offer its element on readiness even after the startup retry expires.
           onReconciled: () => nodeCameraSource.sync(snapshot.nodes, e, () => {
@@ -9768,6 +9817,7 @@
     videoAspectObserver = null;
     videoAspectStore.setEngineApplier(null);
     videoAspectStore.setPersist(null);
+    setFailureActions(null);
     reconciler?.dispose();
     engine?.dispose();
     setActiveEngine(null); // clear the non-context engine ref on unmount
@@ -9845,7 +9895,10 @@
   {/if}
 
   {#if error}
-    <pre class="error" data-testid="load-error">{error}</pre>
+    <ErrorNotice
+      testid="load-error"
+      actions={[{ label: 'Dismiss', run: () => (error = null) }]}
+    >{error}</ErrorNotice>
   {/if}
 
   {#if loadNotice}
@@ -10131,6 +10184,7 @@
            the dock, which sits outside this pane. -->
       <div
         class="dock-toast at-point"
+        class:is-error={dockToastError}
         data-testid="dock-toast"
         role="status"
         use:portal
@@ -10138,7 +10192,7 @@
       >{@render toastBody()}</div>
     {:else if dockToast}
       <!-- DOCKING P2.5a: transient local notice (auto-evict / delete). -->
-      <div class="dock-toast" class:over-panes={fullViewCards.length > 0} data-testid="dock-toast" role="status">
+      <div class="dock-toast" class:is-error={dockToastError} class:over-panes={fullViewCards.length > 0} data-testid="dock-toast" role="status">
         {@render toastBody()}
       </div>
     {/if}
@@ -10458,7 +10512,7 @@
     background: var(--bg);
     color: var(--text);
   }
-  .root > .error,
+  .root > :global(.error-notice),
   .root > .bottombar,
   .root > .trace-panel {
     flex: 0 0 auto;
@@ -10493,6 +10547,10 @@
     font-size: 0.75rem;
     font-family: ui-monospace, monospace;
     pointer-events: none;
+  }
+  .dock-toast.is-error {
+    border-color: var(--notice-error-line);
+    color: var(--notice-error-text);
   }
   /* An open pane covers the bottom of the canvas, stop buttons included. */
   .dock-toast.over-panes {
@@ -10573,15 +10631,6 @@
     outline: 2px solid var(--auto-lane-color);
     outline-offset: 2px;
     border-radius: 3px;
-  }
-  .error {
-    margin: 0;
-    padding: 0.6rem 1.25rem;
-    border-bottom: 1px solid var(--cable-gate);
-    background: rgba(248, 113, 113, 0.08);
-    color: #fca5a5;
-    font-family: ui-monospace, monospace;
-    font-size: 0.8rem;
   }
   .load-notice {
     display: flex;

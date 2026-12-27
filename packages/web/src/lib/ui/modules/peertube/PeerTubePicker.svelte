@@ -21,6 +21,7 @@
   // WHAT IT DOES OWN: the RATE LIMIT and the debounce. Both are facts about an
   // input box a human can hold a key down in, not about the node — the same
   // split the card drew, moved rather than duplicated.
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { onMount, onDestroy } from 'svelte';
   import { patch, ydoc, LOCAL_ORIGIN } from '$lib/graph/store';
   import { nodeHlsSource } from '$lib/ui/media/node-hls-source.svelte';
@@ -216,7 +217,7 @@
   {/if}
 
   {#if errorMsg}
-    <div class="error" data-testid="{testidPrefix}-error">{errorMsg}</div>
+    <ErrorNotice testid="{testidPrefix}-error">{errorMsg}</ErrorNotice>
   {/if}
   {#if loading}
     <div class="status" data-testid="{testidPrefix}-status">{statusMsg ?? 'Loading…'}</div>
@@ -296,7 +297,6 @@
   }
   .watch-link:hover { text-decoration: underline; }
 
-  .error { font-size: 0.6rem; color: #ff8c6b; font-family: ui-monospace, monospace; }
   .status { font-size: 0.6rem; color: var(--text-dim); font-family: ui-monospace, monospace; }
 
   .results {

@@ -801,6 +801,18 @@ export class VideoEngine implements DomainEngine {
     });
     if (!gl) throw new Error('VideoEngine: WebGL2 not supported on this device');
     this.gl = gl as WebGL2RenderingContext;
+    // The browser can take the graphics away (a driver crash, too many tabs).
+    // Every picture stops, and nothing here can bring it back.
+    this.canvas.addEventListener?.('webglcontextlost', () => this.contextLostCb?.(this.nodeTypesNow()));
+  }
+
+  private contextLostCb: ((nodes: { id: string; type: string }[]) => void) | null = null;
+  /** Told once, with every module that has just lost its picture. */
+  onContextLost(cb: (nodes: { id: string; type: string }[]) => void): void {
+    this.contextLostCb = cb;
+  }
+  private nodeTypesNow(): { id: string; type: string }[] {
+    return [...this.nodeMeta.values()].map((n) => ({ id: n.id, type: String(n.type) }));
   }
 
   // -------- DomainEngine surface --------

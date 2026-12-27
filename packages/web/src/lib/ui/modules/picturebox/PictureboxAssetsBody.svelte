@@ -40,6 +40,7 @@
   // GAIN, which is the one control this faceplate ranks. Blitting the node's own
   // output shows the active slot, with gain applied, animating on the engine
   // clock. It is the same seam every other faced video module's body uses.
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { patch } from '$lib/graph/store';
   import { nodeVersion } from '$lib/graph/node-versions.svelte';
   import { mutateNode } from '$lib/graph/mutate';
@@ -297,7 +298,7 @@
     {/if}
   </div>
   {#if error}
-    <div class="notice" data-testid="picturebox-face-error">{error}</div>
+    <ErrorNotice testid="picturebox-face-error">{error}</ErrorNotice>
   {/if}
 
   <!-- THE 7-SLOT BANK — always visible. Each row is one scale degree of C major
@@ -336,7 +337,7 @@
         {/if}
       </div>
       {#if slotNotice[i]}
-        <div class="notice" data-testid="picturebox-face-slot-notice-{i}">{slotNotice[i]}</div>
+        <ErrorNotice testid="picturebox-face-slot-notice-{i}">{slotNotice[i]}</ErrorNotice>
       {/if}
     {/each}
   </div>
@@ -420,11 +421,6 @@
   }
   .filename { font-size: 0.6rem; flex: 1; }
   .slot-name { font-size: 0.55rem; }
-  .notice {
-    font-size: 0.6rem;
-    color: #f87171;
-    font-family: ui-monospace, monospace;
-  }
 
   .bank {
     display: flex;

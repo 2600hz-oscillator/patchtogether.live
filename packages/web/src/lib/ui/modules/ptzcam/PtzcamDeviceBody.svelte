@@ -66,6 +66,7 @@
   // below call only `status()` / `listPorts()` / `selectedPort()`, all of which
   // are pure reads of the current binding.
 
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { onDestroy } from 'svelte';
   import { patch } from '$lib/graph/store';
   import { nodeVersion } from '$lib/graph/node-versions.svelte';
@@ -186,7 +187,7 @@
   </div>
 
   {#if problem}
-    <p class="err" role="alert" data-testid="ptzcam-fault-{nodeId}">{linkDetail}</p>
+    <ErrorNotice testid="ptzcam-fault-{nodeId}">{linkDetail}</ErrorNotice>
   {:else if !bound}
     <!-- The EMPTY STATE: what to do, and why no camera is listed yet. Replaced
          by the lamps the moment a binding exists. -->
@@ -213,15 +214,13 @@
     gap: 12px;
     flex-wrap: wrap;
   }
-  .hint,
-  .err {
+  .hint {
     margin: 0;
     font-size: 10px;
     line-height: 1.3;
     max-width: 34ch;
   }
   .hint { color: var(--muted, #888); }
-  .err { color: #d66; }
   .row {
     display: flex;
     align-items: center;

@@ -122,6 +122,7 @@
   // local refresh. Neither is a timer, and the resting render still changes for
   // nothing.
 
+  import ErrorNotice from '$lib/ui/ErrorNotice.svelte';
   import { onDestroy } from 'svelte';
   import { patch } from '$lib/graph/store';
   import { setNodeParam } from '$lib/graph/mutate';
@@ -311,7 +312,7 @@
   </div>
 
   {#if status.problem}
-    <p class="err" role="alert" data-testid="chromaconsole-problem-{nodeId}">{status.problem}</p>
+    <ErrorNotice testid="chromaconsole-problem-{nodeId}">{status.problem}</ErrorNotice>
   {:else if outputs.length === 0}
     <!-- The EMPTY STATE: what to do, and why nothing is listed yet. -->
     <p class="hint">Press Connect MIDI to grant access and pick the pedal. One-time per origin.</p>
@@ -419,15 +420,13 @@
     gap: 12px;
     flex-wrap: wrap;
   }
-  .hint,
-  .err {
+  .hint {
     margin: 0;
     font-size: 10px;
     line-height: 1.3;
     max-width: 34ch;
   }
   .hint { color: var(--muted, #888); }
-  .err { color: #d66; }
   .row {
     display: flex;
     align-items: center;
