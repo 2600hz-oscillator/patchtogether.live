@@ -166,11 +166,12 @@ whole. It does not show who made it.
 ### 7. Copy them to the stick, and start at power-on
 
 *Reversible: `sh /data/pt-maschine/stick.sh uninstall`.* **Not yet run on a
-Maschine+.** If it goes wrong, start the daemon by hand, below.
+Maschine+.** If it goes wrong, start the daemon by hand, below. In the folder
+with the file:
 
 ```sh
 ssh root@192.168.99.1 'tar -C /data -xzf - && sh /data/pt-maschine/stick.sh install' \
-  < packages/maschine-plus/bin/pt-maschine-stick.tar.gz
+  < pt-maschine-stick.tar.gz
 ```
 
 Then switch the Maschine+ off and on. From now on, each time it starts from the

@@ -742,7 +742,7 @@ jobs:
       # The deployed bundle must hold the Maschine+ stick files, behind the login
       # where there is one. Only this job has that bundle, and only Cloudflare's
       # own runtime answers the way the live tiers do: `vite preview`, which e2e
-      # uses, serves the files without running the Worker.
+      # uses, serves the files without the login.
       - name: Download the Maschine+ stick files from the deployable build
         run: flox activate -- node packages/web/scripts/check-maschine-download.mjs
 

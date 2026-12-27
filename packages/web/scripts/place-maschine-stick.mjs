@@ -6,7 +6,8 @@
 // AFTER the adapter on purpose, and never through static/: see the note in
 // src/routes/maschine/[file]/+server.ts. Two copies, for the two ways a build
 // is served: .svelte-kit/cloudflare is what gets deployed, and
-// .svelte-kit/output/client is what `vite preview` (CI's e2e) serves.
+// .svelte-kit/output is what `vite preview` (CI's e2e) serves, through
+// maschineStickPreview in vite.config.ts.
 
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
@@ -37,7 +38,7 @@ if (manifest.sha256 !== sha256 || manifest.bytes !== archive.length) fail('the m
 const guide = readFileSync(resolve(WEB, '.svelte-kit/cloudflare/docs/modules/maschineControl.html'), 'utf8');
 if (!guide.includes(sha256)) fail('the setup guide in this build does not show this file’s SHA-256');
 
-for (const out of ['.svelte-kit/cloudflare', '.svelte-kit/output/client']) {
+for (const out of ['.svelte-kit/cloudflare', '.svelte-kit/output']) {
   mkdirSync(resolve(WEB, out, 'maschine'), { recursive: true });
   for (const f of FILES) copyFileSync(resolve(FROM, f), resolve(WEB, out, 'maschine', f));
 }

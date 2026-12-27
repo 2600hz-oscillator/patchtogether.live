@@ -1279,7 +1279,7 @@ tasks:
       - |
         if [ "${E2E_PREVIEW:-0}" = "1" ]; then
           echo "[e2e:serve] E2E_PREVIEW=1 → building web for preview (VITE_E2E_HOOKS=1)"
-          VITE_E2E_HOOKS=1 npm run build -w {{.WEB}}
+          VITE_E2E_HOOKS=1 task build:web
         fi
       - bash scripts/dev-server.sh start
 

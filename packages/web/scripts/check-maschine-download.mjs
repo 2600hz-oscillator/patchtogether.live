@@ -70,6 +70,8 @@ async function whole(origin, headers) {
   const f = await fetch(origin + PATHS[1], { headers });
   assert(f.status === 200, 'the file is there');
   assert(/no-store/.test(f.headers.get('cache-control') ?? ''), 'no cache may keep it');
+  // An encoding would have the browser unpack the archive as it saves it.
+  assert(f.headers.get('content-encoding') === null, 'it is sent as it is');
   const bytes = Buffer.from(await f.arrayBuffer());
   assert(bytes[0] === 0x1f && bytes[1] === 0x8b, 'it is a gzip file');
   assert(bytes.length === manifest.bytes, 'its size is the one in the manifest');

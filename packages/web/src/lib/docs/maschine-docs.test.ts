@@ -41,7 +41,7 @@ describe('the Maschine+ guide', () => {
     const read = (p: string) => readFileSync(fileURLToPath(new URL(`../../../../maschine-plus/${p}`, import.meta.url)), 'utf8');
     const html = page();
     const setup = html.slice(html.indexOf('data-testid="maschine-setup"'), html.indexOf('id="panel"'));
-    const readme = read('README.md').replace(/\\\n\s*/g, '').replace(/packages\/maschine-plus\/bin\/(?=pt-maschine-stick)/g, '');
+    const readme = read('README.md').replace(/\\\n\s*/g, '');
     const script = read('stick/stick.sh');
 
     const typed = [...html.matchAll(/<pre[^>]*><code>([^]*?)<\/code><\/pre>/g)].map((m) => m[1]!.replace(/&lt;/g, '<').replace(/&amp;/g, '&'));

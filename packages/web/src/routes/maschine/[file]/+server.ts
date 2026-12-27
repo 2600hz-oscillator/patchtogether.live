@@ -10,7 +10,8 @@
 // login check in hooks.server.ts comes first, and only then does this route
 // fetch the file. scripts/check-maschine-download.mjs proves it on the build.
 //
-// `vite preview` has no Worker: it serves its own copy straight from the build.
+// `vite preview` has no Worker: maschineStickPreview in vite.config.ts serves
+// the build's copy there.
 // `vite dev` has no copy at all, so there this answers 404.
 
 import { error } from '@sveltejs/kit';
@@ -25,7 +26,7 @@ export const prerender = false;
 
 export const GET: RequestHandler = async ({ params, platform, url }) => {
   const type = Object.hasOwn(TYPES, params.file) ? TYPES[params.file] : undefined;
-  const assets = (platform?.env as { ASSETS?: { fetch: typeof fetch } } | undefined)?.ASSETS;
+  const assets = platform?.env?.ASSETS;
   if (!type || !assets) error(404, 'Not found');
   const file = await assets.fetch(new URL(url.pathname, url));
   if (!file.ok) error(404, 'Not found');
@@ -33,7 +34,8 @@ export const GET: RequestHandler = async ({ params, platform, url }) => {
     headers: {
       'content-type': type,
       // Never kept by a shared cache: on the gated tiers it needs the login.
-      'cache-control': 'private, no-store',
+      // Never repacked on the way: the reader checks its SHA-256.
+      'cache-control': 'private, no-store, no-transform',
       'x-content-type-options': 'nosniff',
     },
   });
