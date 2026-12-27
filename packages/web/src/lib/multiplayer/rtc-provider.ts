@@ -52,7 +52,6 @@ const MAX_HEARS = 64;
 const MSG_RACK = 6;
 
 const SYNC_STEP1 = 0;
-const SYNC_STEP2 = 1;
 /** A Yjs update with no items and no deletions in it. */
 const EMPTY_UPDATE_BYTES = 2;
 
