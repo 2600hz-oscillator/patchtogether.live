@@ -32,6 +32,7 @@
   // ⚠ NO `control-<paramId>` TESTID ANYWHERE (shell-cells panel rule 1): every
   // affordance here writes `node.data`, not a ParamDef.
 
+  import { heldFor, shortcutLabel } from '$lib/graph/shortcuts';
   import { patch } from '$lib/graph/store';
   import { nodeVersion, nodesStructuralVersion } from '$lib/graph/node-versions.svelte';
   import { readVideoPlaying } from '$lib/audio/modules/clip-video';
@@ -177,7 +178,7 @@
    *  making a clip is the double-click, exactly as on a pad. */
   function onVideoClick(slot: number, ev: MouseEvent) {
     videoSel = slot;
-    launchClipplayerVideoLook(nodeId, slot, ev.shiftKey || nowSticky);
+    launchClipplayerVideoLook(nodeId, slot, heldFor('clip-now', ev) || nowSticky);
   }
   /**
    * DOUBLE-CLICK ON AN EMPTY CELL = make the video clip, filled with how the
@@ -256,7 +257,7 @@
   // costs a revert, never a launch.
   let lastPress: { index: number; before: ClipplayerLaneMoment } | null = null;
   function onPadClick(index: number, ev: MouseEvent) {
-    const now = ev.shiftKey || nowSticky;
+    const now = heldFor('clip-now', ev) || nowSticky;
     videoSel = null; // the line under the grid describes this pad again
     // CLAUSE 2 — a plain click also aims this lane's RECORD button at this pad.
     // Separate from the launch, so an empty pad is selected and aimed at too,
@@ -365,7 +366,7 @@
         aria-pressed={nowSticky}
         title={nowSticky
           ? 'NOW on — launches drop immediately (ignore QNT). Yours only, not shared.'
-          : 'NOW off — launches follow QNT (shift-click a pad for a one-off immediate launch)'}
+          : `NOW off — launches follow QNT (${shortcutLabel('clip-now').toLowerCase()} a pad for a one-off immediate launch)`}
         data-testid={`clipplayer-now-${nodeId}`}
         onclick={() => clipplayerSetNowSticky(nodeId, !nowSticky)}>NOW</button
       >
@@ -397,7 +398,7 @@
           data-slot={slot}
           data-repeat={repeat?.count ?? 0}
           data-testid={`clipplayer-scene-launch-${slot}`}
-          onclick={(e) => launchClipplayerScene(nodeId, slot, e.shiftKey || nowSticky)}
+          onclick={(e) => launchClipplayerScene(nodeId, slot, heldFor('clip-now', e) || nowSticky)}
           >▶{#if repeat && repeat.count > 0}<small aria-hidden="true">{repeat.label}</small>{/if}</button
         >
         {#each rowPads as pad (pad.lane)}
@@ -463,10 +464,10 @@
   >
     <button
       class="cpf-cell stopall"
-      title={nowSticky ? 'Stop every lane now' : 'Stop every lane at the end of its loop. Shift-click: stop now'}
+      title={nowSticky ? 'Stop every lane now' : `Stop every lane at the end of its loop. ${shortcutLabel('clip-now')}: stop now`}
       aria-label="stop all lanes"
       data-testid={`clipplayer-stopall-${nodeId}`}
-      onclick={(e) => stopAllClipplayerLanes(nodeId, e.shiftKey || nowSticky)}>■ ALL</button
+      onclick={(e) => stopAllClipplayerLanes(nodeId, heldFor('clip-now', e) || nowSticky)}>■ ALL</button
     >
     {#each lanes as l (l.lane)}
       <button
@@ -474,9 +475,9 @@
         aria-label={`channel ${l.lane + 1} stop`}
         title={nowSticky
           ? `Stop channel ${l.lane + 1} now`
-          : `Stop channel ${l.lane + 1} at the end of its loop. Shift-click: stop now`}
+          : `Stop channel ${l.lane + 1} at the end of its loop. ${shortcutLabel('clip-now')}: stop now`}
         data-testid={`clipplayer-stop-${l.lane}`}
-        onclick={(e) => stopClipplayerLane(nodeId, l.lane, e.shiftKey || nowSticky)}>■</button
+        onclick={(e) => stopClipplayerLane(nodeId, l.lane, heldFor('clip-now', e) || nowSticky)}>■</button
       >
     {/each}
   </div>

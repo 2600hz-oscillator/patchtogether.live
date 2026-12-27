@@ -53,6 +53,7 @@
   // cost a real-GPU re-attest window. SCORE costs ZERO attest today. Keep it
   // vector markup.
 
+  import { isShortcut, matchShortcut } from '$lib/graph/shortcuts';
   import { patch } from '$lib/graph/store';
   import { nodeVersion } from '$lib/graph/node-versions.svelte';
   import { onMeterFrame } from '$lib/ui/meter-frame';
@@ -251,34 +252,31 @@
   // pointer route (delete → click the selection again; transpose → drag;
   // accidental → the ACC cell), because until this PR they were the only route.
   function onKeyDown(ev: KeyboardEvent) {
-    if (ev.key === 'Escape') {
+    if (isShortcut('close', ev)) {
+      // With a note picked, the press lets go of the note and nothing else.
+      // With none it is the rack's, which closes the panes.
+      if (selectedId) ev.preventDefault();
       dragNoteId = null;
       selectNote(nodeId, null);
-      ev.preventDefault();
       return;
     }
     const noteEl = (ev.target as Element | null)?.closest('[data-note-id]');
     const noteId = noteEl?.getAttribute('data-note-id') ?? selectedId;
     if (!noteId) return;
-    if (ev.key === 'Backspace' || ev.key === 'Delete') {
-      ev.preventDefault();
+    const hit = matchShortcut(ev, ['note-delete', 'note-move', 'note-sharp', 'note-flat']);
+    if (!hit) return;
+    // Kept from the rack: there the same Delete removes the selected module.
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (hit === 'note-delete') {
       deleteNote(nodeId, noteId);
       return;
     }
-    if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
-      ev.preventDefault();
+    if (hit === 'note-move') {
       transposeNote(nodeId, noteId, ev.key === 'ArrowUp' ? -1 : 1);
       return;
     }
-    if (ev.key === '#') {
-      ev.preventDefault();
-      toggleAccidental(nodeId, noteId, 'sharp');
-      return;
-    }
-    if (ev.key === 'b') {
-      ev.preventDefault();
-      toggleAccidental(nodeId, noteId, 'flat');
-    }
+    toggleAccidental(nodeId, noteId, hit === 'note-sharp' ? 'sharp' : 'flat');
   }
 
   // ── render data ───────────────────────────────────────────────────────────

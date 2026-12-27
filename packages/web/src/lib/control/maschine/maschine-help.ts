@@ -278,7 +278,7 @@ function shiftPadLines(c: MaschineHelpContext): MaschineHelpLine[] {
 function laneLines(c: MaschineHelpContext): MaschineHelpLine[] {
   return [
     line('MUTE + lane button', 'Mute that lane, or hear it again', ...laneChords(B.MUTE)),
-    line('SOLO + lane button', 'Hear only that lane; again: as it was', ...laneChords(B.SOLO)),
+    line('SOLO + lane button', 'Hear only that lane; again: hear all', ...laneChords(B.SOLO)),
     line('FIXED VEL', `Pads play at one level (now ${c.fixedVelocity ? 'on' : 'off'})`, [B.FIXED_VEL]),
   ];
 }

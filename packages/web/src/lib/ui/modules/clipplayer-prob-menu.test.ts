@@ -1,5 +1,5 @@
 // The clipplayer card's PER-NOTE PROBABILITY right-click menu — PURE logic
-// (extracted from ClipplayerCard.svelte, cf. clipplayer-keyboard.ts): the level
+// (extracted from ClipplayerCard.svelte): the level
 // list HIGH→LOW, the percent labels, the default-checked 100%, and the write via
 // setNoteProb. The DOM open/close is exercised by the app; the purple cell by VRT.
 

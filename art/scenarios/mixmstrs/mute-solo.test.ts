@@ -88,15 +88,28 @@ describe('ART mixmstrs / solo', () => {
     expect(heard((await render({ ch1_solo: 1, ch3_solo: 1 })).masterL)).toEqual([true, false, true]);
   });
 
-  it('solo closes the other channels on both sends, PRE or POST', async () => {
-    const b = await render({ ch2_solo: 1, send1Pre: 0, send2Pre: 1 });
-    expect(heard(b.send1L)).toEqual([false, true, false]);
-    expect(heard(b.send2L)).toEqual([false, true, false]);
+  // Owner, 2026-12-27: solo does not close the other channels' sends.
+  it('solo leaves both sends exactly as they were, PRE or POST', async () => {
+    const pre = { send1Pre: 0, send2Pre: 1 };
+    const open = await render(pre);
+    const solo = await render({ ...pre, ch2_solo: 1 });
+    expect(heard(solo.masterL), 'the solo is on').toEqual([false, true, false]);
+    expect(heard(solo.send1L)).toEqual([true, true, true]);
+    expect(Buffer.from(solo.send1L.buffer).equals(Buffer.from(open.send1L.buffer)), 'POST, sample for sample').toBe(true);
+    expect(Buffer.from(solo.send2L.buffer).equals(Buffer.from(open.send2L.buffer)), 'PRE, sample for sample').toBe(true);
   });
 
-  it('a channel that is muted and soloed stays silent, and so do the others', async () => {
-    const b = await render({ ch1_mute: 1, ch1_solo: 1 });
+  it('a channel that is muted and soloed stays silent, and so do the others; its sends follow the mute', async () => {
+    const b = await render({ ch1_mute: 1, ch1_solo: 1, send1Pre: 0, send2Pre: 1 });
     expect(peak(b.masterL)).toBe(0);
+    expect(heard(b.send1L), 'POST').toEqual([false, true, true]);
+    expect(heard(b.send2L), 'PRE').toEqual([true, true, true]);
+  });
+
+  it('a channel that solo silences reads zero after its fader', async () => {
+    const b = await render({ ch2_solo: 1 });
+    expect(peak(b.tap(0))).toBe(0);
+    expect(peak(b.tap(1))).toBeGreaterThan(0.05);
   });
 
   it('a soloed channel plays at the level it had, and the returns stay open', async () => {

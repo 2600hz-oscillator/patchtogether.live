@@ -202,6 +202,12 @@ describe('registry manifest gate', () => {
     expect(m.modules.map((x) => x.type)).toEqual(specs.map((x) => x.type));
   });
 
+  it('names the def file of every module, so a changed file can be traced to it', () => {
+    const { sources } = buildRegistryManifest('FIXED');
+    expect(specs.filter((s) => !sources[s.type]?.length).map((s) => s.type)).toEqual([]);
+    expect(sources.adsr).toEqual(['packages/web/src/lib/audio/modules/adsr.ts']);
+  });
+
   // The WRITER — driven against a TEMP path. The real artifact is written
   // ONLY by the `MANIFEST_EMIT=1` seam at the bottom of this file, so a plain
   // `task test` leaves the working tree alone.

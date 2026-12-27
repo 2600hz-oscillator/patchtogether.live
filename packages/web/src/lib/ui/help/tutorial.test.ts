@@ -8,7 +8,8 @@ import { listModuleDefs } from '$lib/audio/module-registry';
 import { listVideoModuleDefs } from '$lib/video/module-registry';
 import { listMetaModuleDefs } from '$lib/meta/module-registry';
 import { categorizeDef, FULL_VOICES, MODULAR_COMPLEX, type DefLike } from '$lib/ui/module-categories';
-import { TUTORIAL_HOTKEY, WORKFLOW_PINNED_MODULES } from '$lib/graph/workflow-pins';
+import { shortcutLabel } from '$lib/graph/shortcuts';
+import { WORKFLOW_PINNED_MODULES } from '$lib/graph/workflow-pins';
 import { wordsIn } from './help-svg';
 import { TUTORIAL_PICKS, TUTORIAL_PICTURE_SIZE, TUTORIAL_SLIDES } from './tutorial';
 
@@ -23,7 +24,7 @@ const slide = (id: string) => {
   return s;
 };
 const allText = TUTORIAL_SLIDES.flatMap((s) => [s.title, ...s.text]);
-const pinnedKey = (type: string) => WORKFLOW_PINNED_MODULES.find((s) => s.type === type)!.key.toUpperCase();
+const pinnedKey = (type: string) => shortcutLabel(WORKFLOW_PINNED_MODULES.find((s) => s.type === type)!.shortcut);
 
 describe('tutorial: the slides', () => {
   it('has unique ids, a title and some text on every slide', () => {
@@ -69,7 +70,7 @@ describe('tutorial: the slides', () => {
     expect(slide('lines').text).toContain(
       `Press ${pinnedKey('clipplayer')} to close the clip player. The music keeps playing.`,
     );
-    expect(slide('intro').text.join(' ')).toContain(`Press ${TUTORIAL_HOTKEY.toUpperCase()} to hide this`);
+    expect(slide('intro').text.join(' ')).toContain(`Press ${shortcutLabel('tutorial')} to hide this`);
   });
 });
 

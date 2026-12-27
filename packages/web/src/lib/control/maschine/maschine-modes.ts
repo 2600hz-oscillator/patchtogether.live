@@ -311,9 +311,12 @@ export interface MaschineLaneWorld {
   keyScale: readonly number[];
   /** The clip STEP edits: the playing one, else the lane's first note clip. */
   step: MaschineStepClip | null;
-  /** The lane is muted in the clip player. */
+  /** Its mixer channel's MUTE and SOLO. */
   muted?: boolean;
-  /** The lane's volume on the mixer, for VOLUME, or null. */
+  soloed?: boolean;
+  /** Muted in the clip player, which only the screen sets. */
+  clipMuted?: boolean;
+  /** The lane's volume on the mixer, for VOLUME, or null with no mixer. */
   volume?: MaschineKnobTarget | null;
 }
 
@@ -416,9 +419,10 @@ export type MaschineAction =
   | { kind: 'clearAuto'; lane: number; slot: number }
   /** An armed take, before its first note, moves to another lane. */
   | { kind: 'recMove'; lane: number; slot: number }
+  /** Turn the lane's mixer channel MUTE over. */
   | { kind: 'muteLane'; lane: number }
-  /** Every lane's mute at once (SOLO). */
-  | { kind: 'setMutes'; muted: boolean[] }
+  /** SOLO that lane's mixer channel and no other, or none (null). */
+  | { kind: 'soloLane'; lane: number | null }
   | { kind: 'tempo'; bpm: number }
   /** Every lane back to the start of its clip (RESTART). */
   | { kind: 'restart' };
@@ -620,6 +624,13 @@ export type MaschineDesignAction = Extract<MaschineAction, { kind: 'rackEdit' | 
 /** Is the device showing exactly this on its screens? Null is not a Design screen. */
 export type MaschineOnScreen = (screens: ReadonlyArray<MaschineDesignScreen | null>) => boolean;
 
+/** Is the lane heard in the master? By its mixer channel's mute and the
+ *  mixer's solos, and by the clip player's own lane mute. */
+function heard(world: MaschineWorld, lane: number): boolean {
+  const l = world.lanes[lane];
+  return !l?.clipMuted && !l?.muted && (!!l?.soloed || !world.lanes.some((o) => o.soloed));
+}
+
 export class MaschineModes {
   mode: MaschineMode = 'play';
   padView: MaschinePlayView = 'pad';
@@ -663,9 +674,6 @@ export class MaschineModes {
   private taps: number[] = [];
   /** The stage lock is on. */
   private locked = false;
-  /** SOLO: the mutes from before it, and the mutes it set. Someone changing a
-   *  mute since then ends the solo: those are the mutes to keep. */
-  private soloed: { before: boolean[]; set: boolean[] } | null = null;
   /** The knob being touched (0..7), or null. */
   private touched: number | null = null;
   /** STEP: the note the encoder just played, until it lets go. */
@@ -1231,23 +1239,29 @@ export class MaschineModes {
     this.stepPage = 0;
   }
 
-  /** SOLO + a lane button: hear only that lane; again, the mutes come back as
-   *  they were before the solo (owner, 2026-12-26). A lane that is alone
-   *  without a solo from here brings every lane back. */
+  /** MUTE + a lane button: the lane's mixer channel MUTE. */
+  private muteLane(lane: number, world: MaschineWorld, now: number): MaschineAction[] {
+    const l = world.lanes[lane];
+    if (l?.volume === null) return this.noMixer(world, now);
+    const text = !l?.muted ? `Lane ${lane + 1} muted` : l.clipMuted ? 'Muted in Clip Player' : `Lane ${lane + 1} unmuted`;
+    this.show([text, null], this.modeColour(world), now);
+    return [{ kind: 'muteLane', lane }];
+  }
+
+  /** SOLO + a lane button: the mixer's SOLO on that lane and no other; again,
+   *  no solo. The mutes are not touched. */
   private solo(lane: number, world: MaschineWorld, now: number): MaschineAction[] {
-    const muted = Array.from({ length: MASCHINE_LANES }, (_, i) => !!world.lanes[i]?.muted);
-    const mine = this.soloed && this.soloed.set.every((m, i) => m === muted[i]) ? this.soloed : null;
-    const alone = !muted[lane] && muted.every((m, i) => i === lane || m);
-    if (alone) {
-      const back = mine?.before ?? muted.map(() => false);
-      this.soloed = null;
-      this.show([back.some(Boolean) ? 'Solo off, mutes back' : 'Every lane on', null], this.modeColour(world), now);
-      return [{ kind: 'setMutes', muted: back }];
-    }
-    const set = muted.map((_, i) => i !== lane);
-    this.soloed = { before: mine?.before ?? muted, set };
-    this.show([`Lane ${lane + 1} solo`, null], this.modeColour(world), now);
-    return [{ kind: 'setMutes', muted: set }];
+    const l = world.lanes[lane];
+    if (l?.volume === null) return this.noMixer(world, now);
+    const alone = !!l?.soloed && world.lanes.every((o, i) => i === lane || !o.soloed);
+    const text = alone ? 'Solo off' : `Lane ${lane + 1} solo${l?.muted || l?.clipMuted ? ', but muted' : ''}`;
+    this.show([text, null], this.modeColour(world), now);
+    return [{ kind: 'soloLane', lane: alone ? null : lane }];
+  }
+
+  private noMixer(world: MaschineWorld, now: number): MaschineAction[] {
+    this.show(['No mixer', null], this.modeColour(world), now);
+    return [];
   }
 
   private button(id: number, world: MaschineWorld, now: number): MaschineAction[] {
@@ -1325,9 +1339,7 @@ export class MaschineModes {
     const laneButton = MASCHINE_SCREEN_BUTTONS.indexOf(id);
     if (laneButton >= 0) {
       if (this.holding.has(MaschineButton.MUTE)) {
-        const muted = !!world.lanes[laneButton]?.muted;
-        this.show([`Lane ${laneButton + 1} ${muted ? 'on' : 'muted'}`, null], this.modeColour(world), now);
-        return [{ kind: 'muteLane', lane: laneButton }];
+        return this.muteLane(laneButton, world, now);
       }
       if (this.holding.has(MaschineButton.SOLO)) return this.solo(laneButton, world, now);
       if (this.design.active) return this.reply(this.design.button(id, this.designWorld(world), this.shiftDown), now);
@@ -1841,7 +1853,7 @@ export class MaschineModes {
       : (this.design.screens(w).map((d, i): MaschineScreenSpec => {
           // MUTE or SOLO held: the eight buttons are the lanes, the heard ones on.
           const keys = byLane
-            ? d.keys.map((_, k) => ({ label: `Lane ${i * 4 + k + 1}`, on: !world.lanes[i * 4 + k]?.muted }))
+            ? d.keys.map((_, k) => ({ label: `Lane ${i * 4 + k + 1}`, on: heard(world, i * 4 + k) }))
             : d.keys;
           return { mode: MaschineScreenMode.Picture, title: d.title, accentHex: d.accentHex, sourceId: null, overlay: null, design: { ...d, keys } };
         }) as [MaschineScreenSpec, MaschineScreenSpec]);
@@ -2078,7 +2090,7 @@ export class MaschineModes {
     // (owner, 2026-12-26). The module's name comes last, so that is what a
     // title too long for the screen loses.
     const scenes = this.mode === 'scene';
-    const where = `${scenes ? 'SCENES ' : ''}LANE ${this.lane + 1}${lane.muted ? ' MUTED' : ''}`;
+    const where = `${scenes ? 'SCENES ' : ''}LANE ${this.lane + 1}${heard(world, this.lane) ? '' : ' MUTED'}`;
     const spec = (m: MaschineModuleView | null): MaschineScreenSpec => ({
       mode: m?.picture ? MaschineScreenMode.Video : MaschineScreenMode.Legends,
       title: (m ? `${where} ${m.title}` : where).slice(0, MASCHINE_TITLE_MAX).trimEnd(),
@@ -2167,7 +2179,7 @@ export class MaschineModes {
     const laneLed = (i: number, state: MaschineLedStateValue | null) => white(MaschineLed.BUTTON_1 + i, state);
     if (this.holding.has(MaschineButton.MUTE) || this.holding.has(MaschineButton.SOLO)) {
       // MUTE or SOLO held: the lane buttons say which lanes are heard.
-      for (let i = 0; i < MASCHINE_LANES; i++) laneLed(i, world.lanes[i]?.muted ? Dim : Bright);
+      for (let i = 0; i < MASCHINE_LANES; i++) laneLed(i, heard(world, i) ? Bright : Dim);
     } else if (this.mode === 'video') {
       // The eight buttons pick a video module.
       for (let i = 0; i < MASCHINE_LANES; i++) laneLed(i, i === this.video ? Bright : i < world.videoModules.length ? Dim : null);

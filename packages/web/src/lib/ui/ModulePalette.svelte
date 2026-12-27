@@ -14,6 +14,7 @@
   //    `Reverb` <Enter> still picks Reverb without drilling. Existing
   //    palette E2E tests rely on this search-mode flatness.
   //  - Every module row is two lines: the name, then the def's own `docs.blurb`.
+  import { isShortcut } from '$lib/graph/shortcuts';
   import { patch } from '$lib/graph/store';
   import { groupDefs, subSlug, TOP_ORDER, type TopCategory } from '$lib/ui/module-categories';
   import { searchModules, type SearchableModule } from '$lib/ui/module-search';
@@ -125,10 +126,10 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
+    if (isShortcut('close', e)) {
       e.preventDefault();
       onclose();
-    } else if (e.key === 'Enter') {
+    } else if (isShortcut('add-first', e)) {
       // Pick the first filtered module (search-mode shortcut).
       const first = filtered[0];
       if (first) pick(first.type);
