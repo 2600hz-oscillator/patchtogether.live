@@ -135,14 +135,35 @@ export function parseListeners(out: string): { pid: number; port: number }[] {
   return found;
 }
 
+/** Command-line agents that open a local port of their own. One runs in a
+ *  checkout for as long as its session does, so it can never be "stopped from
+ *  its own worktree" the way a dev server can. */
+const AGENT_PROGRAMS: ReadonlySet<string> = new Set(['claude', 'codex']);
+
+/** True only when the executable's base name is EXACTLY an agent program. A name
+ *  that contains one (`claude-helper`, a path through `.claude/`) is not, and
+ *  neither is a name that could not be read: those stay leaks. */
+export function isAgentProgram(executable: string | null): boolean {
+  return executable !== null && AGENT_PROGRAMS.has(executable.split('/').pop()!);
+}
+
+export interface CheckoutListeners {
+  /** Dev servers (or anything else unexplained): the attest refuses. */
+  leaked: LeakedServer[];
+  /** Agent sessions, not counted as leaks. The caller must print them. */
+  agentSessions: LeakedServer[];
+}
+
 /** Which listeners belong to a checkout OTHER than `repoRoot`.
- *  `cwdOf` is injected so this is testable without real processes. */
+ *  `cwdOf` and `executableOf` are injected so this is testable without real
+ *  processes. */
 export function leakedServers(
   listeners: { pid: number; port: number }[],
   repoRoot: string,
   cwdOf: (pid: number) => string | null,
-): LeakedServer[] {
-  const out: LeakedServer[] = [];
+  executableOf: (pid: number) => string | null,
+): CheckoutListeners {
+  const out: CheckoutListeners = { leaked: [], agentSessions: [] };
   const seen = new Set<number>();
   for (const l of listeners) {
     if (seen.has(l.pid)) continue;
@@ -153,7 +174,8 @@ export function leakedServers(
     // a co-tenant question (handled by CPU above), not a leaked-worktree one.
     if (!/[/]\.claude[/]worktrees[/]/.test(cwd) && !cwd.includes('inet.modular')) continue;
     if (cwd === repoRoot || cwd.startsWith(repoRoot + '/')) continue;
-    out.push({ pid: l.pid, port: l.port, cwd });
+    const list = isAgentProgram(executableOf(l.pid)) ? out.agentSessions : out.leaked;
+    list.push({ pid: l.pid, port: l.port, cwd });
   }
   return out;
 }

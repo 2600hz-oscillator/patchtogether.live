@@ -205,6 +205,9 @@ export interface PreflightOptions {
   /** Leaked dev servers from OTHER checkouts, already collected by the caller
    *  (it owns REPO_ROOT and the lsof plumbing). */
   leaked: ReadonlyArray<{ pid: number; port: number; cwd: string }>;
+  /** Listeners in other checkouts that are agent sessions. They do not refuse
+   *  the run; they are printed so that every log shows what was let through. */
+  agentSessions: ReadonlyArray<{ pid: number; port: number; cwd: string }>;
 }
 
 /**
@@ -228,6 +231,9 @@ export function preflightSolo(opts: PreflightOptions): CoTenantProfile | null {
       `${((SAMPLE_OFFSETS_MS[SAMPLE_OFFSETS_MS.length - 1] ?? 0) / 1000).toFixed(1)}s ` +
       `(irregular offsets — a single instant is a coin flip, #1331)…`,
   );
+  for (const s of opts.agentSessions) {
+    console.log(`Pre-flight: not counting pid ${s.pid} on :${s.port} in ${s.cwd}: agent session, not a dev server.`);
+  }
   const profile = measureCoTenants(thresholdCpu, load1, cores);
   const { quiet, reasons } = judgeProfile(profile);
 
