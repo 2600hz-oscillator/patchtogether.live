@@ -7978,6 +7978,15 @@ export async function bootWithFace(
     );
   }
 
+  // The Maschine face offers a download whose size is a build's, and the server
+  // these pictures are taken from has no such file. Pin one, so the picture is
+  // of the button; e2e/tests/maschine-download.spec.ts covers the real file.
+  await page.route('**/maschine/pt-maschine-stick.json', (route) =>
+    route.fulfill({
+      json: { file: 'pt-maschine-stick.tar.gz', bytes: 3_200_000, sha256: '0'.repeat(64), commit: '0'.repeat(40) },
+    }),
+  );
+
   await page.goto('/rack');
   await page.waitForLoadState('networkidle');
   await awaitVrtFonts(page);
