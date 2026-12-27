@@ -154,7 +154,9 @@ test('the mixer has no face on the canvas: a toast says so, and starts it again'
 for (const [name, button] of [['Remove', 'module-failure-remove'], ['Try again', 'module-failure-retry']] as const)
 test(`a TWOTRACKS that looks stopped but is recording keeps its take: ${name}`, async ({ page, rack }) => {
   void rack;
-  await spawnPatch(page, [{ id: 'tt', type: 'twotracks', position: { x: 40, y: 60 } }]);
+  // A recording stops where the tape ends, after 20 seconds. At a twentieth of
+  // the speed that is 400, longer than this test may take on any machine.
+  await spawnPatch(page, [{ id: 'tt', type: 'twotracks', position: { x: 40, y: 60 }, params: { rate_a: 0.05 } }]);
   await tile(page, 'tt').getByTestId('shell-open-dock').click({ timeout: BOOT_MS });
   const pane = page.getByTestId('dock-full-view');
   const reel = () =>
@@ -168,13 +170,6 @@ test(`a TWOTRACKS that looks stopped but is recording keeps its take: ${name}`, 
   await expect.poll(async () => (await reel()).state).toBe('armed');
   await pane.getByTestId('shell-cell-twotracks-play-a').click();
   await expect.poll(async () => (await reel()).state).toBe('rec');
-  // A plain recording stops where the tape ends, after 20 seconds, however slow
-  // this machine is. An overdub goes round until it is stopped.
-  await page.evaluate(() => {
-    const tt = (globalThis as unknown as W).__patch.nodes['tt'] as { params: Record<string, number> };
-    tt.params.overdub_flag_a = 1;
-  });
-  await expect.poll(async () => (await reel()).state).toBe('overdub');
 
   // The browser's own crash signal, without the crash: the tape runs on.
   await page.evaluate(() => {
@@ -186,12 +181,12 @@ test(`a TWOTRACKS that looks stopped but is recording keeps its take: ${name}`, 
   const notice = tile(page, 'tt').getByTestId('module-failure');
   await expect(notice).toContainText('This module stopped working.');
 
-  expect((await reel()).state, 'recording when the button is pressed').toBe('overdub');
+  expect((await reel()).state, 'recording when the button is pressed').toBe('rec');
   await notice.getByTestId(button).click();
   await expect(page.getByTestId('dock-toast')).toHaveText('TWOTRACKS is recording. Stop the recording first.');
   await expect(notice, 'not removed, and not being tried').toContainText('This module stopped working.');
   const before = await reel();
-  expect(before.state).toBe('overdub');
+  expect(before.state).toBe('rec');
   await expect.poll(async () => (await reel()).head, 'the tape still runs').not.toBe(before.head);
 });
 
