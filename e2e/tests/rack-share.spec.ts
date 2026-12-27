@@ -171,20 +171,20 @@ async function join(browser: Browser, url: string, role: 'collaborator' | 'obser
   return peer;
 }
 
-async function addNode(p: Peer, id: string): Promise<void> {
+async function addNode(p: Peer, id: string, type = 'analogVco'): Promise<void> {
   // A room shows its canvas, and its test hooks, once this tab has the rack.
   await p.page.waitForFunction(() => !!(window as unknown as { __patch?: unknown }).__patch, undefined, { timeout: SYNC_BUDGET_MS });
-  await p.page.evaluate((nodeId) => {
+  await p.page.evaluate(({ nodeId, type }) => {
     const w = window as unknown as {
       __patch: { nodes: Record<string, unknown> };
       __ydoc: { transact: (fn: () => void) => void };
     };
     w.__ydoc.transact(() => {
       w.__patch.nodes[nodeId] = {
-        id: nodeId, type: 'analogVco', domain: 'audio', position: { x: 120, y: 120 }, params: {},
+        id: nodeId, type, domain: 'audio', position: { x: 120, y: 120 }, params: {},
       };
     });
-  }, id);
+  }, { nodeId: id, type });
 }
 
 const hasNode = (p: Peer, id: string): Promise<boolean> =>
@@ -672,6 +672,62 @@ test.describe('@collab shared rack over WebRTC', () => {
       await cannotReplace(guest);
       await openFileMenu(owner);
       await canReplace(owner);
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  // The tape is in the browser of whoever pressed REC, so the other person is
+  // told over presence, and may not remove the module either.
+  test('nobody can remove a TWOTRACKS that another person is recording on', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { owner, url } = await shareFromScratch(browser);
+      peers.push(owner);
+      await clickThroughAudioGate(owner);
+      await addNode(owner, 'tape', 'twotracks');
+      const guest = await join(browser, url, 'collaborator');
+      peers.push(guest);
+      await clickThroughAudioGate(guest);
+      await expectNode(guest, 'tape');
+
+      const transport = (action: 'rec' | 'play' | 'stop') =>
+        owner.page.evaluate(async (what) => {
+          const w = window as unknown as {
+            __ensureEngine: () => Promise<{ read(node: unknown, key: string): unknown }>;
+            __patch: { nodes: Record<string, unknown> };
+          };
+          const port = (await w.__ensureEngine()).read(w.__patch.nodes.tape, 'workletPort') as MessagePort | undefined;
+          port?.postMessage({ type: 'transport', reel: 'a', action: what });
+          return !!port;
+        }, action);
+      /** Does the guest's browser know that somebody is recording on it? */
+      const guestIsTold = () =>
+        guest.page.evaluate(() => {
+          const { awareness } = (window as unknown as {
+            __provider: { awareness: { getStates(): Map<number, { recordingNodeIds?: string[] }> } };
+          }).__provider;
+          return [...awareness.getStates().values()].some((s) => s.recordingNodeIds?.includes('tape') ?? false);
+        });
+      const guestDeletes = async () => {
+        // By keyboard: the module may be off this person's screen.
+        const node = guest.page.locator('.svelte-flow__node[data-id="tape"]');
+        if (!(await node.evaluate((el) => el.classList.contains('selected')))) await node.press('Enter');
+        await expect(node).toHaveClass(/selected/);
+        await node.press('Backspace');
+      };
+
+      await expect.poll(() => transport('rec'), POLL).toBe(true);
+      await transport('play');
+      await expect.poll(guestIsTold, POLL).toBe(true);
+      await guestDeletes();
+      await expect(guest.page.getByTestId('dock-toast')).toContainText('Someone else here is recording');
+      for (const p of peers) expect(await hasNode(p, 'tape')).toBe(true);
+
+      await transport('stop');
+      await expect.poll(guestIsTold, POLL).toBe(false);
+      await guestDeletes();
+      for (const p of peers) await expect.poll(() => hasNode(p, 'tape'), POLL).toBe(false);
     } finally {
       await closeAll(peers);
     }

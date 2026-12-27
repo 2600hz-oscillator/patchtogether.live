@@ -57,7 +57,11 @@ flox activate -- E2E_PREVIEW=1 task e2e:serve   # vite preview on :4173
 ```
 
 `dev-server.sh` (`scripts/dev-server.sh`) tracks a PID file + port lockfile and
-does belt-and-suspenders cleanup to avoid orphan servers.
+does belt-and-suspenders cleanup to avoid orphan servers. `e2e:stop` also stops a
+`workerd` left behind by a site build of this checkout, and names anything else of
+this checkout that is still listening. Builds run through
+`scripts/leaves-nothing-running.mjs`, which fails a build that leaves a process
+running.
 
 ## The DSP / Faust artifact story
 

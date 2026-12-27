@@ -28,6 +28,7 @@
 import type { AudioDomainNodeHandle } from '$lib/audio/engine';
 import type { AudioModuleDef } from '$lib/audio/module-registry';
 import { patch as livePatch } from '$lib/graph/store';
+import { setRecordingHere } from '$lib/graph/recording-lock';
 import workletUrl from '@patchtogether.live/dsp/dist/twotracks.js?url';
 
 import { createWorkletNode } from '$lib/audio/worklet-guard';
@@ -688,6 +689,9 @@ export const twotracksDef: AudioModuleDef = {
     // unaffected: we tag export dumps so only those resolve a pending promise.
     const pendingTapeDumps = new Map<'a' | 'b', (r: { bufL: Float32Array; bufR: Float32Array; bufLen: number } | null) => void>();
 
+    // Which reels are writing to tape in THIS browser: see graph/recording-lock.
+    const reelRecording = { a: false, b: false };
+
     // Handle worklet → host messages (playhead + peaks; tape-data for WAV export)
     workletNode.port.onmessage = (e: MessageEvent) => {
       const msg = e.data as {
@@ -713,6 +717,10 @@ export const twotracksDef: AudioModuleDef = {
         if (typeof msg.pos === 'number') {
           if (reelId === 'a') localPlayheadA = msg.pos;
           else localPlayheadB = msg.pos;
+        }
+        if (typeof msg.state === 'string') {
+          reelRecording[reelId] = msg.state === 'rec' || msg.state === 'overdub';
+          setRecordingHere(node.id, reelRecording.a || reelRecording.b);
         }
         try {
           const live = livePatch.nodes[node.id];
@@ -942,6 +950,7 @@ export const twotracksDef: AudioModuleDef = {
 
       dispose() {
         alive = false;
+        setRecordingHere(node.id, false);
         localPeaksA = null;
         localPeaksB = null;
         localPlayheadA = 0;

@@ -6,7 +6,7 @@ import {
   stepModtrisState,
   pieceCells,
   clearLines,
-  detectRisingEdge,
+  stepModtrisCounted,
   gravitySecondsPerDrop,
   levelForLines,
   LEVEL_GRAVITY_FACTOR,
@@ -40,19 +40,24 @@ const NO_INPUTS: ModtrisInputs = {
   rotateL: false, rotateR: false, dropFast: false, moveL: false, moveR: false,
 };
 
-describe('detectRisingEdge', () => {
-  it('fires when crossing 0.5 upward', () => {
-    expect(detectRisingEdge(0, 1)).toBe(true);
-    expect(detectRisingEdge(0.2, 0.8)).toBe(true);
-  });
-  it('does not fire when staying high', () => {
-    expect(detectRisingEdge(1, 1)).toBe(false);
-  });
-  it('does not fire when staying low', () => {
-    expect(detectRisingEdge(0, 0.3)).toBe(false);
-  });
-  it('does not fire when crossing downward', () => {
-    expect(detectRisingEdge(1, 0)).toBe(false);
+describe('stepModtrisCounted', () => {
+  it('keeps the line cleared by the first of two drops in one tick', () => {
+    const well = new Uint8Array(COLS * ROWS);
+    for (let c = 0; c < COLS; c++) if (c < 3 || c > 6) well[(ROWS - 1) * COLS + c] = 1;
+    const start: ModtrisState = {
+      ...initModtrisState({ rng: () => 0.5 }),
+      well,
+      piece: { kind: 'I', rotation: 0, col: 3, row: 0 },
+    };
+    const out = stepModtrisCounted(
+      start,
+      { rotateL: 0, rotateR: 0, dropFast: 2, moveL: 0, moveR: 0 },
+      { gravityBpm: 60, levelStep: 10 }, 0.025, { rng: () => 0.5 },
+    );
+    expect(out.events).toEqual({ linesCleared: 1, overfill: false, locked: true });
+    expect(out.lines).toBe(1);
+    expect(Array.from(out.well).filter((c) => c !== 0), 'the second piece is in the well').toHaveLength(4);
+    expect(out.tick).toBe(start.tick + 1);
   });
 });
 

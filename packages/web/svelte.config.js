@@ -1,6 +1,7 @@
 import adapter from '@sveltejs/adapter-cloudflare';
 import adapterStatic from '@sveltejs/adapter-static';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
+import { prerenderWithoutWorkerd } from './scripts/prerender-without-workerd.mjs';
 
 // PT_DESKTOP_BUILD=1 → build for the Electron shell's loopback static server
 // (apps/desktop): plain static output + `fallback.html` SPA shell, because in
@@ -23,7 +24,7 @@ const config = {
       fallback: 'fallback.html',
       // /rack and friends are ssr:false — SPA-fallback mode, not full prerender.
       strict: false,
-    }) : adapter({
+    }) : prerenderWithoutWorkerd(adapter({
       routes: {
         include: ['/*'],
         exclude: ['<all>'],
@@ -40,7 +41,7 @@ const config = {
       // (shards 1/4/10 died with ERR_CONNECTION_REFUSED). We keep no state
       // in the emulated bindings, so in-memory loses nothing.
       platformProxy: { persist: false },
-    }),
+    })),
     prerender: {
       // Module-face PNGs (/docs/module-faces/<id>.png) are GENERATED from the
       // VRT-annotated baselines (docs:faces, sourced from e2e/vrt/__annotated__,
