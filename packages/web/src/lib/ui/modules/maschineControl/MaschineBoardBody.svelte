@@ -1,10 +1,12 @@
 <script lang="ts">
   // MASCHINE CONTROL — what the Maschine+ is doing: one line naming the mode,
   // the pad view and the lane, how fast its video screens are going, a way to
-  // disconnect, and a small copy of each screen (./MaschineScreenThumb). The knobs, pads and screens follow the modes
+  // disconnect, a small copy of each screen (./MaschineScreenThumb), and the
+  // download for the Maschine+'s USB stick (./MaschineStickFiles). The knobs, pads and screens follow the modes
   // ($lib/control/maschine/maschine-modes.ts); nothing on the device is
   // assigned by hand any more (owner ruling 2026-12-23).
 
+  import { onMount } from 'svelte';
   import { MASCHINE_SCREENS } from '$lib/graph/maschine-control';
   import {
     maschineCanDisconnect,
@@ -13,6 +15,8 @@
     maschineModeLine,
   } from '$lib/ui/modules/maschine-cell-actions';
   import MaschineScreenThumb from './MaschineScreenThumb.svelte';
+  import MaschineStickFiles from './MaschineStickFiles.svelte';
+  import { fetchStickManifest, type StickManifest } from './maschine-stick';
   import type { ShellExtensionFullViewBodyProps } from '$lib/ui/workflow/shell-extensions';
 
   // The shell hands every body its node; this one shows the device, which
@@ -23,6 +27,11 @@
   let line = $derived(maschineModeLine());
   let fps = $derived(maschineFrameRate());
   let canDisconnect = $derived(maschineCanDisconnect());
+
+  let stick = $state<StickManifest | null | undefined>(undefined);
+  onMount(() => {
+    void fetchStickManifest().then((m) => (stick = m));
+  });
 </script>
 
 <div class="mc-board nodrag" data-testid="maschine-control-board" role="group" aria-label="Maschine screens">
@@ -48,6 +57,7 @@
       <MaschineScreenThumb screen={s} />
     {/each}
   </div>
+  <MaschineStickFiles found={stick} />
 </div>
 
 <style>

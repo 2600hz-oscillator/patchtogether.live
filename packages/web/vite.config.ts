@@ -1,5 +1,5 @@
 import { execSync } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -222,6 +222,32 @@ function worktreeIdentity(): Plugin {
   };
 }
 
+// `vite preview` only: the Maschine+ stick files, which the deployed Worker
+// serves from src/routes/maschine/[file]. They cannot sit among the static
+// files here either: preview's static server says a `.gz` is an encoding, and
+// the browser then unpacks the archive on the way down.
+function maschineStickPreview(): Plugin {
+  const dir = fileURLToPath(new URL('.svelte-kit/output/maschine', import.meta.url));
+  const types: Record<string, string> = {
+    '/maschine/pt-maschine-stick.tar.gz': 'application/gzip',
+    '/maschine/pt-maschine-stick.json': 'application/json',
+  };
+  return {
+    name: 'patchtogether:maschine-stick-preview',
+    configurePreviewServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const at = (req.url ?? '').split('?')[0]!;
+        const type = Object.hasOwn(types, at) ? types[at] : undefined;
+        const file = path.join(dir, path.basename(at));
+        if (!type || !existsSync(file)) return next();
+        res.setHeader('content-type', type);
+        res.setHeader('cache-control', 'no-store');
+        res.end(readFileSync(file));
+      });
+    },
+  };
+}
+
 // COOP/COEP headers required for SharedArrayBuffer (Faust may want it).
 // Phase 1 dev sets these; Phase 2 sets them in production via _headers.
 
@@ -273,7 +299,7 @@ function coiPreviewWorkerHeaders() {
 }
 
 export default defineConfig({
-  plugins: [ensureModuleDocs(), ssrDropBrowserOnlyGraph(), worktreeIdentity(), coiPreviewWorkerHeaders(), sveltekit()],
+  plugins: [ensureModuleDocs(), ssrDropBrowserOnlyGraph(), worktreeIdentity(), coiPreviewWorkerHeaders(), maschineStickPreview(), sveltekit()],
   // Inline the product version as a compile-time constant (see APP_VERSION
   // above). Applies in both `dev` (serve) and `build`, so the topbar heading
   // renders the real X.Y.Z locally, in e2e, and in the deployed bundle.

@@ -143,30 +143,35 @@ ssh root@192.168.99.1      # no password
 If ssh complains that the host key changed, the image made a new one:
 `ssh-keygen -R 192.168.99.1`, then try again.
 
-### 6. Build the stick files
+### 6. Get the stick files
 
 *Changes nothing on the Maschine+.*
 
-On the Mac, in this repository:
+`pt-maschine-stick.tar.gz` holds the daemon (a static x86-64 Linux program),
+its SHA-256, `stick.sh` and two service files. Two ways to get it:
 
-```sh
-flox activate -- task maschine:build
-```
+- **Download it.** Add a maschine control module to a rack, open it and press
+  **Download the stick files**. It was built from the same commit as that copy of
+  the app. The program runs as root on the Maschine+, so check the file: the
+  setup guide (`/docs/modules/maschineControl`) shows its SHA-256 and the line
+  that checks it.
+- **Build it** on the Mac, in this repository, with
+  `flox activate -- task maschine:build`. It lands in
+  `packages/maschine-plus/bin`, next to `pt-maschine-stick.json`, which has its
+  size, SHA-256 and commit.
 
-This writes `packages/maschine-plus/bin/pt-maschine-stick.tar.gz`. It holds the
-daemon (a static x86-64 Linux program), its SHA-256, `stick.sh` and two service
-files. CI builds the same file for every pull request and keeps it for 30 days
-as the `pt-maschine-stick` artifact of the `maschine+ daemon` job. GitHub wraps
-an artifact in a zip, and you have to be signed in to download it.
+The SHA-256 comes from the same site as the file. It shows that the file arrived
+whole. It does not show who made it.
 
 ### 7. Copy them to the stick, and start at power-on
 
 *Reversible: `sh /data/pt-maschine/stick.sh uninstall`.* **Not yet run on a
-Maschine+.** If it goes wrong, start the daemon by hand, below.
+Maschine+.** If it goes wrong, start the daemon by hand, below. In the folder
+with the file:
 
 ```sh
 ssh root@192.168.99.1 'tar -C /data -xzf - && sh /data/pt-maschine/stick.sh install' \
-  < packages/maschine-plus/bin/pt-maschine-stick.tar.gz
+  < pt-maschine-stick.tar.gz
 ```
 
 Then switch the Maschine+ off and on. From now on, each time it starts from the
@@ -399,6 +404,6 @@ place of the USB port. The `/debug` pages exist only on the fake device.
 | `internal/fake` | the fake backend and its debug pages |
 | `harness` | the app ⇄ daemon round trip |
 | `stick` | what starts the daemon at power-on: `stick.sh` and two service files |
-| `scripts/build-target.sh` | the device build, and the archive for the stick |
+| `scripts/build-target.sh` | the device build, the archive for the stick and its manifest: the one script CI, deploys and you all run |
 | `scripts/ci-stick.sh` | CI's run of the service files |
 | `testdata` | the shared protocol vectors and two test frames |
