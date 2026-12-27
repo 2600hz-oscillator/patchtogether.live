@@ -10,6 +10,7 @@
 
 import type * as Y from 'yjs';
 import { LOCAL_ORIGIN } from '$lib/graph/store';
+import { recordingBlocksRemoval } from '$lib/graph/recording-lock';
 import type { ModuleNode, Edge } from '$lib/graph/types';
 import { expandLegGroups, planAudioCommit, type StereoDef } from '$lib/graph/stereo-autowire';
 import { getModuleDef } from '$lib/audio/module-registry';
@@ -170,6 +171,7 @@ export function applyIntent(deps: DriverDeps, intent: Intent): number {
         return;
       }
       case 'deleteNode': {
+        if (recordingBlocksRemoval([intent.id])) return; // never over somebody's take
         for (const [eid, e] of Object.entries(patch.edges)) {
           if (!e) continue;
           if (e.source.nodeId === intent.id || e.target.nodeId === intent.id) {

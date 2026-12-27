@@ -210,7 +210,7 @@ tasks:
       - task: docs:faces
       - task: docs:ensure
       - task: maschine:stick
-      - npm run build -w {{.WEB}}
+      - node scripts/leaves-nothing-running.mjs npm run build -w {{.WEB}}
       - node {{.WEB}}/scripts/place-maschine-stick.mjs
       # Same silent-prerender-skip guard as build:web (this task INLINES the
       # web build rather than calling build:web, so it needs its own line).
@@ -224,7 +224,7 @@ tasks:
       # What a Maschine+'s USB stick needs, for the download button on the
       # Maschine module. Both lines fail the build if the file is not made.
       - task: maschine:stick
-      - npm run build -w {{.WEB}}
+      - node scripts/leaves-nothing-running.mjs npm run build -w {{.WEB}}
       - node {{.WEB}}/scripts/place-maschine-stick.mjs
       # Postbuild guard: the prerenderer can skip '/' SILENTLY (2026-07-11 —
       # an intermittent empty-shell index.html surfaced an hour later as the
@@ -1284,7 +1284,7 @@ tasks:
       - bash scripts/dev-server.sh start
 
   e2e:stop:
-    desc: '[local dev-loop] Stop the long-lived server started by e2e:serve (frees the port). E2E_PREVIEW=1 to stop the preview server.'
+    desc: '[local dev-loop] Stop the long-lived server started by e2e:serve (frees the port), and any workerd an older site build of this checkout left behind. Names anything else of this checkout still listening. E2E_PREVIEW=1 to stop the preview server.'
     cmds:
       - bash scripts/dev-server.sh stop
 
@@ -1679,7 +1679,7 @@ tasks:
       (the hook-free desktop prod build lands with distribution/P7).
     cmds:
       - npm run build -w {{.DSP}}
-      - PT_DESKTOP_BUILD=1 VITE_E2E_HOOKS=1 npm run build -w {{.WEB}}
+      - PT_DESKTOP_BUILD=1 VITE_E2E_HOOKS=1 node scripts/leaves-nothing-running.mjs npm run build -w {{.WEB}}
 
   desktop:dev:
     desc: Boot the shell against the built desktop web bundle (run task desktop:build:web first).
