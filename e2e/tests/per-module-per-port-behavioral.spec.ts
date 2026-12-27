@@ -79,7 +79,6 @@ import { test, expect, type Page } from '@playwright/test';
 import { spawnPatch, buildKriaData, type SpawnNode, type SpawnEdge } from './_helpers';
 import {
   readScopeSnapshot,
-  runFor,
   captureCanvasStatsFrameSpaced,
   behavioralTimeoutMs,
   perPortBudgetMs,
@@ -1784,26 +1783,27 @@ const STEADY_ROWS: Record<string, 'high' | 'low'> = {
   'beads.pitch': 'low', 'beads.pitch_cv': 'low', 'beads.reverb_cv': 'high',
   'beads.shape_cv': 'low', 'beads.size_cv': 'low', 'beads.time_cv': 'high',
   'clouds.blend_cv': 'low', 'clouds.density_cv': 'low', 'clouds.pitch': 'low',
-  'clouds.pitch_cv': 'low', 'clouds.position_cv': 'low', 'clouds.size_cv': 'low',
+  'clouds.pitch_cv': 'high', 'clouds.position_cv': 'low', 'clouds.size_cv': 'low',
   'clouds.texture_cv': 'low',
   'cofefve.drift_cv': 'high', 'cofefve.drive_cv': 'high', 'cofefve.duck_cv': 'high',
   'cofefve.feedback_cv': 'low', 'cofefve.lfo_cv': 'high', 'cofefve.mix_cv': 'high',
-  'cofefve.pan_cv': 'low', 'cofefve.time_cv': 'low',
+  'cofefve.pan_cv': 'high', 'cofefve.time_cv': 'low',
   'cymbal.accent_in': 'high', 'cymbal.air_cv': 'high', 'cymbal.bloom_cv': 'high',
   'cymbal.body_cv': 'high', 'cymbal.closed_decay_cv': 'high', 'cymbal.color_cv': 'low',
   'cymbal.crash_decay_cv': 'low', 'cymbal.crash_tune_cv': 'high', 'cymbal.damp_cv': 'low',
-  'cymbal.drive_cv': 'high', 'cymbal.hpf_cv': 'low', 'cymbal.level_cv': 'low',
+  'cymbal.drive_cv': 'high', 'cymbal.hpf_cv': 'high', 'cymbal.level_cv': 'low',
   'cymbal.noise_cv': 'high', 'cymbal.open_decay_cv': 'high', 'cymbal.pitch_cv': 'high',
   'cymbal.reso_cv': 'high', 'cymbal.ring_cv': 'high', 'cymbal.snap_cv': 'high',
   'cymbal.spread_cv': 'low', 'cymbal.tune_cv': 'high', 'cymbal.wash_cv': 'low',
-  'cymbal.width_cv': 'low',
+  'cymbal.width_cv': 'high',
   'destroy.bits': 'low', 'destroy.wet': 'low',
   'destructor.mangle': 'low',
-  'drummergirl.decay': 'low', 'drummergirl.pitch': 'low', 'drummergirl.shape': 'high',
+  'drummergirl.decay': 'low', 'drummergirl.pitch': 'low', 'drummergirl.shape': 'high', 'drummergirl.tone': 'high',
   'drummergirl.volume': 'low',
   'filter.res': 'high',
   'illogic.in2': 'high', 'illogic.in3': 'high', 'illogic.in4': 'high',
-  'inwards.speed': 'low',
+  'inwards.density': 'high', 'inwards.speed': 'high',
+  'cymbal.choke_in': 'high', 'illogic.in1': 'high',
   'charlottesEchos.delay': 'high', 'delay.time': 'high',
   'karplus.accent_in': 'high', 'karplus.pitch': 'low', 'macrooscillator.level_cv': 'low', 'karplus.bright_cv': 'low', 'karplus.burst_cv': 'low',
   'karplus.color_cv': 'low', 'karplus.decay_cv': 'low', 'karplus.position_cv': 'high',
@@ -1836,19 +1836,83 @@ const STEADY_ROWS: Record<string, 'high' | 'low'> = {
   'snaredrum.wire_decay_cv': 'low', 'snaredrum.wire_tone_cv': 'low',
   'sourcery.colorSkew': 'low', 'sourcery.rotate': 'low', 'sourcery.thresholdA': 'high',
   'sourcery.thresholdB': 'high',
-  'swolevco.mod_pitch': 'high',
+  'swolevco.fm': 'high', 'swolevco.mod_pitch': 'high',
   'textmarquee.posX': 'low',
   'tiler.tile_cv': 'high',
-  'vdelay.feedback_cv': 'high', 'vdelay.mix_cv': 'low', 'vdelay.time_cv': 'high',
+  'vdelay.feedback_cv': 'low', 'vdelay.mix_cv': 'low', 'vdelay.time_cv': 'high',
   'videoMixer.amount1': 'low', 'videoMixer.amount2': 'high', 'videoMixer.amount3': 'high',
   'videoMixer.amount4': 'high',
   'warrensspectrum.center_cv': 'low', 'warrensspectrum.lock_cv': 'low', 'warrensspectrum.partials_cv': 'high',
   'warrensspectrum.pitch': 'high', 'warrensspectrum.residual_cv': 'high', 'warrensspectrum.shape_cv': 'high',
   'warrensspectrum.slice_cv': 'high',
-  'warrensvisions.center_cv': 'low', 'warrensvisions.coherence_cv': 'low', 'warrensvisions.components_cv': 'high',
+  'warrensvisions.center_cv': 'low', 'warrensvisions.coherence_cv': 'low', 'warrensvisions.components_cv': 'low',
   'warrensvisions.drift_cv': 'high', 'warrensvisions.mix_cv': 'low', 'warrensvisions.residual_cv': 'high',
   'warrensvisions.shape_cv': 'high',
 };
+
+/** Which part of a row's patch is held still, so that the control under test is the
+ *  only thing that moves. Keyed by module, or by row (a row replaces its module's
+ *  entry). Applies to BOTH arms.
+ *   tone      an effect processes a 261 Hz sine, not white noise;
+ *   quiet     nothing plays into the module's audio inputs;
+ *   strike    a voice is struck 40 times a second, so every capture holds the same
+ *             part of the sound, instead of 4 times a second to a melody;
+ *   undriven  nothing plays the voice but the input under test;
+ *   still     the test picture does not move, and the random BUGGLES voltage is kept
+ *             out of the module's other cv inputs;
+ *   ungated   nothing pulses the module's own gate input, which is FREEZE on these. */
+type Held = 'tone' | 'quiet' | 'strike' | 'undriven' | 'still' | 'ungated';
+const HOLD_STILL: Record<string, readonly Held[]> = {
+  beads: ['tone', 'ungated'], clouds: ['tone', 'ungated'],
+  // Here the sine is the signal under test, so the other channel keeps its noise.
+  'beads.in_l': ['ungated'], 'beads.in_r': ['ungated'], 'clouds.in_l': ['ungated'], 'clouds.in_r': ['ungated'],
+  // Already reliable the way the rest of the sweep patches them.
+  'clouds.blend_cv': [], 'cymbal.open_in': [], 'cymbal.open_decay_cv': [], 'cymbal.crash_decay_cv': [], 'snaredrum.gate_in': [],
+  'cofefve.time_cv': ['tone'], 'cofefve.feedback_cv': ['tone'], 'cofefve.lfo_cv': ['tone'],
+  'cofefve.drift_cv': ['tone'], 'cofefve.pan_cv': ['tone'], 'cofefve.clock': ['tone'],
+  'ringback.size': ['tone'], 'sidecar.sc_r_in': ['tone'], 'sidecar.env_mag_cv': ['tone'],
+  'moog904b.cutoff_cv': ['tone'], 'rasterize.samplesPerFrame': ['tone'],
+  warrensspectrum: ['ungated'],
+  karplus: ['strike'], cymbal: ['strike'], snaredrum: ['strike'], meowbox: ['strike'],
+  drummergirl: ['strike'],
+  // Pinged with nothing playing into it, the filter rings and dies away on its own.
+  'qbrt.resonance': ['strike', 'quiet'], 'qbrt.pingDecay': ['strike', 'quiet'], 'qbrt.L': ['undriven'],
+  'cymbal.closed_in': ['undriven'], 'macrooscillator.trig': ['undriven'], 'phases.loop': ['undriven'],
+  'snaredrum.bounce_cv': ['undriven'], 'snaredrum.humanize_cv': ['undriven'], 'snaredrum.spread_cv': ['undriven'],
+  destructor: ['still'], luma: ['still'], lushgarden: ['still'], sourcery: ['still'], tiler: ['still'],
+  vdelay: ['still'], videoMixer: ['still'], shapegen: ['still'], warrensvisions: ['still', 'ungated'],
+  // A freeze shows only against a picture that moves.
+  'warrensvisions.gate': ['ungated'],
+};
+/** Gate inputs held open while a row is measured. These three shape the drum ROLL,
+ *  which sounds only while GATE is high; a single strike ignores them. */
+const HELD_GATE: Record<string, string> = {
+  'snaredrum.bounce_cv': 'gate_in', 'snaredrum.humanize_cv': 'gate_in', 'snaredrum.spread_cv': 'gate_in',
+};
+/** Strikes a second for the 'strike' rows. CYMBAL's metal and SNARE DRUM's head ring
+ *  unevenly, so those need several hits in every capture. */
+const STRIKE_HZ: Record<string, number> = { cymbal: 100, snaredrum: 100 };
+const holds = (type: string, port: string, what: Held): boolean =>
+  (HOLD_STILL[`${type}.${port}`] ?? HOLD_STILL[type] ?? []).includes(what);
+
+const STILL_PICTURE: InputSource = {
+  node: { id: 'up-still', type: 'acidwarp', position: { x: 60, y: 60 }, domain: 'video', params: { speed: 0 } },
+  outPort: 'out',
+  sourceType: 'video',
+};
+
+/** A gate that rises `hz` times a second. */
+const pulses = (id: string, hz: number): InputSource => ({
+  node: { id, type: 'lfo', position: { x: 60, y: 60 }, domain: 'audio', params: { rate: hz, shape: 2, depth: 1 } },
+  outPort: 'phase0',
+  sourceType: 'cv',
+});
+
+/** MEOWBOX and DRUMMERGIRL release only when their gate is exactly 0, and an LFO's low half is -1, so
+ *  their strikes come from a clock: 300 BPM, eight to the beat, is the same 40 Hz. */
+const strikeFor = (type: string, id: string): InputSource => type === 'meowbox' || type === 'drummergirl'
+  ? { node: { id, type: 'timelorde', position: { x: 60, y: 60 }, domain: 'audio', params: { bpm: 300 } }, outPort: '8x', sourceType: 'gate' }
+  : pulses(id, STRIKE_HZ[type] ?? 40);
 
 /** A 261 Hz sine: unmistakable beside the white noise the sweep feeds a stereo
  *  module's other channel. */
@@ -1899,6 +1963,14 @@ const BEHAVIORAL_PORT_TEST_SOURCE: Record<string, InputSource> = {
   ...Object.fromEntries(Object.keys(RIGHT_CHANNEL_ROWS).map((row) => [row, TONE])),
   // MOOG994's two multiples are separate: b_in feeds b1..b3 only.
   'moog994.b_in': TONE,
+  'cofefve.clock': pulses('up-clock', 16),
+  'ninelives.reset': pulses('up-reset', 100),
+  'moog960.clock': pulses('up-clock', 50), 'moog960.start': pulses('up-start', 50), 'moog960.stop': pulses('up-stop', 50),
+  'holidayCheer.clock': pulses('up-clock', 50), 'holidayCheer.reset': pulses('up-reset', 50),
+  'phases.loop': pulses('up-loop', 50), 'phases.phase_trigger': pulses('up-jump', 200), 'phases.reverse': pulses('up-reverse', 50),
+  'macrooscillator.trig': pulses('up-trig', 40),
+  // Cleared twenty times a second, the bed stays bare; unpatched, it fills.
+  'lushgarden.reset': pulses('up-reset', 20),
   // Text that moves without crossing an edge leaves the picture's statistics alone.
   // A marquee starts its lap off screen, so a very slow one (+0.02 V) is still
   // coming in while the unpatched text sits whole in the middle.
@@ -2530,6 +2602,8 @@ const BEHAVIORAL_PORT_CONTEXT_SOURCE: Record<string, ContextCvOverride> = {
   // 0.01 rmsMean floor — the harness reporting "this port perturbs the output"
   // about a patch containing no perturbation at all. With this source the same
   // sweep reads Δμrms 0.000 on every port, every run. Numbers in the PR body.
+  // ILLOGIC sums its four inputs: the same steady wave, for the same reason.
+  illogic: { node: { id: 'ctx-buggles', type: 'lfo', position: { x: 60, y: 740 }, domain: 'audio', params: { rate: 80, shape: 0, depth: 0.5 } }, outPort: 'phase0' },
   analogLogicMaths: {
     node: {
       id: 'ctx-buggles',
@@ -2566,6 +2640,43 @@ const BEHAVIORAL_DATA: Record<string, Record<string, unknown>> = {
 };
 
 const BEHAVIORAL_PORT_PARAMS: Record<string, Record<string, number>> = {
+  // Off, SYNC ignores the clock.
+  'cofefve.clock': { tempoSync: 12 },
+  'holidayCheer.clock': { tempo: 40, length: 0.05 }, 'holidayCheer.reset': { tempo: 40, length: 0.05 },
+  // KICK, at its shortest: silent between hits.
+  'macrooscillator.trig': { model: 8, morph: 0 },
+  'lushgarden.reset': { rate: 10 },
+  // These jacks go through an amount knob that starts at 0.
+  'beads.time_cv': { time_random: 1 }, 'beads.size_cv': { size_random: 1 },
+  'beads.shape_cv': { shape_random: 1 }, 'beads.pitch_cv': { pitch_random: 1 },
+  // The shortest delay, so the repeats have built up before anyone looks.
+  'vdelay.feedback_cv': { delayTime: 1, colorShift: 0.5 }, 'vdelay.mix_cv': { delayTime: 1 },
+  // A plain wave: a steady volt into FM raises its pitch by 200 Hz.
+  'swolevco.fm': { timbre: 0, fold: 0, ratio: 0 },
+  // With DRIFT up, COHERENCE decides whether the picture holds together.
+  'warrensvisions.coherence_cv': { visionsDrift: 1 },
+  // Start from a drum with no noise in it, a figure that barely turns, a sweep worth timing.
+  'drummergirl.shape': { tone: 1 },
+  'peakstate.speed_cv': { speed: 0.1 }, 'peakstate.complexity_cv': { speed: 0.1 },
+  // Mute the layers made of noise, so the metal or the drum head is all there is.
+  ...Object.fromEntries(['choke_in', 'tune_cv', 'spread_cv', 'ring_cv', 'snap_cv', 'reso_cv']
+    .map((p) => [`cymbal.${p}`, { noise: 0 }])),
+  'cymbal.air_cv': { noise: 0 },
+  // A log CV of one volt multiplies this knob by nine: 900 Hz to 8 kHz.
+  'cymbal.hpf_cv': { noise: 0, hpf: 900 }, 'cymbal.width_cv': { noise: 0, width: 0 },
+  ...Object.fromEntries(['pitch_cv', 'tune_cv', 'head_decay_cv', 'damping_cv', 'pitch_amt_cv']
+    .map((p) => [`snaredrum.${p}`, { wire: 0, crack: 0, tone: 1 }])),
+  'snaredrum.pitch_time_cv': { wire: 0, crack: 0, tone: 1, pitch_amt: 12 },
+  'snaredrum.body_decay_cv': { wire: 0, crack: 0, tone: 0 },
+  'snaredrum.crack_cv': { wire: 0, tone: 0 }, 'snaredrum.crack_tone_cv': { wire: 0, crack: 1, tone: 0 },
+  // Seed EXTERNAL: grains only while the seed gate is held.
+  'beads.seed': { seed: 0, density: 0.8 },
+  // Rings that stand still until SPEED moves them.
+  'inwards.speed': { speed: 0 }, 'inwards.density': { speed: 0 }, 'inwards.thickness': { speed: 0 },
+  'ninelives.reset': { rate: 30 },
+  'moog960.clock': { rate: 0.1 },
+  // Column 1 is silent and the others are not, so a stopped pointer shows.
+  'moog960.stop': { rate: 20, r1s1: 0, r1s2: 1, r1s3: 1, r1s4: 1, r1s5: 1, r1s6: 1, r1s7: 1, r1s8: 1 }, 'moog960.start': { rate: 20 },
   // Turn up the channel under test and mute channel 1, which carries the
   // sweep's context picture; at the defaults channels 2-4 are off.
   'videoMixer.in2': { amount1: 0, amount2: 1 },
@@ -2573,7 +2684,7 @@ const BEHAVIORAL_PORT_PARAMS: Record<string, Record<string, number>> = {
   'videoMixer.in4': { amount1: 0, amount4: 1 },
   // A looping envelope is always sounding, so stopping, jumping or stretching
   // it shows.
-  'phases.loop': { loop: 1 }, 'phases.length_cv': { loop: 1 },
+  'phases.length_cv': { loop: 1 },
   'phases.phase_trigger': { loop: 1 }, 'phases.reverse': { loop: 1 },
   'seqtris.clock': { gravity: 1 },
   // Raise the carrier so the FM shift clears the mean zero-crossing
@@ -3018,6 +3129,10 @@ const BEHAVIORAL_OBSERVED_OUTPUT_BY_PORT: Record<string, { out: string; why: str
   ...Object.fromEntries(['cursor', 'samplesPerFrame', 'gain', 'wrap'].map((port) => [`rasterize.${port}`, {
     out: 'out', why: 'These shape the painted picture. `thru` is the audio input passed on untouched.',
   }])),
+  'sidecar.env_mag_cv': { out: 'env_out', why: 'ENV MAG scales the envelope outputs only, never the audio.' },
+  'sidecar.sc_r_in': { out: 'audio_r_out', why: 'The right sidechain is summed into the right output only.' },
+  'holidayCheer.clock': { out: 'gate', why: 'The clock sets how fast the gates come; the pitch alone barely shows it.' },
+  'holidayCheer.reset': { out: 'gate', why: 'Every reset strikes the first note again, so its gate opens again.' },
   'moog923.audio': { out: 'lp', why: 'The audio input feeds the two filters. `white` is the module\'s own noise.' },
   'moog994.b_in': { out: 'b1', why: 'The B multiple copies b_in to b1..b3; a1 belongs to a_in.' },
   'seqtris.clock': { out: 'piece', why: '`line` needs a completed row. `piece` moves on every gravity step.' },
@@ -3265,6 +3380,25 @@ function aggregateAudio(samples: AudioFingerprint[]): AggregatedSample {
 const videoSinkCanvas = (nodeId: string): string =>
   `canvas[data-testid="video-tile-thumb"][data-thumb-node="${nodeId}"]`;
 
+/** Ten times the longest settle; a stalled clock never gets there. */
+const AUDIO_STALL_MS = 15_000;
+
+/** Wait until the audio clock has moved `ms` on. If audio stalls, the analyser keeps its
+ *  last buffer: nine captures of one frozen snapshot have no noise at all, and any
+ *  difference between two frozen arms would read as a certain PASS. So a stall throws. */
+async function audioRuns(page: Page, ms: number): Promise<void> {
+  type W = { __engine?: () => { getDomain: (d: string) => { ctx: AudioContext } } | null };
+  const now = () => page.evaluate(() => (globalThis as unknown as W).__engine?.()?.getDomain('audio').ctx.currentTime ?? 0);
+  const until = (await now()) + ms / 1000;
+  await page.waitForFunction(
+    (t) => ((globalThis as unknown as W).__engine?.()?.getDomain('audio').ctx.currentTime ?? 0) >= t,
+    until,
+    { timeout: AUDIO_STALL_MS },
+  ).catch(async (e: unknown) => {
+    throw new Error(`the audio clock did not move ${ms} ms in ${AUDIO_STALL_MS} ms (at ${await now()} s, wanted ${until} s): ${String(e)}`);
+  });
+}
+
 async function readSinkAggregated(page: Page, sink: SinkSpec): Promise<AggregatedSample | null> {
   if (sink.node.type === 'scope') {
     // AUDIO: spacing stays MILLISECONDS. An AnalyserNode fills at the sample
@@ -3273,7 +3407,7 @@ async function readSinkAggregated(page: Page, sink: SinkSpec): Promise<Aggregate
     for (let i = 0; i < AUDIO_CAPTURES; i++) {
       const snap = await readScopeSnapshot(page, sink.node.id);
       if (snap) fps.push(fingerprint(snap.ch1, snap.sampleRate));
-      if (i < AUDIO_CAPTURES - 1) await runFor(page, AUDIO_CAPTURE_SPACING_MS);
+      if (i < AUDIO_CAPTURES - 1) await audioRuns(page, AUDIO_CAPTURE_SPACING_MS);
     }
     if (fps.length === 0) return null;
     return aggregateAudio(fps);
@@ -3925,8 +4059,9 @@ function buildContextEdges(
     // refused to call "no observable delta", since bit-identical silence is
     // not evidence about a control.
     const audioCtxInputs = mod.inputs.filter((p) => p.type === 'audio' && p.id !== testInputPortId);
-    if (audioCtxInputs.length > 0) {
-      nodes.push({
+    if (audioCtxInputs.length > 0 && !holds(mod.type, testInputPortId, 'quiet')) {
+      const tone = holds(mod.type, testInputPortId, 'tone');
+      nodes.push(tone ? { ...TONE.node, id: 'ctx-noise' } : {
         id: 'ctx-noise',
         type: 'noise',
         position: { x: 60, y: 200 },
@@ -3938,7 +4073,7 @@ function buildContextEdges(
           // Edge ids must stay unique across the fan-out; the first keeps its
           // historical id so nothing that greps for it moves.
           id: i === 0 ? 'e-ctx-noise' : `e-ctx-noise-${audioCtxInput.id}`,
-          from: { nodeId: 'ctx-noise', portId: 'white' },
+          from: { nodeId: 'ctx-noise', portId: tone ? TONE.outPort : 'white' },
           to:   { nodeId: 'sut',       portId: audioCtxInput.id },
           sourceType: 'audio',
           targetType: 'audio',
@@ -3960,6 +4095,7 @@ function buildContextEdges(
         type: 'acidwarp',
         position: { x: 60, y: 380 },
         domain: 'video',
+        ...(holds(mod.type, testInputPortId, 'still') ? { params: { speed: 0 } } : {}),
       });
       videoCtxInputs.forEach((v, i) => {
         edges.push({
@@ -4022,7 +4158,7 @@ function buildContextEdges(
   // edges with distinct ids). Naming heuristic for "primary" input:
   // not ending in `_cv` (paramTarget scaler) and not starting with
   // `att` (attenuvert scaler).
-  if (NEEDS_AUDIO_CONTEXT_CATEGORIES.has(mod.category) && !mod.inputs.some((p) => p.type === 'audio')) {
+  if (NEEDS_AUDIO_CONTEXT_CATEGORIES.has(mod.category) && !holds(mod.type, testInputPortId, 'still') && !mod.inputs.some((p) => p.type === 'audio')) {
     const primaryCvInputs = mod.inputs.filter(
       (p) =>
         p.type === 'cv'
@@ -4071,7 +4207,22 @@ function buildContextEdges(
   // the driver's gatePort is a SPECIFIC port from _drivers.ts; the
   // context-gate fires on ALL other gate inputs.
   const gateCtxInput = mod.inputs.find((p) => p.type === 'gate' && p.id !== testInputPortId);
-  if (gateCtxInput && !mod.inputs.some((p) => p.type === 'gate' && p.id === testInputPortId)) {
+  const heldGate = HELD_GATE[`${mod.type}.${testInputPortId}`];
+  if (heldGate) {
+    const open = steadyCv('high');
+    nodes.push({ ...open.node, id: 'ctx-held-gate' });
+    edges.push({ id: 'e-ctx-held-gate', from: { nodeId: 'ctx-held-gate', portId: open.outPort },
+      to: { nodeId: 'sut', portId: heldGate }, sourceType: open.sourceType, targetType: 'gate' });
+  }
+  const gateHeld = heldGate !== undefined || (['ungated', 'strike', 'undriven'] as const).some((h) => holds(mod.type, testInputPortId, h));
+  // A module struck through its own gate jack rather than a driver port (QBRT's PING).
+  if (gateCtxInput && holds(mod.type, testInputPortId, 'strike') && !driverFor(mod).gatePort) {
+    const strike = strikeFor(mod.type, 'ctx-strike');
+    nodes.push(strike.node);
+    edges.push({ id: 'e-ctx-strike', from: { nodeId: strike.node.id, portId: strike.outPort },
+      to: { nodeId: 'sut', portId: gateCtxInput.id }, sourceType: strike.sourceType, targetType: 'gate' });
+  }
+  if (gateCtxInput && !gateHeld && !mod.inputs.some((p) => p.type === 'gate' && p.id === testInputPortId)) {
     // Only add a context gate when the SUT has a gate input AND the
     // test port itself is NOT a gate (because then we'd be racing the
     // test-input source). Modules whose only meaningful input is a
@@ -4110,7 +4261,16 @@ function buildDriverEdges(
   // (otherwise we'd patch over the input under test).
   const needGate = driver.gatePort && driver.gatePort !== testInputPortId;
   const needPitch = driver.pitchPort && driver.pitchPort !== testInputPortId;
-  if (!needGate && !needPitch) return { nodes, edges };
+  if ((!needGate && !needPitch) || holds(mod.type, testInputPortId, 'undriven')) return { nodes, edges };
+
+  if (needGate && holds(mod.type, testInputPortId, 'strike')) {
+    // No melody either: a pitch that steps would move the output by itself.
+    const strike = strikeFor(mod.type, 'driver-seq');
+    nodes.push(strike.node);
+    edges.push({ id: 'e-driver-g', from: { nodeId: strike.node.id, portId: strike.outPort },
+      to: { nodeId: 'sut', portId: driver.gatePort! }, sourceType: strike.sourceType, targetType: 'gate' });
+    return { nodes, edges };
+  }
 
   nodes.push({
     id: 'driver-seq',
@@ -4504,7 +4664,7 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
         // generic type-appropriate source when no override is registered.
         const source =
           BEHAVIORAL_PORT_TEST_SOURCE[`${mod.type}.${port.id}`] ??
-          pickInputSource(port.type, `up-${port.id}`);
+          (port.type === 'video' && holds(mod.type, port.id, 'still') ? STILL_PICTURE : pickInputSource(port.type, `up-${port.id}`));
         // pickInputSource null-checked at filter time, but TS doesn't
         // see that. Belt-and-suspender check.
         if (!source) continue;
@@ -4548,7 +4708,7 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
 
         await spawnPatch(page, controlNodes, controlEdges);
         await populateAllSequencerSteps(page, heldNoteDriver, BEHAVIORAL_DATA[mod.type]);
-        await runFor(page, waitMsFor(mod.domain, observed.sink));
+        await audioRuns(page, waitMsFor(mod.domain, observed.sink));
         const controlSample = await readSinkAggregated(page, observed.sink);
         if (!controlSample) {
           failures.push(`${mod.type}.${port.id}: control sink read failed`);
@@ -4613,7 +4773,7 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
 
         await spawnPatch(page, patchedNodes, patchedEdges);
         await populateAllSequencerSteps(page, heldNoteDriver, BEHAVIORAL_DATA[mod.type]);
-        await runFor(page, waitMsFor(mod.domain, observed.sink));
+        await audioRuns(page, waitMsFor(mod.domain, observed.sink));
         const patchedSample = await readSinkAggregated(page, observed.sink);
         if (!patchedSample) {
           failures.push(`${mod.type}.${port.id}: patched sink read failed`);

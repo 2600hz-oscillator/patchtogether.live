@@ -4,15 +4,14 @@
 // does: a listed input that is really dead looks the same as one that is only
 // hard to measure. Each reason names what a fix needs.
 //
-// The reasons are a diagnosis for a GROUP of rows, not a proof for each one. Most of
-// these rows resolve on some runs and not others; some never have. Suspect the sweep
-// first: four CYMBAL rows sat here because it was playing the wrong voice.
+// Each reason says what the sweep cannot see and what would let it, so it can be
+// checked. There were 132 rows here. 104 left once the sweep held still whatever hid the
+// control: noise in place of a tone, a melody playing the voice, a moving test picture,
+// random voltage on the neighbouring inputs (HOLD_STILL in the sweep). Suspect the sweep
+// first, then the module.
 //
-// Taken from thirty CI passes at nine captures (runs 52048485136, 52052050565,
-// 52054848072, 52074747516, 52125913001, 52132366733). Rows that missed at most once
-// are left off: the nightly run's one retry covers them, and listed they would
-// resolve often enough to turn it red. The rules are in _behavioral-verdict.ts and
-// behavioral-unresolved.test.ts:
+// A row that passes on most nights but needs its retry belongs here too. The rules are
+// in _behavioral-verdict.ts and behavioral-unresolved.test.ts:
 //   * adding a row needs a reason, and never one of the six modules CI requires;
 //   * a listed row that resolves turns the nightly run red until it is deleted.
 //
@@ -23,54 +22,42 @@ const because = (reason: string, rows: string[]): Record<string, string> =>
   Object.fromEntries(rows.map((row) => [row, reason]));
 
 export const UNRESOLVED_ROWS: Readonly<Record<string, string>> = {
-  ...because('Detected on most runs, but too close to its own noise to hold a nightly run green. Needs a stronger stimulus or more captures.', [
-    'beads.blend_cv', 'cymbal.choke_in', 'cymbal.level_cv', 'drummergirl.shape',
-    'drummergirl.tone', 'karplus.burst_cv', 'karplus.level_cv', 'karplus.pitch',
-    'luma.contrast', 'meowbox.morph', 'moog904b.cutoff_cv', 'moog960.clock', 'moog960.start',
-    'ninelives.reset', 'peakstate.speed_cv', 'qbrt.L', 'rasterize.samplesPerFrame',
-    'shapegen.raster_b', 'snaredrum.accent_in', 'rings.pitch', 'snaredrum.drive_cv',
-    'swolevco.fm',
+  ...because('The grains overlap at random, so the level of a steady tone already swings by half between captures. Needs a run that starts from the same random state in both arms.', [
+    'beads.density_cv', 'beads.feedback_cv', 'beads.pitch_cv', 'beads.shape_cv',
+    'beads.size_cv', 'clouds.density_cv', 'clouds.freeze_gate', 'clouds.pitch_cv', 'clouds.size_cv',
+    'clouds.texture_cv',
   ]),
-  ...because('A free-running sequencer strikes this voice, so captures land at different points of the decay and differ more than the control moves them. Needs captures locked to the strike.', [
-    'cymbal.accent_in', 'cymbal.air_cv', 'cymbal.bloom_cv', 'cymbal.body_cv',
-    'cymbal.closed_in', 'cymbal.drive_cv', 'cymbal.hpf_cv', 'cymbal.noise_cv', 'cymbal.reso_cv',
-    'cymbal.ring_cv', 'cymbal.snap_cv', 'cymbal.spread_cv', 'cymbal.tune_cv', 'cymbal.width_cv',
-    'karplus.position_cv', 'karplus.stiff_cv', 'macrooscillator.trig', 'meowbox.decay',
-    'qbrt.pingDecay', 'qbrt.resonance', 'snaredrum.body_decay_cv', 'snaredrum.bounce_cv',
-    'snaredrum.crack_cv', 'snaredrum.crack_tone_cv', 'snaredrum.damp_cv',
-    'snaredrum.damping_cv', 'snaredrum.hard_cv', 'snaredrum.head_decay_cv',
-    'snaredrum.humanize_cv', 'snaredrum.pitch_amt_cv', 'snaredrum.pitch_cv',
-    'snaredrum.pitch_time_cv', 'snaredrum.spread_cv', 'snaredrum.tone_cv', 'snaredrum.tune_cv',
-    'snaredrum.width_cv',
+  ...because('TIME picks where in the buffer a grain starts, and a steady tone sounds the same from every point of it. Needs an input that changes while it is recorded.', [
+    'beads.time_cv',
   ]),
-  ...because('Random grains cut from white noise differ more from each other than this control moves them. Needs a tonal input and a fixed grain seed.', [
-    'beads.density_cv', 'beads.feedback_cv', 'beads.freeze_gate', 'beads.pitch',
-    'beads.pitch_cv', 'beads.reverb_cv', 'beads.seed', 'beads.shape_cv', 'beads.size_cv',
-    'beads.time_cv', 'clouds.density_cv', 'clouds.freeze_gate', 'clouds.pitch',
-    'clouds.pitch_cv', 'clouds.size_cv', 'clouds.texture_cv',
+  ...because('FREEZE keeps playing what it last heard, and the input goes on sounding the same, so frozen and live match. Needs an input that changes after the freeze.', [
+    'beads.freeze_gate', 'warrensspectrum.gate', 'warrensvisions.gate',
   ]),
-  ...because('The sweep feeds this module a signal whose level and spectrum hide what this control changes. Needs a tonal input, or a measure of timing or pitch.', [
-    'cofefve.drift_cv', 'cofefve.feedback_cv', 'cofefve.lfo_cv', 'cofefve.pan_cv',
-    'cofefve.time_cv', 'ringback.size', 'sidecar.env_mag_cv', 'sidecar.sc_r_in',
-    'warrensspectrum.gate', 'warrensspectrum.lock_cv', 'warrensspectrum.slice_cv',
+  ...because('White noise has no partials to lock or slice. Needs an input made of a few steady, inharmonic tones.', [
+    'warrensspectrum.lock_cv', 'warrensspectrum.slice_cv',
   ]),
-  ...because('Three frames of a moving test picture differ more from each other than this control moves them. Needs a still picture or more frames.', [
-    'destructor.mangle', 'inwards.speed', 'luma.gamma', 'luma.posterizeLevels',
-    'lushgarden.background', 'lushgarden.reset', 'peakstate.color_speed_cv',
-    'peakstate.complexity_cv', 'rasterize.cursor', 'rasterize.gain', 'rasterize.wrap',
-    'sourcery.b', 'sourcery.colorSkew', 'sourcery.rotate', 'sourcery.thresholdA',
-    'sourcery.thresholdB', 'tiler.tile_cv', 'vdelay.feedback_cv', 'vdelay.mix_cv',
-    'vdelay.time_cv', 'videoMixer.amount1', 'videoMixer.amount2', 'videoMixer.amount3',
-    'videoMixer.amount4', 'videoMixer.in1', 'videoMixer.in2', 'videoMixer.in3',
-    'videoMixer.in4', 'warrensvisions.center_cv', 'warrensvisions.coherence_cv',
-    'warrensvisions.components_cv', 'warrensvisions.drift_cv', 'warrensvisions.gate',
-    'warrensvisions.mix_cv', 'warrensvisions.residual_cv', 'warrensvisions.shape_cv',
+  ...because('BLOOM is how fast the crash swells in, and the sweep never looks at the start of a hit. Needs a capture locked to the strike.', [
+    'cymbal.bloom_cv',
   ]),
-  ...because('The output moves in steps longer than one capture, so both arms read as random levels. Needs a capture across several steps, or an edge count.', [
-    'holidayCheer.clock', 'holidayCheer.reset', 'illogic.in1', 'illogic.in2', 'illogic.in3',
-    'illogic.in4', 'moog960.stop', 'phases.loop', 'phases.phase_trigger', 'phases.reverse',
+  ...because('WIDTH changes how much left and right differ, and the sweep hears one side. Needs a left-right comparison.', [
+    'cymbal.width_cv',
   ]),
-  ...because('The clock is used only with SYNC on, and the sweep leaves it off. Needs SYNC on and a tonal input.', [
-    'cofefve.clock',
+  ...because('It shapes the timing or strength of single strokes in a roll, and a capture averages several strokes. Needs the strokes measured one by one.', [
+    'snaredrum.bounce_cv', 'snaredrum.humanize_cv', 'snaredrum.spread_cv',
+  ]),
+  ...because('It changes only colour, and the sweep measures only brightness. Needs a colour measure.', [
+    'peakstate.color_speed_cv',
+  ]),
+  ...because('The picture is still being drawn while it is measured (the garden loads and fills, the figure grows), so the unpatched arm swings as much as the control moves it. Needs captures after the picture is complete.', [
+    'lushgarden.background', 'lushgarden.reset', 'peakstate.complexity_cv',
+  ]),
+  ...because('CURSOR moves where the next samples are painted, not how much is painted. Needs a measure of position.', [
+    'rasterize.cursor',
+  ]),
+  ...because('GAIN spreads the samples around mid-grey, and the picture is averaged down before it is measured, which cancels that out. Needs full-size pixels.', [
+    'rasterize.gain',
+  ]),
+  ...because('WRAP matters only once the paint reaches the bottom of the picture, after about a hundred frames. The sweep looks at the first thirty-three.', [
+    'rasterize.wrap',
   ]),
 };
