@@ -427,7 +427,7 @@ describe('modtris — CLAIM 5: the VRT pin needs BOTH halves and can actually pi
     // removes the question instead of narrowing it.
     expect(DEF_SRC).toMatch(/if \(vrtPinned\) return;/);
     const pinReturnAt = DEF_SRC.indexOf('if (vrtPinned) return;');
-    const stepAt = DEF_SRC.indexOf('state = stepModtrisState(state, inputs, params, dtSeconds');
+    const stepAt = DEF_SRC.indexOf('state = stepModtrisCounted(state, {');
     expect(stepAt).toBeGreaterThan(-1);
     expect(
       pinReturnAt,
