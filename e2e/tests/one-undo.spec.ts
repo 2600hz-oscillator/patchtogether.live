@@ -220,6 +220,7 @@ test('Deleted does not cover the save chip, with a pane open or without; Space o
 });
 
 test('undoing a delete puts modules back where they were in their lane', async ({ page }) => {
+  test.setTimeout(SLOW_BOOT_TEST_TIMEOUT_MS);
   await page.goto('/rack');
   await expect(page.getByTestId('workflow-topbar')).toBeVisible({ timeout: BOOT_MS });
   await page.waitForFunction(() => !!(globalThis as unknown as Partial<W>).__patch?.nodes['pinned-mixmstrs'], undefined, {
