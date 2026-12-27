@@ -209,7 +209,7 @@ Nobody has done this on a Maschine+ yet. What to look for:
    itself, and the lights should come back.
 5. Do it once more with the cable out, and plug it in after a minute. Whether
    the USB link comes up without a computer on the other end is not known.
-6. Hold nothing, run `sh /data/pt-maschine/stick.sh off`: the panel's lights go
+6. Run `sh /data/pt-maschine/stick.sh off`: the panel's lights go
    out and the demo comes back.
 
 If it does not work, look at the log: `ssh root@192.168.99.1 'sh
