@@ -7,7 +7,7 @@
 // Browser calls cost about half a second each on CI, so the keys and the
 // answers are read in batches.
 
-import { test, expect } from './_fixtures';
+import { test, expect, openFileMenu } from './_fixtures';
 import type { Locator, Page } from '@playwright/test';
 import { spawnPatch } from './_helpers';
 import { SLOW_BOOT_TEST_TIMEOUT_MS } from '../_helpers/boot-budget';
@@ -254,6 +254,56 @@ test('one Esc closes one thing: an editor and a picture menu, then the pane unde
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   expect(await panes()).toEqual(['out']);
+});
+
+/** Open a pane, open something over it, press Esc: that thing goes and the pane
+ *  stays, then the next Esc has the pane to itself. */
+async function escClosesOnly(page: Page, node: string, thing: Locator, openThing: () => Promise<void>): Promise<void> {
+  await page.waitForFunction(() => '__openDockFullView' in globalThis);
+  await page.evaluate(
+    (i) => (globalThis as unknown as { __openDockFullView: (i: string) => void }).__openDockFullView(i),
+    node,
+  );
+  await expect(page.locator(`[data-pane-node="${node}"]`)).toBeVisible();
+  await openThing();
+  await expect(thing).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(thing).toHaveCount(0);
+  // Closing a pane takes a moment to draw, so give a wrong one time to go.
+  await waitFrames(page, 5);
+  expect((await state(page)).panes, 'the pane stays').toEqual([node]);
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await state(page)).panes).toEqual([]);
+}
+
+test('one Esc closes one thing: the arrangement editor', async ({ page, rack }) => {
+  await spawnPatch(page, [{ id: 'cp', type: 'clipplayer', position: { x: 80, y: 80 }, domain: 'audio' }]);
+  const pane = page.locator('[data-pane-node="cp"]');
+  await escClosesOnly(page, 'cp', page.getByTestId('cliparrange-editor'), async () => {
+    await pane.getByTestId('faceplate-tab-arrange').click();
+    await pane.getByTestId('clipplayer-arrange-open-cp').click();
+  });
+});
+
+test('one Esc closes one thing: the menu on a port', async ({ page, rack }) => {
+  await spawnPatch(page, [{ id: 'dl', type: 'delay', position: { x: 80, y: 80 }, domain: 'audio' }]);
+  const panel = page.locator('[data-patch-panel-chrome="dl"]').first();
+  await escClosesOnly(page, 'dl', page.getByTestId('port-context-menu'), async () => {
+    await page.locator('.svelte-flow__node[data-id="dl"] [data-testid="patch-trigger"]').click();
+    await panel.locator('[data-testid="patch-panel-nav"][data-nav="outputs"]').click();
+    // A right click opens the menu with no cable in hand, so Esc has only the
+    // menu to close.
+    await panel.getByTestId('patch-panel-port-row').first().click({ button: 'right' });
+  });
+});
+
+test('one Esc closes one thing: the skin list, with the File menu it sits in', async ({ page, rack }) => {
+  await spawnPatch(page, [{ id: 'dl', type: 'delay', position: { x: 80, y: 80 }, domain: 'audio' }]);
+  await escClosesOnly(page, 'dl', page.getByTestId('skin-switcher-popover'), async () => {
+    await openFileMenu(page);
+    await page.getByTestId('workflow-file-theme').click();
+    await page.getByTestId('skin-switcher-trigger').click();
+  });
 });
 
 test('Delete on a note in score deletes the note, not the module', async ({ page, rack }) => {

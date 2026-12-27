@@ -266,6 +266,7 @@ export const SHORTCUT_OFF_NOTES: readonly string[] = [
   'A knob or fader you clicked keeps the arrows, Enter and Space. Letters and numbers still work.',
   'After you click something else inside a module in the rack, 1 to 8 and V are off. Click an empty part of the rack to get them back.',
   'In Doom, Blood, Nibbles and Gibribbon the keys play the game. That includes ?. Click outside the game to get them back.',
+  'While a TWOTRACKS is recording, Delete leaves it in place and tells you why. Stop the recording first.',
   'While this list or a question is up, the rest are off.',
 ];
 
