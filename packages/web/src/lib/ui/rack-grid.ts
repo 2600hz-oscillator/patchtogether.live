@@ -117,3 +117,25 @@ export function findFreeRackSlot(
   // Pathological (rack impossibly dense) — lock at the snapped spot anyway.
   return best ? { x: best.x, y: best.y } : { x: snapped.x, y: snapped.y };
 }
+
+/**
+ * The first free slot inside `area`, in reading order (top row first, left to
+ * right), or null when no slot is free. Unlike `findFreeRackSlot` it never goes
+ * outside the area and never settles for an overlap: a caller with nowhere to
+ * put a module has to say so.
+ */
+export function findRackSlotInArea(
+  size: { w: number; h: number },
+  others: readonly RackRect[],
+  area: { x0: number; x1: number; y0: number; y1: number },
+  xUnit: number = HP_UNIT,
+  yUnit: number = RACK_UNIT,
+): { x: number; y: number } | null {
+  for (let y = Math.ceil(area.y0 / yUnit) * yUnit; y + size.h <= area.y1; y += yUnit) {
+    for (let x = Math.ceil(area.x0 / xUnit) * xUnit; x + size.w <= area.x1; x += xUnit) {
+      const at = { x, y, w: size.w, h: size.h };
+      if (!others.some((o) => rectsOverlap(at, o))) return { x, y };
+    }
+  }
+  return null;
+}

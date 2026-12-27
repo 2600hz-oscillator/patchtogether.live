@@ -90,7 +90,7 @@
     type ViewportMetrics,
   } from '$lib/graph/channel-columns';
   import { setVideoLookPositionSource, videoLookFileRefs } from '$lib/graph/video-looks-store';
-  import { setControlColor, setNodeLocked, setNodeParam } from '$lib/graph/mutate';
+  import { setControlColor, setNodeLocked } from '$lib/graph/mutate';
   import { snapPositionToGrid, findFreeRackSlot, RACK_UNIT, type RackRect } from '$lib/ui/rack-grid';
   import { resolveControlColor } from '$lib/graph/control-color';
   import {
@@ -353,7 +353,28 @@
     type ChannelMode,
     type StereoDef,
   } from '$lib/graph/stereo-autowire';
-  import { planDropChoice, type DropChoice } from '$lib/graph/stereo-drop-choice';
+  import type { DropChoice } from '$lib/graph/stereo-drop-choice';
+  import type { RackGraph } from '$lib/graph/rack-graph';
+  import {
+    addRefusal,
+    cableChoice,
+    clearDetached,
+    joinLaneAutomation,
+    laneOrder,
+    laneSlotPosition,
+    newModuleData,
+    newModuleId,
+    planConnect,
+    raiseSendsForFirstFx,
+    removeRefusal,
+    setLaneMembership,
+    setLaneOrder,
+    unplugLeg,
+    writeAdd,
+    writeCable,
+    writeLaneOrder,
+    type LaneRef,
+  } from '$lib/graph/rack-edit';
   import { computeLegGroups } from '$lib/ui/cable-leg-groups';
   import { stereoPairForPort } from '$lib/graph/stereo-pairs';
   import { computeEdgeAlignedRect } from '$lib/ui/patch-menu-position';
@@ -5181,36 +5202,7 @@
     channelMode: ChannelMode = 'both',
     rewire = false,
   ): void {
-    const plan = planAudioCommit({
-      fromNodeId: from.nodeId,
-      fromPortId: from.portId,
-      fromDef: stereoDefForNode(from.nodeId),
-      toNodeId: to.nodeId,
-      toPortId: to.portId,
-      toDef: stereoDefForNode(to.nodeId),
-      edges: patch.edges,
-      sourceType,
-      targetType,
-      channelMode,
-      liftedEdgeIds: rewire
-        ? cablesOnInput(to.nodeId, to.portId, patch.edges, stereoDefForNode)
-        : undefined,
-    });
-    for (const id of plan.replaceEdgeIds) {
-      if (patch.edges[id]) delete patch.edges[id];
-    }
-    const wrote: string[] = [];
-    for (const leg of plan.legs) {
-      if (patch.edges[leg.id]) continue;
-      patch.edges[leg.id] = {
-        id: leg.id,
-        source: { nodeId: from.nodeId, portId: leg.fromPortId },
-        target: { nodeId: to.nodeId, portId: leg.toPortId },
-        sourceType: leg.sourceType,
-        targetType: leg.targetType,
-      };
-      wrote.push(`${leg.channel[0]}:${leg.fromPortId}→${leg.toPortId}`);
-    }
+    const wrote = writeCable(rackGraph(), { from, to, sourceType, targetType, channelMode, rewire }, defLookup);
     if (wrote.length > 1) {
       trace(`leg-group ${from.nodeId}→${to.nodeId} [${wrote.join(', ')}]`);
     }
@@ -5288,20 +5280,7 @@
     rewire = false,
   ): boolean {
     if (channelMode === undefined) {
-      const choice = planDropChoice({
-        fromNodeId: from.nodeId,
-        fromPortId: from.portId,
-        fromDef: stereoDefForNode(from.nodeId),
-        toNodeId: to.nodeId,
-        toPortId: to.portId,
-        toDef: stereoDefForNode(to.nodeId),
-        edges: patch.edges,
-        sourceType,
-        targetType,
-        liftedEdgeIds: rewire
-          ? cablesOnInput(to.nodeId, to.portId, patch.edges, stereoDefForNode)
-          : undefined,
-      });
+      const choice = cableChoice(rackGraph(), { from, to, sourceType, targetType, rewire }, defLookup);
       if (choice) {
         dropChoice = choice;
         dropChoicePending = { from, to, sourceType, targetType, title: cableTitle(from, to), rewire };
@@ -5781,15 +5760,10 @@
     undoManager.stopCapturing(); // its own undo step, whatever came just before
     ydoc.transact(() => {
       for (const id of edgeIds) {
-        const live = patch.edges[id];
         // MAJOR 1: an EXPLICIT user deletion of a managed (wcol-) cable durably
         // suppresses it (+ its stereo/control-pair siblings via the reconcile's
         // all-or-nothing yield) until the next deliberate column edit.
-        if (live && id.startsWith('wcol-e-')) {
-          const colKey = wcolEdgeColumnKey(live);
-          if (colKey) wcolMarkDetached(id, colKey);
-        }
-        if (live) delete patch.edges[id];
+        unplugLeg(rackGraph(), id);
       }
       for (const n of payload.nodes) {
         // Pinned dock singletons never render as flow nodes, so they
@@ -6257,8 +6231,7 @@
               // passes the baseline → byte-identical). X is unused here.
               const sibPos = columnFlushPositions(band, sibH, undefined, wcolPitch, wcolStackAnchorY);
               const centers = sibPos.map((p, i) => p.y + sibH[i]! / 2);
-              setWcolOrder('columns', band, reorder(order, n.id, indexForDropY(centers, dropCenterY)));
-              wcolClearDetached(String(band));
+              writeLaneOrder(rackGraph(), { kind: 'columns', key: band }, reorder(order, n.id, indexForDropY(centers, dropCenterY)));
             } else {
               // Move into column `band` from another column / send / free canvas.
               if (oldCh != null) { setWcolOrder('columns', oldCh, removeFrom(wcolOrder('columns', oldCh), n.id)); wcolClearDetached(String(oldCh)); }
@@ -6281,8 +6254,7 @@
               // Anchor-aware like the column reorder above (send-box twin).
               const sibPos = sendFlushPositions(slot, sibH, undefined, wcolPitch, wcolStackAnchorY);
               const centers = sibPos.map((p, i) => p.y + sibH[i]! / 2);
-              setWcolOrder('sends', slot, reorder(order, n.id, indexForDropY(centers, dropCenterY)));
-              wcolClearDetached('s' + slot);
+              writeLaneOrder(rackGraph(), { kind: 'sends', key: slot }, reorder(order, n.id, indexForDropY(centers, dropCenterY)));
             } else {
               if (oldCh != null) { setWcolOrder('columns', oldCh, removeFrom(wcolOrder('columns', oldCh), n.id)); wcolClearDetached(String(oldCh)); }
               if (oldSlot != null) { setWcolOrder('sends', oldSlot, removeFrom(wcolOrder('sends', oldSlot), n.id)); wcolClearDetached('s' + oldSlot); }
@@ -6860,40 +6832,23 @@
 
   // ---------------- Workflow channel-columns: membership writes ----------------
 
-  /** The pinned mixer's order arrays live at pinned-mixmstrs.data.columns /
-   *  .sends. Read one (or empty). */
+  // The reads and writes themselves are `graph/rack-edit.ts`'s, shared with the
+  // Maschine. A caller of any write here wraps it in a transact.
+
   function wcolOrder(kind: 'columns' | 'sends', key: number): string[] {
-    const m = patch.nodes[WCOL_MIXER_ID];
-    const map = (m?.data as { columns?: Record<string, string[]>; sends?: Record<string, string[]> } | undefined)?.[kind];
-    return map?.[String(key)] ?? [];
+    return laneOrder(rackGraph(), { kind, key });
   }
 
-  /** Write ONE column/send order array (single-key in-place) on the pinned
-   *  mixer — never a whole-map rebuild. Caller wraps in a transact. */
   function setWcolOrder(kind: 'columns' | 'sends', key: number, ids: string[]): void {
-    const live = patch.nodes[WCOL_MIXER_ID];
-    if (!live) return;
-    if (!live.data) live.data = {};
-    const d = live.data as { columns?: Record<string, string[]>; sends?: Record<string, string[]> };
-    if (!d[kind]) d[kind] = {};
-    d[kind]![String(key)] = ids;
+    setLaneOrder(rackGraph(), { kind, key }, ids);
   }
 
-  /** Set/clear a member node's channel/sendSlot membership scalar (the CRDT-safe
-   *  membership truth). Caller wraps in a transact. */
   function setWcolMembership(nodeId: string, channel: number | null, sendSlot: number | null): void {
-    const live = patch.nodes[nodeId];
-    if (!live) return;
-    if (!live.data) live.data = {};
-    const d = live.data as { channel?: number; sendSlot?: number };
-    // Guard every delete with an existence check — a SyncedStore proxy THROWS on
-    // `delete` of a missing key (deleteProperty trap returns false), which would
-    // abort the whole drag transact (the drag-into-column "drop" was dead
-    // because a free node has no sendSlot to delete).
-    if (channel != null) d.channel = channel;
-    else if ('channel' in d) delete d.channel;
-    if (sendSlot != null) d.sendSlot = sendSlot;
-    else if ('sendSlot' in d) delete d.sendSlot;
+    setLaneMembership(
+      rackGraph(),
+      nodeId,
+      channel != null ? { kind: 'columns', key: channel } : sendSlot != null ? { kind: 'sends', key: sendSlot } : null,
+    );
   }
 
   /** CROSS-MOVE AIRTIGHTEN (round-3 follow-up): reset a node's persisted
@@ -6922,56 +6877,10 @@
     return canonicalClipPlayerId(patch.nodes);
   }
 
-  // MAJOR 1 — durable manual override: a user-deleted managed (wcol-) cable must
-  // NOT snap back. We record the deleted edge id in a per-column suppression set
-  // on the pinned mixer (data.wcolDetached), which the reconcile respects, and
-  // clear that column's set on the next deliberate column edit (re-manage).
-
-  /** The column/send key a wcol- edge belongs to — from its member endpoint's
-   *  channel/sendSlot scalar. '1'..'8' for a column, 's1'/'s2' for a send. */
-  function wcolEdgeColumnKey(edge: Edge): string | null {
-    for (const ep of [edge.source.nodeId, edge.target.nodeId]) {
-      const d = patch.nodes[ep]?.data as { channel?: number; sendSlot?: number } | undefined;
-      if (typeof d?.channel === 'number') return String(d.channel);
-      if (typeof d?.sendSlot === 'number') return 's' + d.sendSlot;
-    }
-    return null;
-  }
-
-  /** Record a user-detached wcol- edge id under its column key (dedup). Caller
-   *  wraps in a LOCAL_ORIGIN transact (durable + undoable with the delete). */
-  function wcolMarkDetached(edgeId: string, colKey: string): void {
-    const mixer = patch.nodes[WCOL_MIXER_ID];
-    if (!mixer) return;
-    if (!mixer.data) mixer.data = {};
-    const d = mixer.data as { wcolDetached?: Record<string, string[]> };
-    if (!d.wcolDetached) d.wcolDetached = {};
-    const cur = d.wcolDetached[colKey] ?? [];
-    if (!cur.includes(edgeId)) d.wcolDetached[colKey] = [...cur, edgeId];
-  }
-
   /** Clear a column/send key's detach suppression — a fresh structural edit of
    *  that column re-manages all its links. Caller wraps in a transact. */
   function wcolClearDetached(colKey: string): void {
-    const mixer = patch.nodes[WCOL_MIXER_ID];
-    const d = mixer?.data as { wcolDetached?: Record<string, string[]> } | undefined;
-    if (d?.wcolDetached && (d.wcolDetached[colKey]?.length ?? 0) > 0) d.wcolDetached[colKey] = [];
-  }
-
-  /** Owner north-star "it just works": when the FIRST FX lands in a send box,
-   *  a correctly-patched send loop is still SILENT (every ch{i}_send{n} defaults
-   *  to 0). Auto-raise the send amount to a modest 0.5 on each channel that
-   *  currently HAS a column member, so the loop is audible immediately. Only
-   *  bumps channels still at 0 (never overrides a user-set amount). */
-  function wcolAutoRaiseSend(slot: number): void {
-    const mixer = patch.nodes[WCOL_MIXER_ID];
-    if (!mixer) return;
-    for (let ch = 1; ch <= COLUMN_COUNT; ch++) {
-      if (wcolOrder('columns', ch).length === 0) continue;
-      const pid = `ch${ch}_send${slot}`;
-      const cur = mixer.params?.[pid] ?? 0;
-      if (cur <= 0) setNodeParam(WCOL_MIXER_ID, pid, 0.5);
-    }
+    clearDetached(rackGraph(), colKey);
   }
 
   /**
@@ -7092,6 +7001,11 @@
       Object.values(patch.edges) as Edge[],
       defLookup,
     );
+  }
+
+  /** The live rack, for the shared edit functions (`graph/rack-edit.ts`). */
+  function rackGraph(): RackGraph {
+    return patch as unknown as RackGraph;
   }
 
   function defLookup(type: string): AnyDef | undefined {
@@ -7654,16 +7568,7 @@
     let removed = 0;
     if (all) undoManager.stopCapturing(); // its own undo step
     ydoc.transact(() => {
-      for (const id of edgeIds) {
-        const live = patch.edges[id];
-        if (!live) continue;
-        if (id.startsWith('wcol-e-')) {
-          const colKey = wcolEdgeColumnKey(live);
-          if (colKey) wcolMarkDetached(id, colKey);
-        }
-        delete patch.edges[id];
-        removed++;
-      }
+      for (const id of edgeIds) if (unplugLeg(rackGraph(), id)) removed++;
     }, LOCAL_ORIGIN);
     if (all && removed > 0) showDeletedToast();
     if (removed > 0) trace(`unpatched ${removed} cable(s) via patch-point menu`);
@@ -7720,17 +7625,11 @@
     ydoc.transact(() => {
       for (const id of groupIds) {
         if (wanted.has(id)) continue;
-        const live = patch.edges[id];
-        if (!live) continue;
         // A user-driven narrowing of a MANAGED (wcol-) cable must durably
         // suppress the dropped leg, or the next column reconcile re-adds it and
         // the mode silently reverts — the same detach-suppression the unpatch
         // and Backspace paths run.
-        if (id.startsWith('wcol-e-')) {
-          const colKey = wcolEdgeColumnKey(live);
-          if (colKey) wcolMarkDetached(id, colKey);
-        }
-        delete patch.edges[id];
+        unplugLeg(rackGraph(), id);
       }
       for (const leg of plan.legs) {
         if (patch.edges[leg.id]) continue;
@@ -7987,28 +7886,18 @@
     to: { nodeId: string; portId: string },
     rewire = false,
   ): void {
-    const srcNode = patch.nodes[from.nodeId];
-    const dstNode = patch.nodes[to.nodeId];
-    if (!srcNode || !dstNode) return;
-    const srcDef = defLookup(srcNode.type);
-    const dstDef = defLookup(dstNode.type);
-    if (!srcDef || !dstDef) return;
-    const srcPort = srcDef.outputs.find((p) => p.id === from.portId);
-    const dstPort = dstDef.inputs.find((p) => p.id === to.portId);
-    const sourceType: CableType = srcPort?.type ?? 'audio';
-    const targetType: CableType = dstPort?.type ?? sourceType;
-    const id = audioEdgeId(from.nodeId, from.portId, to.nodeId, to.portId);
-    if (patch.edges[id]) {
-      trace(`carry-commit: edge already exists ${id}`);
+    // `both` = "do not ask yet": the width question is `commitAudioCable`'s.
+    const planned = planConnect(rackGraph(), { from, to, channelMode: 'both', rewire }, defLookup);
+    if (!planned.ok) {
+      if (planned.refusal.reason === 'exists') {
+        trace(`carry-commit: edge already exists ${planned.refusal.edgeId}`);
+      } else if (planned.refusal.reason === 'refused') {
+        trace(`carry-commit reject ${from.nodeId}.${from.portId} → ${to.nodeId}.${to.portId}: ${planned.refusal.why}`);
+        showPatchRefusal(refusedEnd(from, 'output'), refusedEnd(to, 'input'));
+      }
       return;
     }
-    const candidate: Edge = { id, source: from, target: to, sourceType, targetType };
-    const verdict = validateEdge(candidate, Object.values(patch.nodes) as ModuleNode[], defLookup, liveAdoption());
-    if (!verdict.ok) {
-      trace(`carry-commit reject ${from.nodeId}.${from.portId} → ${to.nodeId}.${to.portId}: ${verdict.reason}`);
-      showPatchRefusal(refusedEnd(from, 'output'), refusedEnd(to, 'input'));
-      return;
-    }
+    const { sourceType, targetType } = planned.edit.cable;
     // Same seam as the drag path: a carried cable clicked onto a port ROW names
     // a hole, not a side, so a width mismatch asks before it writes.
     if (commitAudioCable(from, to, sourceType, targetType, undefined, rewire)) {
@@ -8179,12 +8068,9 @@
     // too; this guard catches the keyboard-delete path + any future
     // bulk-delete code that forgets to filter.
     const target = patch.nodes[nodeId];
-    if (target) {
-      const def = defLookup(target.type);
-      if (def?.undeletable) {
-        trace(`delete refused: ${nodeId} (${target.type}) is undeletable`);
-        return;
-      }
+    if (target && removeRefusal(rackGraph(), nodeId, defLookup) === 'undeletable') {
+      trace(`delete refused: ${nodeId} (${target.type}) is undeletable`);
+      return;
     }
     // Shared delete primitive (graph/mutate.ts): removes the node + every
     // touching edge in one undoable transact, and REFUSES pinned workflow
@@ -8404,35 +8290,18 @@
     // keyboard / dev-hook spawn paths bypass it — so this is the defensive
     // last line. A non-owner attempting to add DOOM is refused quietly (a
     // trace, not an error band) rather than erroring ugly.
-    if (!canAddModule(type, localIsRackOwner)) {
-      trace(`refused spawn ${type}: owner-only module (local user is not the rack owner)`);
-      return;
-    }
-    if (def?.maxInstances !== undefined && wouldExceedCap(patch.nodes, def)) {
-      const existing = instanceCount(patch.nodes, type);
-      trace(`refused spawn ${type}: at cap (${existing}/${def.maxInstances})`);
-      return;
-    }
-    // PICTUREBOX has its OWN per-user cap on top of the shared
-    // maxInstances workspace cap (see picturebox-limits.ts). Per-user
-    // is checked first because it's user-actionable ("delete one of
-    // yours"); workspace-cap is a social constraint that the
-    // maxInstances gate above already covers but we re-check via the
-    // helper for a friendlier message + structured trace.
-    //
-    // Single-user mode (currentUserId undefined): the per-user cap is
-    // moot — there's only one user, who can fill the whole workspace.
-    // We pass `null` to the helper so it skips the per-user check and
-    // only enforces the workspace cap (which the maxInstances gate
-    // above already enforces; this is just for the friendlier message).
-    if (type === PICTUREBOX_TYPE) {
-      const decision = pictureboxSpawnDecision(
-        patch.nodes,
-        currentUserId ?? null,
-      );
-      if (!decision.ok) {
-        const msg = explainSpawnDenial(decision);
-        trace(`refused spawn ${type}: ${decision.reason} ${decision.current}/${decision.cap}`);
+    // The gates, their order and what counts against each limit are shared with
+    // the Maschine (`addRefusal`); saying so on the screen is this function's.
+    const refusal = addRefusal(rackGraph(), type, def, { isRackOwner: localIsRackOwner, userId: currentUserId ?? null });
+    if (refusal) {
+      if (refusal.reason === 'owner-only') {
+        trace(`refused spawn ${type}: owner-only module (local user is not the rack owner)`);
+      } else if (refusal.reason === 'cap') {
+        trace(`refused spawn ${type}: at cap (${instanceCount(patch.nodes, type)}/${def?.maxInstances})`);
+      } else if (refusal.reason === 'picturebox' || refusal.reason === 'samsloop') {
+        const { reason, current, cap } = refusal.decision;
+        trace(`refused spawn ${type}: ${reason} ${current}/${cap}`);
+        const msg = refusal.reason === 'picturebox' ? explainSpawnDenial(refusal.decision) : SAMSLOOP_LIMIT_MESSAGE;
         // Surface to the user via the same `error` band the rest of
         // Canvas uses (loadPatch failures, etc). Auto-clear after 4s
         // so the band doesn't stick around forever.
@@ -8440,29 +8309,10 @@
         setTimeout(() => {
           if (error === msg) error = null;
         }, 4000);
-        return;
       }
+      return;
     }
-    // SAMSLOOP — same pattern as PICTUREBOX. Memory cost per instance
-    // dominated by the syncedstore CRDT proxy chain wrapping the sample
-    // payload; cap derived empirically. See
-    // lib/multiplayer/samsloop-limits.ts for the bench + math.
-    if (type === SAMSLOOP_TYPE) {
-      const decision = samsloopSpawnDecision(
-        patch.nodes,
-        currentUserId ?? null,
-      );
-      if (!decision.ok) {
-        trace(`refused spawn ${type}: ${decision.reason} ${decision.current}/${decision.cap}`);
-        const msg = SAMSLOOP_LIMIT_MESSAGE;
-        error = msg;
-        setTimeout(() => {
-          if (error === msg) error = null;
-        }, 4000);
-        return;
-      }
-    }
-    const id = `${type}-${crypto.randomUUID().slice(0, 8)}`;
+    const id = newModuleId(type);
     // The new card is placed exactly under the cursor (spawnFlowPos was
     // computed via screenToFlowPosition by the caller). Earlier versions
     // here looped a STACK_OFFSET nudge to clear collisions; we removed it
@@ -8479,11 +8329,8 @@
     // Auto-name: every spawn assigns the next-available <TYPE><N> name.
     // The DSL evaluator + click-to-edit label both read node.data.name.
     // See lib/multiplayer/module-naming.ts.
-    const autoName = nextDefaultName(patch.nodes, type);
-    const initialData: Record<string, unknown> = { name: autoName };
-    if ((type === PICTUREBOX_TYPE || type === SAMSLOOP_TYPE) && currentUserId) {
-      initialData.creatorId = currentUserId;
-    }
+    const initialData = newModuleData(rackGraph(), type, currentUserId ?? null);
+    const autoName = initialData.name;
     // CADILLAC — overrides the cursor-anchored pos with a viewport-relative
     // launch point. x = right edge + ~80px so the car drives onstage from
     // offscreen-right. y = mid-viewport-y so the car cuts through the
@@ -8526,32 +8373,25 @@
     // click just above the painted top still spawns into the lane (#2247).
     const wcolDrop =
       type === 'cadillac' ? null : wcolDropTarget(spawnFlowPos, wcolCardHeightPx(type));
+    const wcolLane: LaneRef | null =
+      wcolDrop?.channel != null ? { kind: 'columns', key: wcolDrop.channel }
+      : wcolDrop?.sendSlot != null ? { kind: 'sends', key: wcolDrop.sendSlot }
+      : null;
     // Was the target send box empty BEFORE this drop? (First-FX auto-raise.)
-    const wcolSendWasEmpty = wcolDrop?.sendSlot != null && wcolOrder('sends', wcolDrop.sendSlot).length === 0;
-    if (wcolDrop?.channel != null) {
-      initialData.channel = wcolDrop.channel;
+    const wcolSendWasEmpty = wcolLane?.kind === 'sends' && laneOrder(rackGraph(), wcolLane).length === 0;
+    if (wcolLane) {
+      initialData[wcolLane.kind === 'columns' ? 'channel' : 'sendSlot'] = wcolLane.key;
       // Snap FLUSH onto the TOP of the column (newest member stacks up; the
       // first-added member stays anchored at the bottom); the flowNodes
       // derivation re-stacks the whole column flush next render.
-      const existing = wcolOrder('columns', wcolDrop.channel);
-      const heights = [...existing.map((id) => wcolCardHeightPx(patch.nodes[id]?.type ?? '')), wcolCardHeightPx(type)];
-      const widths = [...existing.map((id) => wcolCardWidthPx(patch.nodes[id]?.type ?? '')), wcolCardWidthPx(type)];
-      // PERSIST at the ACTIVE column pitch (narrow under `?shell=1`, COLUMN_W off)
-      // so the spawned tile's persisted X matches the RENDER override's X — else,
-      // under the preview, the node briefly renders at the WIDE 765px slot (far
-      // right of the tight lane, "lands off-lane") for the frame before the
-      // pitch-aware render override snaps it in. Preview OFF passes COLUMN_W →
-      // byte-identical persisted position.
-      // …and at the ACTIVE stack anchor (the badge-clearance lift under
-      // `?shell=1`) for the same reason: persisted Y == the render override's Y.
-      const p = columnFlushPositions(wcolDrop.channel, heights, widths, wcolPitch, wcolStackAnchorY)[existing.length]!;
-      pos.x = p.x; pos.y = p.y;
-    } else if (wcolDrop?.sendSlot != null) {
-      initialData.sendSlot = wcolDrop.sendSlot;
-      const existing = wcolOrder('sends', wcolDrop.sendSlot);
-      const heights = [...existing.map((id) => wcolCardHeightPx(patch.nodes[id]?.type ?? '')), wcolCardHeightPx(type)];
-      const widths = [...existing.map((id) => wcolCardWidthPx(patch.nodes[id]?.type ?? '')), wcolCardWidthPx(type)];
-      const p = sendFlushPositions(wcolDrop.sendSlot, heights, widths, wcolPitch, wcolStackAnchorY)[existing.length]!;
+      // PERSIST at the ACTIVE column pitch and stack anchor, so the spawned
+      // tile's persisted position matches the RENDER override's — else the node
+      // briefly renders off its lane for the frame before the override snaps it in.
+      const p = laneSlotPosition(rackGraph(), wcolLane, type, {
+        sizeOf: (t) => ({ w: wcolCardWidthPx(t), h: wcolCardHeightPx(t) }),
+        pitch: wcolPitch,
+        anchorY: wcolStackAnchorY,
+      });
       pos.x = p.x; pos.y = p.y;
     }
 
@@ -8586,24 +8426,9 @@
     }
 
     ydoc.transact(() => {
-      patch.nodes[id] = {
-        id,
-        type,
-        domain,
-        position: pos,
-        params: {},
-        data: initialData,
-      };
-      // WORKFLOW: append/insert the new member into the column/send order array
-      // in the SAME transact (one undo step with the spawn). A structural edit of
-      // the column re-manages its links → clear its detach suppression (MAJOR 1).
-      if (wcolDrop?.channel != null) {
-        setWcolOrder('columns', wcolDrop.channel, insertBottom(wcolOrder('columns', wcolDrop.channel), id));
-        wcolClearDetached(String(wcolDrop.channel));
-      } else if (wcolDrop?.sendSlot != null) {
-        setWcolOrder('sends', wcolDrop.sendSlot, insertBottom(wcolOrder('sends', wcolDrop.sendSlot), id));
-        wcolClearDetached('s' + wcolDrop.sendSlot);
-      }
+      // WORKFLOW: the new member joins the column/send order array in the SAME
+      // transact (one undo step with the spawn).
+      writeAdd(rackGraph(), { id, type, domain, position: pos, params: {}, data: initialData }, wcolLane);
       // ⚠ INSERT-ON-CABLE + LEG GROUPS — a KNOWN GAP, named rather than
       // half-closed. Dropping a module onto a cable splices the ONE leg that
       // was dropped on; the sibling leg keeps running past the new module. That
@@ -8666,12 +8491,11 @@
     // WORKFLOW: a column member ALSO joins automation lane N (per-module, its own
     // undo step, exactly like Assign-to-channel). Sends carry no automation lane
     // (a pure bus for v1). The reconcile $effect then wires the wcol- edges.
-    if (wcolDrop?.channel != null) {
-      const clip = wcolCanonClip();
-      if (clip) assignAutomationLane(clip, id, wcolDrop.channel - 1);
-    } else if (wcolDrop?.sendSlot != null && wcolSendWasEmpty) {
+    if (wcolLane?.kind === 'columns') {
+      joinLaneAutomation(id, wcolLane.key);
+    } else if (wcolLane && wcolSendWasEmpty) {
       // First FX into this send box → auto-raise send amount so it's audible.
-      wcolAutoRaiseSend(wcolDrop.sendSlot);
+      raiseSendsForFirstFx(wcolLane.key);
     }
     if (splice) {
       trace(`spliced ${type} as ${autoName} (${id}) into edge ${splice.edge.id}`);

@@ -29,6 +29,12 @@
 // every client from the graph seam, so a peer-driven change must never plant
 // phantom undo items. Idempotent by construction (no writes when already
 // converged), so concurrent peers all settle to the same graph.
+//
+// Each pass is a PURE PLAN over a `RackGraph` (`planColumnOrders`,
+// `planColumnHeads`, `planColumnWires`) followed by its write. The live passes
+// read the store through `patch`; `settleColumns` runs the same three plans over
+// a plain copy, which is how a before-and-after preview shows the cables the
+// reconciler WILL make without a second set of rules that could drift.
 
 import { patch, ydoc } from '$lib/graph/store';
 import {
@@ -38,6 +44,7 @@ import {
   listClipPlayers,
 } from './automation-assign';
 import type { Edge, ModuleNode } from './types';
+import type { RackGraph } from './rack-graph';
 import { makeAdoptionGraph, validateEdge } from './validate-edge';
 import {
   COLUMN_COUNT,
@@ -66,7 +73,7 @@ export const PINNED_MIXER_ID = 'pinned-mixmstrs';
 export const PINNED_CLIP_ID = 'pinned-clipplayer';
 
 /** Namespace prefix for reconciler-owned edges (wcolEdgeId writes this). */
-const WCOL_EDGE_PREFIX = 'wcol-e-';
+export const WCOL_EDGE_PREFIX = 'wcol-e-';
 
 /** A (type) → full-def lookup — the Canvas passes its defLookup chain
  *  (getModuleDef ?? getVideoModuleDef ?? getMetaModuleDef). Must return the FULL
@@ -96,9 +103,12 @@ function sendSlotOf(node: ModuleNode | undefined): number | undefined {
   return typeof s === 'number' && Number.isFinite(s) ? s : undefined;
 }
 
-function buildNodeViews(): Map<string, ColumnNodeView> {
+/** The live rack. `patch` is a live binding, so read it at every call. */
+const liveRack = (): RackGraph => patch as unknown as RackGraph;
+
+function buildNodeViews(rack: RackGraph): Map<string, ColumnNodeView> {
   const m = new Map<string, ColumnNodeView>();
-  for (const [id, n] of Object.entries(patch.nodes)) {
+  for (const [id, n] of Object.entries(rack.nodes)) {
     if (!n) continue;
     m.set(id, { id, channel: channelOf(n as ModuleNode), sendSlot: sendSlotOf(n as ModuleNode) });
   }
@@ -111,15 +121,18 @@ function arrayEq(a: readonly string[], b: readonly string[]): boolean {
   return true;
 }
 
-/**
- * MEMBERSHIP ORDER heal (pass 1). Reconciles every column + send order array on
- * the pinned-mixmstrs node against the live membership truth. Returns true when
- * something was written. No transaction when already converged (idempotent).
- */
-export function reconcileColumnMembership(): boolean {
-  const mixer = patch.nodes[PINNED_MIXER_ID] as ModuleNode | undefined;
-  if (!mixer) return false;
-  const views = buildNodeViews();
+/** Every column's and send's healed order. */
+export interface ColumnOrdersPlan {
+  columns: Record<string, string[]>;
+  sends: Record<string, string[]>;
+}
+
+/** PURE half of the membership heal: the order arrays as they should be, or null
+ *  when there is no mixer or nothing to change. */
+export function planColumnOrders(rack: RackGraph): ColumnOrdersPlan | null {
+  const mixer = rack.nodes[PINNED_MIXER_ID];
+  if (!mixer) return null;
+  const views = buildNodeViews(rack);
   const data = (mixer.data ?? {}) as MixerColumnsData;
   const curCols = data.columns ?? {};
   const curSends = data.sends ?? {};
@@ -140,37 +153,46 @@ export function reconcileColumnMembership(): boolean {
     nextSends[key] = healed;
     if (!arrayEq(curSends[key] ?? [], healed)) changed = true;
   }
-  if (!changed) return false;
+  return changed ? { columns: nextCols, sends: nextSends } : null;
+}
 
-  ydoc.transact(() => {
-    const live = patch.nodes[PINNED_MIXER_ID] as ModuleNode | undefined;
-    if (!live) return;
-    if (!live.data) live.data = {};
-    const d = live.data as MixerColumnsData;
-    if (!d.columns) d.columns = {};
-    if (!d.sends) d.sends = {};
-    // Single-key in-place writes — only the arrays that changed. Assigning a new
-    // plain array to ONE key of the columns/sends map is the allowed pattern
-    // (mirrors assignAutomationLane's d.autoAssign[id] = L); we never rebuild the
-    // whole columns/sends Y.Map.
-    for (let ch = 1; ch <= COLUMN_COUNT; ch++) {
-      const key = String(ch);
-      if (!arrayEq(d.columns[key] ?? [], nextCols[key]!)) d.columns[key] = nextCols[key]!;
-    }
-    for (let s = 1; s <= SEND_BOX_COUNT; s++) {
-      const key = String(s);
-      if (!arrayEq(d.sends[key] ?? [], nextSends[key]!)) d.sends[key] = nextSends[key]!;
-    }
-  }, AUTO_JANITOR_ORIGIN);
+function writeColumnOrders(rack: RackGraph, plan: ColumnOrdersPlan): void {
+  const live = rack.nodes[PINNED_MIXER_ID];
+  if (!live) return;
+  if (!live.data) live.data = {};
+  const d = live.data as MixerColumnsData;
+  if (!d.columns) d.columns = {};
+  if (!d.sends) d.sends = {};
+  // Single-key in-place writes — only the arrays that changed. Assigning a new
+  // plain array to ONE key of the columns/sends map is the allowed pattern
+  // (mirrors assignAutomationLane's d.autoAssign[id] = L); we never rebuild the
+  // whole columns/sends Y.Map.
+  for (const [key, ids] of Object.entries(plan.columns)) {
+    if (!arrayEq(d.columns[key] ?? [], ids)) d.columns[key] = ids;
+  }
+  for (const [key, ids] of Object.entries(plan.sends)) {
+    if (!arrayEq(d.sends[key] ?? [], ids)) d.sends[key] = ids;
+  }
+}
+
+/**
+ * MEMBERSHIP ORDER heal (pass 1). Reconciles every column + send order array on
+ * the pinned-mixmstrs node against the live membership truth. Returns true when
+ * something was written. No transaction when already converged (idempotent).
+ */
+export function reconcileColumnMembership(): boolean {
+  const plan = planColumnOrders(liveRack());
+  if (!plan) return false;
+  ydoc.transact(() => writeColumnOrders(liveRack(), plan), AUTO_JANITOR_ORIGIN);
   return true;
 }
 
 /** Resolve an ordered id list to {nodeId, def} members (dropping absent nodes /
  *  unregistered types). */
-function resolveMembers(order: readonly string[], resolveDef: ColumnDefResolver): ColumnMember[] {
+function resolveMembers(rack: RackGraph, order: readonly string[], resolveDef: ColumnDefResolver): ColumnMember[] {
   const out: ColumnMember[] = [];
   for (const id of order) {
-    const n = patch.nodes[id] as ModuleNode | undefined;
+    const n = rack.nodes[id];
     if (!n) continue;
     const def = resolveDef(n.type);
     if (!def) continue;
@@ -188,13 +210,13 @@ function resolveMembers(order: readonly string[], resolveDef: ColumnDefResolver)
  * first two CV Buddies get a slot (allocateCvBuddySlots); a 3rd+ is absent →
  * inert. The pair's ES-9 OUTPUT ports are `in{N}` (es9.ts).
  */
-function buildCvBuddyReturns(): Map<string, CvBuddyReturn> {
+function buildCvBuddyReturns(rack: RackGraph): Map<string, CvBuddyReturn> {
   const out = new Map<string, CvBuddyReturn>();
   let es9Id: string | null = null;
   // Both kinds share the ES-9 jack pool, so both must be handed to the
   // allocator in ONE list or their return-audio pairs would collide too.
   const cvBuddyInstances: CvBuddyInstance[] = [];
-  for (const [id, n] of Object.entries(patch.nodes)) {
+  for (const [id, n] of Object.entries(rack.nodes)) {
     if (!n) continue;
     const type = (n as ModuleNode).type;
     if (type === 'es9') {
@@ -234,18 +256,45 @@ function isColumnHeadCandidate(def: ConvenienceDef): boolean {
 /** The column's chain-source members (head candidates) in order, each with its
  *  persisted head flag — the input to resolveColumnHead. */
 function columnSourceHeadStates(
+  rack: RackGraph,
   order: readonly string[],
   resolveDef: ColumnDefResolver,
 ): SourceHeadState[] {
   const out: SourceHeadState[] = [];
   for (const id of order) {
-    const n = patch.nodes[id] as ModuleNode | undefined;
+    const n = rack.nodes[id];
     if (!n) continue;
     const def = resolveDef(n.type);
     if (!def || !isColumnHeadCandidate(def)) continue;
     out.push({ nodeId: id, isHead: headFlagOf(n) });
   }
   return out;
+}
+
+/** PURE half of the head-source heal: the flag writes that converge it. */
+export function planColumnHeads(
+  rack: RackGraph,
+  resolveDef: ColumnDefResolver,
+): { nodeId: string; isHead: boolean }[] {
+  const mixer = rack.nodes[PINNED_MIXER_ID];
+  if (!mixer) return [];
+  const cols = ((mixer.data ?? {}) as MixerColumnsData).columns ?? {};
+  const writes: { nodeId: string; isHead: boolean }[] = [];
+  for (let ch = 1; ch <= COLUMN_COUNT; ch++) {
+    const sources = columnSourceHeadStates(rack, cols[String(ch)] ?? [], resolveDef);
+    writes.push(...resolveColumnHead(sources).flagWrites);
+  }
+  return writes;
+}
+
+function writeColumnHeads(rack: RackGraph, writes: readonly { nodeId: string; isHead: boolean }[]): void {
+  for (const w of writes) {
+    const n = rack.nodes[w.nodeId];
+    if (!n) continue;
+    if (!n.data) n.data = {};
+    const d = n.data as { isColumnHead?: boolean };
+    if (d.isColumnHead !== w.isHead) d.isColumnHead = w.isHead;
+  }
 }
 
 /**
@@ -263,54 +312,33 @@ function columnSourceHeadStates(
  * and is collab-deterministic. (node.data is NOT an attest basis file.)
  */
 export function reconcileColumnHeads(resolveDef: ColumnDefResolver): boolean {
-  const mixer = patch.nodes[PINNED_MIXER_ID] as ModuleNode | undefined;
-  if (!mixer) return false;
-  const cols = ((mixer.data ?? {}) as MixerColumnsData).columns ?? {};
-
-  const writes: { nodeId: string; isHead: boolean }[] = [];
-  for (let ch = 1; ch <= COLUMN_COUNT; ch++) {
-    const sources = columnSourceHeadStates(cols[String(ch)] ?? [], resolveDef);
-    writes.push(...resolveColumnHead(sources).flagWrites);
-  }
+  const writes = planColumnHeads(liveRack(), resolveDef);
   if (writes.length === 0) return false;
-
-  ydoc.transact(() => {
-    for (const w of writes) {
-      const n = patch.nodes[w.nodeId] as ModuleNode | undefined;
-      if (!n) continue;
-      if (!n.data) n.data = {};
-      const d = n.data as { isColumnHead?: boolean };
-      if (d.isColumnHead !== w.isHead) d.isColumnHead = w.isHead;
-    }
-  }, AUTO_JANITOR_ORIGIN);
+  ydoc.transact(() => writeColumnHeads(liveRack(), writes), AUTO_JANITOR_ORIGIN);
   return true;
 }
 
 /** The resolved head-source node id for a column (pure read of the persisted
  *  flags via resolveColumnHead — no writes; the head-heal pass owns writes). */
-function columnHeadNodeId(order: readonly string[], resolveDef: ColumnDefResolver): string | null {
-  return resolveColumnHead(columnSourceHeadStates(order, resolveDef)).headNodeId;
+function columnHeadNodeId(rack: RackGraph, order: readonly string[], resolveDef: ColumnDefResolver): string | null {
+  return resolveColumnHead(columnSourceHeadStates(rack, order, resolveDef)).headNodeId;
 }
 
-/**
- * WIRING reconcile (pass 2). Plans the GLOBAL desired reconciler-owned edge set
- * across all 8 columns + 2 sends, then diffs it against the present wcol- edges.
- * Returns true when something was written. No transaction when converged.
- *
- * YIELD is ALL-OR-NOTHING PER MANAGED LINK (grouped by source→target node pair,
- * so an L/R stereo pair or a pitch+gate control pair yield together — MAJOR 2):
- * a whole group backs off when ANY of its target ports holds a NON-wcol (hand)
- * cable OR any of its edge ids is in the user-detach suppression set (MAJOR 1) —
- * so a manual edit / manual removal durably overrides and never leaves a broken
- * half-managed split image.
- */
-export function reconcileColumnWiring(resolveDef: ColumnDefResolver): boolean {
-  const mixer = patch.nodes[PINNED_MIXER_ID] as ModuleNode | undefined;
-  if (!mixer) return false;
+/** The managed cables to add and drop. */
+export interface ColumnWiresPlan {
+  toAdd: WcolEdge[];
+  toDelete: string[];
+}
+
+/** PURE half of the wiring reconcile: the managed cables to add and drop, or null
+ *  when it is converged. The yield rules are `reconcileColumnWiring`'s. */
+export function planColumnWires(rack: RackGraph, resolveDef: ColumnDefResolver): ColumnWiresPlan | null {
+  const mixer = rack.nodes[PINNED_MIXER_ID];
+  if (!mixer) return null;
   const data = (mixer.data ?? {}) as MixerColumnsData;
   const cols = data.columns ?? {};
   const sends = data.sends ?? {};
-  const clipPlayerId = patch.nodes[PINNED_CLIP_ID] ? PINNED_CLIP_ID : null;
+  const clipPlayerId = rack.nodes[PINNED_CLIP_ID] ? PINNED_CLIP_ID : null;
   const mixerId = PINNED_MIXER_ID;
 
   // PART B — ES-9 return-audio allocation (rack-wide, lazy). Resolve the single
@@ -318,33 +346,33 @@ export function reconcileColumnWiring(resolveDef: ColumnDefResolver): boolean {
   // to its hardware INPUT pair (1st→in1/in2, 2nd→in3/in4) via the id-sorted slot
   // allocator, so every peer computes the identical returns. Inert (empty map)
   // with no ES-9 — a return source then simply emits no audio.
-  const cvBuddyReturns = buildCvBuddyReturns();
+  const cvBuddyReturns = buildCvBuddyReturns(rack);
 
   // Build the global desired edge set.
   const desired: WcolEdge[] = [];
   for (let ch = 1; ch <= COLUMN_COUNT; ch++) {
     const order = cols[String(ch)] ?? [];
-    const members = resolveMembers(order, resolveDef);
+    const members = resolveMembers(rack, order, resolveDef);
     if (members.length === 0) continue;
-    const headNodeId = columnHeadNodeId(order, resolveDef);
+    const headNodeId = columnHeadNodeId(rack, order, resolveDef);
     desired.push(...planColumnWiring({
       channel: ch, members, clipPlayerId, mixerId, headNodeId, returns: cvBuddyReturns,
     }));
   }
   for (let s = 1; s <= SEND_BOX_COUNT; s++) {
-    const members = resolveMembers(sends[String(s)] ?? [], resolveDef);
+    const members = resolveMembers(rack, sends[String(s)] ?? [], resolveDef);
     if (members.length === 0) continue;
     desired.push(...planSendWiring({ slot: s, members, mixerId }));
   }
 
   // De-dup by id, then DROP any edge that fails validateEdge (prevents one
   // malformed edge from poisoning the whole reconcile pass for every peer).
-  const nodesArr = Object.values(patch.nodes).filter(Boolean) as ModuleNode[];
+  const nodesArr = Object.values(rack.nodes).filter(Boolean) as ModuleNode[];
   // Built from the edges ALREADY in the patch, so a desired edge leaving a
   // TYPE-TRANSPARENT output is judged on what that output actually emits.
   const adoption = makeAdoptionGraph(
     nodesArr,
-    Object.values(patch.edges).filter(Boolean) as Edge[],
+    Object.values(rack.edges).filter(Boolean) as Edge[],
     resolveDef as never,
   );
   const desiredById = new Map<string, WcolEdge>();
@@ -361,7 +389,7 @@ export function reconcileColumnWiring(resolveDef: ColumnDefResolver): boolean {
   // Present wcol- edges + the ports currently held by a NON-wcol (hand) cable.
   const presentWcol = new Set<string>();
   const handOccupied = new Set<string>(); // "nodeId:portId"
-  for (const [eid, ed] of Object.entries(patch.edges)) {
+  for (const [eid, ed] of Object.entries(rack.edges)) {
     if (!ed) continue;
     if (eid.startsWith(WCOL_EDGE_PREFIX)) {
       presentWcol.add(eid);
@@ -401,20 +429,54 @@ export function reconcileColumnWiring(resolveDef: ColumnDefResolver): boolean {
   const toDelete: string[] = [];
   for (const eid of presentWcol) if (!desiredIds.has(eid)) toDelete.push(eid);
 
-  if (toAdd.length === 0 && toDelete.length === 0) return false;
-  ydoc.transact(() => {
-    for (const eid of toDelete) delete patch.edges[eid];
-    for (const e of toAdd) {
-      patch.edges[e.id] = {
-        id: e.id,
-        source: { ...e.source },
-        target: { ...e.target },
-        sourceType: e.sourceType,
-        targetType: e.targetType,
-      };
-    }
-  }, AUTO_JANITOR_ORIGIN);
+  if (toAdd.length === 0 && toDelete.length === 0) return null;
+  return { toAdd, toDelete };
+}
+
+function writeColumnWires(rack: RackGraph, plan: ColumnWiresPlan): void {
+  for (const eid of plan.toDelete) delete rack.edges[eid];
+  for (const e of plan.toAdd) {
+    rack.edges[e.id] = {
+      id: e.id,
+      source: { ...e.source },
+      target: { ...e.target },
+      sourceType: e.sourceType,
+      targetType: e.targetType,
+    };
+  }
+}
+
+/**
+ * WIRING reconcile (pass 2). Plans the GLOBAL desired reconciler-owned edge set
+ * across all 8 columns + 2 sends, then diffs it against the present wcol- edges.
+ * Returns true when something was written. No transaction when converged.
+ *
+ * YIELD is ALL-OR-NOTHING PER MANAGED LINK (grouped by source→target node pair,
+ * so an L/R stereo pair or a pitch+gate control pair yield together — MAJOR 2):
+ * a whole group backs off when ANY of its target ports holds a NON-wcol (hand)
+ * cable OR any of its edge ids is in the user-detach suppression set (MAJOR 1) —
+ * so a manual edit / manual removal durably overrides and never leaves a broken
+ * half-managed split image.
+ */
+export function reconcileColumnWiring(resolveDef: ColumnDefResolver): boolean {
+  const plan = planColumnWires(liveRack(), resolveDef);
+  if (!plan) return false;
+  ydoc.transact(() => writeColumnWires(liveRack(), plan), AUTO_JANITOR_ORIGIN);
   return true;
+}
+
+/**
+ * Run the order, head and wiring passes over a PLAIN rack (`copyRack`), in the
+ * order the live janitor runs them. This is what the reconciler will do to the
+ * cables after an edit, for a preview. The automation lanes are left out: they
+ * move no cable. Never hand it the live store: it writes with no transaction.
+ */
+export function settleColumns(rack: RackGraph, resolveDef: ColumnDefResolver): void {
+  const orders = planColumnOrders(rack);
+  if (orders) writeColumnOrders(rack, orders);
+  writeColumnHeads(rack, planColumnHeads(rack, resolveDef));
+  const wires = planColumnWires(rack, resolveDef);
+  if (wires) writeColumnWires(rack, wires);
 }
 
 /**

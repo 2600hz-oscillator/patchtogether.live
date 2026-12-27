@@ -14,13 +14,10 @@
   //    `Reverb` <Enter> still picks Reverb without drilling. Existing
   //    palette E2E tests rely on this search-mode flatness.
   //  - Every module row is two lines: the name, then the def's own `docs.blurb`.
-  import { listModuleDefs } from '$lib/audio/module-registry';
-  import { listVideoModuleDefs } from '$lib/video/module-registry';
-  import { listMetaModuleDefs } from '$lib/meta/module-registry';
   import { patch } from '$lib/graph/store';
   import { groupDefs, subSlug, TOP_ORDER, type TopCategory } from '$lib/ui/module-categories';
   import { searchModules, type SearchableModule } from '$lib/ui/module-search';
-  import { canAddModule } from '$lib/doom/doom-gating';
+  import { addableModules } from '$lib/ui/module-catalogue';
 
   interface Props {
     open: boolean;
@@ -51,15 +48,6 @@
     onorganize,
   }: Props = $props();
 
-  /** Count instances of a module type currently in the patch. */
-  function instanceCount(type: string): number {
-    let n = 0;
-    for (const node of Object.values(patch.nodes)) {
-      if (node && node.type === type) n++;
-    }
-    return n;
-  }
-
   let search = $state('');
   let inputEl: HTMLInputElement | null = $state(null);
 
@@ -76,21 +64,9 @@
 
   // Re-read defs each open in case modules were registered after first
   // import. Also drop any module at its `maxInstances` cap — first-line UI
-  // enforcement for singletons (engine.addNode is the defensive last line).
-  let allDefs = $derived(
-    open
-      ? [
-          ...listModuleDefs(),
-          ...listVideoModuleDefs(),
-          ...listMetaModuleDefs(),
-        ].filter(
-          (d) => d.maxInstances === undefined || instanceCount(d.type) < d.maxInstances,
-        )
-        // Owner-only modules (DOOM, round 5) are hidden from the palette for
-        // explicit non-owners — they can't instantiate the widget.
-        .filter((d) => canAddModule(d.type, isRackOwner))
-      : [],
-  );
+  // enforcement for singletons (engine.addNode is the defensive last line) —
+  // and owner-only modules, for explicit non-owners.
+  let allDefs = $derived(open ? addableModules(patch.nodes, isRackOwner) : []);
 
   // Search mode: flat filtered list, RANKED so the most relevant match is
   // first (Enter picks filtered[0]). Name matches come before description
