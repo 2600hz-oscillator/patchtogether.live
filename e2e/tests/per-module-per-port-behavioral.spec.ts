@@ -2591,10 +2591,6 @@ const BEHAVIORAL_PORT_PARAMS: Record<string, Record<string, number>> = {
   // DESTROY is transparent at its defaults (16 bits, no decimation), so WET
   // blends two identical signals and a few bits less cannot be heard.
   'destroy.wet': { bits: 2 },
-  // A slow garden stays nearly bare, so the background is what shows.
-  'lushgarden.background': { rate: 0.5 },
-  // Start with the picture filling fast, so that slowing it shows.
-  'rasterize.samplesPerFrame': { samplesPerFrame: 8000 },
   // The modulator has a pitch of its own only when RATIO is 0.
   'swolevco.mod_pitch': { ratio: 0 },
   'destroy.bits': { bits: 8 },

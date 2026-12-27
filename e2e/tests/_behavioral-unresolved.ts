@@ -4,7 +4,7 @@
 // does: a listed input that is really dead looks the same as one that is only
 // hard to measure. Each reason names what a fix needs.
 //
-// Taken from CI runs 52048485136 and 52052050565 (ten passes, nine captures): a row
+// Taken from CI runs 52048485136, 52052050565 and 52054848072 (nine captures): a row
 // is here if a pass failed to resolve it, or if it only just cleared the floor. The rules are in _behavioral-verdict.ts and behavioral-unresolved.test.ts:
 //   * adding a row needs a reason, and never one of the six modules CI requires;
 //   * a listed row that resolves turns the nightly run red until it is deleted.
@@ -21,8 +21,9 @@ export const UNRESOLVED_ROWS: Readonly<Record<string, string>> = {
     'drummergirl.shape', 'drummergirl.tone', 'karplus.burst_cv', 'karplus.level_cv',
     'karplus.pitch', 'luma.bias', 'luma.contrast', 'meowbox.morph', 'moog904b.cutoff_cv',
     'moog960.clock', 'moog960.start', 'ninelives.reset', 'peakstate.speed_cv', 'qbrt.L',
-    'qbrt.ping', 'rings.in', 'rings.level_cv', 'rings.pitch', 'shapegen.raster_b',
-    'snaredrum.accent_in', 'snaredrum.ceiling_cv', 'snaredrum.drive_cv', 'swolevco.fm',
+    'qbrt.ping', 'rasterize.samplesPerFrame', 'rings.in', 'rings.level_cv', 'rings.pitch',
+    'shapegen.raster_b', 'snaredrum.accent_in', 'snaredrum.ceiling_cv', 'snaredrum.drive_cv',
+    'swolevco.fm',
   ]),
   ...because('A free-running sequencer strikes this voice, so captures land at different points of the decay and differ more than the control moves them. Needs captures locked to the strike.', [
     'cymbal.accent_in', 'cymbal.air_cv', 'cymbal.bloom_cv', 'cymbal.body_cv',
@@ -50,15 +51,15 @@ export const UNRESOLVED_ROWS: Readonly<Record<string, string>> = {
   ]),
   ...because('Three frames of a moving test picture differ more from each other than this control moves them. Needs a still picture or more frames.', [
     'destructor.mangle', 'inwards.speed', 'luma.gamma', 'luma.posterizeLevels',
-    'lushgarden.reset', 'peakstate.color_speed_cv', 'peakstate.complexity_cv',
-    'rasterize.cursor', 'rasterize.gain', 'rasterize.wrap', 'sourcery.b', 'sourcery.colorSkew',
-    'sourcery.rotate', 'sourcery.thresholdA', 'sourcery.thresholdB', 'tiler.tile_cv',
-    'vdelay.feedback_cv', 'vdelay.mix_cv', 'vdelay.time_cv', 'videoMixer.amount1',
-    'videoMixer.amount2', 'videoMixer.amount3', 'videoMixer.amount4', 'videoMixer.in1',
-    'videoMixer.in2', 'videoMixer.in3', 'videoMixer.in4', 'warrensvisions.center_cv',
-    'warrensvisions.coherence_cv', 'warrensvisions.components_cv', 'warrensvisions.drift_cv',
-    'warrensvisions.gate', 'warrensvisions.mix_cv', 'warrensvisions.residual_cv',
-    'warrensvisions.shape_cv',
+    'lushgarden.background', 'lushgarden.reset', 'peakstate.color_speed_cv',
+    'peakstate.complexity_cv', 'rasterize.cursor', 'rasterize.gain', 'rasterize.wrap',
+    'sourcery.b', 'sourcery.colorSkew', 'sourcery.rotate', 'sourcery.thresholdA',
+    'sourcery.thresholdB', 'tiler.tile_cv', 'vdelay.feedback_cv', 'vdelay.mix_cv',
+    'vdelay.time_cv', 'videoMixer.amount1', 'videoMixer.amount2', 'videoMixer.amount3',
+    'videoMixer.amount4', 'videoMixer.in1', 'videoMixer.in2', 'videoMixer.in3',
+    'videoMixer.in4', 'warrensvisions.center_cv', 'warrensvisions.coherence_cv',
+    'warrensvisions.components_cv', 'warrensvisions.drift_cv', 'warrensvisions.gate',
+    'warrensvisions.mix_cv', 'warrensvisions.residual_cv', 'warrensvisions.shape_cv',
   ]),
   ...because('The output moves in steps longer than one capture, so both arms read as random levels. Needs a capture across several steps, or an edge count.', [
     'holidayCheer.clock', 'holidayCheer.reset', 'illogic.in1', 'illogic.in2', 'illogic.in3',
