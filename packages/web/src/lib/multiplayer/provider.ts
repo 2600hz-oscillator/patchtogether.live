@@ -25,6 +25,8 @@ export interface AttachProviderOptions {
   /** Optional rendezvous URL override; defaults to env-configured. */
   url?: string;
   debug?: boolean;
+  /** See RtcProviderOptions. */
+  hasRack?: () => boolean;
   /** The room has no seat or queue slot left. The page routes to /full. */
   onCapacityRejected?: () => void;
   /** The key does not match the room (or the hello was malformed). */
@@ -54,6 +56,7 @@ export function attachProvider(opts: AttachProviderOptions): CollabProvider {
     document: opts.ydoc,
     iceServers: iceServers(),
     debug: opts.debug,
+    hasRack: opts.hasRack,
   });
   provider.on('authenticationFailed', ((e: { reason: string }) => {
     // The provider does not retry after a rejection; just release it.
