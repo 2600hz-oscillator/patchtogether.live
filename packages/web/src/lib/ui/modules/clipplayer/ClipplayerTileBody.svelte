@@ -26,6 +26,7 @@
   import type { ClipPlayerData } from '$lib/audio/modules/clip-types';
   import { clipplayerLaneViews, clipplayerPlayingLaneCount } from './clipplayer-face-model';
   import { stopAllClipplayerLanes } from './clipplayer-face-actions';
+  import { clipplayerNowSticky } from './clipplayer-face-selection.svelte';
 
   interface Props {
     nodeId: string;
@@ -37,6 +38,8 @@
     d: (patch.nodes[nodeId] as ModuleNode | undefined)?.data as ClipPlayerData | undefined,
   }));
   let lanes = $derived(clipplayerLaneViews(live.d));
+  /** The Play tab's NOW, which every launch and stop follows. */
+  let now = $derived(clipplayerNowSticky(nodeId));
   let playing = $derived(clipplayerPlayingLaneCount(live.d));
 </script>
 
@@ -65,10 +68,10 @@
   </div>
   <button
     class="stop"
-    title="Stop every lane"
+    title={now ? 'Stop every lane now' : 'Stop every lane at the end of its loop. Shift-click: stop now'}
     aria-label="stop all lanes"
     data-testid={`clipplayer-tile-stopall-${nodeId}`}
-    onclick={() => stopAllClipplayerLanes(nodeId)}>■ ALL</button
+    onclick={(e) => stopAllClipplayerLanes(nodeId, e.shiftKey || now)}>■ ALL</button
   >
 </div>
 

@@ -379,7 +379,7 @@ test('the scene chain sets repeat counts, and no longer launches scenes', async 
   const rep = (slot: number) => tab.getByTestId(`clipplayer-scene-repeat-${slot}`);
   const stored = async () => (await readData(page)).sceneRepeats ?? {};
 
-  await expect(tab.locator('[data-testid^="clipplayer-scene-repeat-"]')).toHaveCount(8);
+  await expect(tab.locator('[data-testid^="clipplayer-scene-repeat-"]')).toHaveCount(16);
   await expect(rep(2)).toHaveText('∞');
 
   // ∞ → 2 → 3 → 4 → 8 → ∞, each step stored.

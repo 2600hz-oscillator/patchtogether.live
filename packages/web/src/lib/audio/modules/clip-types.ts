@@ -45,6 +45,11 @@ import type { SongData, SongRecState } from './clip-song';
 // is re-keyed to `lane*64+slot` on load by `migrateClipPlayerData` (data.sv=2).
 export const CLIP_LANES = 8; // rows = instruments
 export const CLIP_SLOTS = 8; // VISIBLE clip columns per instrument (the card grid)
+/** The screen shows the slots one BANK of `CLIP_SLOTS` at a time: 1-8, 9-16. */
+export const CLIP_BANKS = 2;
+/** Every slot the screen can reach on its grid. The same sixteen the Maschine+
+ *  shows on its pads, so a clip made on one is always on the other. */
+export const SCREEN_CLIP_SLOTS = CLIP_SLOTS * CLIP_BANKS;
 /** FIXED storage stride for the flat clip key (`lane*SCENE_STRIDE + slot`). The
  *  slot axis can grow up to this many scenes without renumbering stored clips —
  *  it is INDEPENDENT of the card's visible CLIP_SLOTS. Also the scene ceiling
@@ -995,7 +1000,7 @@ export function scrubClipPlayerTransientData(data: Record<string, unknown> | und
 export interface NoteRecState {
   /** Instrument lane being recorded (0..CLIP_LANES-1). */
   lane: number;
-  /** Clip slot within the lane being recorded (0..CLIP_SLOTS-1). */
+  /** Clip slot within the lane being recorded (0..SCENE_STRIDE-1). */
   slot: number;
   /** Queue-armed (flashing yellow) — recording begins on the next loop wrap. */
   armed: boolean;
@@ -1016,7 +1021,10 @@ export function readNoteRec(data: ClipPlayerData | undefined): NoteRecState | nu
   if (!Number.isFinite(lane) || !Number.isFinite(slot)) return null;
   return {
     lane: Math.max(0, Math.min(CLIP_LANES - 1, Math.trunc(lane))),
-    slot: Math.max(0, Math.min(CLIP_SLOTS - 1, Math.trunc(slot))),
+    // The whole slot space, not the eight the grid shows at a time: clamped to
+    // eight, a take aimed at slot 9 or later read back as slot 8, and the
+    // recorder dropped it as somebody else's.
+    slot: Math.max(0, Math.min(SCENE_STRIDE - 1, Math.trunc(slot))),
     armed: raw.armed === true,
     recording: raw.recording === true,
     overdub: raw.overdub === true,
