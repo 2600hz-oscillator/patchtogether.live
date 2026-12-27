@@ -22,22 +22,15 @@
 // canvas. ↶ ↷ on a clip player still undo that player alone. The paragraph below
 // is why the managers are separate; "never joins Cmd-Z" in it no longer holds.
 //
-// DECISION (owner Q1 — "launchpad-scoped lpUndo factored to shared, if clean;
-// else global — your judgment, note it"): the card gets the SAME KIND of scoped
-// undo as the launchpad, in this shared module, rather than the global app
-// Cmd-Z (`undoManager` in store.ts, which the card's data edits never join
-// anyway — they transact without LOCAL_ORIGIN). We deliberately do NOT fold the
-// launchpad's own `lpUndo` into this module in THIS change: that manager is
-// created/destroyed inside the launchpad's start()/stop() lifecycle and reset by
-// its test seam, and unifying the two into one refcounted cross-surface stack is
-// a larger, launchpad-lifecycle-touching refactor best done on its own. Each
-// surface therefore undoes its OWN persistent edits (distinct origins); merging
-// them into a single shared stack is a clean follow-up.
+// CONTROLLERS EDIT THROUGH HERE TOO (owner, 2026-12-26: one undo). The Launchpad,
+// the Push 2 and the monome grid wrap each key event in `clipUndoGesture`, so a
+// press is one step on the same stack as an edit made on the screen, and the
+// Launchpad's own undo and redo buttons walk that stack.
 
 import * as Y from 'yjs';
 import { getYjsValue } from '@syncedstore/core';
 import { patch, ydoc } from '$lib/graph/store';
-import { joinEditUndo } from './edit-undo';
+import { joinEditUndo, latestEdit } from './edit-undo';
 
 /** Per-node undo state: a distinct origin Symbol (so the manager captures ONLY
  *  this card's edits — never a sibling card, a peer, or a transient launch) plus
@@ -138,6 +131,32 @@ export function clipUndoBreak(id: string): void {
   ensureManager(id)?.stopCapturing();
 }
 
+/** node id → the step the last controller press made, if it made one. */
+const gestureStep = new Map<string, object>();
+
+/** Let the next edit on node `id` join `step`, if nothing was edited since. */
+function continueStep(id: string, step: object | undefined): void {
+  const m = ensureManager(id);
+  if (!m || !step || m.undoStack.at(-1) !== step || latestEdit() !== step) return;
+  m.lastChange = Date.now();
+}
+
+/** Handle one key event of a controller. A press starts a new step, however soon
+ *  it follows the last one; the release belongs to the press, however long the
+ *  key was held (a recorded note gets its length when it is let go). */
+export function clipUndoGesture(id: string, press: boolean, run: () => void): void {
+  if (press) {
+    clipUndoBreak(id);
+    gestureStep.delete(id);
+  } else {
+    continueStep(id, gestureStep.get(id));
+  }
+  const before = ensureManager(id)?.undoStack.at(-1);
+  run();
+  const after = ensureManager(id)?.undoStack.at(-1);
+  if (after && after !== before) gestureStep.set(id, after);
+}
+
 /** TEST-ONLY: drop every node's manager so the next use rebuilds fresh, empty
  *  stacks. (The card never resets mid-session; e2e runs on a fresh page.) */
 export function __test_resetClipUndo(): void {
@@ -148,4 +167,5 @@ export function __test_resetClipUndo(): void {
     }
   }
   byNode.clear();
+  gestureStep.clear();
 }

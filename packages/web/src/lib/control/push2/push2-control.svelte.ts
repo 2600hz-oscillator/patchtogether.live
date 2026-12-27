@@ -9,7 +9,7 @@
 //   · 8 buttons above the display → select LANE 1-8 (Push-LOCAL state), which
 //     switches the 960×160 screen to that lane's PUSH CARD + lights the button.
 //   · the 8 display encoders → the 8 CONTROLS of the current push card, through
-//     the electra streaming-CC pump (transient engine push + coalesced bare
+//     the electra streaming-CC pump (transient engine push + coalesced
 //     store write, NEVER a MIDI-rate Y.Doc storm).
 //   · the #2-from-the-left encoder (CC 15) → FLIP through the push cards of the
 //     modules in the selected lane, one at a time.
@@ -380,7 +380,7 @@ export function currentPushElectraView(): PushElectraView {
  *
  * Writes through the SAME cc pump the push-card encoders use, so a hardware
  * twist here is indistinguishable from one on the Electra One itself: transient
- * engine push per message + a coalesced bare store write, never a MIDI-rate
+ * engine push per message + a coalesced store write, never a MIDI-rate
  * Y.Doc storm. An empty or unresolvable slot is a silent no-op.
  */
 export function electraEncoder(knob: number, delta: number): void {
@@ -680,7 +680,7 @@ export function currentPushCardView(): PushCardView {
 
 // PARAM EDIT — the 8 display encoders (CC 71..78) drive the current card's 8
 // controls, through the electra streaming-CC pump (transient engine push per
-// tick + a coalesced bare store write — NEVER a MIDI-rate Y.Doc write-storm;
+// tick + a coalesced store write — NEVER a MIDI-rate Y.Doc write-storm;
 // memory midi-cc-write-storm-fix).
 
 /**
@@ -825,14 +825,15 @@ function applyEncoder(target: PushEncoderTarget, delta: number): void {
 // Reuse the electra host's per-(module,param) CC pump pattern (electra/host.ts):
 // each message pushes the value TRANSIENTLY into the engine + suspends the
 // param's clip-automation (holder 'midi' — the Push is a MIDI controller), and
-// the durable store write is coalesced onto the shared BARE lane.
+// the durable store write is coalesced onto the shared UNDOABLE lane: a knob
+// turned here is undone on the screen like one turned with the mouse.
 const ccPumps = new Map<string, CcCommit>();
 function ccPumpFor(moduleId: string, paramId: string): CcCommit {
   const key = `${moduleId}:${paramId}`;
   let pump = ccPumps.get(key);
   if (!pump) {
     pump = createCcCommit({
-      lane: 'bare',
+      lane: 'undoable',
       batcher: getCcBatcher(),
       commit: (value) => {
         const live = patch.nodes[moduleId];
