@@ -94,12 +94,31 @@ export const TWOTRACKS_LOFI_MODES = [
   { value: 3, label: 'ERROR', title: 'Broken-transport extreme — the tape is falling apart' },
 ] as const;
 
+/** Should this tape length go into the rack now?
+ *
+ *  The worklet reports a growing tape about 90 times a second. Written each
+ *  time, that is 90 edits a second to the shared rack: on a slow machine they
+ *  arrive faster than the page can handle them and it stops answering. So while
+ *  a reel records only the first length is written, which is what says there is
+ *  tape at all (SAVE, the picture, the Clear rack question). The full length
+ *  follows when recording ends: the worklet reports every change of state. */
+export function shouldSaveTapeLength(
+  state: string | undefined,
+  length: number,
+  saved: number | undefined,
+): boolean {
+  if (length === saved) return false;
+  const recording = state === 'rec' || state === 'overdub';
+  return !recording || !saved;
+}
+
 export interface TwoTracksData {
   /** Reel A transport state (posted from worklet). */
   transportState_a?: 'idle' | 'play' | 'armed' | 'rec' | 'overdub';
   /** Reel B transport state (posted from worklet). */
   transportState_b?: 'idle' | 'play' | 'armed' | 'rec' | 'overdub';
-  /** How many samples reel A's ring buffer holds (for duration display + SAVE enabled). */
+  /** How many samples reel A's ring buffer holds. While it records this is only
+   *  known to be above 0; the full length is written when recording ends. */
   bufLenA?: number;
   /** How many samples reel B's ring buffer holds. */
   bufLenB?: number;
@@ -700,19 +719,18 @@ export const twotracksDef: AudioModuleDef = {
           if (!live) return;
           if (!live.data) (live as { data: TwoTracksData }).data = {} as TwoTracksData;
           const d = live.data as TwoTracksData;
-          // ONLY transport state + bufLen go to the Y.Doc — both change rarely
-          // (on transport transitions / record growth), not per frame. The
-          // worklet already posts these only on change.
+          // ONLY transport state + bufLen go to the Y.Doc, and only when they
+          // change what the rack should remember: see shouldSaveTapeLength.
           if (reelId === 'a') {
             if (typeof msg.state === 'string' && d.transportState_a !== msg.state) {
               d.transportState_a = msg.state as TwoTracksData['transportState_a'];
             }
-            if (typeof msg.bufLen === 'number' && d.bufLenA !== msg.bufLen) d.bufLenA = msg.bufLen;
+            if (typeof msg.bufLen === 'number' && shouldSaveTapeLength(msg.state, msg.bufLen, d.bufLenA)) d.bufLenA = msg.bufLen;
           } else {
             if (typeof msg.state === 'string' && d.transportState_b !== msg.state) {
               d.transportState_b = msg.state as TwoTracksData['transportState_b'];
             }
-            if (typeof msg.bufLen === 'number' && d.bufLenB !== msg.bufLen) d.bufLenB = msg.bufLen;
+            if (typeof msg.bufLen === 'number' && shouldSaveTapeLength(msg.state, msg.bufLen, d.bufLenB)) d.bufLenB = msg.bufLen;
           }
         } catch { /* node may be deleted */ }
 
