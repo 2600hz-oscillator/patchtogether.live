@@ -10,7 +10,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { createPatch } from '$lib/graph/store';
+import { undoLatestEdit } from '$lib/control/edit-undo';
+import { PINNED_MIXER_ID } from '$lib/graph/lane-order';
+import { removeAllPatchNodes, removePatchNode } from '$lib/graph/mutate';
+import { createPatch, patch, undoManager, ydoc } from '$lib/graph/store';
+import type { ModuleNode } from '$lib/graph/types';
 import { planPinnedSpawns, type PinnedNodeLike } from '$lib/graph/workflow-pins';
 import { RtcProvider } from './rtc-provider';
 import { Reassembler } from './rtc-wire';
@@ -667,6 +671,83 @@ describe('a newcomer\'s first writes, on the real store', () => {
     expect(masterVolume(s)).toBe(0.42);
     expect(wroteAnything(s.ydoc)).toBe(false);
     expect(room.ydoc.store.clients.has(s.ydoc.clientID)).toBe(false);
+  });
+});
+
+// ---- the order of a lane, handed over in part ---------------------------------
+//
+// Undoing a delete puts a module back in its place in its lane because the
+// lane's list is edited in place (graph/lane-order.ts, #2531). Someone who is
+// handed only the part they lacked must end with that same list, not a copy
+// that reads the same: a later undo works on the list itself. The owner here is
+// the app's own store, with its own delete, Clear rack and undo.
+
+describe('a lane order that reaches someone through a person still fetching the rack', () => {
+  const lane = (doc: Y.Doc) =>
+    (doc.getMap('nodes').toJSON() as Record<string, { data: { columns: Record<string, string[]> } }>)[PINNED_MIXER_ID]!.data.columns['1'];
+  const bytes = (doc: Y.Doc) => Buffer.from(Y.encodeStateAsUpdate(doc)).toString('hex');
+  /** What someone handed the owner's whole rack at once would hold. The owner's
+   *  own copy is larger: it keeps what it deleted, for its own undo. */
+  const handedWhole = () => {
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(ydoc));
+    return bytes(doc);
+  };
+  const step = (edit: () => void) => { undoManager.stopCapturing(); edit(); undoManager.stopCapturing(); };
+
+  beforeEach(() => {
+    const node = (id: string, type: string, data: Record<string, unknown>) =>
+      ({ id, type, domain: 'audio', position: { x: 0, y: 0 }, params: {}, data }) as ModuleNode;
+    ydoc.transact(() => {
+      patch.nodes[PINNED_MIXER_ID] = node(PINNED_MIXER_ID, 'mixmstrs', { pinned: true, columns: { '1': ['z-synth', 'a-fx', 'm-fx'] }, sends: {} });
+      patch.nodes['z-synth'] = node('z-synth', 'tidyVco', { channel: 1 });
+      for (const id of ['a-fx', 'm-fx']) patch.nodes[id] = node(id, 'filter', { channel: 1 });
+    });
+    undoManager.clear();
+  });
+  afterEach(() => {
+    for (const id of Object.keys(patch.nodes)) delete patch.nodes[id];
+    undoManager.clear();
+  });
+
+  it.each([
+    ['comes back lacking only a few edits', true],
+    ['has nothing yet', false],
+  ])('someone who %s ends with the same rack, and so do later undos', async (_who, cameBack) => {
+    const copy = new Y.Doc();
+    if (cameBack) Y.applyUpdate(copy, Y.encodeStateAsUpdate(ydoc));
+    // While they were away: one delete undone, one that stands.
+    step(() => removePatchNode('a-fx'));
+    undoLatestEdit();
+    step(() => removePatchNode('m-fx'));
+    expect(lane(ydoc)).toEqual(['z-synth', 'a-fx']);
+
+    const owner = join('owner', undefined, ydoc);
+    await until('the owner holds the rack', () => owner.provider.synced);
+    net.hold('owner', 'c2');
+    net.gate('owner', 'x');
+    const c2 = join('c2');
+    await until('c2 is linked to the owner', () => c2.provider.connectedPeers.length === 1);
+    const x = join('x', undefined, copy, () => false);
+    await until('c2, still without the rack, has answered x', () => !!linkTo(x, c2)?.synced);
+    expect(c2.provider.holdsRack).toBe(false);
+    net.release('owner', 'c2');
+
+    const everyoneHasIt = async (what: string) => {
+      await until(what, () => [c2, x].every((t) => bytes(t.doc) === handedWhole()));
+      for (const t of [c2, x]) expect(lane(t.doc)).toEqual(lane(ydoc));
+    };
+    await everyoneHasIt('the same rack, byte for byte');
+
+    // The rest of the undo stack still lands in the right places, for them too.
+    undoLatestEdit();
+    expect(lane(ydoc)).toEqual(['z-synth', 'a-fx', 'm-fx']);
+    await everyoneHasIt('the undo of the second delete');
+    step(() => removeAllPatchNodes());
+    await everyoneHasIt('Clear rack');
+    undoLatestEdit();
+    expect(lane(ydoc)).toEqual(['z-synth', 'a-fx', 'm-fx']);
+    await everyoneHasIt('the undo of Clear rack');
   });
 });
 
