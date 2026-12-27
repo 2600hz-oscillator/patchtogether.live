@@ -124,6 +124,17 @@ test.describe('TWOTRACKS module', () => {
           head: Number(w.__engine().read(node, 'playheadA') ?? 0),
         };
       });
+    // Where the blue playhead is painted on reel A's picture, or -1 for NO TAPE.
+    const paintedHead = () =>
+      pane.getByTestId('twotracks-face-canvas-a').evaluate((el) => {
+        const c = el as HTMLCanvasElement;
+        const row = c.getContext('2d')!.getImageData(0, 10, c.width, 1).data;
+        for (let x = 0; x < c.width; x++) {
+          const [r, g, b] = [row[x * 4]!, row[x * 4 + 1]!, row[x * 4 + 2]!];
+          if (b > 150 && b > g + 40 && b > r + 80) return x;
+        }
+        return -1;
+      });
 
     await pane.getByTestId('shell-cell-twotracks-rec-a').click(); // arms the reel
     await expect.poll(async () => (await look()).state).toBe('armed');
@@ -139,6 +150,15 @@ test.describe('TWOTRACKS module', () => {
     expect(during.state).toBe('rec');
     expect(during.saved, 'there is tape as soon as recording starts').toBeGreaterThan(0);
     expect(during.edits, 'one for the state, one for the first length').toBeLessThanOrEqual(3);
+
+    // The picture still moves on while the saved length stands still: it is
+    // drawn from the worklet's own reports, not from the rack.
+    const painted = await paintedHead();
+    expect(painted, 'the reel shows tape, with a playhead').toBeGreaterThan(0);
+    await expect.poll(paintedHead, { timeout: 30_000 }).toBeGreaterThan(painted + 10);
+    const later = await look();
+    expect(later.state).toBe('rec');
+    expect(later.saved, 'the picture moved without the saved length').toBe(during.saved);
 
     await pane.getByTestId('shell-cell-twotracks-stop-a').click();
     await expect.poll(async () => (await look()).state).toBe('idle');
