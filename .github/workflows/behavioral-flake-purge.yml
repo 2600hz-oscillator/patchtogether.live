@@ -1,28 +1,43 @@
-# behavioral-flake-purge — run the behavioral input-coverage sweep 5× (manual /
-# push-triggered) to find every behavioral spec that isn't gate-stable, the same
-# way e2e-flake-purge.yml does for e2e. Phase 2 of the flake-purge → gate plan:
-# after the e2e gate lands, do the same for behavioral, then re-gate it.
+# behavioral-flake-purge: the WHOLE behavioral input-coverage sweep
+# (e2e/tests/per-module-per-port-behavioral.spec.ts). Pull requests run only the
+# six modules of ci.yml's `behavioral-smoke`; everything else is checked here.
 #
-# Builds DSP dist + preview bundle ONCE (same artifacts as ci.yml), then fans out
-# a `shard(1..6) × pass(1..5)` = 30-job matrix, each running the behavioral sweep
-# `per-module-per-port-behavioral.spec.ts --shard=S/6 --workers=4 --retries=1`
-# (GATE-REALISTIC retries — retries=1 matches the real gate: playwright.config.ts
-# uses `retries: process.env.CI ? 1 : 0`, so a spec only counts as failed if its
-# ONE retry didn't rescue it). Download all 30 blob reports + merge → any spec that
-# failed (post-retry) in ANY pass is a `test.fixme()` quarantine candidate.
+#   NIGHTLY (owner ruling 2026-12-26): one pass on main. It is red when an input
+#     nobody listed does not resolve, when a listed one now does (delete its
+#     UNRESOLVED_ROWS entry), or when an input does nothing.
+#   BY HAND, or a push to `behavioral-purge/**`: five passes, to tell a steady row
+#     from a lucky one before changing a stimulus or the list.
 #
-# Push to a `behavioral-purge/**` branch (or workflow_dispatch) to run; aggregate
-# with /tmp/aggregate-purge.sh adapted to `behavioral-blob-report-*`.
+# DSP and the preview bundle are built once, then shard(1..6) x pass fans out.
+# `--retries=1` and 9 captures are the settings of the required smoke job, so both
+# lanes judge a row the same way.
+#
+# A red night opens no issue. It shows in the Actions tab, and GitHub mails
+# whoever its notification settings name for a scheduled run.
+#
+# DOOM is not run here: the sweep exempts it by name (owner approval only).
 name: behavioral-flake-purge
 
 on:
-  workflow_dispatch: {}
+  schedule:
+    # 07:30 UTC, 02:30 or 03:30 in New York: the quietest hour for CI (2 of 400 runs
+    # started in it). Clear of chaos (02:00), the deploy (04:00), collab (09:00).
+    - cron: '30 7 * * *'
+  workflow_dispatch:
+    inputs:
+      passes:
+        description: How many times to run the whole sweep
+        type: choice
+        options: ['5', '1']
+        default: '5'
   push:
     branches: ['behavioral-purge/**']
 
+# One group per trigger, so a manual run never cancels the night and two nights
+# never overlap.
 concurrency:
-  group: behavioral-flake-purge-${{ github.ref }}
-  cancel-in-progress: true
+  group: behavioral-flake-purge-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 jobs:
   # --- DSP worklets, once (verbatim from ci.yml dsp-build) ---
@@ -123,20 +138,21 @@ jobs:
           include-hidden-files: true
           retention-days: 1
 
-  # --- The 5× fan-out: shard(1..6) × pass(1..5) = 30 jobs ---
+  # --- The fan-out: 6 jobs a night, 30 for a five-pass purge ---
   behavioral-purge:
     name: behavioral-purge (shard ${{ matrix.shard }}/6 pass ${{ matrix.pass }})
     needs: [dsp-build, build-web]
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
-        pass: [1, 2, 3, 4, 5]
+        pass: ${{ fromJSON((github.event_name == 'schedule' || inputs.passes == '1') && '[1]' || '[1, 2, 3, 4, 5]') }}
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/patchtogether_test
       E2E_USE_PREVIEW: '1'
+      BEHAVIORAL_AUDIO_CAPTURES: '9'
     steps:
       # No LFS: this purge job runs the behavioral sweep
       # (per-module-per-port-behavioral.spec.ts) against the PREBUILT
@@ -196,7 +212,7 @@ jobs:
             --shard=${{ matrix.shard }}/6 \
             --workers=4 \
             --retries=1 \
-            --reporter=blob
+            --reporter=blob,github
       - name: Upload blob report (behavioral shard ${{ matrix.shard }} pass ${{ matrix.pass }})
         if: always()
         uses: actions/upload-artifact@v7
