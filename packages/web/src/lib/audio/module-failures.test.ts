@@ -35,6 +35,7 @@ const node = (id: string, type = 'noise'): ModuleNode =>
 const cable = (id: string, from: string, to: string): Edge =>
   ({ id, source: { nodeId: from, portId: 'out' }, target: { nodeId: to, portId: 'in' }, sourceType: 'audio', targetType: 'audio' }) as Edge;
 
+let taping: string | null;
 let bad: Set<string>;
 let eng: StubEngine;
 let store: { nodes: Record<string, ModuleNode>; edges: Record<string, Edge> };
@@ -44,6 +45,7 @@ let handle: ReturnType<typeof attachReconciler>;
 beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  taping = null;
   bad = new Set();
   eng = new StubEngine();
   const s = syncedStore({ nodes: {} as Record<string, ModuleNode>, edges: {} as Record<string, Edge> });
@@ -55,7 +57,7 @@ beforeEach(() => {
     bus: createSnapshotBus({ patch: s as never, ydoc: doc }),
     beforeAdd: (n) => { if (bad.has(n.id)) throw new Error('on purpose'); },
   });
-  setFailureActions({ retry: (id) => void handle.retry(id), remove: () => {}, canRemove: (id) => id !== 'mixer' });
+  setFailureActions({ retry: (id) => void handle.retry(id), mayRetry: (id) => id !== taping, remove: () => {}, canRemove: (id) => id !== 'mixer' });
 });
 afterEach(() => {
   handle.dispose();
@@ -152,6 +154,17 @@ describe('a module whose sound code crashed', () => {
     await settle();
     expect(moduleFailure('a')).toBeUndefined();
     expect(eng.ops).toEqual(['-ab', '-ac', '-a', '+a', '+ac']);
+  });
+
+  it('is left as it is when trying again would lose a take', async () => {
+    await rack();
+    recordWorkletError({ processor: 'p', moduleType: 'noise', nodeId: 'a', message: 'boom' });
+    taping = 'a';
+    eng.ops = [];
+    retryModule('a');
+    await settle();
+    expect(eng.ops).toEqual([]);
+    expect(moduleFailure('a')).toEqual({ kind: 'stopped', tries: 0, trying: false });
   });
 
   it('a crash while it is being made is not forgotten', async () => {

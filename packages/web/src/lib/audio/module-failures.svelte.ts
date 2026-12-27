@@ -59,6 +59,8 @@ export function clearAllModuleFailures(): void {
 /** What Canvas lends the faces, which cannot reach the engine or the menu. */
 interface FailureActions {
   retry(id: string): void;
+  /** False, having said why, when making it again would lose something. */
+  mayRetry(id: string): boolean;
   remove(id: string): void;
   canRemove(id: string): boolean;
 }
@@ -69,7 +71,7 @@ export function setFailureActions(a: FailureActions | null): void {
 
 export function retryModule(id: string): void {
   const f = failures.get(id);
-  if (!f || f.trying || !actions) return;
+  if (!f || f.trying || !actions?.mayRetry(id)) return;
   failures.set(id, { ...f, tries: f.tries + 1, trying: true });
   actions.retry(id);
 }

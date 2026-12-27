@@ -1,21 +1,18 @@
-// LINES — procedural line/grid mono-video source. Phase 0 implementation
-// of the spec at
+// LINES — procedural line/grid mono-video source.
 //
-// What renders this round:
+// What renders:
 //   - Procedural sin-wave-edged lines at a chosen orientation, frequency,
 //     and thickness. Phase scrolls slowly so the demo is visibly animated.
-//   - FM input (mono-video texture port) — not yet wired in this Phase 0
-//     spike; the input port exists so the I/O surface is forward-compatible
-//     and tests can assert handle parity. The shader will pick it up in
-//     Phase 3 (fmDepth uniform plumbing complete here, so it's literally
-//     a one-line shader change).
+//   - FM: the picture patched into `fm` bends the line frequency per pixel.
+//     Mid-grey leaves it at the Amp value, white packs the lines tighter,
+//     black spreads them out, by up to one octave each way at full FM Depth.
 //
 // Output type is `mono-video`; downstream consumers (OUTPUT, future
 // MIXER mono pots, COLORIZER via implicit upcast to video) will route
 // through the engine's input-texture lookup.
 //
 // Inputs:
-//   fm (mono-video): optional FM modulator (Phase-3 hookup; depth uniform plumbed).
+//   fm (mono-video): frequency modulator for the line pattern, scaled by fmDepth.
 //   orient / amp / thickness / phase (cv, paramTarget=…): per-param CV.
 //
 // Outputs:
@@ -26,7 +23,7 @@
 //   amp (linear 0.5..50 lpx): line frequency (lines per width).
 //   thickness (linear 0..1): line duty cycle.
 //   phase (linear 0..1): phase offset (scrolls slowly over time).
-//   fmDepth (linear 0..1): depth of the (forward-compatible) FM modulator.
+//   fmDepth (linear 0..1): how far the fm picture bends the line frequency (1 = one octave each way).
 
 import type { VideoModuleDef } from '$lib/video/module-registry';
 import type { VideoNodeHandle, VideoNodeSurface } from '$lib/video/engine';
@@ -41,7 +38,9 @@ uniform float uOrient;     // 0 = horizontal, 0.5 = diagonal, 1 = vertical
 uniform float uAmp;        // lines per screen
 uniform float uThickness;  // 0..1 — band half-width
 uniform float uPhase;      // 0..1 — scroll
-uniform float uFmDepth;    // 0..1 — modulator gain (Phase 3 wiring)
+uniform float uFmDepth;    // 0..1 — octaves of swing either side of uAmp
+uniform float uHasFm;      // 1 when a picture is patched into fm
+uniform sampler2D uFm;
 
 void main() {
   // Rotate UV so 'orient' selects the line direction. We center on (0.5,
@@ -65,7 +64,16 @@ void main() {
   // uThickness in [0, 1] maps to band half-width: 0 = razor-thin, 1 =
   // fully white. We want bright bands where |wave| < uThickness, with
   // a soft edge straddling that threshold.
-  float wave = abs(sin(6.2831853 * uAmp * (t + uPhase)));
+  //
+  // FM: the fm picture's red channel (mono-video's one channel), mid-grey =
+  // no change, scales the frequency along the axis by up to 2^±depth. It does
+  // not scale the scroll term, so the pattern drifts at the Amp value's rate
+  // everywhere instead of tearing between bright and dark areas. Unpatched the
+  // ratio is exactly 1.
+  float ratio = uHasFm > 0.5
+    ? exp2(uFmDepth * (2.0 * texture(uFm, vUv).r - 1.0))
+    : 1.0;
+  float wave = abs(sin(6.2831853 * uAmp * (t * ratio + uPhase)));
   float edge = max(0.005, uThickness * 0.5);
   float band = 1.0 - smoothstep(uThickness - edge, uThickness + edge, wave);
 
@@ -74,9 +82,6 @@ void main() {
   // this as a mono-video stream (engine-level upcast to grayscale) only
   // sample R; the implicit-upcast set is documented in graph/types.ts.
   outColor = vec4(band, band, band, 1.0);
-
-  // Suppress unused-uniform warnings until Phase 3 plumbs FM.
-  outColor.rgb *= 1.0 + uFmDepth * 0.0;
 }`;
 
 interface LinesParams {
@@ -92,7 +97,9 @@ const DEFAULTS: LinesParams = {
   amp: 12,            // 12 lines per screen
   thickness: 0.35,    // ~35% duty — bright/dark stripes, plenty of contrast
   phase: 0.0,         // scrolls per frame in render loop
-  fmDepth: 0.0,
+  // Half depth, so a cable into `fm` does something without a second move.
+  // Nothing patched: no effect at any depth.
+  fmDepth: 0.5,
 };
 
 export const linesDef: VideoModuleDef = {
@@ -107,8 +114,8 @@ export const linesDef: VideoModuleDef = {
     // routes audio-side cv signals into VideoEngine.setParam, where the
     // target param id == this input port id. So the port ids MUST match
     // the param ids exactly (`orient`, `amp`, `thickness`, `phase`).
-    // `fmDepth` is omitted — that's what the `fm` mono-video input is
-    // for; modulating its depth via cv would double-up the same idea.
+    // `fmDepth` has a fader and no CV jack: the `fm` picture is the
+    // modulation, and the depth is how much of it is let in.
     { id: 'orient',    type: 'cv', paramTarget: 'orient', cvScale: { mode: 'linear' } },
     { id: 'amp',       type: 'cv', paramTarget: 'amp', cvScale: { mode: 'linear' } },
     { id: 'thickness', type: 'cv', paramTarget: 'thickness', cvScale: { mode: 'linear' } },
@@ -123,46 +130,6 @@ export const linesDef: VideoModuleDef = {
     { id: 'thickness', label: 'Thickness', defaultValue: DEFAULTS.thickness, min: 0,    max: 1,  curve: 'linear' },
     { id: 'phase',     label: 'Phase',     defaultValue: DEFAULTS.phase,     min: 0,    max: 1,  curve: 'linear' },
     { id: 'fmDepth',   label: 'FM Depth',  defaultValue: DEFAULTS.fmDepth,   min: 0,    max: 1,  curve: 'linear' },
-  ],
-
-  // ── #1726 — the param with NO USER CONTROL ────────────────────────────────
-  //
-  // ⚠ `fmDepth` IS DELIBERATELY INERT, NOT BROKEN, and the distinction is the
-  // whole reason this declaration exists rather than a rank. Its own docs say
-  // it: "The uniform is plumbed but multiplied by 0.0 in this Phase 0 shader,
-  // and there is no CV input or card fader for it, so it currently has no
-  // visible effect." The `fm` mono-video input is the same Phase-3
-  // forward-compatibility. Nothing is wrong; the feature is not built yet.
-  //
-  // But `module-face-lint` COMPLETENESS requires every param to be ranked AND
-  // to render exactly one interactive cell, so ranking it would paint a control
-  // the shader multiplies by zero — "a faceplate must not paint a dead control
-  // as a working one" (the macrooscillator rule). Declaring it here satisfies
-  // completeness while asserting the OPPOSITE of a rank: the dock render-plan
-  // parity gate then requires it to render EXACTLY ZERO cells, so the claim is
-  // falsifiable in both directions rather than skipped.
-  //
-  // ⚠ `writer: 'internal'` IS THE MECHANICALLY CORRECT ARM, checked before it
-  // was written. The union is `'cv-port' | 'internal'`, and `'internal'` is
-  // defined as "NOTHING on the patch surface targets it … Asserted to have no
-  // such port, so the day one is added this entry stops being true and says
-  // so." `lines in fm` is `mono-video`, and no input declares
-  // `paramTarget: 'fmDepth'` — so `cvWritersOf()` returns empty and the
-  // 'cv-port' arm would have gone RED on the first lint run. The field is
-  // anchored in BOTH directions, which is what makes it a declaration rather
-  // than an excuse: WIRE the Phase-3 CV port and this entry reddens and gets
-  // re-read by whoever wired it.
-  noUserControl: [
-    {
-      param: 'fmDepth',
-      writer: 'internal',
-      why:
-        'Phase-0 forward compatibility, not a control: the uniform is plumbed but the shader '
-        + 'multiplies it by 0.0, and nothing on the patch surface targets it (the `fm` input is '
-        + 'a mono-video texture port, not a paramTarget). Painting it would put a knob on the '
-        + 'faceplate that provably cannot change a pixel. Phase 3 wires the shader and the CV '
-        + 'port; at that point this entry stops being true and the anchor says so.',
-    },
   ],
 
   //
@@ -186,11 +153,13 @@ export const linesDef: VideoModuleDef = {
   // without touching a knob; your Phase value adds on top of that drift." It is
   // an offset onto an animation that runs regardless — the least load-bearing
   // control here, and the only one whose effect a player might never notice.
+  // FM DEPTH comes after it because it does nothing until a picture is patched
+  // into `fm`; it is on the plate because it is that input's only control.
   face: {
-    order: ['amp', 'orient', 'thickness', 'phase'],
+    order: ['amp', 'orient', 'thickness', 'phase', 'fmDepth'],
 
-    // ⚠ NO `pages`. Four controls describing ONE grating are a single honest
-    // band. Splitting angle from density would buy two headings over four
+    // ⚠ NO `pages`. Five controls describing ONE grating are a single honest
+    // band. Splitting angle from density would buy two headings over five
     // faders and describe the shader's uniform list rather than the module.
 
     // ⚠ FADERS, NOT KNOBS — the parity-critical declaration. `LinesCard.svelte`
@@ -200,15 +169,11 @@ export const linesDef: VideoModuleDef = {
     // ⚠ NO DEF-READING GATE CAN SEE THAT — `contract-lock`, `module-docs-lint`
     // and the range assertions all read this same def, which says nothing about
     // the primitive. Declared, not inferred.
-    // ⚠ `fmDepth` IS ABSENT because it renders no cell at all (see
-    // `noUserControl` above) — a `paramCells` entry for it would be a declared
-    // primitive for a control that does not exist, which module-face-lint
-    // refuses as a no-op declaration.
-    paramCells: { amp: 'fader', orient: 'fader', thickness: 'fader', phase: 'fader' },
+    paramCells: { amp: 'fader', orient: 'fader', thickness: 'fader', phase: 'fader', fmDepth: 'fader' },
 
     // ⚠ NO `bareCells`. One unlabelled band, so no section heading exists to
-    // make a caption redundant, and `Amp`/`Orient`/`Thickness`/`Phase` are the
-    // only thing separating four identical throws — the tidyVco side of the
+    // make a caption redundant, and the param labels are the
+    // only thing separating five identical throws — the tidyVco side of the
     // per-control-label ruling, not the mixmstrs side.
 
     // ⚠ MANDATORY FOR A VIDEO DEF — `primaryAudioOutPortId` needs a
@@ -227,9 +192,9 @@ export const linesDef: VideoModuleDef = {
 
   docs: {
     blurb: 'Stripes you can turn, thicken and scroll',
-    explanation: "LINES is a procedural mono-video source that renders soft-edged parallel stripes whose orientation, count, thickness, and scroll you dial in. The shader rotates the UV space by Orient (0 = horizontal lines, 1 = vertical, anything between = diagonal), then computes wave = abs(sin(2pi * Amp * (position + Phase))) along that axis and lights up bright bands wherever the wave falls under the Thickness threshold, with a smoothstep soft edge straddling it. The result is a grayscale grating written equally to all three RGB channels (alpha 1). The pattern auto-scrolls on its own (Phase advances steadily over time, time * 0.15 wrapped to 0..1) so it is visibly alive without touching a knob; your Phase value adds on top of that drift. Patch the OUT into an OUTPUT screen, a video mixer, or a colorizer; use it as a structural test pattern or as a moving modulation texture for downstream video modules.",
+    explanation: "LINES is a procedural mono-video source that renders soft-edged parallel stripes whose orientation, count, thickness, and scroll you dial in. The shader rotates the UV space by Orient (0 = horizontal lines, 1 = vertical, anything between = diagonal), then computes wave = abs(sin(2pi * Amp * (position + Phase))) along that axis and lights up bright bands wherever the wave falls under the Thickness threshold, with a smoothstep soft edge straddling it. The result is a grayscale grating written equally to all three RGB channels (alpha 1). The pattern auto-scrolls on its own (Phase advances steadily over time, time * 0.15 wrapped to 0..1) so it is visibly alive without touching a knob; your Phase value adds on top of that drift. Patch a picture into FM and its brightness bends how tightly the lines are packed, point by point: white packs them closer, black spreads them apart, mid-grey leaves them alone, and FM Depth sets how far. Patch the OUT into an OUTPUT screen, a video mixer, or a colorizer; use it as a structural test pattern or as a moving modulation texture for downstream video modules.",
     inputs: {
-      fm: "mono-video FM modulator input. The fmDepth uniform is plumbed but this Phase 0 build does not yet feed the texture into the shader, so patching it has no visible effect for now; the port exists so the I/O surface stays forward-compatible (Phase 3 hookup).",
+      fm: "A picture that bends how tightly the lines are packed, point by point. White areas pack them closer, black areas spread them apart, and mid-grey leaves them where the Amp control puts them. FM Depth sets how far: at 1, white doubles the number of lines and black halves it. With nothing patched it does nothing.",
       orient: "CV input that modulates the Orient control, rotating the grating between horizontal (0) and vertical (1) through diagonal in between.",
       amp: "CV input that modulates the Amp control, changing how many stripes pack across the screen (the spatial frequency of the grating).",
       thickness: "CV input that modulates the Thickness control, widening or narrowing the bright bands (the stripe duty cycle).",
@@ -243,7 +208,7 @@ export const linesDef: VideoModuleDef = {
       amp: "Line frequency in lines-per-width (lpx), 0.5 to 50 (linear). Higher values pack more stripes across the frame; low values give a few broad bands. Default 12.",
       thickness: "Band duty cycle, 0 to 1 (linear). It is the threshold below which the wave lights up: 0 = razor-thin bright lines, raising it fattens the bright bands until near 1 the frame goes mostly white. Default 0.35.",
       phase: "Phase offset, 0 to 1 (linear), sliding the stripes along their axis. Added on top of the steady built-in auto-scroll, so the pattern drifts even at 0. Default 0.",
-      fmDepth: "Depth of the forward-compatible FM modulator, 0 to 1 (linear). The uniform is plumbed but multiplied by 0.0 in this Phase 0 shader, and there is no CV input or card fader for it, so it currently has no visible effect. Default 0.",
+      fmDepth: "How strongly the picture in the FM input bends the line spacing, 0 to 1 (linear). 0 = the FM input does nothing, 1 = up to twice as many lines in white areas and half as many in black ones. It has no effect with nothing patched into FM. Default 0.5.",
     },
   },
   factory(ctx, node): VideoNodeHandle {
@@ -255,6 +220,18 @@ export const linesDef: VideoModuleDef = {
     const uThickness = gl.getUniformLocation(program, 'uThickness');
     const uPhase     = gl.getUniformLocation(program, 'uPhase');
     const uFmDepth   = gl.getUniformLocation(program, 'uFmDepth');
+    const uHasFm     = gl.getUniformLocation(program, 'uHasFm');
+    const uFm        = gl.getUniformLocation(program, 'uFm');
+
+    // Bound while nothing is patched into fm, so the sampler always has a
+    // texture to point at. uHasFm = 0 keeps it from being read.
+    const emptyTex = gl.createTexture();
+    if (!emptyTex) throw new Error('LINES: createTexture failed');
+    gl.bindTexture(gl.TEXTURE_2D, emptyTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+      new Uint8Array([0, 0, 0, 255]));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 
     const { fbo, texture } = ctx.createFbo();
 
@@ -278,6 +255,14 @@ export const linesDef: VideoModuleDef = {
         g.uniform1f(uThickness, params.thickness);
         g.uniform1f(uPhase,     params.phase + autoPhase);
         g.uniform1f(uFmDepth,   params.fmDepth);
+        // LINES patched into its own FM would read the texture this draw is
+        // writing, which GL refuses; treat that cable as unpatched.
+        const input = frame.getInputTexture(node.id, 'fm');
+        const fmTex = input === texture ? null : input;
+        g.uniform1f(uHasFm, fmTex ? 1 : 0);
+        g.uniform1i(uFm, 0);
+        g.activeTexture(g.TEXTURE0);
+        g.bindTexture(g.TEXTURE_2D, fmTex ?? emptyTex);
 
         ctx.drawFullscreenQuad();
         g.bindFramebuffer(g.FRAMEBUFFER, null);
@@ -285,6 +270,7 @@ export const linesDef: VideoModuleDef = {
       dispose() {
         gl.deleteFramebuffer(fbo);
         gl.deleteTexture(texture);
+        gl.deleteTexture(emptyTex);
         gl.deleteProgram(program);
       },
     };

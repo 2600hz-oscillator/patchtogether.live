@@ -485,6 +485,8 @@
     startDirection, dropEdgeKey, type DropDefLike,
     type DropDirection, type DropEdge } from '$lib/ui/patch-drop/drop-plan';
   import { removeAllPatchNodes, removePatchNodeBridging, mutateNode } from '$lib/graph/mutate';
+  import { RECORDING_HERE, recordingBlocksRemoval, recordingHere } from '$lib/graph/recording-lock';
+  import { shareRecording } from '$lib/multiplayer/recording-presence';
   import { leaveLanes, writeOrder } from '$lib/graph/lane-order';
   import { planDeleteBridge } from '$lib/graph/delete-bridge';
   import DetachedDisplay from '$lib/ui/modules/DetachedDisplay.svelte';
@@ -2659,6 +2661,12 @@
   // so theirs is said here too: with the mixer gone the whole rack is silent.
   setFailureActions({
     retry: (id) => void reconciler?.retry(id),
+    // The tape is in the engine that a new one would replace.
+    mayRetry: (id) => {
+      const recording = recordingHere().includes(id);
+      if (recording) showDockToast(RECORDING_HERE, { error: true });
+      return !recording;
+    },
     remove: (id) => deleteNode(id),
     canRemove: (id) => {
       const node = patch.nodes[id];
@@ -3993,6 +4001,13 @@
   function refuseReplace(action: ReplaceAction): boolean {
     const why = replaceBlocked(replaceLock, action);
     if (why) showDockToast(why, { error: true });
+    return why !== null || refuseWhileRecording(Object.keys(patch.nodes));
+  }
+
+  /** True, and says why, when one of these modules is recording a take. */
+  function refuseWhileRecording(nodeIds: string[]): boolean {
+    const why = recordingBlocksRemoval(nodeIds);
+    if (why) showDockToast(why, { error: true });
     return why !== null;
   }
 
@@ -4106,6 +4121,11 @@
   }
 
   async function mayStartNewRack(): Promise<boolean> {
+    // Somebody else's recording does not matter: in a room this only leaves it.
+    if (recordingHere().length > 0) {
+      showDockToast(RECORDING_HERE, { error: true });
+      return false;
+    }
     if (!inSharedRoom()) {
       return rackIsEmpty() || askRack(newRackQuestion(), () => void exportPerformanceZip());
     }
@@ -5850,6 +5870,7 @@
    *  over the EXPANDED set, or the reconciler would re-add the sibling leg on
    *  its next pass. */
   function handleDelete(payload: { nodes: FlowNode[]; edges: FlowEdge[] }) {
+    if (refuseWhileRecording(payload.nodes.map((n) => n.id))) return;
     if (payload.nodes.length === 0 && payload.edges.length === 0) return;
     const edgeIds = expandLegGroups(
       payload.edges.map((e) => e.id),
@@ -8309,6 +8330,7 @@
         return;
       }
     }
+    if (refuseWhileRecording([nodeId])) return;
     // Shared delete primitive (graph/mutate.ts): removes the node + every
     // touching edge in one undoable transact, and REFUSES pinned workflow
     // singletons (node-level data.pinned — the M/E/C trio).
@@ -9131,6 +9153,11 @@
   });
 
   $effect(() => {
+    const awareness = provider?.awareness;
+    if (awareness) return shareRecording(awareness);
+  });
+
+  $effect(() => {
     const p = provider;
     const root = flowEl;
     if (!p || !root) return;
@@ -9929,6 +9956,7 @@
       connectionDragThreshold={5}
       connectionMode={ConnectionMode.Loose}
       deleteKey={['Backspace', 'Delete']}
+      onbeforedelete={async ({ nodes }) => !refuseWhileRecording(nodes.map((n) => n.id))}
       ondelete={handleDelete}
       onnodedragstart={handleNodeDragStart}
       onnodedragstop={handleNodeDragStop}

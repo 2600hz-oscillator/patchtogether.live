@@ -37,7 +37,9 @@ import {
   foreignCoTenants,
   formatCoTenants,
   parseListeners,
+  howToStop,
   leakedServers,
+  parseParentAndName,
   COTENANT_RE,
 } from './webgl-cotenancy';
 
@@ -157,6 +159,23 @@ describe('leaked dev servers from other checkouts', () => {
     const leaked = leakedServers(parseListeners(LSOF), root, (pid) => cwds[pid] ?? null);
     expect(leaked.map((l) => l.pid), 'only the sibling worktree is leaked').toEqual([111]);
     expect(leaked[0].port).toBe(5173);
+  });
+
+  it('tells an orphaned workerd from a dev server, and gives each the advice that works', () => {
+    expect(parseParentAndName('    1 /repo/node_modules/@cloudflare/workerd-darwin-arm64/bin/workerd\n')).toEqual({
+      orphan: true,
+      name: 'workerd',
+    });
+    expect(parseParentAndName('  812 node\n')).toEqual({ orphan: false, name: 'node' });
+    expect(parseParentAndName('')).toBeNull();
+
+    const build = howToStop(111, { orphan: true, name: 'workerd' });
+    expect(build).toContain('kill 111');
+    expect(build, 'e2e:stop may not know about it').not.toContain('e2e:stop');
+    expect(howToStop(222, { orphan: false, name: 'node' })).toContain('task e2e:stop');
+    // A workerd that a LIVE server owns goes away with that server.
+    expect(howToStop(111, { orphan: false, name: 'workerd' })).toContain('task e2e:stop');
+    expect(howToStop(333, null)).toContain('task e2e:stop');
   });
 
   it('tolerates a pid whose cwd cannot be read', () => {

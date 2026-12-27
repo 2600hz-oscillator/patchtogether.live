@@ -149,6 +149,46 @@ test('the mixer has no face on the canvas: a toast says so, and starts it again'
   });
 });
 
+// Its tape is in the engine that Remove and Try again would both take away.
+test('a TWOTRACKS that looks stopped but is recording keeps its take', async ({ page, rack }) => {
+  void rack;
+  await spawnPatch(page, [{ id: 'tt', type: 'twotracks', position: { x: 40, y: 60 } }]);
+  await tile(page, 'tt').getByTestId('shell-open-dock').click({ timeout: BOOT_MS });
+  const pane = page.getByTestId('dock-full-view');
+  const reel = () =>
+    page.evaluate(() => {
+      const w = globalThis as unknown as W;
+      const node = w.__patch.nodes['tt'] as { data?: { transportState_a?: string } } | undefined;
+      return { state: node?.data?.transportState_a, head: Number(w.__engine()?.read(node, 'playheadA') ?? 0) };
+    });
+  await pane.getByTestId('faceplate-tab-a-transport').click();
+  await pane.getByTestId('shell-cell-twotracks-rec-a').click();
+  await expect.poll(async () => (await reel()).state).toBe('armed');
+  await pane.getByTestId('shell-cell-twotracks-play-a').click();
+  await expect.poll(async () => (await reel()).state).toBe('rec');
+
+  // The browser's own crash signal, without the crash: the tape runs on.
+  await page.evaluate(() => {
+    const audio = (globalThis as unknown as W).__engine()!.getDomain('audio') as {
+      nodes: Map<string, { inputs: Map<string, { node: AudioNode }> }>;
+    };
+    audio.nodes.get('tt')!.inputs.get('audio_l_in_a')!.node.dispatchEvent(new Event('processorerror'));
+  });
+  const notice = tile(page, 'tt').getByTestId('module-failure');
+  await expect(notice).toContainText('This module stopped working.');
+
+  const toast = page.getByTestId('dock-toast');
+  for (const button of ['module-failure-remove', 'module-failure-retry']) {
+    await notice.getByTestId(button).click();
+    await expect(toast).toHaveText('TWOTRACKS is recording. Stop the recording first.');
+    const before = await reel();
+    expect(before.state).toBe('rec');
+    await expect.poll(async () => (await reel()).head).toBeGreaterThan(before.head);
+    // Gone before the next try, so that it cannot be mistaken for its own.
+    await expect(toast).toHaveCount(0, { timeout: 15_000 });
+  }
+});
+
 test('the browser takes the graphics away: a video module says so', async ({ page, rack }) => {
   void rack;
   await spawnPatch(page, [{ id: 'vid', type: 'lines', position: { x: 40, y: 60 }, domain: 'video' }]);
