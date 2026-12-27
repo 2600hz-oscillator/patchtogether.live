@@ -13,7 +13,8 @@
 // framebuffer driver, the USB gadget and Chrome's local-network prompt are all
 // outside it. See packages/maschine-plus/README.md for what is still unproven.
 //
-// Run with `task maschine:roundtrip` (builds the daemon first). Local only.
+// Run with `task maschine:roundtrip` (builds the daemon first). CI runs it in the
+// `maschine-daemon` job.
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -41,6 +42,7 @@ import {
 } from '$lib/control/maschine/maschine-video-link';
 import {
   MASCHINE_LED_PAD,
+  MASCHINE_PROTOCOL_VERSION,
   MASCHINE_VIDEO,
   MaschineButton,
   MaschineLed,
@@ -98,6 +100,8 @@ let exited: Promise<number | null>;
 let videoUrl = '';
 let debugBase = '';
 let midi: Socket;
+/** The daemon's first message on the port, before the app has said anything. */
+let first: number[] | null = null;
 
 async function debug<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(debugBase + path, init);
@@ -235,34 +239,54 @@ async function pumpUntil(done: () => Promise<boolean> | boolean, what: string): 
   }
 }
 
-beforeAll(async () => {
-  daemon = spawn(BIN, ['--backend', 'fake', '--listen', '127.0.0.1:0', '--midi-tcp', '127.0.0.1:0'], {
+/** Start a daemon and connect its MIDI port to the app. */
+async function boot(): Promise<void> {
+  const child = spawn(BIN, ['--backend', 'fake', '--listen', '127.0.0.1:0', '--midi-tcp', '127.0.0.1:0'], {
     stdio: ['ignore', 'pipe', 'inherit'],
   });
-  exited = new Promise((res) => daemon.once('exit', (code) => res(code)));
+  daemon = child;
+  exited = new Promise((res) => child.once('exit', (code) => res(code)));
   const ready = await new Promise<string>((res, rej) => {
-    daemon.once('error', rej);
-    daemon.once('exit', (code) => rej(new Error(`the daemon exited (${code}) before it was ready; build it with task maschine:build`)));
-    const lines = createInterface({ input: daemon.stdout! });
+    child.once('error', rej);
+    child.once('exit', (code) => rej(new Error(`the daemon exited (${code}) before it was ready; build it with task maschine:build`)));
+    const lines = createInterface({ input: child.stdout! });
     lines.on('line', (l) => l.startsWith('pt-maschine ready') && res(l));
   });
   videoUrl = /video=(\S+)/.exec(ready)![1];
   debugBase = videoUrl.replace('ws://', 'http://').replace(/\/ptm$/, '');
   const [host, port] = /midi=tcp:\/\/(\S+)/.exec(ready)![1].split(':');
   midi = connect(Number(port), host);
-  await new Promise<void>((res, rej) => midi.once('connect', res).once('error', rej));
-  midi.on('data', midiMessages((m) => controller.onMessage(m)));
-});
+  await new Promise<void>((res, rej) => {
+    midi.once('error', rej);
+    midi.on('data', midiMessages((m) => {
+      // Before start() the app has no session: it would not see this one.
+      if (controller.sessionStatus === 'idle') first ??= m;
+      else controller.onMessage(m);
+      res();
+    }));
+  });
+}
+
+/** Stop the daemon as the stick's service does. */
+async function shutDown(): Promise<void> {
+  midi?.destroy();
+  daemon?.kill('SIGTERM');
+  expect(await exited, 'the daemon stops cleanly on SIGTERM').toBe(0);
+}
+
+beforeAll(boot);
 
 afterAll(async () => {
   pump.stop();
   link?.close();
-  midi?.destroy();
-  daemon?.kill('SIGTERM');
-  expect(await exited, 'the daemon stops cleanly on SIGTERM').toBe(0);
+  await shutDown();
 });
 
 describe('Maschine+ round trip: app ⇄ daemon (fake device)', () => {
+  it('the daemon says it has started before anything is asked of it', () => {
+    expect(first).toEqual([0xf0, 0x7d, 0x50, 0x54, 0x4d, 0x02, MASCHINE_PROTOCOL_VERSION, 0xf7]);
+  });
+
   it("handshakes and paints lane 1's module, and its lights", async () => {
     controller.start();
     await vi.waitFor(() => expect(controller.sessionStatus).toBe('ready'), { timeout: 5000, interval: 10 });
@@ -273,7 +297,7 @@ describe('Maschine+ round trip: app ⇄ daemon (fake device)', () => {
         expect(s.connected).toBe(true);
         expect(s.slots[2]).toMatchObject({ assigned: true, label: 'Cutoff', text: '0.50' });
         expect(s.slots.filter((x) => x.assigned)).toHaveLength(1);
-        expect(s.screens[0]).toMatchObject({ mode: MaschineScreenMode.Legends, title: 'FILTER' });
+        expect(s.screens[0]).toMatchObject({ mode: MaschineScreenMode.Legends, title: 'LANE 1 FILTER' });
         expect(s.screens[1]).toMatchObject({ mode: MaschineScreenMode.Legends, title: 'LANE 1' });
       },
       { timeout: 5000, interval: 20 },
@@ -308,12 +332,12 @@ describe('Maschine+ round trip: app ⇄ daemon (fake device)', () => {
     const before = delivered.length;
     await turn(0, 2); // nothing under knob 1 in lane 1
     await press(MaschineButton.BUTTON_2);
-    await vi.waitFor(async () => expect((await state()).state.screens[0].title).toBe('OSC'), { timeout: 5000, interval: 20 });
+    await vi.waitFor(async () => expect((await state()).state.screens[0].title).toBe('LANE 2 OSC'), { timeout: 5000, interval: 20 });
     await turn(0, 1); // a later turn, now under the oscillator, proves the first was read and ignored
     await vi.waitFor(() => expect(delivered.at(-1)?.key).toBe('osc:cutoff'), { timeout: 5000, interval: 10 });
     expect(delivered.slice(before).map((d) => d.key)).toEqual(['osc:cutoff']);
     await press(MaschineButton.BUTTON_1);
-    await vi.waitFor(async () => expect((await state()).state.screens[0].title).toBe('FILTER'), { timeout: 5000, interval: 20 });
+    await vi.waitFor(async () => expect((await state()).state.screens[0].title).toBe('LANE 1 FILTER'), { timeout: 5000, interval: 20 });
   });
 
   it('a pad hit launches its clip, and KEYBOARD shows its name over the screens', async () => {
@@ -380,5 +404,24 @@ describe('Maschine+ round trip: app ⇄ daemon (fake device)', () => {
     expect(pump.stats(0)!.timedOut).toBe(0);
     expect(near(await pixel(0, 240, 100), '#ff8800', 20)).toBe(true);
     expect(MASCHINE_VIDEO.sysexMaxFps).toBeLessThan(MASCHINE_VIDEO.maxFps);
+  });
+
+  it('a daemon that starts again is repainted, lights and all, with no HELLO from the app', async () => {
+    const before = await state();
+    expect(before.leds.some((b) => b !== 0)).toBe(true);
+    link?.close();
+    await shutDown();
+    await boot();
+    await vi.waitFor(
+      async () => {
+        const now = await state();
+        expect(now.state.connected).toBe(true);
+        expect(now.state.screens[1].title).toBe(before.state.screens[1].title);
+        expect(now.state.slots).toEqual(before.state.slots);
+        expect(now.leds).toEqual(before.leds);
+      },
+      { timeout: 5000, interval: 20 },
+    );
+    expect((await state()).state.hellos).toBe(0);
   });
 });

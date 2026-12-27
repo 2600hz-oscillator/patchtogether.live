@@ -36,7 +36,8 @@ type Screen struct {
 type Snapshot struct {
 	Slots   [protocol.Encoders]Slot  `json:"slots"`
 	Screens [protocol.Screens]Screen `json:"screens"`
-	// Connected is true once the app has said HELLO.
+	// Connected is true once the app has said HELLO, or has drawn something:
+	// after a restart the app answers the daemon's announcement by drawing.
 	Connected bool `json:"connected"`
 	Hellos    int  `json:"hellos"`
 }
@@ -88,7 +89,7 @@ func (s *State) Apply(m protocol.Message) Changed {
 		case protocol.KindSlotClear:
 			*sl = Slot{}
 		}
-		changed := Changed(1 << uint(ScreenOf(m.Slot)))
+		changed := s.connect() | 1<<uint(ScreenOf(m.Slot))
 		for i, sc := range s.snap.Screens {
 			if sc.Mode == protocol.ModeLegends8 {
 				changed |= 1 << uint(i)
@@ -106,6 +107,7 @@ func (s *State) Apply(m protocol.Message) Changed {
 		default:
 			mode = protocol.ModeLegends
 		}
+		s.snap.Connected = true
 		sc := &s.snap.Screens[m.Screen]
 		sc.Mode, sc.Title = mode, m.Title
 		// eight legends are on one screen: a slot change redraws both
@@ -121,9 +123,19 @@ func (s *State) Apply(m protocol.Message) Changed {
 		} else {
 			sc.Overlay, sc.OverlayRGB = m.Text, m.RGB
 		}
-		return 1 << uint(m.Screen)
+		return s.connect() | 1<<uint(m.Screen)
 	}
 	return 0
+}
+
+// connect notes that an app is drawing. The first time, both screens change:
+// they stop saying they are waiting for one.
+func (s *State) connect() Changed {
+	if s.snap.Connected {
+		return 0
+	}
+	s.snap.Connected = true
+	return allScreens
 }
 
 // Snapshot copies the state.

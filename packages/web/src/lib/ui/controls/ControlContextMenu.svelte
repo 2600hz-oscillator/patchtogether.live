@@ -7,6 +7,7 @@
     slotIndex as electraSlot,
   } from '$lib/graph/electra-control';
   //
+  //   Set value           — type a number (knobs and faders)
   //   MIDI Learn          — capture next CC and bind it to this control
   //   Forget MIDI binding — drop the saved binding (if any)
   //
@@ -24,6 +25,8 @@
     hasBinding: boolean;
     /** Optional human description of the current binding (e.g. "CH 1 · CC 7"). */
     bindingLabel?: string;
+    /** Open the typed-value field. Omitted for a control that takes no number. */
+    onsetvalue?: () => void;
     onlearn: () => void;
     onforget: () => void;
     onclose: () => void;
@@ -61,6 +64,7 @@
     title,
     hasBinding,
     bindingLabel,
+    onsetvalue,
     onlearn,
     onforget,
     onclose,
@@ -125,6 +129,7 @@
     return () => window.removeEventListener('keydown', onKey, true);
   });
 
+  function pickSetValue() { onclose(); onsetvalue?.(); }
   function pickLearn() { onlearn(); onclose(); }
   function pickForget() { onforget(); onclose(); }
   function pickClearAutomation() { onclearautomation?.(); onclose(); }
@@ -163,6 +168,16 @@
       data-testid="control-context-menu"
     >
       <div class="ctx-header">{title}</div>
+      {#if onsetvalue}
+        <button
+          class="ctx-item"
+          onclick={pickSetValue}
+          role="menuitem"
+          data-testid="ctx-set-value"
+        >
+          Set value…
+        </button>
+      {/if}
       <button
         class="ctx-item"
         onclick={pickLearn}

@@ -213,7 +213,17 @@ func (d *Daemon) ack(screen, seq, result int) {
 
 func (d *Daemon) runMIDI(ctx context.Context) error {
 	stream := protocol.MIDIStream{OnSysex: d.HandleSysex}
-	return d.o.MIDI.Run(ctx, func(b []byte) { _, _ = stream.Write(b) })
+	return d.o.MIDI.Run(ctx, d.announce, func(b []byte) { _, _ = stream.Write(b) })
+}
+
+// announce sends the HELLO reply unasked, each time the MIDI port opens. The
+// app takes one it did not ask for to mean that the device started again, and
+// sends everything it shows. An app that is not listening misses it and says
+// HELLO when it connects, as before.
+func (d *Daemon) announce() {
+	if err := d.write(protocol.HelloReply()); err != nil {
+		d.log.Printf("midi: announce: %v", err)
+	}
 }
 
 // HandleSysex applies one complete SysEx from the app.
@@ -229,8 +239,8 @@ func (d *Daemon) HandleSysex(msg []byte) {
 		if err := d.write(protocol.HelloReply()); err != nil {
 			d.log.Printf("midi: hello reply: %v", err)
 		}
-		// A new session: forget the last one's lights. The app sends its own.
-		d.setLEDs(0, make([]byte, protocol.LEDCount))
+		// The lights stay as they are: the app's next message sets every one,
+		// so clearing them here would only make the panel blink.
 	case protocol.KindLeds:
 		d.setLEDs(m.First, m.Data)
 		return

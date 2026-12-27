@@ -56,7 +56,7 @@ func OpenMIDI(string) (*MIDI, error) { return nil, errNotHere }
 func (*MIDI) Name() string { return "" }
 
 // Run implements device.MIDIPort.
-func (*MIDI) Run(context.Context, func([]byte)) error { return errNotHere }
+func (*MIDI) Run(context.Context, func(), func([]byte)) error { return errNotHere }
 
 // Write implements device.MIDIPort.
 func (*MIDI) Write([]byte) error { return errNotHere }

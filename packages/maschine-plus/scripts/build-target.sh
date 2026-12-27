@@ -8,7 +8,9 @@
 #   flox activate -d packages/maschine-plus -- bash packages/maschine-plus/scripts/build-target.sh
 #
 # Writes bin/pt-maschine-linux-amd64 and its SHA-256 next to it, so the copy
-# on the stick can be checked against the build.
+# on the stick can be checked against the build, and packs both with the stick's
+# service files into bin/pt-maschine-stick.tar.gz: one folder, pt-maschine, to
+# unpack in /data on the stick.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -37,3 +39,12 @@ done
 (cd "$(dirname "$out")" && shasum -a 256 "$(basename "$out")" >"$(basename "$out").sha256")
 echo "built $out"
 cat "$out.sha256"
+
+stage="$(mktemp -d)"
+trap 'rm -rf "${stage:?}"' EXIT
+mkdir "$stage/pt-maschine"
+cp "$out" "$here"/stick/* "$stage/pt-maschine/"
+cp "$out.sha256" "$stage/pt-maschine/pt-maschine-linux-amd64.sha256"
+# COPYFILE_DISABLE: no macOS "._" files in the archive.
+COPYFILE_DISABLE=1 tar -C "$stage" -czf "$(dirname "$out")/pt-maschine-stick.tar.gz" pt-maschine
+echo "packed $(dirname "$out")/pt-maschine-stick.tar.gz"
