@@ -146,6 +146,36 @@ describe('a take with the transport running (owner, 2026-12-26: REC must not cut
   });
 });
 
+describe('a take in slot 9 or later', () => {
+  // The record state used to be clamped to slot 8, so the take read back as
+  // somebody else's and was dropped on its first tick.
+  it.each([8, 15, 63])('slot index %i: armed, the lane plays on, first note on step 1, one pass, then it plays', (slot) => {
+    patch.nodes[TL]!.params.running = 1;
+    tick(5);
+    maschineAct({ kind: 'recStart', lane: 0, slot, overdub: false });
+    expect(readNoteRec(data())).toEqual({ lane: 0, slot, armed: true, recording: false, overdub: false });
+    expect(data().playing?.[0], 'the lane is not cut').toBe(1);
+    maschineRecordService();
+    expect(maschineWorld().record).toMatchObject({ slot, phase: 'armed' });
+    maschineAct({ kind: 'note', lane: 0, midi: 62, velocity: 90, on: true });
+    expect(data().playing?.[0]).toBe(slot);
+    for (let s = 0; s < 16; s++) tick(s);
+    expect(readNoteRec(data())?.recording).toBe(true);
+    tick(0);
+    expect(readNoteRec(data())).toBeNull();
+    expect(clipAt(slot)!.steps.map((n) => [n.step, n.midi])).toEqual([[0, 62]]);
+    expect(data().playing?.[0]).toBe(slot);
+  });
+
+  it('overdubs there, and an empty take leaves no clip', () => {
+    maschineAct({ kind: 'recStart', lane: 0, slot: 8, overdub: true });
+    expect(readNoteRec(data())).toMatchObject({ slot: 8, armed: true, overdub: true });
+    maschineAct({ kind: 'recStop' });
+    expect(clipAt(8)).toBeUndefined();
+    expect(data().playing?.[0]).toBe(1);
+  });
+});
+
 describe('overdub', () => {
   it('a SHIFT tap makes the take loop; another tap stops it at the loop end', () => {
     maschineAct({ kind: 'recStart', lane: 0, slot: 2, overdub: false });
