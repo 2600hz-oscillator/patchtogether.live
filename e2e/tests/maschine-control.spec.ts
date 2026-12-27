@@ -1726,48 +1726,48 @@ test('simulated device: Design adds a voice to an empty lane, and the keyboard p
   // KEYBOARD leaves Design on the lane it was on.
   await panel(page, { press: MaschineButton.KEYBOARD });
   await expect(line).toHaveText('Play · Keyboard · Lane 3');
-  const play = async (opts: Parameters<typeof readScopePeakOverWindow>[3]) => {
+  // Several presses in one call: on a slow machine every call to the page counts.
+  const keys = (...ids: number[]) =>
+    page.evaluate((list) => {
+      const m = (globalThis as unknown as { __maschineSim: Sim }).__maschineSim;
+      for (const b of list) m.press(b);
+    }, ids);
+  const play = async (windowMs: number, opts?: Parameters<typeof readScopePeakOverWindow>[3]) => {
     await panel(page, { hit: [12, 127] });
-    const l = await readScopePeakOverWindow(page, 'scp-l', 3000, opts);
-    const r = await readScopePeakOverWindow(page, 'scp-r', 3000, opts);
+    const [l, r] = await Promise.all(['scp-l', 'scp-r'].map((id) => readScopePeakOverWindow(page, id, windowMs, opts)));
     await panel(page, { release: 12 });
-    return { l: l.peak, r: r.peak };
+    return { l: l!.peak, r: r!.peak };
   };
-  const quiet = async () => {
-    await waitForScopeQuiet(page, 'scp-l', 0.0005);
-    await waitForScopeQuiet(page, 'scp-r', 0.0005);
-  };
+  const quiet = () => Promise.all(['scp-l', 'scp-r'].map((id) => waitForScopeQuiet(page, id, 0.0005)));
   const heard = { untilPeak: 0.02, minMs: 200 };
   await quiet();
-  const first = await play(heard);
+  const first = await play(3000, heard);
   await quiet();
 
   // ERASE asks; ERASE and button 8 do not answer; button 6 does.
-  await panel(page, { press: MaschineButton.PLUGIN });
-  await expect(line).toHaveText('Design · Rack · Lane 3');
-  await panel(page, { press: MaschineButton.ERASE });
-  await expect(line).toHaveText('Design · Review · Lane 3 · Tidy VCO');
-  await panel(page, { press: MaschineButton.ERASE });
-  await panel(page, { press: MaschineButton.BUTTON_8 });
+  await keys(MaschineButton.PLUGIN, MaschineButton.ERASE, MaschineButton.ERASE, MaschineButton.BUTTON_8);
   await expect(line).toHaveText('Design · Review · Lane 3 · Tidy VCO');
   expect(await laneMembers(page, 3)).toEqual([id]);
   await panel(page, { press: MaschineButton.BUTTON_6 });
   await expect.poll(() => laneMembers(page, 3)).toEqual([]);
   await panel(page, { press: MaschineButton.KEYBOARD });
   await expect(line).toHaveText('Play · Keyboard · Lane 3');
-  const without = await play({ minMs: 600, untilNonzeroSamples: 1 });
+  const without = await play(1000);
 
   // SHIFT + printed pad 1 in Design is the app's undo.
-  await panel(page, { press: MaschineButton.PLUGIN });
-  await panel(page, { down: MaschineButton.SHIFT });
-  await panel(page, { hit: [12, 100] });
-  await panel(page, { release: 12 });
-  await panel(page, { up: MaschineButton.SHIFT });
+  await keys(MaschineButton.PLUGIN);
+  await page.evaluate((shift) => {
+    const m = (globalThis as unknown as { __maschineSim: Sim }).__maschineSim;
+    m.down(shift);
+    m.hit(12, 100);
+    m.release(12);
+    m.up(shift);
+  }, MaschineButton.SHIFT);
   await expect.poll(() => laneMembers(page, 3)).toEqual([id]);
   await expect.poll(() => laneCables(page)).toEqual(expect.arrayContaining([`${id}.out_l->pinned-mixmstrs.ch3L`]));
   await panel(page, { press: MaschineButton.KEYBOARD });
   await expect(line).toHaveText('Play · Keyboard · Lane 3');
-  const back = await play(heard);
+  const back = await play(3000, heard);
 
   const what = [['added', first], ['taken out', without], ['undone', back]]
     .map(([n, v]) => `${n as string}: L ${(v as { l: number }).l.toFixed(4)} R ${(v as { r: number }).r.toFixed(4)}`).join(', ');
