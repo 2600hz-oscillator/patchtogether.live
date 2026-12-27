@@ -67,16 +67,13 @@
 //     file-conditional get a whole-module skip in BEHAVIORAL_MODULE_EXEMPT.
 //     The existing `inputs-accept` dim still pins wire-up for them.
 //
-// CI sharding: this spec emits ~100 tests (one per module with at
-// least one non-exempt input). Each test internally iterates its
-// module's inputs. Wall-time at 4 workers ~30-50 min total — too
-// heavy to roll into the main 8-way e2e shard matrix without
-// regressing per-shard wall-time from ~4 min to ~10 min. Excluded
-// from the main e2e matrix via --grep-invert "BEHAVIORAL input
-// coverage" + runs on its own dedicated `behavioral-coverage` CI job
-// (see .github/workflows/ci.yml). Locally: `flox activate -- npx
-// --workspace e2e playwright test per-module-per-port-behavioral
-// .spec.ts --workers=4` reproduces the same sweep.
+// WHERE IT RUNS: pull requests run six modules of it (ci.yml `behavioral-smoke`,
+// required). The whole sweep runs once a night on main, on 6 shards
+// (.github/workflows/behavioral-flake-purge.yml), and by hand from the same
+// workflow. The e2e shards exclude it.
+//
+// WHAT FAILS A ROW: anything but a PASS, unless UNRESOLVED_ROWS names the row.
+// See _behavioral-verdict.ts.
 
 import { test, expect, type Page } from '@playwright/test';
 import { spawnPatch, buildKriaData, type SpawnNode, type SpawnEdge } from './_helpers';
@@ -85,6 +82,7 @@ import {
   runFor,
   captureCanvasStatsFrameSpaced,
   behavioralTimeoutMs,
+  perPortBudgetMs,
   AUDIO_CAPTURES,
   AUDIO_CAPTURE_SPACING_MS,
   VIDEO_CAPTURES,
@@ -96,6 +94,8 @@ import {
 import { REGISTRY, type RegistryModule } from './_registry';
 import { driverFor, type ModuleDriver } from './_drivers';
 import { collectPageErrors } from './_page-errors';
+import { classifyRow, judgeRow, RESOLVED_AFTER } from './_behavioral-verdict';
+import { UNRESOLVED_ROWS } from './_behavioral-unresolved';
 
 // ────────── Module-level skips ──────────
 // Modules whose card can't render under bare spawnPatch (mirrors
@@ -306,7 +306,7 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   doom:     'gameplay-conditional outputs; covered by doom-* specs + video-audio-cvgate-coverage',
   nibbles:  'gameplay-conditional outputs (snake/pellet/etc); covered by nibbles + video-audio-cvgate-coverage',
   pong:     'gameplay-conditional outputs; covered by pong-related specs',
-  modtris:  'gameplay-conditional outputs; covered by modtris-related specs',
+  modtris:  'gameplay-conditional outputs; the five trigger inputs are counted pulse for move by game-trigger-inputs.test.ts + modtris.spec.ts',
   // BLOOD — ⚠ REASON CORRECTED 2026-08-13 (#1497): it was "data-gated … data is
   // gitignored, absent in CI, the engine aborts", and every clause was false —
   // the shareware is committed (ADR-007) and CI bakes it into the bundle. The
@@ -315,7 +315,7 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   // driven into a level BOTH arms observe the same idle menu, so there is no
   // delta to detect — a structural no-delta, not dead CV.
   blood:    'boot-gated, not data-gated: the bundled shareware is committed + materialized on CI (docs/adr/007-game-asset-distribution.md) but `blood-ready` takes 20–25 s and, until the menu is driven into a level, driven + control arms observe the same idle menu → structural no-delta; real coverage = blood-audio-output.spec.ts (menu→level→fire→SCOPE) + blood-ingame specs + blood-keys.test.ts',
-  frogger:  'gameplay-conditional outputs; covered by frogger specs',
+  frogger:  'gameplay-conditional outputs; the five trigger inputs are counted pulse for hop by game-trigger-inputs.test.ts + frogger.spec.ts',
   skifree:  'gate fires only on in-game crash/eaten; out is animated canvas; covered by e2e/tests/skifree.spec.ts + e2e/tests/skifree-face.spec.ts (the same gate → SCOPE path with the screen switched OFF)',
   gibribbon: 'gameplay-conditional outputs (evt_hit/miss/fire/kill/gameover fire on in-game judgement; health_cv is idle DC); covered by gibribbon.spec.ts (forcePulse) + gibribbon-engine.test.ts',
 
@@ -547,11 +547,11 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   //  BEHAVIORAL_SWEEP_EXEMPT with measured deltas + treeohvox-dsp.test.ts
   //  citations — NOT a held-note regression.)
 
-  // mixmstrs — 8-channel stereo mixer. 111 drivable inputs (20 audio + 91 CV)
+  // mixmstrs — 8-channel stereo mixer. 127 drivable inputs (20 audio + 107 CV)
   // BLOW the per-test wall-clock at 2 spawns/input (foxy class), and each
   // per-channel CV scales ONE channel into the SUMMED masterL the sweep observes.
   // (Measured behavioral-recon #3: the read times out mid-run.)
-  mixmstrs: 'heavy-fan-out + per-channel-on-summed-mix class: mixmstrs declares 111 drivable inputs (20 audio + 91 paramTarget CV), so the sweep\'s 2-spawn-per-input loop = 222 spawns ≈ 37 min for ONE test — it BLOWS the per-test wall-clock budget (the read times out mid-run; same heavy-budget class as foxy/mandelbulb). On TOP of that, each ch{N}_{eq,comp,send,…}_cv scales ONE channel\'s contribution to the SUMMED masterL the sweep observes, so most single-channel CVs shift the summed RMS below the universal floor (the per-channel-on-mix class, cf. a per-band level scaler on a summed bus). Re-enterable only with BOTH a per-channel sink driver (observe the channel under test, not the sum) AND a way to test a SUBSET of representative ports under budget. Covered by mixmstrs.test.ts (per-channel gain/pan/comp-macro unit math) + the mixmstrs VRT baseline',
+  mixmstrs: 'heavy-fan-out + per-channel-on-summed-mix class: mixmstrs declares 127 drivable inputs (20 audio + 107 CV), so the sweep\'s 2-spawn-per-input loop = 254 spawns ≈ 42 min for ONE test — it BLOWS the per-test wall-clock budget (the read times out mid-run; same heavy-budget class as foxy/mandelbulb). On TOP of that, each ch{N}_{eq,comp,send,…}_cv scales ONE channel\'s contribution to the SUMMED masterL the sweep observes, so most single-channel CVs shift the summed RMS below the universal floor (the per-channel-on-mix class, cf. a per-band level scaler on a summed bus). Re-enterable only with BOTH a per-channel sink driver (observe the channel under test, not the sum) AND a way to test a SUBSET of representative ports under budget. Covered by mixmstrs.test.ts (per-channel gain/pan/comp-macro unit math) + the mixmstrs VRT baseline',
 
   // ── FOXY — SwoleVCO + RasterPainter heavy-mount chain. The module
   //    mounts 3 SwoleBlocks + 3 RasterPainters + WAVECEL worklet + 4-page
@@ -1687,6 +1687,8 @@ type InputSource = {
   outPort: string;
   sourceType: string;
   extraNode?: SpawnNode;
+  /** The cable extraNode → node. Default: NOISE.white → in. */
+  extraEdge?: { from: string; to: string; type: string };
 };
 
 function pickInputSource(inputType: string, idPrefix: string): InputSource | null {
@@ -1747,14 +1749,120 @@ function pickInputSource(inputType: string, idPrefix: string): InputSource | nul
     // EXEMPT_INPUT_DRIVE entry with a reason.
     case 'polyPitchGate':
       return {
-        node: { id: `${idPrefix}-seq`, type: 'kria', position: { x: 60, y: 60 }, domain: 'audio', params: { bpm: 240, running: 1} },
+        // CARTESIAN clocked by KRIA, the pair pentemelodica.spec.ts plays.
+        // This used to name KRIA's `pitch`, a port KRIA does not have, so every
+        // poly row was driven by nothing.
+        node: { id: `${idPrefix}-chords`, type: 'cartesian', position: { x: 60, y: 60 }, domain: 'audio' },
         outPort: 'pitch',
         sourceType: 'polyPitchGate',
+        extraNode: { id: `${idPrefix}-seq`, type: 'kria', position: { x: 60, y: 400 }, domain: 'audio', params: { bpm: 240, running: 1 } },
+        extraEdge: { from: 'gate1', to: 'clock', type: 'gate' },
       };
     default:
       return null;
   }
 }
+
+// ────────── Steady stimuli ──────────
+//
+// The generic cv source above is a small random walk, so it can leave a working
+// input looking dead. A 0.01 Hz square holds one level for 50 s, far longer than
+// a capture: +1 V on phase0, -1 V on phase180, the range cv ports document.
+const steadyCv = (level: 'high' | 'low'): InputSource => ({
+  node: { id: `up-steady-${level}`, type: 'lfo', position: { x: 60, y: 60 }, domain: 'audio',
+    params: { rate: 0.01, shape: 2, depth: 0.5 } },
+  outPort: level === 'high' ? 'phase0' : 'phase180',
+  sourceType: 'cv',
+});
+
+/** Rows driven by a steady level, in the direction that gives the control the
+ *  longer travel from its default. Every row here read INCONCLUSIVE on CI under
+ *  the random walk (run 52028866026, five passes), or was within a hair of it. */
+const STEADY_ROWS: Record<string, 'high' | 'low'> = {
+  'adsr.decay': 'low',
+  'beads.blend_cv': 'low', 'beads.density_cv': 'high', 'beads.feedback_cv': 'high',
+  'beads.pitch': 'low', 'beads.pitch_cv': 'low', 'beads.reverb_cv': 'high',
+  'beads.shape_cv': 'low', 'beads.size_cv': 'low', 'beads.time_cv': 'high',
+  'clouds.blend_cv': 'low', 'clouds.density_cv': 'low', 'clouds.pitch': 'low',
+  'clouds.pitch_cv': 'low', 'clouds.position_cv': 'low', 'clouds.size_cv': 'low',
+  'clouds.texture_cv': 'low',
+  'cofefve.drift_cv': 'high', 'cofefve.drive_cv': 'high', 'cofefve.duck_cv': 'high',
+  'cofefve.feedback_cv': 'low', 'cofefve.lfo_cv': 'high', 'cofefve.mix_cv': 'high',
+  'cofefve.pan_cv': 'low', 'cofefve.time_cv': 'low',
+  'cymbal.accent_in': 'high', 'cymbal.air_cv': 'high', 'cymbal.bloom_cv': 'high',
+  'cymbal.body_cv': 'high', 'cymbal.closed_decay_cv': 'high', 'cymbal.color_cv': 'low',
+  'cymbal.crash_decay_cv': 'low', 'cymbal.crash_tune_cv': 'high', 'cymbal.damp_cv': 'low',
+  'cymbal.drive_cv': 'high', 'cymbal.hpf_cv': 'low', 'cymbal.level_cv': 'low',
+  'cymbal.noise_cv': 'high', 'cymbal.open_decay_cv': 'high', 'cymbal.pitch_cv': 'high',
+  'cymbal.reso_cv': 'high', 'cymbal.ring_cv': 'high', 'cymbal.snap_cv': 'high',
+  'cymbal.spread_cv': 'low', 'cymbal.tune_cv': 'high', 'cymbal.wash_cv': 'low',
+  'cymbal.width_cv': 'low',
+  'destroy.bits': 'low', 'destroy.wet': 'low',
+  'destructor.mangle': 'low',
+  'drummergirl.decay': 'low', 'drummergirl.pitch': 'low', 'drummergirl.shape': 'high',
+  'drummergirl.volume': 'low',
+  'filter.res': 'high',
+  'illogic.in2': 'high', 'illogic.in3': 'high', 'illogic.in4': 'high',
+  'inwards.speed': 'low',
+  'charlottesEchos.delay': 'high', 'delay.time': 'high',
+  'karplus.accent_in': 'high', 'karplus.pitch': 'low', 'macrooscillator.level_cv': 'low', 'karplus.bright_cv': 'low', 'karplus.burst_cv': 'low',
+  'karplus.color_cv': 'low', 'karplus.decay_cv': 'low', 'karplus.position_cv': 'high',
+  'karplus.stiff_cv': 'high', 'karplus.tune_cv': 'high',
+  'luma.bias': 'low', 'luma.contrast': 'low', 'luma.gamma': 'high',
+  'luma.posterizeLevels': 'low',
+  'mapper.threshold': 'low',
+  'meowbox.decay': 'low', 'meowbox.level': 'low', 'meowbox.morph': 'high',
+  'meowbox.pitch': 'low',
+  'moog902.fcv': 'low',
+  'moog904a.cutoff_cv': 'low', 'moog904a.reso_cv': 'high',
+  'moog904b.cutoff_cv': 'low',
+  'moogCp3.ext4': 'high',
+  'peakstate.color_speed_cv': 'high', 'peakstate.complexity_cv': 'high', 'peakstate.speed_cv': 'high',
+  'phases.length_cv': 'high',
+  'qbrt.pingDecay': 'low', 'qbrt.resonance': 'low',
+  'rasterize.cursor': 'high', 'rasterize.gain': 'high', 'rasterize.samplesPerFrame': 'low',
+  'rasterize.wrap': 'high',
+  'ringback.feedback': 'high', 'ringback.mix': 'low', 'ringback.size': 'high',
+  'rings.level_cv': 'low', 'rings.model_cv': 'high', 'rings.note_cv': 'low',
+  'rings.pitch': 'high',
+  'sidecar.env_mag_cv': 'low', 'sidecar.input_level_cv': 'low',
+  'snaredrum.accent_in': 'high', 'snaredrum.body_decay_cv': 'low', 'snaredrum.bounce_cv': 'high',
+  'snaredrum.ceiling_cv': 'low', 'snaredrum.crack_cv': 'high', 'snaredrum.crack_tone_cv': 'low',
+  'snaredrum.damp_cv': 'high', 'snaredrum.damping_cv': 'high', 'snaredrum.drive_cv': 'high',
+  'snaredrum.hard_cv': 'high', 'snaredrum.head_decay_cv': 'low', 'snaredrum.humanize_cv': 'high',
+  'snaredrum.level_cv': 'low', 'snaredrum.pitch_amt_cv': 'high', 'snaredrum.pitch_cv': 'high',
+  'snaredrum.pitch_time_cv': 'low', 'snaredrum.spread_cv': 'low', 'snaredrum.tone_cv': 'low',
+  'snaredrum.tune_cv': 'high', 'snaredrum.width_cv': 'high', 'snaredrum.wire_cv': 'low',
+  'snaredrum.wire_decay_cv': 'low', 'snaredrum.wire_tone_cv': 'low',
+  'sourcery.colorSkew': 'low', 'sourcery.rotate': 'low', 'sourcery.thresholdA': 'high',
+  'sourcery.thresholdB': 'high',
+  'swolevco.mod_pitch': 'high',
+  'textmarquee.posX': 'low',
+  'tiler.tile_cv': 'high',
+  'vdelay.feedback_cv': 'high', 'vdelay.mix_cv': 'low', 'vdelay.time_cv': 'high',
+  'videoMixer.amount1': 'low', 'videoMixer.amount2': 'high', 'videoMixer.amount3': 'high',
+  'videoMixer.amount4': 'high',
+  'warrensspectrum.center_cv': 'low', 'warrensspectrum.lock_cv': 'low', 'warrensspectrum.partials_cv': 'high',
+  'warrensspectrum.pitch': 'high', 'warrensspectrum.residual_cv': 'high', 'warrensspectrum.shape_cv': 'high',
+  'warrensspectrum.slice_cv': 'high',
+  'warrensvisions.center_cv': 'low', 'warrensvisions.coherence_cv': 'low', 'warrensvisions.components_cv': 'high',
+  'warrensvisions.drift_cv': 'high', 'warrensvisions.mix_cv': 'low', 'warrensvisions.residual_cv': 'high',
+  'warrensvisions.shape_cv': 'high',
+};
+
+/** A 261 Hz sine: unmistakable beside the white noise the sweep feeds a stereo
+ *  module's other channel. */
+const TONE: InputSource = {
+  node: { id: 'up-tone', type: 'analogVco', position: { x: 60, y: 60 }, domain: 'audio' },
+  outPort: 'sine',
+  sourceType: 'audio',
+};
+/** The RIGHT inputs. Each is observed on its own right output
+ *  (BEHAVIORAL_OBSERVED_OUTPUT_BY_PORT); the left one is not meant to move. */
+const RIGHT_CHANNEL_ROWS: Record<string, string> = {
+  'beads.in_r': 'out_r', 'charlottesEchos.R': 'R', 'clouds.in_r': 'out_r', 'cofefve.inR': 'outR',
+  'qbrt.R': 'R', 'ringback.in_r': 'out_r', 'sidecar.audio_r_in': 'audio_r_out', 'vstFx.in_r': 'out_r',
+};
 
 // ────────── Per-PORT TEST-input source override ──────────
 //
@@ -1787,6 +1895,26 @@ const ridgeStep: InputSource = {
 };
 
 const BEHAVIORAL_PORT_TEST_SOURCE: Record<string, InputSource> = {
+  ...Object.fromEntries(Object.entries(STEADY_ROWS).map(([row, level]) => [row, steadyCv(level)])),
+  ...Object.fromEntries(Object.keys(RIGHT_CHANNEL_ROWS).map((row) => [row, TONE])),
+  // MOOG994's two multiples are separate: b_in feeds b1..b3 only.
+  'moog994.b_in': TONE,
+  // Text that moves without crossing an edge leaves the picture's statistics alone.
+  // A marquee starts its lap off screen, so a very slow one (+0.02 V) is still
+  // coming in while the unpatched text sits whole in the middle.
+  'textmarquee.scrollX': {
+    node: { id: 'up-crawl', type: 'lfo', position: { x: 60, y: 60 }, domain: 'audio',
+      params: { rate: 0.01, shape: 2, depth: 0.01 } },
+    outPort: 'phase0',
+    sourceType: 'cv',
+  },
+  // Gravity counts clock pulses, so a fast clock drops pieces fast.
+  'seqtris.clock': {
+    node: { id: 'up-seqtris-clock', type: 'lfo', position: { x: 60, y: 60 }, domain: 'audio',
+      params: { rate: 50, shape: 2, depth: 0.5 } },
+    outPort: 'phase0',
+    sourceType: 'cv',
+  },
   'ridgeline.pitch': ridgeStep,
   'ridgeline.morph_cv': ridgeStep,
   'ridgeline.spread_cv': ridgeStep,
@@ -1952,8 +2080,9 @@ const BEHAVIORAL_PORT_TEST_SOURCE: Record<string, InputSource> = {
   //   lfo.shape (type=cv) -> phase0 (type=cv): NO observable delta
   //   C(rms=0.223+/-0.097 crest=1.66+/-0.89)  P(rms=0.216+/-0.106 crest=1.67+/-0.75)
   //
-  // The retry did not detect shape either: it read INCONCLUSIVE, which this
-  // sweep prints and accepts. Across 80 CI jobs shape was a PASS in 2.
+  // The retry did not detect shape either: it read INCONCLUSIVE, which the sweep
+  // printed and accepted until _behavioral-verdict.ts. Across 80 CI jobs shape was
+  // a PASS in 2.
   //   * THE STIMULUS was the BUGGLES walk, a few percent of the morph range.
   //   * THE OBSERVABLE was a fragment of a 1 Hz cycle. Off the clock row,
   //     the context sequencer patched into `clock` also keeps resetting the
@@ -2429,7 +2558,24 @@ function contextCvSourceFor(modType: string, portId: string): ContextCvOverride 
 // Needed when one port wants a different SUT knob state than the rest of
 // the module's ports. Keyed `<moduleType>.<testPortId>`.
 //
+/** Saved data a module needs before it can make any signal, in BOTH arms. */
+const BEHAVIORAL_DATA: Record<string, Record<string, unknown>> = {
+  // PHASES plays the envelope a person draws. An undrawn one is a flat zero, so
+  // every input read as dead. Lopsided, so forward and reverse differ.
+  phases: { vertices: [{ x: 0, y: 0.1, shape: 0 }, { x: 0.2, y: 1, shape: 0 }, { x: 0.6, y: 0.3, shape: 0 }, { x: 1, y: 0.7, shape: 0 }] },
+};
+
 const BEHAVIORAL_PORT_PARAMS: Record<string, Record<string, number>> = {
+  // Turn up the channel under test and mute channel 1, which carries the
+  // sweep's context picture; at the defaults channels 2-4 are off.
+  'videoMixer.in2': { amount1: 0, amount2: 1 },
+  'videoMixer.in3': { amount1: 0, amount3: 1 },
+  'videoMixer.in4': { amount1: 0, amount4: 1 },
+  // A looping envelope is always sounding, so stopping, jumping or stretching
+  // it shows.
+  'phases.loop': { loop: 1 }, 'phases.length_cv': { loop: 1 },
+  'phases.phase_trigger': { loop: 1 }, 'phases.reverse': { loop: 1 },
+  'seqtris.clock': { gravity: 1 },
   // Raise the carrier so the FM shift clears the mean zero-crossing
   // threshold even when the capture starts at a different modulator phase.
   'ridgeline.fm': { tune: 24 },
@@ -2451,6 +2597,19 @@ const BEHAVIORAL_PORT_PARAMS: Record<string, Record<string, number>> = {
   // −1 V source in BEHAVIORAL_PORT_TEST_SOURCE['adsr.release']; sustain 0.6
   // remains because a taller tail still makes the collapse-to-zero bigger.
   'adsr.release': { sustain: 0.6 },
+  // DESTROY is transparent at its defaults (16 bits, no decimation), so WET
+  // blends two identical signals and a few bits less cannot be heard.
+  'destroy.wet': { bits: 2 },
+  // TRIG plays the voice VOICE selects, a closed hat by default. These controls
+  // belong to the other two, so play the one each control shapes.
+  'cymbal.open_decay_cv': { voice: 1 },
+  'cymbal.crash_decay_cv': { voice: 2 },
+  'cymbal.crash_tune_cv': { voice: 2 },
+  'cymbal.bloom_cv': { voice: 2 },
+  'cymbal.wash_cv': { voice: 2 },
+  // The modulator has a pitch of its own only when RATIO is 0.
+  'swolevco.mod_pitch': { ratio: 0 },
+  'destroy.bits': { bits: 8 },
   // outlines.collide — the COLLIDE gate is a LIVE inter-shape ELASTIC-bounce
   // mode: HIGH → shapes knock each other around, LOW → they pass through. For
   // the behavioral sweep to see a delta, collisions must actually HAPPEN in the
@@ -2853,6 +3012,15 @@ const BEHAVIORAL_OBSERVED_OUTPUT: Record<string, string> = {
 // about the module's routing and has to be checkable. A key naming a port or
 // output that no longer exists THROWS (below) rather than being ignored.
 const BEHAVIORAL_OBSERVED_OUTPUT_BY_PORT: Record<string, { out: string; why: string }> = {
+  ...Object.fromEntries(Object.entries(RIGHT_CHANNEL_ROWS).map(([row, out]) => [row, {
+    out, why: 'The right input feeds the right output. Measuring the left one would assert crosstalk.',
+  }])),
+  ...Object.fromEntries(['cursor', 'samplesPerFrame', 'gain', 'wrap'].map((port) => [`rasterize.${port}`, {
+    out: 'out', why: 'These shape the painted picture. `thru` is the audio input passed on untouched.',
+  }])),
+  'moog923.audio': { out: 'lp', why: 'The audio input feeds the two filters. `white` is the module\'s own noise.' },
+  'moog994.b_in': { out: 'b1', why: 'The B multiple copies b_in to b1..b3; a1 belongs to a_in.' },
+  'seqtris.clock': { out: 'piece', why: '`line` needs a completed row. `piece` moves on every gravity step.' },
   'stereovca.in_r': {
     out: 'out_r',
     why: 'STEREOVCA is two independent VCA channels sharing a card. The RIGHT input feeds the RIGHT output only; measuring it against out_l asserts crosstalk, which would be the defect.',
@@ -3158,8 +3326,9 @@ interface DeltaResult {
    * but not enough to clear its OWN measured noise — i.e. the measurement is
    * INCONCLUSIVE, not negative.
    *
-   * ⚠ "no effect" and "could not resolve the effect" are different findings,
-   * and a REQUIRED gate must not fail on the second. Measured on CI: adsr.decay
+   * ⚠ "no effect" and "could not resolve the effect" are different findings, so
+   * they are reported apart. BOTH fail the row unless UNRESOLVED_ROWS names it:
+   * accepting the second hid controls nobody had ever measured. Measured on CI: adsr.decay
    * moved rms by 0.088 (8.8x its universal floor) and still read 4.6σ against
    * its own scatter; lfo.depth_cv reads ~1σ because rms over a 50 ms window of
    * a SLOW oscillator is dominated by capture phase, not amplitude. Neither is
@@ -3190,6 +3359,10 @@ interface DeltaResult {
  *  control patch run twice. ONE definition — the per-port loop and the
  *  end-of-test self-validation (#1330) must not read it separately. */
 const NEGATIVE_CONTROL = process.env.BEHAVIORAL_NEGATIVE_CONTROL === '1';
+/** Leave ONE row's stimulus cable out and judge the row as usual, e.g.
+ *  BEHAVIORAL_UNPLUG=lfo.shape. The test must go RED: this checks the gate, where
+ *  BEHAVIORAL_NEGATIVE_CONTROL checks the noise floors. Never set in CI. */
+const UNPLUGGED_ROW = process.env.BEHAVIORAL_UNPLUG ?? '';
 
 /**
  * TRUE when the patched capture is BIT-IDENTICAL to the control — every metric's
@@ -3461,6 +3634,9 @@ function computeDelta(
   patched: AggregatedSample,
   thresholds: AudioThresholds = UNIVERSAL_AUDIO_THRESHOLDS,
   deciding: readonly DecidingMetric[] = ALL_DECIDING_METRICS,
+  /** Noise multiplier. Only the ratchet passes anything else: it asks whether
+   *  a PASS survives a doubled one. It can make a row stricter, never looser. */
+  noiseSigmas: number = NULL_NOISE_SIGMAS,
 ): DeltaResult {
   if (control.kind === 'audio' && patched.kind === 'audio') {
     const c = control.audio!;
@@ -3520,9 +3696,9 @@ function computeDelta(
     const nsZc = nullNoise(c.zeroCrossings, p.zeroCrossings);
     const nsCent = nullNoise(c.spectralCentroid, p.spectralCentroid);
     const floorMean = (universal: number, ns: NullNoise) =>
-      Math.max(universal, NULL_NOISE_SIGMAS * ns.mean);
+      Math.max(universal, noiseSigmas * ns.mean);
     const floorRange = (universal: number, ns: NullNoise) =>
-      Math.max(universal, NULL_NOISE_SIGMAS * ns.range);
+      Math.max(universal, noiseSigmas * ns.range);
 
     const fRmsMean = floorMean(t.rmsMean, nsRms);
     const fRmsRange = floorRange(t.rmsRange, nsRms);
@@ -3558,17 +3734,17 @@ function computeDelta(
       centRange: centRangeΔ > fCentRange,
       centMeanRatio:
         centMeanRatio > 1.15 && Math.max(c.spectralCentroid.mean, p.spectralCentroid.mean) > 50
-        && centMeanΔ > NULL_NOISE_SIGMAS * nsCent.mean,
+        && centMeanΔ > noiseSigmas * nsCent.mean,
       // Range-ratio gates: control's range must be small enough that
       // expansion is meaningful, and patched's range must clear an
       // absolute floor (so 0.0001 → 0.0005 doesn't trigger).
       zcRangeRatio: zcRangeRatio > 4 && Math.max(c.zeroCrossings.range, p.zeroCrossings.range) > 5
-        && zcRangeΔ > NULL_NOISE_SIGMAS * nsZc.range,
+        && zcRangeΔ > noiseSigmas * nsZc.range,
       centRangeRatio:
         centRangeRatio > 4 && Math.max(c.spectralCentroid.range, p.spectralCentroid.range) > 30
-        && centRangeΔ > NULL_NOISE_SIGMAS * nsCent.range,
+        && centRangeΔ > noiseSigmas * nsCent.range,
       rmsRangeRatio: rmsRangeRatio > 4 && Math.max(c.rms.range, p.rms.range) > 0.01
-        && rmsRangeΔ > NULL_NOISE_SIGMAS * nsRms.range,
+        && rmsRangeΔ > noiseSigmas * nsRms.range,
     };
     const exceeded = deciding.some((m) => fired[m]);
 
@@ -3586,9 +3762,9 @@ function computeDelta(
     const audit = (name: string, d: number, universal: number, sigma: number) => {
       if (d <= universal) return;
       if (sigma > 0) nullZ = Math.max(nullZ, d / sigma);
-      if (d <= Math.max(universal, NULL_NOISE_SIGMAS * sigma)) {
+      if (d <= Math.max(universal, noiseSigmas * sigma)) {
         suppressedTerms.push(
-          `${name}(Δ${d.toPrecision(3)}=${(sigma > 0 ? d / sigma : Infinity).toFixed(1)}σ≤${NULL_NOISE_SIGMAS}σ)`,
+          `${name}(Δ${d.toPrecision(3)}=${(sigma > 0 ? d / sigma : Infinity).toFixed(1)}σ≤${noiseSigmas}σ)`,
         );
       }
     };
@@ -3647,18 +3823,18 @@ function computeDelta(
     // function, so they are named here rather than left inline.
     const nsVar = nullNoise(c.variance, p.variance);
     const nsNb = nullNoise(c.nonBlackFrac, p.nonBlackFrac);
-    const fVarMean = Math.max(UNIVERSAL_VIDEO_THRESHOLDS.varMean, NULL_NOISE_SIGMAS * nsVar.mean);
-    const fVarRange = Math.max(UNIVERSAL_VIDEO_THRESHOLDS.varRange, NULL_NOISE_SIGMAS * nsVar.range);
-    const fNbMean = Math.max(UNIVERSAL_VIDEO_THRESHOLDS.nonBlackMean, NULL_NOISE_SIGMAS * nsNb.mean);
+    const fVarMean = Math.max(UNIVERSAL_VIDEO_THRESHOLDS.varMean, noiseSigmas * nsVar.mean);
+    const fVarRange = Math.max(UNIVERSAL_VIDEO_THRESHOLDS.varRange, noiseSigmas * nsVar.range);
+    const fNbMean = Math.max(UNIVERSAL_VIDEO_THRESHOLDS.nonBlackMean, noiseSigmas * nsNb.mean);
     const exceeded = varMeanΔ > fVarMean || varRangeΔ > fVarRange || nbMeanΔ > fNbMean;
     const suppressedTerms: string[] = [];
     let nullZ = 0;
     const audit = (name: string, d: number, universal: number, sigma: number) => {
       if (d <= universal) return;
       if (sigma > 0) nullZ = Math.max(nullZ, d / sigma);
-      if (d <= Math.max(universal, NULL_NOISE_SIGMAS * sigma)) {
+      if (d <= Math.max(universal, noiseSigmas * sigma)) {
         suppressedTerms.push(
-          `${name}(Δ${d.toPrecision(3)}=${(sigma > 0 ? d / sigma : Infinity).toFixed(1)}σ≤${NULL_NOISE_SIGMAS}σ)`,
+          `${name}(Δ${d.toPrecision(3)}=${(sigma > 0 ? d / sigma : Infinity).toFixed(1)}σ≤${noiseSigmas}σ)`,
         );
       }
     };
@@ -4007,7 +4183,11 @@ function sinkKindOf(sink: SinkSpec): SinkKind {
 // (so the amp envelope still opens), but the PITCH is constant → a stable
 // centroid baseline. Only the `driver-seq` node is held; the ctx-gate-seq + any
 // test-input source sequencer keep the default steps.
-async function populateAllSequencerSteps(page: Page, heldNoteDriver = false): Promise<void> {
+async function populateAllSequencerSteps(
+  page: Page,
+  heldNoteDriver = false,
+  sutData: Record<string, unknown> = {},
+): Promise<void> {
   // KRIA is data-driven: an unseeded node has no active pattern and its
   // transport is a no-op, so the ctx/driver nodes MUST be seeded. The default
   // pattern is the 60/64/67/72 arpeggio the sweep's spectral baselines were
@@ -4019,7 +4199,7 @@ async function populateAllSequencerSteps(page: Page, heldNoteDriver = false): Pr
     { note: 0, octave: 2 }, // C5 (72)
   ];
   const HELD = Array.from({ length: 4 }, () => ({ note: 0, octave: 0 })); // C3 (48)
-  await page.evaluate(({ arpData, heldData, held }) => {
+  await page.evaluate(({ arpData, heldData, held, sutData }) => {
     const w = globalThis as unknown as {
       __patch: { nodes: Record<string, { type: string; data?: Record<string, unknown> }> };
       __ydoc: { transact: (fn: () => void) => void };
@@ -4028,15 +4208,25 @@ async function populateAllSequencerSteps(page: Page, heldNoteDriver = false): Pr
       // EVERY harness kria (ctx gate, driver, and the per-test-input gate
       // source `<prefix>-seq`) needs a pattern — never the SUT itself.
       for (const id of Object.keys(w.__patch.nodes)) {
-        if (id === 'sut') continue;
         const node = w.__patch.nodes[id];
-        if (!node || node.type !== 'kria') continue;
+        if (!node) continue;
+        if (id === 'sut') {
+          for (const [k, v] of Object.entries(sutData)) (node.data ??= {})[k] = v;
+          continue;
+        }
+        if (node.type === 'cartesian') {
+          // Sixteen lit major chords, so whichever pad the clock lands on plays.
+          (node.data ??= {}).cells = Array.from({ length: 16 }, (_, i) => (
+            { on: true, midi: [60, 65, 67, 72][i % 4], chord: 'maj' }));
+          continue;
+        }
+        if (node.type !== 'kria') continue;
         if (!node.data) node.data = {};
         const data = held && id === 'driver-seq' ? heldData : arpData;
         for (const [k, v] of Object.entries(data)) node.data[k] = v;
       }
     });
-  }, { arpData: buildKriaData(ARP), heldData: buildKriaData(HELD), held: heldNoteDriver });
+  }, { arpData: buildKriaData(ARP), heldData: buildKriaData(HELD), held: heldNoteDriver, sutData });
 }
 
 // ────────── Console error filter ──────────
@@ -4100,7 +4290,7 @@ const FLAKE_PARK_1847: Record<string, string> = {
   flipper:
     'FLAKE-PARK #1847 — nondeterministic on CI: 5 recovered-on-retry observations in the 96 h census to 2026-08-18; parked until root-caused',
   lines:
-    'FLAKE-PARK #1847 — nondeterministic on CI: 5 recovered-on-retry observations in the 96 h census to 2026-08-18; parked until root-caused',
+    'FLAKE-PARK #1847 — nondeterministic on CI: 5 recovered-on-retry observations in the 96 h census to 2026-08-18; parked until root-caused. `fm` is measured by lines-fm.spec.ts meanwhile',
   moog911:
     'FLAKE-PARK #1847 — nondeterministic on CI: 4 recovered-on-retry observations in the 96 h census to 2026-08-18; parked until root-caused',
   moog921Vco:
@@ -4116,6 +4306,29 @@ const FLAKE_PARK_1847: Record<string, string> = {
   wavecel:
     'FLAKE-PARK #1847 — nondeterministic on CI: 15 recovered-on-retry observations across 10 SHAs in the 96 h census to 2026-08-18; leading hypothesis is the async wavetable-load race documented at the spread_cv analysis below; parked until root-caused',
 };
+
+// EVERY STIMULUS MUST NAME A REAL PORT. The poly source named one its module had
+// lost, and the sweep went on "driving" poly inputs with a cable from nowhere:
+// ridgeline.poly PASSED on it, because declaring the cable alone mutes the drone.
+{
+  const types = new Set(REGISTRY.flatMap((m) => m.inputs.map((p) => p.type)));
+  const sources: Array<[string, InputSource | null]> = [
+    ...[...types].map((t): [string, InputSource | null] => [`type ${t}`, pickInputSource(t, 'probe')]),
+    ...Object.entries(BEHAVIORAL_PORT_TEST_SOURCE),
+  ];
+  const has = (type: string, dir: 'inputs' | 'outputs', id: string) =>
+    REGISTRY.find((m) => m.type === type)?.[dir].some((p) => p.id === id) ?? false;
+  const broken = sources.flatMap(([key, src]) => {
+    if (!src) return [];
+    const x = src.extraEdge ?? { from: 'white', to: 'in' };
+    return [
+      ...(has(src.node.type, 'outputs', src.outPort) ? [] : [`${key}: ${src.node.type}.${src.outPort}`]),
+      ...(!src.extraNode || has(src.extraNode.type, 'outputs', x.from) ? [] : [`${key}: ${src.extraNode.type}.${x.from}`]),
+      ...(!src.extraNode || has(src.node.type, 'inputs', x.to) ? [] : [`${key}: ${src.node.type}.${x.to} (input)`]),
+    ];
+  });
+  if (broken.length > 0) throw new Error(`behavioral stimuli name ports that do not exist:\n  ${broken.join('\n  ')}`);
+}
 
 test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on driven input vs unpatched)', () => {
   for (const mod of REGISTRY) {
@@ -4267,8 +4480,8 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
       // Rows where the INSTRUMENT missed, kept apart from module verdicts so the
       // two can never be confused for one another again (#1330).
       const harnessMisses: string[] = [];
-      // Rows the measurement could not decide — printed, never asserted.
-      const inconclusiveRows: string[] = [];
+      // Rows UNRESOLVED_ROWS names: printed with their reason, not failed.
+      const unresolvedRows: string[] = [];
       // Under BEHAVIORAL_NEGATIVE_CONTROL the perturbation edge is omitted on
       // purpose, so identity is the EXPECTED outcome — counted, not failed, and
       // asserted non-zero at the end so the detector proves it can fire.
@@ -4276,7 +4489,10 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
       // Largest |Δ|/σ observed on any at-risk term across this module's rows.
       let maxNullZ = 0;
 
-      for (const port of drivableInputs) {
+      // A listed row is measured again each time it resolves decisively, so one
+      // lucky capture cannot call it resolved. See RESOLVED_AFTER.
+      const queue = drivableInputs.map((port) => ({ port, measurement: 1 }));
+      for (const { port, measurement } of queue) {
         // OBSERVE THE OUTPUT THIS PORT ACTUALLY FEEDS. The module-level pick
         // above is the default and is right for the common single-output case;
         // a per-port entry overrides it where inputs route to different
@@ -4331,7 +4547,7 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
         ];
 
         await spawnPatch(page, controlNodes, controlEdges);
-        await populateAllSequencerSteps(page, heldNoteDriver);
+        await populateAllSequencerSteps(page, heldNoteDriver, BEHAVIORAL_DATA[mod.type]);
         await runFor(page, waitMsFor(mod.domain, observed.sink));
         const controlSample = await readSinkAggregated(page, observed.sink);
         if (!controlSample) {
@@ -4376,7 +4592,7 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
         const negativeControl = NEGATIVE_CONTROL;
         const patchedEdges: SpawnEdge[] = [
           ...controlEdges,
-          ...(negativeControl ? [] : [{
+          ...(negativeControl || UNPLUGGED_ROW === `${mod.type}.${port.id}` ? [] : [{
             id: 'e-test-up-sut',
             from: { nodeId: source.node.id, portId: source.outPort },
             to:   { nodeId: 'sut',           portId: port.id },
@@ -4385,17 +4601,18 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
           }]),
         ];
         if (source.extraNode) {
+          const x = source.extraEdge ?? { from: 'white', to: 'in', type: 'audio' };
           patchedEdges.push({
             id: 'e-test-up-extra',
-            from: { nodeId: source.extraNode.id, portId: 'white' },
-            to:   { nodeId: source.node.id,     portId: 'in' },
-            sourceType: 'audio',
-            targetType: 'audio',
+            from: { nodeId: source.extraNode.id, portId: x.from },
+            to:   { nodeId: source.node.id,     portId: x.to },
+            sourceType: x.type,
+            targetType: x.type,
           });
         }
 
         await spawnPatch(page, patchedNodes, patchedEdges);
-        await populateAllSequencerSteps(page, heldNoteDriver);
+        await populateAllSequencerSteps(page, heldNoteDriver, BEHAVIORAL_DATA[mod.type]);
         await runFor(page, waitMsFor(mod.domain, observed.sink));
         const patchedSample = await readSinkAggregated(page, observed.sink);
         if (!patchedSample) {
@@ -4414,23 +4631,43 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
         // headroom of NULL_NOISE_SIGMAS (see its comment).
         maxNullZ = Math.max(maxNullZ, delta.nullZ);
         const identical = samplesBitIdentical(controlSample, patchedSample);
+        const row = `${mod.type}.${port.id}`;
+        const verdict = classifyRow({ ...delta, identical });
+        const decisive = delta.exceeded && computeDelta(
+          controlSample,
+          patchedSample,
+          thresholdsFor(mod.type, port.id),
+          decidingMetricsFor(mod.type, port.id),
+          NULL_NOISE_SIGMAS * 2,
+        ).exceeded;
+        // One machine-readable line per row, whatever the verdict, so the sweep
+        // can be tallied from any lane's log.
+        // eslint-disable-next-line no-console
+        console.log(`[behavioral][row] ${JSON.stringify({
+          row, type: port.type, out: observed.outPort, verdict, decisive,
+          listed: row in UNRESOLVED_ROWS, z: Number(delta.nullZ.toFixed(2)), detail: delta.description,
+        })}`);
         if (identical && negativeControl) {
           // Expected here: this arm has no perturbation edge at all.
           ncIdentityHits++;
         }
-        if (delta.exceeded) {
-          passes.push(`${mod.type}.${port.id} (type=${port.type}) → ${observed.outPort} (type=${observed.outType}): ${delta.description}`);
-        } else if (delta.inconclusive && !negativeControl) {
-          // NOT a failure: the row moved something the universal floor accepts,
-          // and the measurement could not separate it from this row's own
-          // scatter. Reporting it keeps the fact visible without asserting a
-          // finding the data does not support — the CONFIRMED-dead case (delta
-          // fails the universal floor too, e.g. swolevco's exact 0.0000e+0)
-          // still lands in `failures` below.
-          inconclusiveRows.push(
-            `${mod.type}.${port.id} (type=${port.type}) → ${observed.outPort} (type=${observed.outType}): ` +
-            `INCONCLUSIVE — moved, but not distinguishably from its own noise (${delta.description})`,
-          );
+        const where = `${mod.type}.${port.id} (type=${port.type}) → ${observed.outPort} (type=${observed.outType})`;
+        const listedReason = UNRESOLVED_ROWS[row];
+        if (!negativeControl && listedReason !== undefined && decisive && measurement < RESOLVED_AFTER) {
+          test.setTimeout(test.info().timeout
+            + perPortBudgetMs(sinkKindOf(observed.sink), waitMsFor(mod.domain, observed.sink)));
+          queue.push({ port, measurement: measurement + 1 });
+          continue;
+        }
+        const objection = negativeControl ? null : judgeRow({ row, verdict, decisive }, UNRESOLVED_ROWS);
+        if (verdict === 'PASS' && (objection || listedReason === undefined || negativeControl)) {
+          passes.push(`${where}: ${delta.description}`);
+          if (objection) failures.push(`${objection} (${delta.description})`);
+        } else if (!negativeControl && listedReason !== undefined) {
+          // A NAMED unresolved row: printed with its reason, never silent.
+          unresolvedRows.push(`${where}: ${verdict} — listed: ${listedReason} (${delta.description})`);
+        } else if (verdict === 'INCONCLUSIVE' && !negativeControl) {
+          failures.push(`${objection} (${where}: ${delta.description})`);
         } else if (identical && !negativeControl) {
           // NOT a module verdict — see samplesBitIdentical.
           harnessMisses.push(
@@ -4450,9 +4687,9 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
         // eslint-disable-next-line no-console
         console.log(`[behavioral] PASS ${line}`);
       }
-      for (const line of inconclusiveRows) {
+      for (const line of unresolvedRows) {
         // eslint-disable-next-line no-console
-        console.log(`[behavioral] INCONCLUSIVE ${line}`);
+        console.log(`[behavioral] UNRESOLVED ${line}`);
       }
       // ⚠ ASSERTED FIRST AND SEPARATELY: an instrument miss is not evidence
       // about the module, and must never be answered with an exemption (#1330).
