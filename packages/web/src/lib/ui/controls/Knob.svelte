@@ -11,6 +11,8 @@
   import { createDragCommit } from './drag-commit';
   import ControlContextMenu from './ControlContextMenu.svelte';
   import { makeMidiAssignable } from './midi-assignable.svelte';
+  import { makeSliderInput } from './slider-input.svelte';
+  import ValueEntry from './ValueEntry.svelte';
   import { notifyAutomationTouch, notifyAutomationRelease } from '$lib/audio/automation-touch';
   import { formatParamNumber } from './param-format';
 
@@ -131,6 +133,7 @@
   let ctxOpen = $state(false);
   let ctxX = $state(0);
   let ctxY = $state(0);
+  let sliderEl = $state<HTMLElement | null>(null);
 
   function openContextMenu(e: MouseEvent) {
     if (!moduleId || !paramId) return;
@@ -231,6 +234,7 @@
   function pointerdown(e: PointerEvent) {
     if (e.button !== 0) return;
     touchAutomation(); // grab → suspend this param's automation (live wins)
+    input.grab(e.currentTarget as HTMLElement);
     dragging = true;
     startY = e.clientY;
     startFrac = valueToFrac(value);
@@ -273,16 +277,17 @@
     onchange(defaultValue);
   }
 
-  function wheel(e: WheelEvent) {
-    e.preventDefault();
-    wheelTouch(); // wheel adjust is a live grab too (auto-releases after idle)
-    // Wheel ticks: small step in normalized space.
-    const step = e.shiftKey ? 0.001 : e.ctrlKey || e.metaKey ? 0.0001 : 0.005;
-    const direction = e.deltaY < 0 ? 1 : -1;
-    const newFrac = valueToFrac(value) + direction * step;
-    const newValue = fracToValue(newFrac);
-    if (newValue !== value) onchange(newValue);
-  }
+  // Wheel, keys, focus and the typed value: slider-input.svelte.ts. A wheel or
+  // key step has no release event, so it holds automation the way a wheel does.
+  const input = makeSliderInput({
+    get value() { return value; },
+    get min() { return min; },
+    get max() { return max; },
+    get curve() { return curve; },
+    wheelStep: 0.005,
+    set(v) { liveValue = v; onchange(v); },
+    touch: () => wheelTouch(),
+  });
 
   // The readout ladder lives in ONE place (param-format.ts) — this dial, the
   // conic dial, the fader and the Push 2 card all print the same string.
@@ -305,10 +310,11 @@
   onpointerleave={() => (hovering = false)}
   role="presentation"
 >
-  {#if dragging || hovering}
+  {#if dragging || hovering || input.keyFocused}
     <div class="value">{valueText(liveValue)}</div>
   {/if}
   <div
+    bind:this={sliderEl}
     class="knob"
     role="slider"
     tabindex="0"
@@ -317,13 +323,17 @@
     aria-valuemin={min}
     aria-valuemax={max}
     aria-valuenow={liveValue}
+    aria-valuetext={valueText(liveValue)}
     oncontextmenu={openContextMenu}
     onpointerdown={pointerdown}
     onpointermove={pointermove}
     onpointerup={pointerup}
     onlostpointercapture={lostcapture}
     ondblclick={dblclick}
-    onwheel={wheel}
+    onwheel={input.onwheel}
+    onkeydown={input.onkeydown}
+    onfocus={input.onfocus}
+    onblur={input.onblur}
   >
     <div class="tick" style:transform="rotate({angle}deg)"></div>
   </div>
@@ -343,7 +353,8 @@
     open={ctxOpen}
     x={ctxX}
     y={ctxY}
-    title={`${moduleId} · ${label}`}
+    title={`${midi.moduleName} · ${label}`}
+    onsetvalue={() => input.openEntry(ctxX, ctxY, sliderEl)}
     hasBinding={!!midi.binding}
     bindingLabel={midi.bindingLabel}
     onlearn={midi.learn}
@@ -357,6 +368,17 @@
     onclearelectra={midi.clearElectra}
     automationRecorded={midi.automationRecorded}
     onclearautomation={midi.clearAutomation}
+  />
+{/if}
+
+{#if input.entryOpen}
+  <ValueEntry
+    spec={{ value, min, max, curve, units, label, format: formatValue }}
+    {label}
+    x={input.entryX}
+    y={input.entryY}
+    oncommit={input.commitEntry}
+    onclose={input.closeEntry}
   />
 {/if}
 

@@ -283,7 +283,6 @@ async function installSimulatedMaschine(page: Page, socket: 'open' | 'refuse') {
         const end = d.length - 1;
         if (cmd === 0x01) {
           sim.hellos++;
-          sim.leds.fill(0);
           sim.overlays = {};
           toApp([...HDR, 0x02, 2, 0xf7]);
         } else if (cmd === 0x10) sim.legends[d[6]] = ascii(d, 13, end);
@@ -325,6 +324,7 @@ async function installSimulatedMaschine(page: Page, socket: 'open' | 'refuse') {
       sysexEnabled: true,
     };
     sim.plug = (on) => {
+      if (!on) sim.leds.fill(0); // it lost its power with the cable
       for (const port of [input, output]) {
         port.state = on ? 'connected' : 'disconnected';
         access.onstatechange?.({ port });
@@ -1181,6 +1181,29 @@ test('simulated device: REC records a new clip from the keyboard: the first note
   const heard = await readScopePeakOverWindow(page, 'scp-1', 4000, { untilRms: 0.05, minMs: 300 });
   expect(heard.polls).toBeGreaterThan(0);
   expect(heard.rms, `the recorded note plays back (${heard.polls} polls, ${heard.elapsedMs.toFixed(0)} ms)`).toBeGreaterThan(0.03);
+  expect((await readSim(page)).errors).toEqual([]);
+});
+
+test('simulated device: with slots 1 to 8 taken, REC records into slot 9, which plays back', async ({ page }) => {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack?seed=none');
+  await page.waitForLoadState('networkidle');
+  const empty = { kind: 'note', lengthSteps: 16, root: 60, loop: true, steps: [] };
+  await spawnVoice(page, Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7].map((slot) => [String(clipIndex(slot, 0)), { ...empty }])));
+  await pressConnect(page);
+  const line = page.getByTestId('maschine-control-mode-line');
+  await panel(page, { press: MaschineButton.KEYBOARD });
+  await panel(page, { press: MaschineButton.REC });
+  await expect(line).toHaveText('Play · Keyboard · Lane 1 · Armed');
+  expect(await readNoteRec(page)).toEqual({ lane: 0, slot: 8, armed: true, recording: false, overdub: false });
+  await panel(page, { hit: [12, 100] });
+  await panel(page, { release: 12 });
+  await expect(line).toHaveText('Play · Keyboard · Lane 1 · Rec');
+  await expect(line).toHaveText('Play · Keyboard · Lane 1', { timeout: 15_000 });
+  expect(await readNoteRec(page)).toBeNull();
+  expect((await readClipSteps(page, clipIndex(8, 0)))?.steps).toEqual([{ step: 0, midi: 60, velocity: 100 }]);
+  const heard = await readScopePeakOverWindow(page, 'scp-1', 4000, { untilRms: 0.05, minMs: 300 });
+  expect(heard.rms, `slot 9 plays back (${heard.polls} polls, ${heard.elapsedMs.toFixed(0)} ms)`).toBeGreaterThan(0.03);
   expect((await readSim(page)).errors).toEqual([]);
 });
 

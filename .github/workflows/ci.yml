@@ -254,6 +254,67 @@ jobs:
         run: flox activate -- task lint
 
   # -----------------------------------------------------------------------
+  # maschine-daemon — the program that runs on a Maschine+
+  # (packages/maschine-plus): its Go tests, the build for the device, the
+  # app ⇄ daemon round trip, and the stick's service files started under this
+  # runner's own systemd. Uploads what goes on the stick. It publishes nothing:
+  # an artifact needs a GitHub login to download and expires.
+  #
+  # CANNOT SEE the Maschine+: its panel, screens, USB port and NI's system are
+  # all stand-ins here.
+  # -----------------------------------------------------------------------
+  maschine-daemon:
+    name: maschine+ daemon (build + test)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Flox
+        uses: flox/install-flox-action@v2
+
+      - name: Cache npm
+        uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-deps-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-deps-
+
+      # Exact key, no restore-keys: see the `lint` job.
+      - name: Cache node_modules
+        uses: actions/cache@v6
+        with:
+          path: |
+            node_modules
+            packages/*/node_modules
+          key: ${{ runner.os }}-nodemodules-${{ hashFiles('package-lock.json') }}
+
+      - name: Install workspace deps
+        run: flox activate -- task install
+
+      - name: Go tests
+        run: flox activate -- task maschine:test
+
+      # Builds the device binary (and refuses one that is not a static x86-64
+      # Linux program), then runs the app's own session against the daemon.
+      - name: Build + round trip
+        run: flox activate -- task maschine:roundtrip
+
+      - name: The stick's services, under this runner's systemd
+        run: sudo CI=true bash packages/maschine-plus/scripts/ci-stick.sh
+
+      - name: Upload what goes on the stick
+        uses: actions/upload-artifact@v7
+        with:
+          name: pt-maschine-stick
+          path: packages/maschine-plus/bin/pt-maschine-stick.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  # -----------------------------------------------------------------------
   # typecheck — `task typecheck` (npm run typecheck --workspaces). ~18 s of
   # actual work; ~70 s with setup. Independent of everything else.
   # -----------------------------------------------------------------------
@@ -2225,7 +2286,7 @@ jobs:
     # The full collab result is informational; its compact acceptance floor
     # is required through the multiplayer result job above.
     # informational-off-umbrella: collab
-    needs: [actionlint, lint, typecheck, unit, dsp-build, build-web, art, build, e2e, multiplayer, webgl-smoke, webgl-attest, behavioral-smoke]
+    needs: [actionlint, lint, maschine-daemon, typecheck, unit, dsp-build, build-web, art, build, e2e, multiplayer, webgl-smoke, webgl-attest, behavioral-smoke]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
 
@@ -2233,6 +2294,7 @@ jobs:
       - name: Aggregate result
         env:
           ACTIONLINT: ${{ needs.actionlint.result }}
+          MASCHINE_DAEMON: ${{ needs.maschine-daemon.result }}
           LINT: ${{ needs.lint.result }}
           TYPECHECK: ${{ needs.typecheck.result }}
           UNIT: ${{ needs.unit.result }}
@@ -2247,6 +2309,7 @@ jobs:
           BEHAVIORAL_SMOKE: ${{ needs.behavioral-smoke.result }}
         run: |
           echo "actionlint:    $ACTIONLINT"
+          echo "maschine-daemon: $MASCHINE_DAEMON"
           echo "lint:          $LINT"
           echo "typecheck:     $TYPECHECK"
           echo "unit:          $UNIT"
@@ -2309,6 +2372,7 @@ jobs:
           # recreate the exact defect #1504 exists to fix — a lint signal nobody
           # has to act on.
           if [[ "$ACTIONLINT" != "success" \
+             || "$MASCHINE_DAEMON" != "success" \
              || "$LINT" != "success" \
              || "$TYPECHECK" != "success" \
              || "$UNIT" != "success" \

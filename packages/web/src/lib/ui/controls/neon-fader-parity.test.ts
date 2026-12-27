@@ -101,9 +101,9 @@ const REQUIRED_BEHAVIOURS: readonly Behaviour[] = [
     why: 'the throw ladder every e2e drag assertion is calibrated against — samsloop-window and workflow-shell both compute pixel offsets from these exact ratios',
   },
   {
-    name: 'wheel adjust with its own modifier ladder',
-    probe: /e\.shiftKey \? 0\.001 : \(e\.ctrlKey \|\| e\.metaKey\) \? 0\.0001 : 0\.01/,
-    why: 'scroll-to-adjust is a distinct gesture with a coarser step than drag; param-edit-undo drives the control through exactly this path',
+    name: 'wheel adjust while focused, from the shared handler',
+    probe: /onwheel=\{input\.onwheel\}/,
+    why: 'scroll-to-adjust is a distinct gesture, and only a focused fader may take it (control-gestures.test.ts holds that rule); param-edit-undo drives the control through exactly this path',
   },
   {
     name: 'double-click resets to defaultValue',
@@ -228,7 +228,7 @@ const REQUIRED_BEHAVIOURS: readonly Behaviour[] = [
   {
     name: 'slider role',
     probe: /role="slider"/,
-    why: 'the semantic contract, and half of what DockCardHost greps to leave ctrl/meta-wheel alone',
+    why: 'the semantic contract: it is what tells assistive tech, and the help overlay\'s arrow keys, that this is a value control',
   },
   {
     name: 'focusable',
@@ -237,8 +237,13 @@ const REQUIRED_BEHAVIOURS: readonly Behaviour[] = [
   },
   {
     name: 'keyboard value gesture',
-    probe: /onkeydown=\{keydown\}/,
+    probe: /onkeydown=\{input\.onkeydown\}/,
     why: 'role="slider" PROMISES keys; the control this replaced announced the role and ignored every key. This is the control\'s own value gesture, NOT a keyboard-navigation affordance (which the owner has ruled out)',
+  },
+  {
+    name: 'typed value field',
+    probe: /<ValueEntry/,
+    why: 'Enter on the focused fader and "Set value…" in its menu both open this; without it both do nothing',
   },
   {
     name: 'aria range',
@@ -286,9 +291,9 @@ const REQUIRED_BEHAVIOURS: readonly Behaviour[] = [
     why: "a def-declared format must beat the primitive's own ladder, or the card prints one law (0.25) and the dock prints another (CLOSED)",
   },
   {
-    name: 'the .fader-wrap class DockCardHost greps for',
+    name: 'the .fader-wrap class',
     probe: /class="fader-wrap/,
-    why: 'DockCardHost.onFrameWheel leaves ctrl/meta-wheel to `.knob-wrap, .fader-wrap, [role="slider"]` — lose the class and fine-adjust over the control silently becomes a DOCK ZOOM, a defect with no error and no visual tell',
+    why: 'panels size and colour the fader from outside through this class (MoogPanel does), so losing it silently unstyles them',
   },
   {
     name: 'the accent chain, not a chosen colour',

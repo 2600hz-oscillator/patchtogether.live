@@ -48,6 +48,7 @@
   // Clicks inside PORTALED overlay children (the MIDI-learn context menu a
   // topbar Knob opens, the patch-to picker) do NOT count as outside.
 
+  import { replaceBlocked, type ReplaceAction, type ReplaceLock } from '$lib/ui/canvas/replace-rack';
   import { onMount } from 'svelte';
   import SkinSwitcher from '$lib/ui/SkinSwitcher.svelte';
   import AspectToggle from '$lib/ui/AspectToggle.svelte';
@@ -96,9 +97,9 @@
     /** File → Clear rack: unpatch everything (Canvas.clearPatch). PINNED
      *  workflow singletons survive by design; their edges do not. */
     onClear: () => void | Promise<void>;
-    /** Why this person may not clear the rack; the row is then disabled and
-     *  says so. Null when they may. */
-    clearBlocked?: string | null;
+    /** Why this person may not replace the rack; the rows that would are then
+     *  disabled and say so. Null when they may. */
+    replaceLock?: ReplaceLock | null;
     /** File → Load into slot N: file-pick a performance and store it in slot N
      *  WITHOUT loading it (the old per-slot right-click "Load…"). */
     onLoadIntoSlot: (index: number) => void | Promise<void>;
@@ -168,7 +169,7 @@
     onExportJson,
     onImportJson,
     onClear,
-    clearBlocked = null,
+    replaceLock = null,
     onLoadIntoSlot,
     onClearSlot,
     onSaveSet,
@@ -311,6 +312,12 @@
 
 </script>
 
+<!-- Under a disabled row, in words: a touch screen has no tooltip. -->
+{#snippet whyNot(action: ReplaceAction)}
+  {@const why = replaceBlocked(replaceLock, action)}
+  {#if why}<p class="row-reason" data-testid={`workflow-file-${action}-reason`}>{why}</p>{/if}
+{/snippet}
+
 <header class="workflow-topbar" data-testid="workflow-topbar">
   <h1>patchtogether <span class="app-version" data-testid="app-version">v{appVersion}</span></h1>
 
@@ -380,9 +387,11 @@
           role="menuitem"
           data-testid="workflow-file-quickload"
           aria-expanded={section === 'quickload'}
+          disabled={!!replaceLock}
           onclick={() => toggleSection('quickload')}
         >Quickload <span class="chev">{section === 'quickload' ? '▾' : '▸'}</span></button>
-        {#if section === 'quickload'}
+        {@render whyNot('quickload')}
+        {#if section === 'quickload' && !replaceLock}
           <div class="slot-row" data-testid="workflow-quickload-slots">
             {#each Array(SLOT_COUNT) as _, i (i)}
               <button
@@ -500,10 +509,11 @@
           class="row"
           role="menuitem"
           data-testid="workflow-file-load-performance"
-          disabled={perfBusy}
+          disabled={perfBusy || !!replaceLock}
           onclick={() => fire(onLoadPerformance)}
           title="Load a portable performance file into this rack"
         >Load performance</button>
+        {@render whyNot('load')}
 
         <div class="divider"></div>
 
@@ -526,8 +536,10 @@
             class="row sub"
             role="menuitem"
             data-testid="workflow-file-import-json"
+            disabled={!!replaceLock}
             onclick={() => fire(onImportJson)}
           >Import JSON</button>
+          {@render whyNot('import')}
         {/if}
 
         <div class="divider"></div>
@@ -568,20 +580,19 @@
         <!-- DANGER ZONE, visually separated. Clear is the one
              DESTRUCTIVE action in this menu, so it deliberately does NOT sit
              next to Quicksave/Quickload where a slip costs you the rack.
-             In a shared room only the first person in may use it (owner
-             ruling 2026-12-26); everyone else sees why not. -->
+             In a shared room only the first person in may use it, or load or
+             import a rack (owner rulings 2026-12-26); everyone else sees why
+             not under each row. -->
         <div class="divider danger-divider"></div>
         <button
           class="row danger"
           role="menuitem"
           data-testid="workflow-file-clear"
-          disabled={!hasNodes || !!clearBlocked}
+          disabled={!hasNodes || !!replaceLock}
           onclick={() => fire(onClear)}
           title="Clear the rack — deletes every module and cable. Pinned workflow singletons (clock / audio I/O) survive; their cables do not."
         >Clear rack</button>
-        {#if clearBlocked}
-          <p class="row-reason" data-testid="workflow-file-clear-reason">{clearBlocked}</p>
-        {/if}
+        {@render whyNot('clear')}
         {#if desktop}
           <div class="divider"></div>
           <button class="row" role="menuitem" data-testid="workflow-file-exit"

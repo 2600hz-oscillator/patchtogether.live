@@ -1,6 +1,10 @@
 <script lang="ts">
   // ClipplayerLaunchPanel — the clip player's SESSION view: the 8×8 launch grid.
   //
+  // TWO BANKS (owner, 2026-12-26): the grid shows slots 1-8 or 9-16, the same
+  // sixteen a lane has on the Maschine+ pads. A row is a scene in either bank,
+  // so row 1 of the second bank is scene 9, the Maschine+'s scene pad 9.
+  //
   // COLUMNS ARE THE 8 INSTRUMENT LANES, ROWS ARE THE 8 CLIP SLOTS (the scenes),
   // which is the transposed-Launchpad / Ableton-Session convention the card and
   // the hardware already use. The flat storage key is `clipIndex(slot, lane)`.
@@ -34,6 +38,7 @@
   import { videoCellView, videoLookWatchIds } from '$lib/graph/video-looks-store';
   import type { ModuleNode } from '$lib/graph/types';
   import {
+    CLIP_BANKS,
     CLIP_LANES,
     CLIP_SLOTS,
     laneOf,
@@ -42,27 +47,35 @@
     type ClipPlayerData,
   } from '$lib/audio/modules/clip-types';
   import {
+    clipplayerBankState,
     clipplayerLaneViews,
+    clipplayerPadView,
     clipplayerPadViews,
     clipplayerSceneViews,
     type ClipplayerMenuAt,
   } from './clipplayer-face-model';
   import {
+    clipplayerLaneMoment,
     ensureClipplayerClip,
     launchClipplayerPad,
     launchClipplayerScene,
+    restoreClipplayerLane,
     setClipplayerAudioTarget,
     stopAllClipplayerLanes,
     toggleClipplayerLaneMute,
     stopClipplayerLane,
+    type ClipplayerLaneMoment,
   } from './clipplayer-face-actions';
   import {
     clipplayerNowSticky,
     clipplayerInspectClip,
     clipplayerSelectedClip,
     clipplayerSetNowSticky,
+    clipplayerSetSlotBank,
+    clipplayerSlotBank,
   } from './clipplayer-face-selection.svelte';
-  import { requestFaceTab } from '$lib/ui/workflow/face-tab-request.svelte';
+  import { faceTabRequest, requestFaceTab } from '$lib/ui/workflow/face-tab-request.svelte';
+  import { faceFoot } from '$lib/ui/dock/face-foot';
   import ClipplayerClipMenu from './ClipplayerClipMenu.svelte';
   import ClipplayerVideoMenu from './ClipplayerVideoMenu.svelte';
   import { launchClipplayerVideoLook, saveClipplayerVideoLook } from './clipplayer-video-actions';
@@ -83,16 +96,30 @@
     d: (patch.nodes[nodeId] as ModuleNode | undefined)?.data as ClipPlayerData | undefined,
   }));
 
-  let pads = $derived(clipplayerPadViews(live.d));
+  let bank = $derived(clipplayerSlotBank(nodeId));
+  /** What each bank is doing, so the one you cannot see can say so. */
+  let banks = $derived(
+    Array.from({ length: CLIP_BANKS }, (_, b) => ({
+      bank: b,
+      label: `${b * CLIP_SLOTS + 1}–${(b + 1) * CLIP_SLOTS}`,
+      state: clipplayerBankState(live.d, b),
+    })),
+  );
+  /** This is the face's first tab, so it is the one showing until another is asked for. */
+  let onPlayTab = $derived((faceTabRequest(nodeId) ?? 'play') === 'play');
+
+  let pads = $derived(clipplayerPadViews(live.d, bank));
   let lanes = $derived(clipplayerLaneViews(live.d));
   /** Each scene's repeat count, for the small badge on its launch button. The
    *  count is SET on the Arrange tab (the scene chain); here you only see it. */
-  let scenes = $derived(clipplayerSceneViews(live.d));
-  /** Pads indexed by `[slot][lane]` for the row-major render. */
+  let scenes = $derived(clipplayerSceneViews(live.d, bank));
+  /** The bank's rows, top to bottom, each with its real slot number. */
   let rows = $derived(
-    Array.from({ length: CLIP_SLOTS }, (_, slot) =>
-      Array.from({ length: CLIP_LANES }, (_, lane) => pads[lane * CLIP_SLOTS + slot]!),
-    ),
+    Array.from({ length: CLIP_SLOTS }, (_, row) => ({
+      row,
+      slot: bank * CLIP_SLOTS + row,
+      pads: Array.from({ length: CLIP_LANES }, (_, lane) => pads[lane * CLIP_SLOTS + row]!),
+    })),
   );
 
   let menu = $state<ClipplayerMenuAt | null>(null);
@@ -117,8 +144,9 @@
     void nodesStructuralVersion();
     const on = readVideoPlaying(live.d);
     if (on !== null) for (const id of videoLookWatchIds(nodeId, on)) void nodeVersion(id);
-    return Array.from({ length: CLIP_SLOTS }, (_, slot) => videoCellView(nodeId, slot));
+    return Array.from({ length: CLIP_SLOTS }, (_, row) => videoCellView(nodeId, bank * CLIP_SLOTS + row));
   });
+  const videoCell = (slot: number) => videoCells[slot - bank * CLIP_SLOTS];
 
   /** The video cell the line under the grid is describing, or null when it is
    *  describing a pad. View-local: it is only "what did I click last". */
@@ -127,7 +155,7 @@
 
   /** What the line under the grid says about a video cell. */
   function videoHolds(slot: number): string {
-    const c = videoCells[slot];
+    const c = videoCell(slot);
     if (!c || c.state === 'empty') return 'empty · double-click to save the video area here';
     const parts = [`look · ${c.modules} ${c.modules === 1 ? 'module' : 'modules'}`];
     if (c.missing > 0) parts.push(`${c.missing} missing`);
@@ -137,7 +165,7 @@
     return parts.join(' · ');
   }
   function videoCellTitle(slot: number): string {
-    const c = videoCells[slot];
+    const c = videoCell(slot);
     if (!c || c.state === 'empty') {
       return `Scene ${slot + 1} has no video clip. Double-click: save how the video area is set right now · Right-click: paste a copied one`;
     }
@@ -166,7 +194,7 @@
    */
   function onVideoDblClick(slot: number) {
     videoSel = slot;
-    if (videoCells[slot]?.state !== 'empty') return;
+    if (videoCell(slot)?.state !== 'empty') return;
     saveClipplayerVideoLook(nodeId, slot);
   }
   function openVideoMenu(e: MouseEvent, slot: number) {
@@ -181,10 +209,10 @@
    *  clip EDIT opens without the two dropdowns that used to repeat the click. */
   let selected = $derived.by(() => {
     const index = clipplayerSelectedClip(nodeId);
-    const pad = pads.find((p) => p.index === index);
+    const pad = clipplayerPadView(live.d, index); // may be in the other bank
     const lane = laneOf(index);
     const slot = slotOf(index);
-    const holds = !pad || (!pad.hasClip && !pad.hasAudio)
+    const holds = !pad.hasClip && !pad.hasAudio
       ? 'empty'
       : pad.hasAudio
         ? readClip(live.d, index)?.kind === 'audio'
@@ -195,7 +223,7 @@
       lane,
       slot,
       color: lanes[lane]?.color ?? '#3a3f47',
-      holds: pad?.hasAuto ? `${holds} · automation` : holds,
+      holds: pad.hasAuto ? `${holds} · automation` : holds,
     };
   });
 
@@ -215,39 +243,31 @@
    *  content, and must not reach a collaborator's screen. */
   let nowSticky = $derived(clipplayerNowSticky(nodeId));
 
-  // Single-click launches; double-click opens the editor instead. A click
-  // waits 220 ms before it launches, so a double-click can cancel it; without
-  // the wait every double-click also fires a launch on its way to the editor.
+  // THE FIRST CLICK LAUNCHES AT ONCE (owner, 2026-12-26). It used to wait 220 ms
+  // for a possible second click, and a click just before the loop came round
+  // missed it and waited a whole extra loop. Now a double-click puts the lane
+  // back instead: the first click remembers what the lane was doing, and the
+  // double-click restores that before it opens the editor. The Launchpad's
+  // double tap works the same way.
   //
-  // ⚠ ONE TIMER PER PAD, NOT ONE FOR THE GRID. It used to be a single timer,
-  // so a click on a second pad inside those 220 ms cancelled the first pad's
-  // launch and only the second clip started: two pads hit together lost one.
-  // A double-click is two clicks on the SAME pad, so that is all a pad's timer
-  // has to answer to.
-  const clickTimers = new Map<number, ReturnType<typeof setTimeout>>();
-  function cancelPadClick(index: number) {
-    const t = clickTimers.get(index);
-    if (t === undefined) return;
-    clearTimeout(t);
-    clickTimers.delete(index);
-  }
+  // ⚠ TWO DIFFERENT PADS CLICKED TOGETHER BOTH LAUNCH. The old wait was once a
+  // single timer for the grid, and the second pad cancelled the first. What is
+  // remembered here is only ever read back for the SAME pad, and forgetting it
+  // costs a revert, never a launch.
+  let lastPress: { index: number; before: ClipplayerLaneMoment } | null = null;
   function onPadClick(index: number, ev: MouseEvent) {
     const now = ev.shiftKey || nowSticky;
     videoSel = null; // the line under the grid describes this pad again
     // CLAUSE 2 — a plain click also aims this lane's RECORD button at this pad.
-    // Immediate (not inside the double-click timer) so the target moves the
-    // instant you touch a pad, and separate from the editor selection so it
-    // neither creates a clip nor navigates away from the grid.
+    // Separate from the launch, so an empty pad is selected and aimed at too,
+    // and nothing is created and nobody is taken off the grid.
     clipplayerInspectClip(nodeId, index);
     setClipplayerAudioTarget(nodeId, laneOf(index), slotOf(index));
-    cancelPadClick(index);
-    clickTimers.set(
-      index,
-      setTimeout(() => {
-        clickTimers.delete(index);
-        launchClipplayerPad(nodeId, index, now);
-      }, 220),
-    );
+    // The second click of a double-click (`detail` counts them): the
+    // double-click handler has this one.
+    if (ev.detail > 1 && lastPress?.index === index) return;
+    lastPress = { index, before: clipplayerLaneMoment(nodeId, laneOf(index)) };
+    launchClipplayerPad(nodeId, index, now);
   }
   /**
    * DOUBLE-CLICK = OPEN THIS CLIP IN THE EDITOR, and "open" means NAVIGATE —
@@ -269,16 +289,12 @@
    */
   function onPadDblClick(index: number) {
     videoSel = null;
-    cancelPadClick(index);
-    ensureClipplayerClip(nodeId, index);
+    if (lastPress?.index === index) restoreClipplayerLane(nodeId, laneOf(index), lastPress.before);
+    lastPress = null;
+    ensureClipplayerClip(nodeId, index, true);
     clipplayerInspectClip(nodeId, index);
     requestFaceTab(nodeId, 'edit');
   }
-  $effect(() => () => {
-    for (const t of clickTimers.values()) clearTimeout(t);
-    clickTimers.clear();
-  });
-
   function openPadMenu(e: MouseEvent, idx: number) {
     e.preventDefault();
     e.stopPropagation(); // don't also open the node's "Module actions" menu
@@ -287,6 +303,31 @@
 </script>
 
 <div class="launch" data-testid="clipplayer-face-grid">
+  <!-- WHICH EIGHT SLOTS. The dot on a side you are not looking at says a clip
+       there is playing, and blinks while one is waiting to start. -->
+  <div class="bankbar">
+    <span class="cpf-cap dim">SLOTS</span>
+    <span class="cpf-seg" role="group" aria-label="which slots the grid shows">
+      {#each banks as b (b.bank)}
+        {@const mark = b.bank !== bank && b.state !== 'idle' ? b.state : null}
+        <button
+          type="button"
+          class:on={b.bank === bank}
+          aria-pressed={b.bank === bank}
+          aria-label={`slots ${b.label}${mark ? `, a clip is ${mark}` : ''}`}
+          title={mark === 'playing'
+            ? `Show slots ${b.label}. A clip there is playing.`
+            : mark === 'queued'
+              ? `Show slots ${b.label}. A clip there is about to start.`
+              : `Show slots ${b.label}`}
+          data-mark={mark ?? undefined}
+          data-testid={`clipplayer-bank-${b.bank}`}
+          onclick={() => clipplayerSetSlotBank(nodeId, b.bank)}
+          >{b.label}{#if mark}<span class="bank-dot {mark}" aria-hidden="true"></span>{/if}</button
+        >
+      {/each}
+    </span>
+  </div>
   <!-- ONE GRID, top to bottom: lane chips, mute, the eight scene rows, stop.
        The left column holds what acts on a whole ROW (NOW, the scene launch,
        stop-all); the eight columns are the eight lanes. Recording arms and the
@@ -340,9 +381,10 @@
         >
       {/each}
     </div>
-    {#each rows as row, slot (slot)}
-      {@const repeat = scenes[slot]}
-      {@const vc = videoCells[slot]!}
+    <!-- Keyed by ROW: turning the bank repaints the same buttons. -->
+    {#each rows as { row, slot, pads: rowPads } (row)}
+      {@const repeat = scenes[row]}
+      {@const vc = videoCells[row]!}
       <div class="line grid-row" role="row">
         <!-- SCENE LAUNCH — fire this slot across every lane that has content.
              A scene with a repeat count shows it as a small badge. -->
@@ -358,7 +400,7 @@
           onclick={(e) => launchClipplayerScene(nodeId, slot, e.shiftKey || nowSticky)}
           >▶{#if repeat && repeat.count > 0}<small aria-hidden="true">{repeat.label}</small>{/if}</button
         >
-        {#each row as pad (pad.index)}
+        {#each rowPads as pad (pad.lane)}
           <button
             class="pad {pad.state}"
             class:has-audio={pad.hasAudio}
@@ -370,7 +412,7 @@
             }${pad.hasAudio ? ' (holds recorded audio)' : ''}`}
             title={pad.hasClip
               ? 'Click: launch/stop · Double-click: edit · Right-click: note probability, pitch probability, skip every, copy / paste / clear'
-              : 'Click: launch/stop · Double-click: edit · Right-click: paste a copied clip here'}
+              : 'Empty. Click: select · Double-click: make a clip here and edit it · Right-click: paste a copied clip here'}
             data-clip={pad.index}
             data-lane={pad.lane}
             data-slot={pad.slot}
@@ -408,25 +450,35 @@
         >
       </div>
     {/each}
-    <!-- STOP sits under the grid, with stop-all in its corner. -->
-    <div class="line" role="row">
+  </div>
+  <!-- STOP, with stop-all in its corner. In a pane it moves to the pane's foot,
+       so it is there however far the grid is scrolled; anywhere else it sits
+       here, under the grid. The same tracks as the grid, so each stop is under
+       its lane. Shift or NOW stops at once, as they launch at once. -->
+  <div
+    class="cpf-grid pads with-video stops"
+    role="group"
+    aria-label="stop"
+    use:faceFoot={onPlayTab}
+  >
+    <button
+      class="cpf-cell stopall"
+      title={nowSticky ? 'Stop every lane now' : 'Stop every lane at the end of its loop. Shift-click: stop now'}
+      aria-label="stop all lanes"
+      data-testid={`clipplayer-stopall-${nodeId}`}
+      onclick={(e) => stopAllClipplayerLanes(nodeId, e.shiftKey || nowSticky)}>■ ALL</button
+    >
+    {#each lanes as l (l.lane)}
       <button
-        class="cpf-cell stopall"
-        title="Stop all lanes"
-        aria-label="stop all lanes"
-        data-testid={`clipplayer-stopall-${nodeId}`}
-        onclick={() => stopAllClipplayerLanes(nodeId)}>■ ALL</button
+        class="cpf-cell"
+        aria-label={`channel ${l.lane + 1} stop`}
+        title={nowSticky
+          ? `Stop channel ${l.lane + 1} now`
+          : `Stop channel ${l.lane + 1} at the end of its loop. Shift-click: stop now`}
+        data-testid={`clipplayer-stop-${l.lane}`}
+        onclick={(e) => stopClipplayerLane(nodeId, l.lane, e.shiftKey || nowSticky)}>■</button
       >
-      {#each lanes as l (l.lane)}
-        <button
-          class="cpf-cell"
-          aria-label={`channel ${l.lane + 1} stop`}
-          title={`Queue stop for channel ${l.lane + 1}`}
-          data-testid={`clipplayer-stop-${l.lane}`}
-          onclick={() => stopClipplayerLane(nodeId, l.lane)}>■</button
-        >
-      {/each}
-    </div>
+    {/each}
   </div>
 
   <!-- THE SELECTED CLIP, in one line, with the way into the editor. -->
@@ -467,6 +519,36 @@
      their own, so every button sits directly on the shared lane grid. */
   .line {
     display: contents;
+  }
+  .bankbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .bankbar .cpf-seg {
+    height: 18px;
+  }
+  .bank-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-left: 5px;
+    border-radius: 50%;
+    background: #7ee06a;
+    vertical-align: middle;
+  }
+  .bank-dot.queued {
+    background: #fff;
+    animation: clipplayer-pad-blink 0.5s steps(2, end) infinite;
+  }
+  /* In the pane's foot: indented as far as the page above is, so each stop
+     stays under its lane (clipplayer-tab-play.spec.ts holds it to the pixel),
+     and a rule above. */
+  .stops:global(.in-foot) {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 5px 0 6px 33px;
+    border-top: 1px solid var(--border);
   }
   .now,
   .stopall {
@@ -607,6 +689,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .pad.queued,
+    .bank-dot.queued,
     .pad.rec-armed {
       animation: none;
       opacity: 0.7;
@@ -628,8 +711,8 @@
      shared `.cpf-grid` numbers, untouched, so no pad moves.
 
      ⚠ THE ROWS ARE `display: contents`, SO PLACEMENT HAS TO BE SPELLED OUT.
-     The mute and stop rows have no video cell: without the first rule below,
-     the next row's first button would flow into their two empty tracks and
+     The mute row has no video cell: without the first rule below, the next
+     row's first button would flow into its two empty tracks and
      every row after it would be shifted. Pinning each row's first child to
      column 1 starts every row on a fresh line whatever the row before held. */
   .pads.with-video {
