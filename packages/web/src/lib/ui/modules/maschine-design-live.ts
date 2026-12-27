@@ -30,6 +30,7 @@ import {
   planRemove,
   previewRackEdit,
   rackEditCheck,
+  recordingRefusal,
   sendsToRaise,
   type LaneRef,
   type RackEdit,
@@ -58,7 +59,6 @@ import {
   type MaschineDesignWorld,
   type MaschineEditResult,
 } from '$lib/control/maschine/maschine-design';
-import type { TwoTracksData } from '$lib/audio/modules/twotracks';
 import type { MaschineMatrixWorld } from '$lib/control/maschine/maschine-matrix';
 import { closesLoop, maschineConnectEdit, maschineMatrixWorldOf } from './maschine-matrix-world';
 import { NOT_LISTED, kindOf, linksOf, maschineDesignWorldOf, moduleNames, words, type Def, type Defs, type Link } from './maschine-design-world';
@@ -110,6 +110,8 @@ const REFUSED: Record<string, string> = {
   'no-lane': 'Not in a lane',
   pinned: "Can't be removed",
   undeletable: "Can't be removed",
+  recording: 'Stop recording first',
+  'recording-elsewhere': 'Someone is recording',
 };
 
 const no = (why: string): MaschineDesignPlan => ({
@@ -122,21 +124,9 @@ function laneRef(key: MaschineDesignPlaceKey): LaneRef | null {
   return key.startsWith('send:') ? { kind: 'sends', key: Number(key.slice(5)) } : null;
 }
 
-function isRecording(n: ModuleNode): boolean {
-  if (n.type === 'recorderbox') return n.data?.recording === true;
-  if (n.type !== 'twotracks') return false;
-  const d = n.data as TwoTracksData | undefined;
-  return [d?.transportState_a, d?.transportState_b].some((s) => s === 'rec' || s === 'overdub');
-}
-
 /** Why the device does not take this one out, on top of the app's own rules. */
 function keepWhy(n: ModuleNode | undefined): string | null {
   if (n?.type === MASCHINE_CONTROL_TYPE) return 'It runs the Maschine';
-  // A take in progress would be lost with its module (owner, 2026-12-27, on
-  // TWOTRACKS: "block"). The app is getting this rule for every way a module can
-  // be removed: when `removeRefusal` has it, this check goes, and only its words
-  // stay, in REFUSED.
-  if (n && isRecording(n)) return 'Stop recording first';
   return null;
 }
 
@@ -356,6 +346,10 @@ export function maschineDesignWorld(): MaschineDesignWorld {
       catalogue: () => (catalogue ??= maschineDesignCatalogue(rack)),
       plan: (ask) => {
         if (blocked) return no(blocked);
+        // Recording starts and stops without a change to the rack, so this one is
+        // asked every time and never kept.
+        const take = ask.kind === 'remove' ? recordingRefusal(ask.id) : null;
+        if (take) return no(REFUSED[take]!);
         const k = JSON.stringify(ask);
         let plan = plans.get(k);
         if (!plan) {

@@ -2089,8 +2089,55 @@ test('@collab simulated device: another person changes the rack under an open De
     await expect.poll(says).toBe('It has gone');
     expect(await cables()).toEqual(before);
 
-    // The second person may edit: what they add from the device reaches the first.
+    // The first person records on a TWOTRACKS among the
+    // loose modules. Only their browser has the tape, and the device still refuses.
+    const tape = (action: 'rec' | 'play' | 'stop') =>
+      first.page.evaluate(async (what) => {
+        const w = globalThis as unknown as {
+          __ensureEngine: () => Promise<{ read(node: unknown, key: string): unknown }>;
+          __patch: { nodes: Record<string, unknown> };
+        };
+        const port = (await w.__ensureEngine()).read(w.__patch.nodes['tape'], 'workletPort') as MessagePort | undefined;
+        port?.postMessage({ type: 'transport', reel: 'a', action: what });
+        return !!port;
+      }, action);
+    /** Does the second person's browser know that somebody is recording on it? */
+    const told = () =>
+      page.evaluate(() => {
+        const { awareness } = (globalThis as unknown as {
+          __provider: { awareness: { getStates(): Map<number, { recordingNodeIds?: string[] }> } };
+        }).__provider;
+        return [...awareness.getStates().values()].some((s) => s.recordingNodeIds?.includes('tape') ?? false);
+      });
+    await addToRack(first.page, [{ id: 'tape', type: 'twotracks', position: { x: 1400, y: 400 }, domain: 'audio' }], []);
+    await expect.poll(() => has('tape'), poll).toBe(true);
+    await expect.poll(() => tape('rec'), poll).toBe(true);
+    await tape('play');
+    await expect.poll(told, poll).toBe(true);
+    // Back to Rack, on to Loose, and through its modules to the tape.
     await presses(page, { press: MaschineButton.BUTTON_1 });
+    await expect(line).toHaveText(/^Design · Rack · /);
+    for (let n = 0; n < 3 && !/Loose$/.test((await line.textContent())!); n++) await presses(page, { press: MaschineButton.BUTTON_4 });
+    await expect(line).toHaveText('Design · Rack · Loose');
+    // ERASE on each in turn: the others ask (button 1 keeps them), or say no for
+    // reasons of their own.
+    for (let n = 0; n < 12; n++) {
+      await presses(page, { press: MaschineButton.ERASE });
+      if ((await says()) === 'Someone is recording') break;
+      if ((await readSim(page)).titles[0]!.startsWith('NOW')) await presses(page, { press: MaschineButton.BUTTON_1 });
+      await presses(page, { nav: 1 });
+    }
+    expect(await says()).toBe('Someone is recording');
+    expect(await has('tape')).toBe(true);
+    // They stop, and the same press asks the question again.
+    await tape('stop');
+    await expect.poll(told, poll).toBe(false);
+    await presses(page, { press: MaschineButton.ERASE });
+    await expect(line).toHaveText(/^Design · Review · Loose · TWOTRACKS/i);
+    await commitWith(page, 6);
+    await expect.poll(() => first.page.evaluate(() => 'tape' in (globalThis as unknown as { __patch: { nodes: object } }).__patch.nodes), poll).toBe(false);
+
+    // The second person may edit: what they add from the device reaches the first.
     await expect(line).toHaveText(/^Design · Rack · /);
     await presses(page, { hit: 14 }, { press: MaschineButton.BROWSER });
     await expect(line).toHaveText(/^Design · Add · Lane 3 · /);

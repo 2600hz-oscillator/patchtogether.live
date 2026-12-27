@@ -43,6 +43,7 @@
 import { patch, ydoc, LOCAL_ORIGIN } from '$lib/graph/store';
 import { isDeviceSlotId } from '$lib/graph/device-slots';
 import { leaveLanes } from '$lib/graph/lane-order';
+import { recordingBlocksRemoval } from '$lib/graph/recording-lock';
 import type { Edge, ModuleNode } from '$lib/graph/types';
 import type { RackGraph } from '$lib/graph/rack-graph';
 import {
@@ -202,6 +203,7 @@ function removeNodeFrom(rack: RackGraph, nodeId: string): boolean {
   if (!live) return false; // node gone → safe no-op
   if (live.data?.pinned === true) return false; // pinned → refuse
   if (isDeviceSlotId(nodeId)) return false; // reserved device slot → refuse
+  if (recordingBlocksRemoval([nodeId])) return false; // a take is being recorded → refuse
   // Drop every edge touching the doomed node first so the engine sees a
   // clean disconnect before disposal (mirrors Canvas.deleteNode).
   for (const [eid, edge] of Object.entries(rack.edges)) {
@@ -224,8 +226,10 @@ function removeNodeFrom(rack: RackGraph, nodeId: string): boolean {
  *     cannot carry `data.pinned` without losing the card it presents from (see
  *     device-slots.ts), and deleting the id would retire the registries that own
  *     the camera's MediaStream.
+ * While a module in the rack is recording, nothing is cleared at all.
  */
 export function removeAllPatchNodes(): void {
+  if (recordingBlocksRemoval(Object.keys(patch.nodes))) return;
   ydoc.transact(() => {
     for (const id of Object.keys(patch.edges)) delete patch.edges[id];
     for (const [id, node] of Object.entries(patch.nodes)) {
@@ -271,7 +275,7 @@ export interface BridgingDeleteOutcome {
  * that is not a 1-in/1-out pass-through, either side unpatched, and the
  * SELF-PATCH case. See `delete-bridge.ts` for why each of those is not a bridge.
  *
- * @returns `null` when nothing happened (node absent, or pinned); otherwise what
+ * @returns `null` when nothing happened (node absent, pinned, or recording); otherwise what
  *          was bridged and what the lattice refused, so the caller can surface it.
  */
 export function removePatchNodeBridging(

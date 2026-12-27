@@ -17,6 +17,7 @@ import { columnPitch, videoAreaBand } from '$lib/graph/channel-columns';
 import { OUTPUT_SLOTS } from '$lib/graph/device-slots';
 import { MASCHINE_CONTROL_TYPE } from '$lib/graph/maschine-control';
 import { laneOrder, planUnplug, applyRackEdit } from '$lib/graph/rack-edit';
+import { setRecordingElsewhere, setRecordingHere } from '$lib/graph/recording-lock';
 import { setRackEditHost } from '$lib/graph/rack-edit-host';
 import { latestEdit, redoLatestEdit, undoLatestEdit } from '$lib/control/edit-undo';
 import { SHELL_TILE_H_SLOT, SHELL_TILE_W } from '$lib/ui/workflow/module-shell-model';
@@ -224,28 +225,39 @@ describe('what an edit asks first', () => {
     expect(p.now.at(-1)!.rows).toHaveLength(1);
   });
 
-  it('the pinned modules, the output, the Maschine itself and a running recording stay', () => {
+  it('the pinned modules, the output and the Maschine itself stay', () => {
     node('mc', MASCHINE_CONTROL_TYPE, 'meta');
-    node('rec', 'recorderbox', 'video', { recording: true });
     const why = (id: string) => plan({ kind: 'remove', id }).why;
     expect([PINNED_MIXER_ID, PINNED_CLIP_ID, OUTPUT1].map(why)).toEqual(Array(3).fill("Can't be removed"));
     expect(why('mc')).toBe('It runs the Maschine');
-    expect(why('rec')).toBe('Stop recording first');
-    ydoc.transact(() => { patch.nodes.rec!.data!.recording = false; });
-    expect(why('rec')).toBeUndefined();
   });
 
-  it('TWOTRACKS stays while either reel records or overdubs, and says to stop first', () => {
+  it('a TWOTRACKS stays while it is recording, here or for somebody else, by the app’s own rule', () => {
     node('tt', 'twotracks', 'audio');
-    const say = (data: Record<string, unknown>) => {
-      ydoc.transact(() => { Object.assign(patch.nodes.tt!.data!, { transportState_a: 'idle', transportState_b: 'idle' }, data); });
-      return plan({ kind: 'remove', id: 'tt' });
-    };
-    for (const reel of ['transportState_a', 'transportState_b']) {
-      for (const state of ['rec', 'overdub']) {
-        expect(say({ [reel]: state }), `${reel} ${state}`).toMatchObject({ why: 'Stop recording first', edit: null });
+    const ask: MaschineDesignEdit = { kind: 'remove', id: 'tt' };
+    const before = doc();
+    // The question was read before REC was pressed; no change to the rack says so.
+    const asked = plan(ask);
+    expect(asked.why).toBeUndefined();
+    const theirs: string[] = [];
+    const leave = setRecordingElsewhere(() => theirs);
+    try {
+      for (const [set, why] of [
+        [(on: boolean) => setRecordingHere('tt', on), 'Stop recording first'],
+        [(on: boolean) => void (on ? theirs.push('tt') : theirs.pop()), 'Someone is recording'],
+      ] as const) {
+        set(true);
+        expect(plan(ask)).toMatchObject({ why, edit: null });
+        expect(maschineAct({ kind: 'rackEdit', plan: asked })).toEqual({ ok: false, why });
+        // The edit itself refuses too, with nobody having asked first.
+        expect(applyRackEdit(asked.edit!, defs)).toBe(false);
+        set(false);
+        expect(plan(ask).why).toBeUndefined();
       }
-      for (const state of ['play', 'armed', 'idle']) expect(say({ [reel]: state }).why, `${reel} ${state}`).toBeUndefined();
+      expect(doc()).toBe(before);
+    } finally {
+      setRecordingHere('tt', false);
+      leave();
     }
   });
 

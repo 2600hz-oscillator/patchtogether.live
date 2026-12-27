@@ -44,6 +44,7 @@ import {
 import { planDropChoice, type DropChoice } from './stereo-drop-choice';
 import { makeAdoptionGraph, validateEdge } from './validate-edge';
 import { findRackSlotInArea, type RackRect } from '$lib/ui/rack-grid';
+import { RECORDING_ELSEWHERE, recordingBlocksRemoval } from '$lib/graph/recording-lock';
 import { canAddModule } from '$lib/doom/doom-gating';
 import {
   PICTUREBOX_TYPE,
@@ -368,7 +369,15 @@ export interface RemoveEdit {
   nodeId: string;
 }
 
-export type RemoveRefusal = 'missing' | 'undeletable' | 'pinned';
+/** Somebody is recording a take on it: this person, or another one in the room. */
+export type RecordingRefusal = 'recording' | 'recording-elsewhere';
+export type RemoveRefusal = 'missing' | 'undeletable' | 'pinned' | RecordingRefusal;
+
+/** The app's rule for a module that is recording (graph/recording-lock.ts). */
+export function recordingRefusal(nodeId: string): RecordingRefusal | null {
+  const why = recordingBlocksRemoval([nodeId]);
+  return why === null ? null : why === RECORDING_ELSEWHERE ? 'recording-elsewhere' : 'recording';
+}
 
 /** Why a module may not be removed, or null when it may. */
 export function removeRefusal(rack: RackGraph, nodeId: string, defs: RackEditDefs): RemoveRefusal | null {
@@ -376,7 +385,7 @@ export function removeRefusal(rack: RackGraph, nodeId: string, defs: RackEditDef
   if (!node) return 'missing';
   if (defs(node.type)?.undeletable) return 'undeletable';
   if (node.data?.pinned === true || isDeviceSlotId(nodeId)) return 'pinned';
-  return null;
+  return recordingRefusal(nodeId);
 }
 
 export function planRemove(
