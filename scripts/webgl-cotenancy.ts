@@ -116,6 +116,29 @@ export interface LeakedServer {
   cwd: string;
 }
 
+export interface ParentAndName {
+  /** Its parent has gone, so no `task e2e:stop` pid file leads to it. */
+  orphan: boolean;
+  /** Executable name, e.g. `node` or `workerd`. */
+  name: string;
+}
+
+/** Parse one `ps -o ppid=,comm= -p <pid>` row. */
+export function parseParentAndName(out: string): ParentAndName | null {
+  const m = /^\s*(\d+)\s+(.+?)\s*$/.exec(out);
+  if (!m) return null;
+  return { orphan: Number(m[1]) === 1, name: m[2].split('/').pop() ?? m[2] };
+}
+
+/** What to do about one leaked listener. An orphaned `workerd` is what a site
+ *  build used to leave; `e2e:stop` in a checkout that predates the fix does not
+ *  know about it, so telling the reader to run that would be untrue. */
+export function howToStop(pid: number, what: ParentAndName | null): string {
+  return what?.orphan && what.name === 'workerd'
+    ? `left by a site build, not a dev server: kill ${pid}`
+    : `from that checkout: flox activate -- task e2e:stop (if it is still listed after, kill ${pid})`;
+}
+
 /** Parse `lsof -nP -iTCP -sTCP:LISTEN -Fpn` into { pid, port } pairs.
  *  The -F format is a stream of `p<pid>` records each followed by `n<addr>`
  *  lines, so the current pid is carried down until the next `p`. */

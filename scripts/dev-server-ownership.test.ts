@@ -234,6 +234,35 @@ describe('dev-server.sh refuses a port it does not own', () => {
     ).resolves.toBeTruthy();
   });
 
+  it('stop also stops a workerd that a site build of this checkout orphaned, and says so', async () => {
+    // Node under the name `workerd`, started by a process that then exits, so
+    // its parent is gone exactly as after a build.
+    const fake = join(mkdtempSync(join(tmpdir(), 'orphan-workerd-')), 'workerd');
+    symlinkSync(process.execPath, fake);
+    const serve = `require('http').createServer().listen(0,'127.0.0.1',()=>process.send('up'))`;
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      [
+        '-e',
+        `const c=require('child_process').spawn(${JSON.stringify(fake)},['-e',${JSON.stringify(serve)}],` +
+          `{stdio:['ignore','ignore','ignore','ipc']});c.on('message',()=>{console.log(c.pid);process.exit(0)})`,
+      ],
+      { cwd: join(ROOT, 'packages/web') },
+    );
+    const pid = Number(stdout.trim());
+    expect(pid).toBeGreaterThan(0);
+    try {
+      const r = await runScript(['stop'], { E2E_PORT: String(await freePort()) });
+      expect(r.stdout).toContain(`stopped workerd (pid ${pid})`);
+    } finally {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        /* stopped, as it should be */
+      }
+    }
+  });
+
   it('POSITIVE CONTROL: it does NOT refuse a port this checkout owns', async () => {
     // Without this, every assertion above would pass equally well against a
     // script that refused unconditionally — a different, equally broken tool.
