@@ -1,6 +1,11 @@
 <script lang="ts">
+  // Other people's cursors, each on the same spot of the rack its owner is
+  // pointing at. A child of <SvelteFlow>, so it follows this tab's own view. A
+  // cursor outside the view is not shown.
   import { onDestroy } from 'svelte';
+  import { useViewport } from '@xyflow/svelte';
   import type { CollabProvider } from '$lib/multiplayer/provider';
+  import { rackToPane } from '$lib/multiplayer/cursor-coords';
   import { readRemotePresence, type RemotePresence } from '$lib/multiplayer/presence';
 
   interface Props {
@@ -8,6 +13,7 @@
   }
   let { provider }: Props = $props();
 
+  const view = useViewport();
   let remotes = $state<RemotePresence[]>([]);
 
   $effect(() => {
@@ -39,12 +45,13 @@
 <div class="awareness-layer" data-testid="awareness-layer" aria-hidden="true">
   {#each remotes as r (r.clientId)}
     {#if r.cursor}
+      {@const at = rackToPane(r.cursor, view.current)}
       <div
         class="remote-cursor"
         data-testid="remote-cursor"
         data-user-id={r.user.id}
         data-client-id={r.clientId}
-        style:transform="translate({r.cursor.x}px, {r.cursor.y}px)"
+        style:transform="translate({at.x}px, {at.y}px)"
         style:--cursor-color={r.user.color}
       >
         <svg
@@ -81,7 +88,6 @@
     position: absolute;
     top: 0;
     left: 0;
-    transition: transform 80ms linear;
     will-change: transform;
     display: flex;
     align-items: flex-start;

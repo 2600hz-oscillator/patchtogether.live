@@ -171,10 +171,14 @@
   import {
     clearRackQuestion,
     loadRackQuestion,
+    loadSetQuestion,
     newRackFromRoomQuestion,
     newRackQuestion,
     rackHasContent,
+    replaceBlocked,
     type RackQuestion,
+    type ReplaceAction,
+    type ReplaceLock,
   } from '$lib/ui/canvas/replace-rack';
 
   function persistenceLoad(env: unknown, ydocArg: typeof ydoc, patchArg: typeof patch) {
@@ -327,6 +331,8 @@
     type CandidatePort,
     type ModuleEntry,
   } from '$lib/ui/port-patch-helpers';
+  import ShareLinkBox from '$lib/ui/ShareLinkBox.svelte';
+  import { screenToRack } from '$lib/multiplayer/cursor-coords';
   import AwarenessLayer from '$lib/ui/AwarenessLayer.svelte';
   import { videoAspectStore } from '$lib/ui/video-aspect-store.svelte';
   import { audioLatencyStore, type AudioLatencyMode } from '$lib/ui/audio-latency-store.svelte';
@@ -558,11 +564,11 @@
     // wrong answer. (The tutorial's open-once-on-your-own-rack rule asked
     // exactly that, and opened for guests. workflow-help-overlays.spec.ts.)
     sharedRoom?: boolean;
-    /** Why THIS person may not clear the rack, or null when they may. The room
-     *  page sets it for everyone but the first person in (owner ruling
-     *  2026-12-26). A guard in the interface, not security: every tab holds the
+    /** Why THIS person may not replace the rack (Clear, Load performance,
+     *  Quickload, Import), or null when they may. The room page sets it for
+     *  everyone but the first person in (owner rulings 2026-12-26). A guard in the interface, not security: every tab holds the
      *  whole document. */
-    clearBlocked?: string | null;
+    replaceLock?: ReplaceLock | null;
     // /r/[id] only: false until this tab's saved copy of the room has loaded
     // AND the provider holds the room's rack, then true. Undefined elsewhere.
     // The seeding effects wait on it (rack-load-gate.ts): before it, a
@@ -582,7 +588,7 @@
     firstRack = false,
     onFirstRackDone = undefined,
     sharedRoom = false,
-    clearBlocked = null,
+    replaceLock = null,
     roomRackLoaded = undefined,
     localSave = undefined,
   }: Props = $props();
@@ -2824,6 +2830,8 @@
     const z = flowApi?.getViewport?.()?.zoom;
     if (typeof z === 'number') setWorkflowZoom(z);
   }
+  /** Moving the view under a still pointer moves what it points at. */
+  let republishCursor: (() => void) | null = null;
   function onViewportMoveStart(): void {
     dockPanTails = buildDockPanTails();
   }
@@ -2831,6 +2839,7 @@
     if (dockPanTails.length > 0) dockPanTick++;
     wcolViewportTick++;
     publishWorkflowZoom();
+    republishCursor?.();
   }
   function onViewportMoveEnd(): void {
     if (dockPanTails.length > 0) dockPanTails = [];
@@ -3937,6 +3946,14 @@
     (provider != null ? providerHasSynced : scratchSeeded !== false) &&
     !rackHasContent(Object.values(patch.nodes), Object.values(patch.edges));
 
+  /** True, and says why, when this person may not replace the room's rack. Ask
+   *  again after every wait: somebody else may be first by then. */
+  function refuseReplace(action: ReplaceAction): boolean {
+    const why = replaceBlocked(replaceLock, action);
+    if (why) showDockToast(why);
+    return why !== null;
+  }
+
   /** May this load replace the rack on screen? An empty rack never asks. */
   const mayReplaceRack = (title: string): Promise<boolean> =>
     rackIsEmpty() ? Promise.resolve(true) : askRack(loadRackQuestion(title, inSharedRoom()));
@@ -3961,11 +3978,11 @@
    *  once and offers Undo; it asks only when undo would not bring everything
    *  back. In a shared room it always asks. */
   async function clearRack(): Promise<void> {
-    if (clearBlocked) return;
+    if (refuseReplace('clear')) return;
     const lost = clearLosesForGood();
     if ((inSharedRoom() && !rackIsEmpty()) || lost) {
       if (!(await askRack(clearRackQuestion(inSharedRoom(), lost)))) return;
-      if (clearBlocked) return; // lost the seat while the question was up
+      if (refuseReplace('clear')) return; // no longer first when the answer came
     }
     const um = undoManager;
     // Its own undo step: without this an edit made in the last half second would
@@ -4197,6 +4214,7 @@
    *  materialize the loaded nodes — identical to the old "Load" button. */
   async function importPatchJson() {
     error = null;
+    if (refuseReplace('import')) return;
     try {
       // Pick + parse (non-destructive) FIRST — this replaces the old
       // pickAndLoadEnvelope, which loaded atomically and gave no seam to run a
@@ -4215,6 +4233,7 @@
         return;
       }
       await ensureEngine();
+      if (refuseReplace('import')) return;
       // Routed through persistenceLoad (not loadEnvelopeIntoStore directly) so
       // this path gets the same non-blocking diagnostic notice as every other.
       beginPatchLoad();
@@ -4588,12 +4607,18 @@
   /** Restore a parsed performance .zip into the live rack. Shared by the file
    *  picker + the e2e hook (which passes captured bytes). `askTitle` asks
    *  before replacing a rack with something in it, after the file has proved
-   *  readable and before anything changes. False: the person said no. */
-  async function loadPerformanceZipBytes(zipBytes: Uint8Array, askTitle?: string): Promise<boolean> {
+   *  readable and before anything changes. False: the person said no, or may
+   *  not replace this room's rack. */
+  async function loadPerformanceZipBytes(
+    zipBytes: Uint8Array,
+    askTitle?: string,
+    action: 'load' | 'quickload' = 'load',
+  ): Promise<boolean> {
+    if (refuseReplace(action)) return false;
     const parsed = parsePerformanceZip(zipBytes);
     const bundle = validateBundle(parsed.bundle);
     if (askTitle && !(await mayReplaceRack(askTitle))) return false;
-    beginPatchLoad();
+    if (refuseReplace(action)) return false;
 
     // ⚠ AN ASSET THAT COULD NOT BE RESTORED IS SAID OUT LOUD, NOT SWALLOWED.
     // `parsePerformanceZip` used to THROW on a single over-cap entry, which took
@@ -4619,6 +4644,13 @@
       const blob = new Blob([m.bytes as unknown as BlobPart], { type: 'video/mp4' });
       await putVideoFileBlob(m.handleId, blob, m.name);
     }
+
+    // The last moment to stop: everything below changes the rack.
+    if (refuseReplace(action)) {
+      error = null;
+      return false;
+    }
+    beginPatchLoad();
 
     // Restore MIDI Learn CC maps: the incoming patch's bindings REPLACE the
     // current set wholesale (owner ruling 2026-09-07 — a load adopts the
@@ -4862,7 +4894,7 @@
    *  path picks one here. One loader, one busy guard, one error banner. */
   async function loadPerformanceZip(picked?: File): Promise<void> {
     error = null;
-    if (perfZipBusy) return;
+    if (perfZipBusy || refuseReplace('load')) return;
     perfZipBusy = true;
     try {
       const file = picked ?? await pickPerformanceZipFile();
@@ -4972,7 +5004,7 @@
     try {
       const rec = await getSlot(index);
       if (!rec) { slotOccupied[index] = false; trace(`slot ${index + 1}: empty`); return; }
-      if (!(await loadPerformanceZipBytes(rec.zipBytes, `Load slot ${index + 1}?`))) {
+      if (!(await loadPerformanceZipBytes(rec.zipBytes, `Load slot ${index + 1}?`, 'quickload'))) {
         trace(`slot ${index + 1}: load cancelled (kept current rack)`);
         return;
       }
@@ -5073,6 +5105,15 @@
       const file = await pickFile('.set,.zip,application/zip');
       if (!file) { trace('load set cancelled'); return; }
       const bytes = new Uint8Array(await file.arrayBuffer());
+      parseSet(bytes); // a file that is no set is an error, not a question
+      const occupied = await listOccupied();
+      if (
+        (occupied.some(Boolean) || exportMidiBindings().length > 0) &&
+        !(await askRack(loadSetQuestion()))
+      ) {
+        trace('load set cancelled (kept the slots)');
+        return;
+      }
       await loadSetBytes(bytes);
       showDockToast('Set loaded into the slots');
     } catch (e) {
@@ -8946,7 +8987,8 @@
   // ---------------- Awareness wiring (B4) ----------------
   //
   // Sets the local awareness state's `user` field once the provider attaches,
-  // then forwards pointer-move events on the .flow region as `cursor` updates
+  // then forwards pointer-move events on the canvas as `cursor` updates, in rack
+  // coordinates (cursor-coords.ts),
   // at most CURSOR_PUBLISH_HZ times a second (presence.ts says why not at
   // display refresh rate). Y.Awareness GCs disconnected
   // peers automatically (30s default); the provider's destroy() also
@@ -9069,11 +9111,22 @@
     const cursor = createLatestThrottle<CursorPos>(CURSOR_PUBLISH_INTERVAL_MS, (pos) =>
       awareness.setLocalStateField('cursor', pos),
     );
-    const onMove = (e: PointerEvent) => {
-      const rect = root.getBoundingClientRect();
-      cursor.push({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+    let pointer: CursorPos | null = null;
+    const send = () => {
+      const view = flowApi?.getViewport();
+      if (pointer && view) cursor.push(screenToRack(pointer, root.getBoundingClientRect(), view));
     };
+    const onMove = (e: PointerEvent) => {
+      // An open pane or a picture floating over the canvas is not a place in
+      // the rack.
+      const canvas = (e.target as Element | null)?.closest?.('.svelte-flow');
+      if (canvas?.parentElement !== root) return onLeave();
+      pointer = { x: e.clientX, y: e.clientY };
+      send();
+    };
+    republishCursor = send;
     const onLeave = () => {
+      pointer = null;
       cursor.cancel();
       const local = awareness.getLocalState();
       if (local && 'cursor' in (local as object)) {
@@ -9087,6 +9140,7 @@
     return () => {
       root.removeEventListener('pointermove', onMove);
       root.removeEventListener('pointerleave', onLeave);
+      republishCursor = null;
       cursor.cancel();
     };
   });
@@ -9750,7 +9804,7 @@
     onExportJson={exportPatchJson}
     onImportJson={importPatchJson}
     onClear={clearRack}
-    {clearBlocked}
+    {replaceLock}
     onLoadIntoSlot={loadIntoSlot}
     onClearSlot={clearSlot}
     onSaveSet={saveSet}
@@ -9781,23 +9835,7 @@
     />
   {/if}
   {#if linkToCopy}
-    <RackDialog
-      title="Copy this link"
-      lines={['Your browser did not let us copy it for you. Anyone with this link can join.']}
-      cancel="Done"
-      onCancel={() => (linkToCopy = null)}
-    >
-      <!-- svelte-ignore a11y_autofocus -- opened by the person, to copy this very field -->
-      <input
-        class="link-to-copy"
-        data-testid="share-link-text"
-        aria-label="Share link"
-        readonly
-        autofocus
-        value={linkToCopy}
-        onfocus={(e) => e.currentTarget.select()}
-      />
-    </RackDialog>
+    <ShareLinkBox link={linkToCopy} onClose={() => (linkToCopy = null)} />
   {/if}
 
   {#if error}
@@ -9949,6 +9987,7 @@
            to flow space. -->
       <ChannelColumnsOverlay columnColors={wcolColumnColors} laneTopY={wcolLaneTopY} tick={wcolViewportTick} pitch={wcolPitch} paneLocalProjection={true} />
       <CadillacOverlay {provider} />
+      <AwarenessLayer {provider} />
       <!-- 2026-05-27: the per-node editable name label moved INSIDE every
            module card's title chrome (see ModuleTitle.svelte). The floating
            NodeToolbar overhead label was dropped — the spec asks for the
@@ -10035,7 +10074,6 @@
     >
       {minimapOpen ? '▾ map' : '▴ map'}
     </button>
-    <AwarenessLayer {provider} />
     <!-- `<HeadlessSourceHost>` STOOD HERE (legacy-removal S1.5 retired it):
          it kept a LOAD-BEARING CARD mounted off-screen for the DOM-source and
          card-producer modules. Both populations are node-owned now — the
@@ -10453,17 +10491,6 @@
   .dock-toast.over-panes {
     top: 14px;
     bottom: auto;
-  }
-  .link-to-copy {
-    box-sizing: border-box;
-    width: 100%;
-    padding: 6px 8px;
-    border: 1px solid #404652;
-    border-radius: 3px;
-    background: #0e1116;
-    color: #eef1f5;
-    font-family: ui-monospace, monospace;
-    font-size: 0.75rem;
   }
   .dock-toast button {
     margin-left: 12px;

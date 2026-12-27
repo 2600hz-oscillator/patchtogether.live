@@ -14,6 +14,7 @@ import { createPatch } from '$lib/graph/store';
 import { planPinnedSpawns, type PinnedNodeLike } from '$lib/graph/workflow-pins';
 import { RtcProvider } from './rtc-provider';
 import { Reassembler } from './rtc-wire';
+import { hasRoomRack } from './room-rack';
 
 type Role = 'collaborator' | 'observer';
 const SEATS = 4;
@@ -265,9 +266,12 @@ class FakePC {
 
 // ---- helpers ----------------------------------------------------------------
 
-function join(name: string, seed?: (doc: Y.Doc) => void, doc: Y.Doc = new Y.Doc()): Tab {
+function join(
+  name: string, seed?: (doc: Y.Doc) => void, doc: Y.Doc = new Y.Doc(), hasRack?: () => boolean,
+): Tab {
   seed?.(doc);
   const provider = new RtcProvider({
+    hasRack,
     signalUrl: 'ws://rendezvous.test', roomId: 'fake-mesh-room', key: 'fake-mesh-link-key-0123456789', document: doc,
   });
   const tab = { name, doc, provider };
@@ -604,5 +608,121 @@ describe('a newcomer\'s first writes, on the real store', () => {
     expect(masterVolume(s)).toBe(0.42);
     expect(wroteAnything(s.ydoc)).toBe(false);
     expect(room.ydoc.store.clients.has(s.ydoc.clientID)).toBe(false);
+  });
+});
+
+// ---- a room nobody with the rack is in ----------------------------------------
+//
+// The rack page, as these tabs play it: it says whether its document has a rack
+// in it, and writes its default modules when (and only when) the provider says
+// it holds the rack. Every newcomer here has the highest client id there is, so
+// anything it did write at a fixed id would replace the room's own.
+
+describe('a room nobody with the rack is in', () => {
+  interface Page { tab: Tab; store: Store; wrote: number | null }
+  const TOP = 0xffffffff;
+
+  function openPage(name: string, clientId: number, store: Store = createPatch()): Page {
+    store.ydoc.clientID = clientId;
+    const page: Page = { tab: join(name, undefined, store.ydoc, () => hasRoomRack(store.ydoc)), store, wrote: null };
+    page.tab.provider.on('rack', () => { page.wrote = ensurePinned(store); });
+    return page;
+  }
+  /** Someone coming back with the copy their browser kept. */
+  function openWithCopy(name: string, clientId: number): Page {
+    const store = createPatch();
+    store.ydoc.clientID = clientId;
+    ensurePinned(store);
+    store.patch.nodes[MIXER]!.params.master_volume = 0.42;
+    return openPage(name, clientId, store);
+  }
+  const waiting = (p: Page) => p.tab.provider.nobodyHasRack;
+
+  it('someone alone with a blank page holds nothing and writes nothing, and the rack arrives untouched', async () => {
+    const guest = openPage('guest', TOP);
+    const said: boolean[] = [];
+    guest.tab.provider.on('nobody', ((e: { nobody: boolean }) => { said.push(e.nobody); }) as (p: never) => void);
+    await until('the guest is told nobody has the rack', () => waiting(guest));
+    expect(guest.tab.provider.holdsRack).toBe(false);
+    expect(guest.tab.provider.synced).toBe(false);
+
+    const holder = openWithCopy('holder', 1_000);
+    await until('both hold the rack', () => guest.tab.provider.holdsRack && holder.tab.provider.holdsRack);
+    await answeredEachOther(guest.tab, holder.tab);
+    expect(guest.wrote).toBe(0);
+    expect(wroteAnything(guest.store.ydoc)).toBe(false);
+    expect(masterVolume(holder.store)).toBe(0.42);
+    expect(masterVolume(guest.store)).toBe(0.42);
+    expect(said).toEqual([true, false]);
+    expect(snap(holder.tab).askedEveryone).toBe(0);
+  });
+
+  it('two people with blank pages do not talk each other into holding the rack, even past the ask fallback', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const a = openPage('a', TOP);
+    await until('a waits', () => waiting(a));
+    const b = openPage('b', TOP - 1);
+    await answeredEachOther(a.tab, b.tab);
+    await until('both wait', () => waiting(a) && waiting(b));
+    vi.advanceTimersByTime(60_000);
+    await until('the fallback fired', () => snap(a.tab).askedEveryone + snap(b.tab).askedEveryone > 0);
+    expect([a.tab.provider.holdsRack, b.tab.provider.holdsRack]).toEqual([false, false]);
+    expect([waiting(a), waiting(b)]).toEqual([true, true]);
+
+    const holder = openWithCopy('holder', 1_000);
+    await until('all three hold the rack', () => [a, b, holder].every((p) => p.tab.provider.holdsRack));
+    for (const p of [a, b]) {
+      expect(p.wrote).toBe(0);
+      expect(wroteAnything(p.store.ydoc)).toBe(false);
+    }
+    for (const p of [a, b, holder]) expect(masterVolume(p.store)).toBe(0.42);
+  });
+
+  it('after giving up, a waiter asks a holder it can reach even if the other waiter cannot', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const a = openPage('a', TOP);
+    await until('a waits', () => waiting(a));
+    const b = openPage('b', TOP - 1);
+    await until('both wait', () => waiting(a) && waiting(b));
+    vi.advanceTimersByTime(60_000);
+    await until('b gave up on a', () => snap(b.tab).askedEveryone === 1);
+    net.gate('a', 'holder');
+    openWithCopy('holder', 1_000);
+    await until('b has the rack, and passed it on to a', () => masterVolume(b.store) === 0.42 && masterVolume(a.store) === 0.42);
+  });
+
+  it('a saved copy that loads after the welcome counts once the page says so', async () => {
+    const page = openPage('owner', 1_000);
+    await until('blank so far', () => waiting(page));
+    ensurePinned(page.store);
+    expect(page.tab.provider.holdsRack).toBe(false);
+    page.tab.provider.recheckRack();
+    expect(page.tab.provider.holdsRack).toBe(true);
+    expect(waiting(page)).toBe(false);
+  });
+
+  it('while someone with the rack is here but not reached yet, nobody is told it is missing', async () => {
+    const holder = openWithCopy('holder', 1_000);
+    await until('the holder holds it', () => holder.tab.provider.holdsRack);
+    net.gate('holder', 'guest');
+    const guest = openPage('guest', TOP);
+    await until('the guest has a seat', () => guest.tab.provider.role === 'collaborator');
+    expect(waiting(guest)).toBe(false);
+    net.ungate('holder', 'guest');
+    await until('the guest has the rack', () => guest.tab.provider.holdsRack);
+    await holder.tab.provider.destroy();
+    await until('the holder left', () => guest.tab.provider.roster.length === 1);
+    expect(guest.tab.provider.holdsRack).toBe(true);
+  });
+
+  it('control: a page that claims a blank document is the rack does overwrite the real one', async () => {
+    const store = createPatch();
+    store.ydoc.clientID = TOP;
+    const guest = join('guest', undefined, store.ydoc);
+    guest.provider.on('rack', () => { ensurePinned(store); });
+    await until('the guest thinks it holds the rack', () => guest.provider.holdsRack);
+    const holder = openWithCopy('holder', 1_000);
+    await answeredEachOther(guest, holder.tab);
+    expect(masterVolume(holder.store)).toBeUndefined();
   });
 });

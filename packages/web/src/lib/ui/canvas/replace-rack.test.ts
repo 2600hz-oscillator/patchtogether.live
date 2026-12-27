@@ -9,6 +9,7 @@ import {
   newRackFromRoomQuestion,
   newRackQuestion,
   rackHasContent,
+  replaceBlocked,
 } from './replace-rack';
 
 type N = { id: string; type: string; data?: Record<string, unknown> };
@@ -52,6 +53,21 @@ describe('rackHasContent', () => {
       bornNodes().map((n) => (n.type === 'clipplayer' ? { ...n, data: { ...n.data, [key]: { '0': value } } } : n));
     expect(rackHasContent(withClip({ kind: 'note' }), bornEdges())).toBe(true);
     expect(rackHasContent(withClip(null), bornEdges())).toBe(false);
+  });
+});
+
+describe('who may replace the rack', () => {
+  const actions = ['clear', 'load', 'quickload', 'import'] as const;
+
+  it('the first person, and anyone on their own rack, may do all of it', () => {
+    for (const a of actions) expect(replaceBlocked(null, a)).toBeNull();
+  });
+
+  it('everyone else is told why, for the thing they are looking at', () => {
+    const reasons = actions.map((a) => replaceBlocked('notFirst', a));
+    for (const r of reasons) expect(r).toMatch(/^Only the first person here can /);
+    expect(new Set(reasons).size).toBe(actions.length);
+    for (const a of actions) expect(replaceBlocked('joining', a)).toMatch(/connected/);
   });
 });
 
