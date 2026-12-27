@@ -4,8 +4,9 @@
 // does: a listed input that is really dead looks the same as one that is only
 // hard to measure. Each reason names what a fix needs.
 //
-// Taken from CI runs 52048485136, 52052050565 and 52054848072 (nine captures): a row
-// is here if a pass failed to resolve it, or if it only just cleared the floor. The rules are in _behavioral-verdict.ts and behavioral-unresolved.test.ts:
+// Taken from CI runs 52048485136, 52052050565, 52054848072 and 52074747516 (twenty
+// passes, nine captures): a row is here if any pass failed to resolve it. The rules
+// are in _behavioral-verdict.ts and behavioral-unresolved.test.ts:
 //   * adding a row needs a reason, and never one of the six modules CI requires;
 //   * a listed row that resolves turns the nightly run red until it is deleted.
 //
@@ -17,11 +18,10 @@ const because = (reason: string, rows: string[]): Record<string, string> =>
 
 export const UNRESOLVED_ROWS: Readonly<Record<string, string>> = {
   ...because('Detected on most runs, but too close to its own noise to hold a nightly run green. Needs a stronger stimulus or more captures.', [
-    'beads.blend_cv', 'clouds.position_cv', 'cymbal.choke_in', 'cymbal.level_cv',
-    'drummergirl.shape', 'drummergirl.tone', 'karplus.burst_cv', 'karplus.level_cv',
-    'karplus.pitch', 'luma.bias', 'luma.contrast', 'meowbox.morph', 'moog904b.cutoff_cv',
-    'moog960.clock', 'moog960.start', 'ninelives.reset', 'peakstate.speed_cv', 'qbrt.L',
-    'qbrt.ping', 'rasterize.samplesPerFrame', 'rings.in', 'rings.level_cv', 'rings.pitch',
+    'beads.blend_cv', 'cymbal.choke_in', 'cymbal.level_cv', 'drummergirl.shape',
+    'drummergirl.tone', 'karplus.burst_cv', 'karplus.level_cv', 'karplus.pitch',
+    'luma.contrast', 'meowbox.morph', 'moog904b.cutoff_cv', 'moog960.clock', 'moog960.start',
+    'ninelives.reset', 'peakstate.speed_cv', 'qbrt.L', 'rasterize.samplesPerFrame',
     'shapegen.raster_b', 'snaredrum.accent_in', 'snaredrum.ceiling_cv', 'snaredrum.drive_cv',
     'swolevco.fm',
   ]),
