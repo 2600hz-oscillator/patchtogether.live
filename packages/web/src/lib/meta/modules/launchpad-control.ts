@@ -18,7 +18,7 @@
 // The "Pair" button runs the press-a-pad L/R handshake; "Connect single
 // Launchpad" binds ONE device whose role flips between the CLIP (matrix) and
 // CONTROL (deck/editor) views — single mode is a first-class deployment with
-// the full feature set (arm row, double-tap edit, FOLLOW on the editor's scene
+// the full feature set (arm row, GRID + tap to edit, FOLLOW on the editor's scene
 // column, KEYS on one device). The binding (which ports are L vs R, which
 // clip-player) is per-machine localStorage, never synced. LED frames are local
 // render state, never written to the Y.Doc.

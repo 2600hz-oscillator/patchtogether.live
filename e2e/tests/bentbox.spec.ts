@@ -46,7 +46,6 @@ test.describe('BENTBOX — CRT-emulation output', () => {
 
     await freezeBentbox(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // Spawn a SHAPES source feeding into BENTBOX so the bending pipeline has
     // real input to chew on. feedback_gain=0 + noise=0 → with the clocks frozen

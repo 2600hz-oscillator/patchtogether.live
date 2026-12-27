@@ -17,6 +17,8 @@ import {
   clipRedo,
   clipCanUndo,
   clipCanRedo,
+  clipUndoBreak,
+  clipUndoGesture,
   __test_resetClipUndo,
 } from './clip-undo';
 
@@ -144,5 +146,35 @@ describe('clip-undo — per-card undo scope', () => {
     expect(clipCanRedo('nope')).toBe(false);
     expect(() => clipUndo('nope')).not.toThrow();
     expect(() => clipRedo('nope')).not.toThrow();
+  });
+});
+
+describe('clipUndoGesture — a controller press is one step', () => {
+  it('what the release writes joins the press, however long the key was held', () => {
+    addNode(A);
+    clipUndoGesture(A, true, () => setMarker(A, 1));
+    clipUndoBreak(A); // the step is closed, as it is after 300 ms
+    clipUndoGesture(A, false, () => setMarker(A, 2));
+    clipUndo(A);
+    expect(marker(A)).toBeUndefined();
+  });
+
+  it('but not when something else was edited in between', () => {
+    addNode(A);
+    addNode(B);
+    clipUndoGesture(A, true, () => setMarker(A, 1));
+    setMarker(B, 9);
+    clipUndoGesture(A, false, () => setMarker(A, 2));
+    clipUndo(A);
+    expect(marker(A)).toBe(1);
+    expect(marker(B)).toBe(9);
+  });
+
+  it('two presses in one burst are two steps', () => {
+    addNode(A);
+    clipUndoGesture(A, true, () => setMarker(A, 1));
+    clipUndoGesture(A, true, () => setMarker(A, 2));
+    clipUndo(A);
+    expect(marker(A)).toBe(1);
   });
 });

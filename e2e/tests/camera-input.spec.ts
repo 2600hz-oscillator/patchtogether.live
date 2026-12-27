@@ -81,7 +81,6 @@ test.describe('CAMERA → OUTPUT (deterministic render smoke)', () => {
     });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     await spawnPatch(
       page,
@@ -157,7 +156,6 @@ test.describe('CAMERA → OUTPUT (fake webcam) — getUserMedia integration @cam
     });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     await spawnPatch(
       page,
@@ -266,7 +264,6 @@ test.describe('CAMERA → OUTPUT (fake webcam) — getUserMedia integration @cam
     });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     await spawnPatch(page, [
       { id: 'v-cam', type: 'cameraInput', position: { x: 80, y: 60 }, domain: 'video' },
@@ -334,7 +331,6 @@ test.describe('CAMERA → OUTPUT (fake webcam) — getUserMedia integration @cam
     });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     await spawnPatch(page, [
       { id: 'v-cam', type: 'cameraInput', position: { x: 80, y: 60 }, domain: 'video' },

@@ -136,7 +136,6 @@ test.describe('4PLEXVID — gate-advanced 4x4 video router (DRS)', () => {
     await installRenderSmokeHooks(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // SHAPES into in1 (bright, structured). in2/in3/in4 left UNPATCHED (the
     // router copies its 1×1 black sentinel → flat black). We read each router
