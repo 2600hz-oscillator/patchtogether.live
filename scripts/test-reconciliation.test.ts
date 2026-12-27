@@ -257,13 +257,12 @@ describe('behavioral exemptions are ALL reconciliation backlog (no permanent-exe
     const moduleExempt = extractRecordKeys(specSrc, 'BEHAVIORAL_MODULE_EXEMPT');
     // Whatever remains disabled is ALL backlog — fix or delete. A representative
     // slice that's still exempt this leg (each a backlog item with a re-enable
-    // path or a delete rationale in its note). foxy/mandelbulb stay exempt: their
-    // observed sink is the AUDIO scope (not the video canvas), exempt for
-    // heavy-mount/ray-march reasons, NOT the video-sink per-frame timeout.
+    // path or a delete rationale in its note). mandelbulb is exempt because each
+    // frame is ray-marched, foxy because no two spawns of it sound the same. buggles
+    // left this list when the sweep began measuring it.
     // cellshade/chromakey/outlines/edges are the video-sink SwiftShader class
     // (see the dedicated test above) — all backlog with a real-GPU re-enable path.
     for (const m of [
-      'buggles',
       'mixmstrs',
       'foxy',
       'mandelbulb',

@@ -120,73 +120,39 @@ const SKIP_SPAWN: Record<string, string> = {
 // dim in per-module-per-port-inputs.spec.ts STILL pins wire-up for these — only
 // the behavioral delta check is skipped.
 //
-// Keep tight; the design constraint is ~25 entries upper bound.
-//
-// Shared note for the VIDEO-SINK SwiftShader timeout class (cellshade /
-// chromakey / outlines / edges) — see the block where these are exempted below.
+// HOW TO WRITE A REASON, here and in BEHAVIORAL_SWEEP_EXEMPT. Say why the sweep
+// cannot see the input, then name the test that does, with
+// its title: edges.spec.ts "SHAPES -> EDGES -> OUTPUT renders white edges on black".
+// Where no test does, list the inputs:
+//   PART ONLY: a test covers the control's setting or its maths, not a cable into it.
+//              For video, a test that sets the control and checks the picture counts
+//              as covered: one shared bridge carries every video CV cable.
+//   NO TEST:   nothing covers it.
+// scripts/exemption-coverage-anchors.test.ts fails on a file or title that does not
+// exist or is parked, and on a listed id that is not an input.
+
+// Shared start of the reason for the video effects CI is too slow to sweep.
 const VIDEO_SINK_SWIFTSHADER_NOTE =
-  "video-out-canvas per-frame WebGL is too slow to verify on CI's SwiftShader software renderer (passes on real GPU); real behavioral coverage for these lives in each module's VRT + bespoke e2e spec; re-enable needs a real-GPU CI lane or a reduced-capture behavioral path";
+  "slow per-frame WebGL on CI's software renderer blows the sweep's time budget; a real GPU passes. ";
+
 const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
-  // ── Hardware-input sources: their outputs depend on physical IO that
-  //    isn't present in the test browser, so the unpatched control reads
-  //    silence and the patched reads silence — no observable delta.
-  gamepad:    'no gamepad attached; covered by gamepad.spec.ts (when fixture lands)',
-  joystick:   'no joystick movement; covered by joystick.spec.ts',
-  numpadPlus: 'requires keypress on numpad; covered by numpad-related specs',
+  // ── Hardware-input sources: silent without the hardware, patched or not.
+  numpadPlus: 'needs a key press on the numpad. numpad-plus.spec.ts "layer-CV input wins over the activeLayer param". NO TEST: clock.',
   // cameraInput requires a real getUserMedia stream; the camera-only
   // playwright project supplies one with --use-fake-device-for-media-stream
   // but THIS spec runs in the default `chromium` project (no camera flag).
   // Covered by e2e/tests/camera-input.spec.ts which IS in the camera project.
-  cameraInput: 'requires fake-camera browser flag; covered by camera-input.spec.ts',
-  // ES9 — every output carries signal from the PHYSICAL ES-9 interface via
-  // the es9-bridge native app's localhost WebSocket; neither exists in CI, so
-  // the observed output reads rms 0.000 in BOTH the control and patched arms
-  // (the module sits in its documented "bridge not found" idle state) and no
-  // input can EVER show a delta — its out1..out8 inputs feed the physical
-  // 3.5mm jacks, not the browser-observable outputs. Mirrors the whole-module
-  // emit exemption in per-module-per-port-outputs.spec.ts (inputs-accept still pins
-  // wire-up there). Re-enable path: a mock es9-bridge WebSocket fixture
-  // feeding deterministic frames. Ring/scaling/hysteresis/underrun policy is
-  // pinned by the dsp es9-bridge-core unit suite; flow verified on hardware
-  // per the native repo plan (patchtogether.es9/docs/inet-modular-es9-module-plan.md).
-  es9: 'all outputs source from physical ES-9 hardware via the native bridge (absent in CI) — control + patched arms both read rms 0.000, so no input can show a delta; re-enable via a mock bridge WebSocket fixture; ring/scaling/policy covered by dsp es9-bridge-core tests, flow verified on hardware per the native repo plan',
-  // VST INSTRUMENT — its audio outputs carry a mounted AU plugin's render
-  // via the vst-bridge helper (patchtogether.nativeapps, ws://127.0.0.1:9309);
-  // neither helper nor plugins exist in CI, so control + patched arms both
-  // read rms 0.000 and no note input can show a delta. NOTE vstFx is NOT
-  // exempted here on purpose: its not-connected LOCAL BYPASS routes in_l/r
-  // to out_l/r inside the worklet, so driving its inputs shows a real delta —
-  // that sweep row is genuine coverage of the bypass path. Re-enable path
-  // for this entry: a mock vst-bridge WebSocket fixture feeding
-  // deterministic frames. CV→MIDI conversion is pinned by the dsp
-  // vst-bridge-core suite; wire codecs by vst/vst-transport tests; live
-  // flow owner-verified per #1953 (the checklist lands with its M4 PR).
-  vstInstrument: 'outputs source from a mounted AU plugin via the vst-bridge helper (absent in CI) — control + patched arms both read rms 0.000, so no note input can show a delta; re-enable via a mock bridge WebSocket fixture; CV→MIDI pinned by dsp vst-bridge-core tests, codecs by vst-transport tests, live flow owner-verified',
+  cameraInput: 'requires fake-camera browser flag; covered by camera-input.spec.ts. PART ONLY: mirror, flipY. NO TEST: gain.',
+  es9: 'its outputs carry the physical ES-9 through the native bridge, absent on CI, so both arms read silence. es9/level-parity.test.ts "parity: the ES-9 return of a ±5 V sine sits within 0.5 dB of an internal VCO (swolevco at defaults)"; volts maths in es9-bridge-core.test.ts. A mock bridge would let the sweep run it. PART ONLY: out2, out3, out4, out5, out6, out7, out8, usb2, usb3, usb4, usb5, usb6, usb7, usb8.',
+  vstInstrument: 'its outputs carry a mounted plugin through the vst-bridge helper, absent in this sweep, so both arms read silence. vst-bridge.spec.ts "vstInstrument: kria-clocked cartesian → card → audible RMS; c3/c4/a4 arrive as MIDI 48/60/69, vel 100, gates paired"; conversions in vst-bridge-core.test.ts. PART ONLY: pitch, gate, vel.',
 
-  // ── MIDI-driven: same as hardware — no MIDI device in test browser.
-  midiCvBuddy: 'requires MIDI device; covered by midi-cv-buddy.spec.ts',
-  midiclock:   'requires MIDI device; covered by midiclock.spec.ts',
   // (midiOutBuddy is a ZERO-output MIDI sink — emits MIDI to an external device,
   //  no audio/CV output for the sweep to observe → handled mechanically by the
   //  `mod.outputs.length === 0` DELETE filter in the test loop; input behavior
   //  covered by midi-out-buddy.spec.ts with a fake MIDIOutput.)
-  // CV BUDDY — a SEPARATE-OUTPUT-PER-INPUT passthrough (cf. colourofmagic /
-  //  4plexvid): the sweep observes only the FIRST scoped output (pitchCv), which
-  //  ONLY the `pitch` input feeds — the `gate`/`velocity` inputs route to the
-  //  SEPARATE gate/velCv outputs the observed pitchCv can never reflect, so those
-  //  two inputs read Δ=0 against pitchCv by construction. (The run/clock outputs
-  //  are owner-only + transport-driven, not input-driven at all.) Whole-module
-  //  exempt: no single observed output responds to all inputs. inputs-accept
-  //  still pins each wire-up. Signal logic covered by the pure cv-buddy
-  //  slot-alloc/clock-math/es9-reconcile unit tests; on-hardware flow owner-
-  //  verified at the ES-9 jacks. RE-ENABLE via a per-input-scoped sink (observe
-  //  the output the driven input actually feeds).
-  cvBuddy: 'separate-output-per-input passthrough (pitch→pitchCv, gate→gate, velocity→velCv) — the sweep observes only the first output (pitchCv), so gate/velocity inputs read Δ=0 by construction; run/clock are owner/transport-driven not input-driven. Covered by cv-buddy slot-alloc/clock-math/es9-reconcile unit tests + owner hardware-verify; re-enable via a per-input-scoped sink',
-  cvBuddyMini: 'IDENTICAL structure to cvBuddy above, minus the velocity jack — the same separate-output-per-input passthrough (pitch→pitchCv, gate→gate), and it shares the SAME handle (createCvBuddyHandle in audio/modules/cv-buddy.ts), so the sweep observing only pitchCv reads Δ=0 on the gate input by construction, exactly as for cvBuddy. Was missed when the module shipped (#1398): it was exempted in _per-module-per-port-shared.ts but NOT mirrored here, so the failure stayed invisible until a PR carried the `behavioral` label. Covered by the same cv-buddy slot-alloc/clock-math/es9-reconcile unit tests plus cv-buddy-clock-skips.test.ts; re-enable via the same per-input-scoped sink that re-enables cvBuddy — they must be re-enabled TOGETHER, since one handle serves both',
-
   // ── File-input sources: output is silent until a file is uploaded.
   //    No upstream signal can perturb that.
-  samsloop:       'needs an uploaded sample AND a trigger to emit (idle-by-default, no autoplay); covered by samsloop.spec.ts',
+  samsloop: 'needs an uploaded sample AND a trigger to emit (idle-by-default, no autoplay); covered by samsloop.spec.ts. PART ONLY: rate_cv, start_cv, end_cv.',
   // CLIP PLAYER: TIMELORDE-locked, launch-derived output (8 lanes). The outputs
   // are the LAUNCHED clip's pattern; the module has only ONE input (stop_all),
   // which SILENCES — a negative delta the one-input-at-a-time spawn-once harness
@@ -209,103 +175,26 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   // scale→V/oct / loop / direction / cue math) + the bespoke real-source-chain
   // kria.spec.ts (TIMELORDE → KRIA → VCO+VCA → audible gated RMS).
   kria:           'clock-derived 4-track output (seeded running pattern); clock only re-phases, reset only re-anchors — no clean per-input delta in the short window; covered by kria.test.ts + kria-types.test.ts + kria.spec.ts',
-  // Tape loop: idle output is hard-gated to silence and a fresh spawn has no
-  // recorded tape, so NO single input perturbs the output in the one-input-at-
-  // a-time control harness — audible output needs a record (audio-in + rec
-  // gate) → play sequence (and a non-zero A/B gain for reel B), which this
-  // sweep can't establish. Covered by twotracks.spec.ts (transport / EQ /
-  // filter / A-B crossfade / lofi UI + OSC→twotracks→SCOPE wiring) and the
-  // twotracks-transport + twotracks-ab unit tests.
-  twotracks:      'tape loop — silent until record→play established; covered by twotracks.spec.ts + twotracks-transport/ab unit tests',
-  videobox:       'needs uploaded video file to emit; covered by videobox.test.ts + videobox-sync.test.ts',
-  videovarispeed: 'needs uploaded video file to emit; covered by videovarispeed-output.spec.ts',
-  archivist:      'idle until an archive.org item loads (external network); play_trigger only acts on a loaded item; covered by archivist-query.test.ts + archivist-scrub.test.ts + route-mocked archivist.spec.ts',
-  picturebox:     'needs uploaded image file to emit; covered by picturebox-related specs',
-  // TV LIBRARIAN needs a live tuned HLS stream to emit any output, which the
-  // behavioral sweep can't establish (and we never hit live famelack/streams in
-  // CI). Same as videobox. Covered by tv-librarian-data/geo unit tests + a
-  // network-mocked tv-librarian e2e.
-  tvLibrarian:    'needs a live tuned HLS stream to emit; no network stream in the sweep (mirrors videobox); covered by tv-librarian-data.test.ts + tv-librarian-geo.test.ts + network-mocked tv-librarian e2e',
-  // PEERTUBE needs a resolved + attached PeerTube stream to emit any output, which
-  // the behavioral sweep can't establish (and we never hit live Sepia/instance/HLS
-  // in CI). Same as tvLibrarian/videobox. Covered by peertube-query unit tests + a
-  // network-mocked peertube e2e.
-  peertube:       'needs a resolved + attached PeerTube stream to emit; no network stream in the sweep (mirrors tvLibrarian/videobox); covered by peertube-query.test.ts + network-mocked peertube e2e',
-  // MILKDROP — the butterchurn visualizer self-animates CONTINUOUSLY (a
-  // multi-pass warp-mesh + feedback render running on its own internal clock)
-  // regardless of input, so the `out` luma-variance has a huge per-frame jitter
-  // floor that swamps any single-input footprint across the short snapshot
-  // window (the bentbox / b3ntb0x / backdraft animated-video variance class).
-  // Whole-module exempt. Covered by milkdrop-render-smoke.spec.ts (deterministic
-  // non-black/structured render: freeze + fixed delta + synthetic audio) + the
-  // contract-lock / docs-lint / modules-card-map unit gates.
-  milkdrop:       'self-animating multi-pass visualizer (animated-video variance class, cf. bentbox/b3ntb0x): the out luma-variance jitter floor swamps any per-input delta; covered by milkdrop-render-smoke.spec.ts + unit gates',
-  // COLOUR OF MAGIC — a PARALLEL multi-block colorspace processor: three blocks
-  // (RGB / YDbDr / HSV·HSL) run independently on the source and feed SEPARATE
-  // outputs (pass / rgb / ydbdr / hsvhsl + r/g/b/luma mono taps). This sweep
-  // observes only the module's FIRST video output — `pass`, which is the
-  // UNTOUCHED source passthrough (outMode 0), structurally INDEPENDENT of all 18
-  // block CV/override inputs (only `in` feeds it). So 18 of 19 inputs can never
-  // perturb the observed output, and the coarse video-variance fingerprint the
-  // sweep reads off `pass` is dominated by the animated ACIDWARP context's own
-  // per-frame jitter (a different input reads Δ=0 each run — hsv_h_cv, hsv_v_cv,
-  // … — the animated-video variance class, cf. milkdrop/backdraft). No single
-  // observed output can respond to all inputs by design. Whole-module exempt.
-  // Real PER-BLOCK, per-input coverage: colourofmagic-colorspace.test.ts (every
-  // colorspace + adj/over-clamp + hue-rotation + palette path, known values) +
-  // colourofmagic.spec.ts (real LINES→CHROMA→module chain: all 8 outs emit,
-  // bias_r reddens the rgb out, a Db bias moves the ydbdr blue-yellow axis, a
-  // mono override CLOBBERS its channel, OVER vs CLAMP differ) + the docs/
-  // contract-lock/modules-card-map unit gates.
-  colourofmagic:  'parallel multi-block colorspace processor — the sweep observes only the first video output `pass` (untouched source passthrough, independent of all 18 block CV/override inputs; each block feeds a SEPARATE output), and its video-variance fingerprint is dominated by the animated ACIDWARP context jitter (a random input reads Δ=0 each run, animated-video variance class cf. milkdrop); real per-block per-input coverage in colourofmagic-colorspace.test.ts + colourofmagic.spec.ts (all 8 outs emit, recolorization, mono-override channel clobber, over/clamp)',
-  // SPIROGRAPHS — a line-GENERATOR that draws up to 3 hypotrochoid curves. Its
-  // 30 geometry CV inputs (s1/s2/s3 × R / r / pen / inside / rotation / scale /
-  // X / Y / thickness / chroma) RESHAPE the drawn curve, but reshaping a thin
-  // line preserves the frame's global variance + neighbour-brightness: the
-  // behavioral flake-purge (run 28486495363) measured 25 of 31 inputs with
-  // Δμvar 0.03–1.87 against a ±0.3–4.7 per-spawn variance floor and Δμnb ≈ 0.0000
-  // — sub-threshold on the coarse video-variance metric (the SAME class as
-  // milkdrop / bentbox / acidwarp.speed_cv / tempest.rim). Deterministic (failed
-  // all 5 purge passes on shard 5), so this is a metric-resolution gap, not a
-  // flake and not dead CV (SpirographsCard wires every stem as a `cv` input;
-  // spirographs-math/draw consume them). Whole-module exempt. RE-ENABLE PATH: a
-  // shape-sensitive metric (edge/contour or centroid displacement) or per-port
-  // calibration to each stem's measured jitter floor — the systemic
-  // video-variance-metric follow-up. Covered by spirographs.test.ts +
-  // spirographs-render-smoke.spec.ts (deterministic structured render).
-  spirographs:    'line generator: 25/31 geometry CV inputs reshape a thin curve but keep global frame-variance/neighbour-brightness sub-threshold (Δμvar 0.03–1.87 vs ±0.3–4.7 floor) — video-variance-metric gap, cf. milkdrop/tempest.rim; deterministic (not flake), CV is wired. RE-ENABLE via a shape-sensitive/per-port-calibrated metric. Covered by spirographs.test.ts + spirographs-render-smoke.spec.ts',
+  twotracks: 'a tape is silent until something is recorded on it. twotracks-stereo.spec.ts "mono drive → jacks identical; stereo drive → jacks differ"; twotracks-rate-cv.test.ts "reel A: the CV audibly changes the output, not just a number". PART ONLY: audio_l_in_b, audio_r_in_b. NO TEST: rec_start_a, rec_arm_a, overdub_a, rec_start_b, rec_arm_b, overdub_b.',
+  videobox: 'silent until a video file is loaded. node-video-source-registry.test.ts "GATE: a play_trigger rising edge toggles transport with no card anywhere".',
+  videovarispeed: 'needs uploaded video file to emit; covered by videovarispeed-output.spec.ts. NO TEST: speedCv, startCv.',
+  archivist: 'idle until an archive.org item loads. node-archivist-source-registry.test.ts "a RISING EDGE on cv_play_trigger toggles play; a HELD gate does not re-fire".',
+  picturebox: 'needs an uploaded picture. picturebox-asset-select.spec.ts "a gate at note D shows slot 1; a gate at note C shows slot 0". NO TEST: gain.',
+  tvLibrarian: 'needs a live stream. node-hls-source-registry.test.ts "a rising edge on `next` advances the channel — and a HELD gate does not re-fire" and node-hls-source-registry.test.ts "`random` picks a DIFFERENT one, through the module\'s own tested helper".',
+  peertube: 'needs a resolved stream. node-hls-source-registry.test.ts "peertube `play_trigger` toggles transport, which tvLibrarian deliberately has no cable for".',
+  milkdrop: 'animates by itself, so the picture varies more between frames than any input moves it. milkdrop-render-smoke.spec.ts checks that it draws. PART ONLY: audio. NO TEST: bass, mid, treb, reactivity, speed, presetSelect, morph, next.',
+  colourofmagic: 'the sweep watches one output and each block feeds its own; the first, `pass`, is the untouched input. colourofmagic.spec.ts "recolorization: bias_r reddens rgb; luma is grayscale; Db bias moves blue-yellow" and colourofmagic.spec.ts "mono override CLOBBERS the channel (green grating replaces a green-poor source)". PART ONLY: rgb_b_cv, hsv_s_cv, ycc_y_cv. NO TEST: rgb_r_in, rgb_g_cv, rgb_b_in, ydb_y_cv, ydb_y_in, ydb_db_in, ydb_dr_cv, ydb_dr_in, hsv_h_in, hsv_s_in, hsv_v_cv, hsv_v_in, yiq_y_cv, yiq_y_in, yiq_i_in, yiq_q_cv, yiq_q_in, ycc_y_in, ycc_cb_in, ycc_cr_cv, ycc_cr_in.',
+  spirographs: 'reshaping a thin line leaves the picture statistics the sweep reads almost unchanged (25 of 31 inputs, Δμvar 0.03–1.87 against ±0.3–4.7). spirographs.test.ts "accumulates proportionally more sub-paths as the spiro count grows". A measure of shape would let the sweep run it. NO TEST: s1_R, s1_r, s1_p, s1_inside, s1_rotation, s1_scale, s1_xOffset, s1_yOffset, s1_thickness, s1_chroma, s2_R, s2_r, s2_p, s2_inside, s2_rotation, s2_scale, s2_xOffset, s2_yOffset, s2_thickness, s2_chroma, s3_R, s3_r, s3_p, s3_inside, s3_rotation, s3_scale, s3_xOffset, s3_yOffset, s3_thickness, s3_chroma.',
 
-  // ── User-toggled sequencer-like sources: output silent until steps are
-  //    toggled by user interaction (which our spawnPatch doesn't model).
-  //    The standard _drivers.ts driver writes steps for these in some
-  //    cases, but not all — and the input we'd drive is typically `clock`
-  //    or `reset`, whose effect IS step-advancement which the unpatched
-  //    control already exhibits. Per-module specs cover their inputs.
-  score:     'requires play_cv high + steps; covered by score.spec.ts',
+  score: 'silent until notes are written and play is on. coverage-groups-3-4-5.spec.ts "score: tickIndex advances + currentNoteId resolves to laid-down note" plays it with nothing patched in. PART ONLY: attack, decay, sustain, release. NO TEST: clock, play_cv, reset_cv, queue1_cv, queue2_cv, queue3_cv, queue4_cv.',
 
-  // ── Strike-gated voice: SIX STRUM is a plucked-string instrument whose
-  //    `out` is hard-silent until a strum/pluck fires. The one-input-at-a-time
-  //    harness never supplies that base strum (a generic driver needs a gatePort
-  //    append to _drivers.ts — which USED to be blocked because that file was a
-  //    collab-attest BASIS file; that attest was deleted 2026-08-17, so the
-  //    append is now free and this exemption is PAYABLE, same as its per-port
-  //    emit twin in per-module-per-port-outputs.spec.ts), so the mute1..mute6 palm-mute gates (and
-  //    the accent/chord CVs) perturb an output reading rms 0.000 in BOTH
-  //    arms — a structural no-delta, not dead CV. Re-enable path: the
-  //    "provide the base signal, then perturb" pattern (hold a strum-gate
-  //    train on strum1 via a per-port TEST source while driving each
-  //    mute/CV), then split the strum rows back into the sweep per-port.
-  //    Covered by the real-chain e2e/tests/sixstrum-poly.spec.ts
-  //    (SEQUENCER.gate → strum1 → audible RMS + SEQUENCER.pitch → poly → RMS)
-  //    + the sixstrum worklet-wiring unit test.
-  sixstrum: 'plucked-string voice, silent-until-struck: the sweep never supplies the base strum (a generic driver needs an append to the collab-basis _drivers.ts), so mute1..mute6/accent/chord perturb a 0.000-rms output in both arms; re-enable via a base-signal driver (hold a strum train, then perturb) + a per-port split; covered by sixstrum-poly.spec.ts real-chain e2e (gate→strum1→RMS, pitch→poly→RMS) + the worklet-wiring unit test',
+  sixstrum: 'a plucked string: silent until struck, and the sweep strikes nothing. sixstrum-poly.spec.ts "sixstrum POLY: a kria-clocked cartesian chord into `poly` plucks the strings → OUT carries audio", sixstrum-poly.spec.ts "sixstrum STRUM: a gate into `strum1` barres all six strings → OUT carries audio", sixstrum.test.ts "holding MUTE #1 (input 8) chokes the strummed string (dead, not ringing)". PART ONLY: tone_cv, grain_cv, spread_cv, body_cv, strum_cv, dir_cv, chord_cv. NO TEST: chord, strum2, strum3, strum4, strum5, strum6, mute2, mute3, mute4, mute5, mute6, accent.',
 
   // ── Modules whose ONLY outputs are gameplay/file/MIDI-conditional:
   //    score-event gates that fire on in-game events. Unpatched + patched
   //    both read silent; no behavioral delta to detect.
   doom:     'gameplay-conditional outputs; covered by doom-* specs + video-audio-cvgate-coverage',
-  nibbles:  'gameplay-conditional outputs (snake/pellet/etc); covered by nibbles + video-audio-cvgate-coverage',
-  pong:     'gameplay-conditional outputs; covered by pong-related specs',
+  pong: 'its outputs fire on game events. pong.spec.ts "pong: CV source patched into paddle_left moves the on-screen paddle". PART ONLY: paddle_right.',
   modtris:  'gameplay-conditional outputs; the five trigger inputs are counted pulse for move by game-trigger-inputs.test.ts + modtris.spec.ts',
   // BLOOD — ⚠ REASON CORRECTED 2026-08-13 (#1497): it was "data-gated … data is
   // gitignored, absent in CI, the engine aborts", and every clause was false —
@@ -314,30 +203,16 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   // specs 20–25 s, far past this sweep's per-input window, and until the menu is
   // driven into a level BOTH arms observe the same idle menu, so there is no
   // delta to detect — a structural no-delta, not dead CV.
-  blood:    'boot-gated, not data-gated: the bundled shareware is committed + materialized on CI (docs/adr/007-game-asset-distribution.md) but `blood-ready` takes 20–25 s and, until the menu is driven into a level, driven + control arms observe the same idle menu → structural no-delta; real coverage = blood-audio-output.spec.ts (menu→level→fire→SCOPE) + blood-ingame specs + blood-keys.test.ts',
+  blood: 'boot-gated, not data-gated: the bundled shareware is committed + materialized on CI (docs/adr/007-game-asset-distribution.md) but `blood-ready` takes 20–25 s and, until the menu is driven into a level, driven + control arms observe the same idle menu → structural no-delta; real coverage = blood-audio-output.spec.ts (menu→level→fire→SCOPE) + blood-ingame specs + blood-keys.test.ts. PART ONLY: up, down, left, right, fire, altfire, use, jump, crouch, weapnext, weapprev, esc, enter.',
   frogger:  'gameplay-conditional outputs; the five trigger inputs are counted pulse for hop by game-trigger-inputs.test.ts + frogger.spec.ts',
-  skifree:  'gate fires only on in-game crash/eaten; out is animated canvas; covered by e2e/tests/skifree.spec.ts + e2e/tests/skifree-face.spec.ts (the same gate → SCOPE path with the screen switched OFF)',
-  gibribbon: 'gameplay-conditional outputs (evt_hit/miss/fire/kill/gameover fire on in-game judgement; health_cv is idle DC); covered by gibribbon.spec.ts (forcePulse) + gibribbon-engine.test.ts',
+  skifree: 'gate fires only on in-game crash/eaten; out is animated canvas; covered by e2e/tests/skifree.spec.ts + e2e/tests/skifree-face.spec.ts (the same gate → SCOPE path with the screen switched OFF). NO TEST: y.',
+  gibribbon: 'gameplay-conditional outputs (evt_hit/miss/fire/kill/gameover fire on in-game judgement; health_cv is idle DC); covered by gibribbon.spec.ts (forcePulse) + gibribbon-engine.test.ts. PART ONLY: b. NO TEST: y_btn.',
 
-  // ── Pure-passthrough sink with no semantic transformation: VIDEOOUT
-  //    just blits its input to canvas, so behavioral assertion would be
-  //    "video in → video out" which is already covered by every spec
-  //    that uses a VIDEOOUT sink.
-  //    (AUDIO-OUT is a ZERO-output terminal node → now handled mechanically by
-  //    the `mod.outputs.length === 0` DELETE filter in the test loop, not parked
-  //    here.)
-  videoOut: 'passthrough sink; outputs equal inputs by construction',
+  videoOut: 'its output equals its input. The sweep reads every video module through it, and coverage-groups-6-7-8-9.spec.ts "integration (Group 8): shapes → destructor → chroma → videoOut renders chained content".',
 
-  // ── SCOPE is the canonical sink we USE in this test; can't be SUT.
-  scope:    'is itself the canonical receiver',
+  scope: 'the sweep reads every audio module through it. scope.test.ts "returns the analyser tail sample for ch1", scope.test.ts "returns the analyser tail sample for ch2", cv-display-param-reach.test.ts "every display CV input reaches its draw param, and NOTHING else".',
 
-  // ── TIMELORDE / clock-divider shape: their outputs are always
-  //    derivative of an upstream clock. The driver IS the upstream
-  //    clock; the inputs (rate, division, etc.) DO affect the clock
-  //    rate, but the scope sees gate edges either way — the delta
-  //    is too subtle for the universal 800ms-window heuristic.
-  //    Dedicated timelorde specs measure the rate.
-  timelorde: 'clock-divider; rate-delta needs spectral analysis; covered by timelorde specs',
+  timelorde: 'a clock looks like a clock at any rate to this sweep. timelorde.test.ts "rising edge on start_in while stopped sets running ← 1 (and leaves muteOutputs alone)", timelorde.test.ts "rising edge on stop_in while running sets running ← 0 (and leaves muteOutputs alone)", timelorde-video.spec.ts "VIDEO OUT passes the live feed through to a downstream OUTPUT (in → display → out)", coverage-groups-3-4-5.spec.ts "timelorde: external clock drives gate-divider outputs".',
 
   // (LIVECODE text-DSL editor + STICKY meta card are ZERO-output non-subjects —
   //  no output port to observe — so they're handled by the mechanical
@@ -349,31 +224,14 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   //    need per-input-to-its-own-output sink selection, which is
   //    per-module logic out of scope for this sweep. Wire-up is still
   //    covered by inputs-accept dim. Dedicated coverage: 4plexvid.test.ts.
-  '4plexvid': 'multiplex selector with per-input → per-output isolation; covered by 4plexvid.test.ts',
-  // ── fourplexer — same shape as 4plexvid but in the audio domain
-  //    (cv inputs select to cv outputs). Same exemption reason.
-  fourplexer: 'multiplex selector with per-input → per-output isolation; covered by fourplexer-related specs',
+  '4plexvid': 'multiplex selector with per-input → per-output isolation; covered by 4plexvid.test.ts. PART ONLY: in2, in3, in4, gate2, gate3, gate4.',
+  fourplexer: 'a selector: each output shows one input at a time. 4plexer.spec.ts "4PLEXER routes the SELECTED input to each output (discrete, cv source)" and 4plexer.spec.ts "4PLEXER gate advances a selector to the next input and wraps 4→1". PART ONLY: gate3, gate4.',
 
-  // ── unityscalemathematik — three independent channels (u/a/b) each
-  //    with their own in + atten + curve → own out. No "mix" output.
-  //    Probing a_in against u_out is a vacuous no-op. Same shape as
-  //    4plexvid. Covered by unityscalemathematik-related specs.
-  unityscalemathematik: 'three independent channels with no mix; covered by unityscalemathematik-related specs',
+  unityscalemathematik: 'three channels with no mix; each input feeds one output. unityscalemathematik/cv-path.test.ts "every paramTarget input moves the audio through the CV path, and AGREES with its knob" and unityscalemathematik/cv-path.test.ts "the three sections do NOT cross-talk".',
 
-  // ── cartesian — Marbles-style poly sequencer; outputs (pitch,
-  //    gate, clock, lfo_*) are polyphonic + clock-derived. The
-  //    SCOPE reads only the first cv channel which is silent until
-  //    the sequencer's t-loop produces poly notes. Dedicated coverage:
-  //    cartesian-related specs.
-  cartesian: 'poly sequencer outputs; covered by cartesian-related specs',
+  cartesian: 'its first output is a poly cable that is silent until clocked. coverage-groups-3-4-5.spec.ts "cartesian: external clock drives pitch output (poly cable, lane 0 = pitch)", cartesian-snh.test.ts "S&H OFF: every pad change re-emits pitch+gate (advance increments each time)", cartesian-lfo-idle.test.ts "an lfo_clock INPUT does not make an unheard LFO write".',
 
-  // ── bentbox — video-effect with a deep chain (HDR feedback +
-  //    perspective + multiple shader passes). Sample-time aggregation
-  //    inside the 1.5s window is too noisy across two spawns to
-  //    reliably distinguish input perturbation from baseline jitter.
-  //    Covered by bentbox.spec.ts which uses a 5-second window +
-  //    spawn-once-perturb pattern.
-  bentbox: 'deep shader chain; needs longer settle window than 1.5s; covered by bentbox.spec.ts',
+  bentbox: 'animates by itself, so the picture varies more between frames than any input moves it. bentbox.spec.ts "spawns + canvas mounts + decodes a non-black, frame-stable frame". PART ONLY: hsync_drift_cv, feedback_gain_cv, wavefold_cv, noise_cv. NO TEST: hsync_loss_cv, vsync_drift_cv, chroma_phase_cv, chroma_instability_cv, feedback_delay_cv, scan_wobble_cv, bloom_cv, master_gain_cv, mirror_x_gate, mirror_y_gate.',
 
   // ── b3ntb0x — bentbox's circuit-level NTSC re-arch (4-pass encode→bend→
   //    decode→CRT). Its `out` is a heavily ANIMATED composite: per-line sync
@@ -396,15 +254,15 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   // torn down mid-evaluate; on the real GPU it completes (1.3 min) but EVERY CV
   // port reads INCONCLUSIVE (control var ±900–1700 from the animated driver vs
   // Δμvar 5–490), the b3ntb0x animated-video class.
-  tubeset: 'virtual-CRT NTSC chain (18 signal + 5 display passes): SwiftShader blows the sweep budget, and on a real GPU every CV port is INCONCLUSIVE against the animated-video variance floor (b3ntb0x class); param→pixels covered by tubeset-render-smoke.spec.ts (frozen clock, INIT vs curved/masked tube, every tier, every preset) + tubeset.test.ts. The 8 MOD 1..8 slot jacks are inert by construction until a Mod Dest + Depth is set (default OFF), so a default-params sweep reads them as no-ops; their cable→pixels proof is the MOD-slot leg of tubeset-render-smoke.spec.ts (depth 1 vs depth 0 vs unpatched) + mod-slots.test.ts',
+  tubeset: 'virtual-CRT NTSC chain (18 signal + 5 display passes): SwiftShader blows the sweep budget, and on a real GPU every CV port is INCONCLUSIVE against the animated-video variance floor (b3ntb0x class); param→pixels covered by tubeset-render-smoke.spec.ts (frozen clock, INIT vs curved/masked tube, every tier, every preset) + tubeset.test.ts. The 8 MOD 1..8 slot jacks are inert by construction until a Mod Dest + Depth is set (default OFF), so a default-params sweep reads them as no-ops; their cable→pixels proof is the MOD-slot leg of tubeset-render-smoke.spec.ts (depth 1 vs depth 0 vs unpatched) + mod-slots.test.ts. PART ONLY: dryWet. NO TEST: macroColor, macroBend, macroDamage, macroNoise, macroWaves, macroScreen, macroCapture, macroConverge, macroGlass, circuitBend, mod2, mod3, mod4, mod5, mod6, mod7, mod8.',
   // VIRTUAL CRT (2026-12-25): TUBESET's pass graph plus two spliced passes, so
   // TUBESET's measurement above applies by construction; it was not re-measured
   // separately. Its jack→pixels proof is deterministic instead: the frozen-frame
   // legs of virtualcrt-render-smoke.spec.ts (each control moves OUT where it is
   // honoured and is bit-identical where it is not, the MOD 1 and mirror-gate
   // cables) + virtualcrt.test.ts.
-  virtualcrt: 'TUBESET\'s NTSC pass graph plus a bend circuit and a lock (same SwiftShader budget and animated-video INCONCLUSIVE class as tubeset, by construction); jack→pixels covered by virtualcrt-render-smoke.spec.ts (frozen-frame per-control legs in TUBE / LINE / Lite, a real cable into MOD 1 and into mirror_x_gate) + virtualcrt.test.ts',
-  b3ntb0x: 'animated NTSC composite with a ±580 per-frame variance floor that swamps every input in the 5-snapshot window (bend_a swings Δμvar 63→2.8 run-to-run); whole-module exempt (bentbox/mandelbulb animated-video class); covered by b3ntb0x.test.ts (35 unit, incl. encode→demod round-trip + burst-starve) + b3ntb0x.spec.ts real-GL bend proof',
+  virtualcrt: 'TUBESET\'s NTSC pass graph plus a bend circuit and a lock (same SwiftShader budget and animated-video INCONCLUSIVE class as tubeset, by construction); jack→pixels covered by virtualcrt-render-smoke.spec.ts (frozen-frame per-control legs in TUBE / LINE / Lite, a real cable into MOD 1 and into mirror_x_gate) + modules/virtualcrt.test.ts. PART ONLY: macroColor, macroBend, macroDamage, macroNoise, macroWaves, macroScreen, macroCapture, macroConverge, macroGlass, circuitBend, mirror_y_gate. NO TEST: mod2, mod3, mod4, mod5, mod6, mod7, mod8.',
+  b3ntb0x: 'animated NTSC composite with a ±580 per-frame variance floor that swamps every input in the 5-snapshot window (bend_a swings Δμvar 63→2.8 run-to-run); whole-module exempt (bentbox/mandelbulb animated-video class); covered by b3ntb0x.test.ts (35 unit, incl. encode→demod round-trip + burst-starve) + b3ntb0x.spec.ts real-GL bend proof. PART ONLY: bias_cv, burst_starve_cv, luma_peak_cv, bend_b_cv, bend_d_cv, feedback_cv, tube_bloom_cv, overscan_cv, barrel_cv, mirror_x_gate, mirror_y_gate.',
 
   // ── quadralogical — animated 4-input video MIXER. Its per-edge inputs are
   //    CONDITIONAL: edge{N}_fx/amount/param only affect the output when that
@@ -416,34 +274,9 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   //    Whole-module exempt; covered by quadralogical.spec.ts (8-effect
   //    distinctness + per-edge independence + the no-more-always-dissolve
   //    regression), 8 composite VRTs, and unit (edgeWeights/blend2/HSV).
-  quadralogical: 'animated 4-input mixer with conditional per-edge inputs (edge fx/amount/param active only when that edge dominates + that effect is selected; keyR/G/B only under CHROMA); luma-variance sweep can\'t attribute deltas (animated-video class, cf b3ntb0x); covered by quadralogical.spec.ts (8-effect distinctness + per-edge independence) + 8 composite VRTs + unit (edgeWeights/blend2)',
+  quadralogical: 'animated 4-input mixer with conditional per-edge inputs (edge fx/amount/param active only when that edge dominates + that effect is selected; keyR/G/B only under CHROMA); luma-variance sweep can\'t attribute deltas (animated-video class, cf b3ntb0x); covered by quadralogical.spec.ts (8-effect distinctness + per-edge independence) + 8 composite VRTs + unit (edgeWeights/blend2). PART ONLY: edge1_amount, edge1_param, keyR, keyG, keyB. NO TEST: diamond_margin, blend_sharp, edge2_amount, edge2_param, edge3_amount, edge3_param, edge4_amount, edge4_param.',
 
-  // ── reshaper / ruttetra — coordinate-displacement video effects
-  //    where x/y inputs displace pixels from the z input. Even with
-  //    intensity=1, RASTERIZE-from-noise on x/y produces displacements
-  //    too subtle for the variance metric to detect against the z
-  //    baseline. Covered by reshaper- / ruttetra-related VRT specs
-  //    which assert the displacement visually via screenshot diffs.
-  reshaper: 'pixel-displacement effect; subtle deltas not visible in variance metric; covered by VRT specs',
-  ruttetra: 'pixel-displacement effect; subtle deltas not visible in variance metric; covered by VRT specs',
-
-  // ── scoreboard — text-rendering of an integer score; the score
-  //    increment is event-driven (rising-edge counted) and BUGGLES
-  //    smooth output's CV value at any instant is not "an integer".
-  //    Covered by scoreboard-related specs (which drive a clean
-  //    rising-edge gate train + screenshot the canvas).
-  scoreboard: 'rising-edge integer counter; needs clean gates not noise CV; covered by scoreboard specs',
-
-  // ── shapedramps — multi-output (h_lin/h_log/h_out/v_lin/v_out/
-  //    mix1_out/mix2_out) where each input feeds a SPECIFIC output
-  //    only. No mix-all-inputs output. Same shape as 4plexvid.
-  //    Covered by shapedramps-related specs.
-  shapedramps: 'multi-output with per-input → per-output isolation; covered by shapedramps specs',
-  // ── shapes — out:mono-video of a parametric shape that's already
-  //    rendered at default knob values; CV perturbations to shape/
-  //    tile/rotate/zoom shift the shape SUBTLY in pixel-space, not
-  //    enough to clear the variance threshold. Covered by VRT specs.
-  shapes: 'parametric mono-video; subtle shape-knob perturbations not visible in variance; covered by VRT specs',
+  scoreboard: 'counts rising edges, which the sweep\'s random signal does not give cleanly. scoreboard.spec.ts "SEQUENCER gate increments the counter; RESET clears to 0; preview canvas has non-trivial pixels".',
 
   // ── slewSwitch — CV switcher: each input is selected sequentially
   //    by step_clock edges. Out1 only reflects the currently-selected
@@ -457,20 +290,11 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   //    rising-edge advance in all three MODEs, RESET, the crossfade, EOC and
   //    step_idx — and immediately found #1651 (LENGTH turned down below the
   //    current step emitted step_idx = +5.0 on a ±1 CV port).
-  slewSwitch: 'CV switcher with sequential channel selection; covered by slewswitch.test.ts (real worklet: advance/reset/pendulum/random/EOC/step_idx)',
+  slewSwitch: 'CV switcher with sequential channel selection; covered by slewswitch.test.ts (real worklet: advance/reset/pendulum/random/EOC/step_idx). PART ONLY: slew1_cv, slew2_cv, slew3_cv, slew4_cv.',
 
-  // ── MI ports: marbles — a sequencer-like state machine whose outputs
-  //    depend on prior state + multi-second probability distributions.
-  //    Tests like "gate1 → out0" can't trigger a perturbation in 1.5s.
-  //    Covered by its dedicated specs.
-  marbles:  'probabilistic t-loop with multi-second distributions; covered by marbles-related specs',
+  marbles: 'random by design, over many seconds. marbles/gate-and-cv.test.ts "a higher RATE produces more clock cycles over the same window" drives the engine, not the jacks. PART ONLY: rate_cv, tmodel_cv, tbias_cv, tjitter_cv, dejavu_cv, length_cv, spread_cv, xbias_cv, steps_cv, xdejavu_cv, scale_cv.',
 
-  // ── wavesculpt — multi-voice (4 voices) wavetable cluster
-  //    instrument. Driver picks gate1+voice1 output; gate2-4 and the
-  //    morph2-4/pos_x/pos_y/scale knobs control OTHER voices that
-  //    don't reach the chosen output. Covered by wavesculpt-related
-  //    specs.
-  wavesculpt: 'multi-voice cluster; non-voice1 ports target other voices not visible on L; covered by wavesculpt specs',
+  wavesculpt: 'four voices, and the sweep watches one. wavesculpt.spec.ts "BLINK modes 1 + 2 render the 4-corner scope traces (and differ from each other)" is driven through gate1; wavesculpt.spec.ts "alpha_in compositing — patch a PICTUREBOX into alpha_in, canvas stays alive"; wavesculpt.spec.ts "VIDEO WALL: an external video source textures a box face (wall1) — bright content appears". PART ONLY: morph1_cv, morph2_cv, morph3_cv, morph4_cv, pos_x, pos_y, pos_z, zoom, rot, scale, wiggle. NO TEST: pitch_cv1, gate2, pitch_cv2, gate3, pitch_cv3, gate4, pitch_cv4.',
 
   // ── PR #471 land-now quarantine (subtle-CV-effect modules) ──
   //
@@ -488,13 +312,6 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   //  scalers are now real-coverage passes via a BEHAVIORAL_PARAMS leverage boost
   //  — see BEHAVIORAL_PARAMS.adsr. Verified 3-4× locally.)
 
-  // buggles — self-clocking random-CV source. The CV inputs modulate the woggle
-  // STEP RATE / CHAOS, not the output amplitude. Because the observed `smooth`
-  // output is itself a slow random walk, both the control + patched runs read
-  // large baseline variance — the perturbation is hidden in BUGGLES's own noise
-  // floor across the 1.5s window. (Measured behavioral-recon #3.)
-  buggles: 'self-noise class: the observed `smooth` output is a slow random walk with a low RMS (~0.015) + high RELATIVE jitter, and the CV inputs modulate its STEP RATE / CHAOS, not its amplitude. external_clock gives a clean delta (Δμrms≈0.14), but clock_cv lands AT the 0.01 floor and chaos_cv reads a genuine ~0 delta (Δμrms≈0.004, Δrange≈0.017) in the 1.5s window — the rate/chaos change is buried in the walk\'s own noise. Re-enterable with a LONGER observation window (so the rate change accumulates) + a per-channel clock-output sink (the `clock` gate carries the rate change cleanly); covered by buggles.test.ts (DSP rate/chaos response) + buggles.spec.ts (E2E CV-driven rate sweep)',
-
   // backdraft — video feedback / motion-trail effect. The HDR
   // accumulation buffer needs many frames of input motion before
   // the trail differs MEASURABLY between control (steady ACIDWARP)
@@ -503,7 +320,7 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   // statistic. Same shape as the `bentbox` exemption above.
   // Covered by backdraft.test.ts (per-frame trail-buffer math) +
   // backdraft.spec.ts (E2E trail-persistence assertion).
-  backdraft: 'animated-video VARIANCE-FLOOR class (cf. bentbox / b3ntb0x): the HDR feedback-trail `out` has a per-frame luma-variance baseline of ~7700 with a HUGE ±4000-6000 per-frame RANGE driven by the ACIDWARP context motion + trail accumulation. Across 3 video snapshots × 2 spawns the mean-of-3 standard error (±several thousand) SWAMPS every input\'s footprint — Δμvar runs 37→1750 and ΔRvar runs 2.7→4060 with NO correlation to which port is driven, so the variance metric can\'t attribute a delta to ANY input (the 22 ports all "passed" once but only on the animation\'s own noise). Whole-module exempt (same class as bentbox). Covered by backdraft.test.ts (per-frame trail-buffer math) + backdraft.spec.ts (E2E trail-persistence with a longer window + spawn-once-perturb pattern)',
+  backdraft: 'animated-video VARIANCE-FLOOR class (cf. bentbox / b3ntb0x): the HDR feedback-trail `out` has a per-frame luma-variance baseline of ~7700 with a HUGE ±4000-6000 per-frame RANGE driven by the ACIDWARP context motion + trail accumulation. Across 3 video snapshots × 2 spawns the mean-of-3 standard error (±several thousand) SWAMPS every input\'s footprint — Δμvar runs 37→1750 and ΔRvar runs 2.7→4060 with NO correlation to which port is driven, so the variance metric can\'t attribute a delta to ANY input (the 22 ports all "passed" once but only on the animation\'s own noise). Whole-module exempt (same class as bentbox). Covered by backdraft.test.ts (per-frame trail-buffer math) + backdraft.spec.ts (E2E trail-persistence with a longer window + spawn-once-perturb pattern). PART ONLY: mix, delay, chroma, r, g, b, lighten_cv, darken_cv, offsetx, offsety, room, phosphor, drive, cam_pos_x, cam_pos_y, cam_dist.',
   // GRAINS OF VISION — same animated-video VARIANCE-FLOOR class as backdraft /
   // bentbox / milkdrop: the granular scatter + feedback trails + reverb tail all
   // self-animate every frame (temporal grains read a moving history, the feedback
@@ -514,27 +331,11 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   // grainsOfVision.test.ts (grain window / hash / temporal-blend / feedback-UV /
   // reverb-accumulate / composite-mode CPU mirror) + the bespoke
   // grains-of-vision.spec.ts (real source→grains→OUT non-black + COMPOSITE distinct).
-  grainsOfVision: 'animated-video variance-floor class (cf. backdraft/bentbox/milkdrop): granular scatter + feedback trails + reverb tail self-animate each frame, so the out/grains luma-variance range swamps every input footprint in the short window (no clean per-port delta). Whole-module exempt. Covered by grainsOfVision.test.ts + grains-of-vision.spec.ts',
+  grainsOfVision: 'animated-video variance-floor class (cf. backdraft/bentbox/milkdrop): granular scatter + feedback trails + reverb tail self-animate each frame, so the out/grains luma-variance range swamps every input footprint in the short window (no clean per-port delta). Whole-module exempt. Covered by grainsOfVision.test.ts + grains-of-vision.spec.ts. PART ONLY: density, time_spray, rate, orient, window, feedback, rev_mix, comp_amount. NO TEST: spray, fb_decay, fb_zoom, fb_rotate, rev_size, rev_decay, rev_diffuse.',
 
-  // FRAMETABLE — video wavetable oscillator (60-frame GPU ring → per-pixel
-  // whole-frame SELECT). Same SwiftShader per-frame-WebGL→video-out-canvas timeout
-  // class as freezeframe/chroma/fader/mappy: verifying a per-frame WebGL video
-  // effect on the software renderer is too slow to land a clean per-port delta on
-  // CI. Whole-module exempt. Real coverage: the pure inverse-CDF distribution +
-  // freeze/save reducers in frametable-core.test.ts, the per-module-per-port emit
-  // sweep (ACIDWARP→video_in), and the bespoke frametable.spec.ts (real source
-  // chain → non-blank variance-probed output + FREEZE-holds-while-input-changes).
-  frametable: VIDEO_SINK_SWIFTSHADER_NOTE,
+  frametable: VIDEO_SINK_SWIFTSHADER_NOTE + 'frametable.spec.ts "real source chain: ACIDWARP → FRAMETABLE (default SMOOTH) → non-black STRUCTURED video_out". PART ONLY: morph_cv, spread_cv, shimmer_cv, weightShape_cv, waveFreqX_cv, waveAmtX_cv, waveFreqY_cv, waveAmtY_cv, freeze_gate, save_trig. NO TEST: waveShapeX_cv, waveShapeY_cv, chaos_gate, live_gate.',
 
-  // VIDEOCUBE — the video isomorph of the audio CUBE: 3 60-frame GPU rings →
-  // an occupancy-weighted trilinear combine. Same SwiftShader per-frame-WebGL→
-  // video-out-canvas timeout class as frametable/freezeframe/chroma (3 rings +
-  // a 24-fetch combine is HEAVIER on the software renderer, so even more so).
-  // Whole-module exempt. Real coverage: the occupancy-combine + luma-reduction
-  // CPU mirror in videocube-core.test.ts, the per-module-per-port emit sweep
-  // (ACIDWARP→video_a), and the bespoke videocube.spec.ts (real 3-source chain →
-  // non-blank variance-probed video_out + audible audio_out RMS).
-  videocube: VIDEO_SINK_SWIFTSHADER_NOTE,
+  videocube: VIDEO_SINK_SWIFTSHADER_NOTE + 'videocube.spec.ts "real 3-source chain: ACIDWARP×3 → VIDEOCUBE → non-black STRUCTURED morph on video_out" and videocube.spec.ts "the render is LIVE — MORPH, the orbit VIEW camera, and slice Y each change the volume". PART ONLY: connect_cv, connect_strength_cv, crush_cv, space_crush_cv, space_diffuse_cv, slice_rx_cv, slice_rz_cv, fold_cv, spread_cv, scan_cv, tune_cv, chroma_depth_cv, motion_cv. NO TEST: hue_mode_cv.',
 
 
   // (treeohvox RE-ENABLED — behavioral-recon #4. The held-note driver
@@ -547,20 +348,7 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   //  BEHAVIORAL_SWEEP_EXEMPT with measured deltas + treeohvox-dsp.test.ts
   //  citations — NOT a held-note regression.)
 
-  // mixmstrs — 8-channel stereo mixer. 127 drivable inputs (20 audio + 107 CV)
-  // BLOW the per-test wall-clock at 2 spawns/input (foxy class), and each
-  // per-channel CV scales ONE channel into the SUMMED masterL the sweep observes.
-  // (Measured behavioral-recon #3: the read times out mid-run.)
-  mixmstrs: 'heavy-fan-out + per-channel-on-summed-mix class: mixmstrs declares 127 drivable inputs (20 audio + 107 CV), so the sweep\'s 2-spawn-per-input loop = 254 spawns ≈ 42 min for ONE test — it BLOWS the per-test wall-clock budget (the read times out mid-run; same heavy-budget class as foxy/mandelbulb). On TOP of that, each ch{N}_{eq,comp,send,…}_cv scales ONE channel\'s contribution to the SUMMED masterL the sweep observes, so most single-channel CVs shift the summed RMS below the universal floor (the per-channel-on-mix class, cf. a per-band level scaler on a summed bus). Re-enterable only with BOTH a per-channel sink driver (observe the channel under test, not the sum) AND a way to test a SUBSET of representative ports under budget. Covered by mixmstrs.test.ts (per-channel gain/pan/comp-macro unit math) + the mixmstrs VRT baseline',
-
-  // ── FOXY — SwoleVCO + RasterPainter heavy-mount chain. The module
-  //    mounts 3 SwoleBlocks + 3 RasterPainters + WAVECEL worklet + 4-page
-  //    card; on cold CI Linux each page navigation takes 15-30s. With 5
-  //    drivable inputs × 2 spawns per input = 250s runtime >> 140s
-  //    budget. All 5 inputs (pitch, fm, morph_cv, spread_cv, fold_cv) DO
-  //    perturb out_l measurably — they just exceed the wall-clock budget.
-  //    Covered by foxy.spec.ts which uses a single-spawn + settle pattern.
-  foxy: 'heavy mount (SwoleBlocks + RasterPainters); 5 inputs × 2 spawns exceed 140s CI budget; covered by foxy.spec.ts',
+  mixmstrs: '127 inputs at two spawns each is about 42 minutes for one test, and each channel is one part of a summed output. mixmstrs/cv-path.test.ts "EVERY declared paramTarget input moves the audio through the CV path — comp macros included (#1737)"; solo and sends in mixmstrs/mute-solo.test.ts and mixmstrs/prefader-sends.test.ts.',
 
   // ── VIDEO-SINK SwiftShader timeout class — cellshade / chromakey / outlines
   //    / edges. These VIDEO-domain processors route their observed output to
@@ -571,7 +359,7 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   //    contending a single GL pipeline. The per-input spawn→settle→frame-poll
   //    loop blows the per-test wall-clock budget REPRODUCIBLY on CI while
   //    PASSING on a real local GPU (the ci-swiftshader-video-e2e-timeouts
-  //    class; cf. the foxy / mandelbulb heavy-mount exemptions above — same
+  //    class; cf. the mandelbulb exemption above — same
   //    "exceeds the CI budget", NOT a per-port delta failure).
   //
   //    LOWER-WALL-TIME decision: SKIP these here (keeping the behavioral lane
@@ -584,17 +372,12 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   //    e2e spec (cellshade.spec.ts / keyer-functional.spec.ts + keying-core.test.ts for
   //    chromakey / outlines.spec.ts / edges.spec.ts), and per-module-per-port-inputs.spec.ts still pins each port's
   //    wire-up via the `inputs-accept` dim. Re-enable needs a real-GPU CI lane
-  //    or a reduced-capture behavioral path. One shared note for all four:
-  edges: VIDEO_SINK_SWIFTSHADER_NOTE,
-  cellshade: VIDEO_SINK_SWIFTSHADER_NOTE,
-  chromakey: VIDEO_SINK_SWIFTSHADER_NOTE,
-  outlines: VIDEO_SINK_SWIFTSHADER_NOTE,
-  // POSTERBOX (retro palette-crush, 2026-07-11): the same per-frame-WebGL →
-  // video-out-canvas class as cellshade above. Real behavioral coverage lives
-  // in posterbox.test.ts (the CPU mirror of the shader) + the theory-derived
-  // e2e/tests/posterbox-functional.spec.ts (readPixels probes: continuity
-  // anchors, hue-order, dither checker, mix sweep) + the VRT baselines.
-  posterbox: VIDEO_SINK_SWIFTSHADER_NOTE,
+  //    or a reduced-capture behavioral path.
+  edges: VIDEO_SINK_SWIFTSHADER_NOTE + 'edges.spec.ts "SHAPES -> EDGES -> OUTPUT renders white edges on black" and edges.spec.ts "raising THRESHOLD reduces edge pixels; lowering increases them". The thickness test there is parked. PART ONLY: thickness.',
+  cellshade: VIDEO_SINK_SWIFTSHADER_NOTE + 'cellshade-functional.spec.ts "a high-contrast boundary acquires a black contour line; the gate and INK strength remove it" and the rest of that file. PART ONLY: thickness.',
+  chromakey: VIDEO_SINK_SWIFTSHADER_NOTE + 'keyer-functional.spec.ts "CHROMAKEY: green regions become bg, non-green fg is kept, no residue" and keyer-functional.spec.ts "CHROMAKEY: [F-C2] spillSuppress removes green contamination from kept fg". PART ONLY: keyR, keyB, softness.',
+  outlines: VIDEO_SINK_SWIFTSHADER_NOTE + 'outlines.spec.ts "gate spawns circles; OVERLAP / CONTOUR / COMBINE all ring; MAPPED shows the video input where overlapped". PART ONLY: collide, d, v, spd, decay, shape, rotation.',
+  posterbox: VIDEO_SINK_SWIFTSHADER_NOTE + 'posterbox-functional.spec.ts "continuity anchors: the legacy 3-3-2 crush is byte-exact, and MIX sweeps dry→wet" and the rest of that file.',
   // ── VIDEO-SINK SwiftShader timeout class (2026-07-18 batch, task #188):
   //    chroma / fader / feedback / freezeframe / mappy — the SAME per-frame-WebGL
   //    → video-out-canvas processor class as cellshade/chromakey/outlines/edges/
@@ -609,12 +392,12 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   //    behavioral coverage lives in each module's VRT + bespoke e2e spec, and
   //    per-module-per-port-inputs.spec.ts still pins each port's wire-up via inputs-accept.
   //    RE-ENABLE: a real-GPU CI lane or a reduced-capture behavioral path.
-  chroma: VIDEO_SINK_SWIFTSHADER_NOTE,
-  fader: VIDEO_SINK_SWIFTSHADER_NOTE,
-  edgefader: VIDEO_SINK_SWIFTSHADER_NOTE,
-  feedback: VIDEO_SINK_SWIFTSHADER_NOTE,
-  freezeframe: VIDEO_SINK_SWIFTSHADER_NOTE,
-  mappy: VIDEO_SINK_SWIFTSHADER_NOTE,
+  chroma: VIDEO_SINK_SWIFTSHADER_NOTE + 'keyer-functional.spec.ts "CHROMA: hue=120° rotates red to green; saturation=0 collapses to HSV value-gray" and video-controls.spec.ts "CHROMA tintMix knob changes pixel pattern".',
+  fader: VIDEO_SINK_SWIFTSHADER_NOTE + 'fader-cv.spec.ts "FADER dryWet CV changes rendered output and unplug restores the manual fader".',
+  edgefader: VIDEO_SINK_SWIFTSHADER_NOTE + 'edgefader.spec.ts "CV ROUTES THE THREE INPUTS: the linear cv-scale law on fader, threshold and thickness; the Y.Doc keeps the knobs; unplug restores" and edgefader.spec.ts "MELT: the toggle changes the mid-cascade bands only, keeps the endpoints exact, and the gate engages it without the toggle".',
+  feedback: VIDEO_SINK_SWIFTSHADER_NOTE + 'video-controls.spec.ts "FEEDBACK wet knob changes pixel pattern". PART ONLY: decay, zoom, rotate, offsetX, offsetY.',
+  freezeframe: VIDEO_SINK_SWIFTSHADER_NOTE + 'freezeframe.spec.ts "(e) @webgl-smoke gate: frozen when low, EXACTLY ONE update per trigger, continuous while held".',
+  mappy: VIDEO_SINK_SWIFTSHADER_NOTE + 'mappy-output.spec.ts "driving a SECOND input changes the composite (each input matters)". PART ONLY: in6. NO TEST: in3, in4, in5.',
 
   // ── VIDEO-SINK follow-up (2026-07-18, task #188): the rotating video tail is
   //    broader than any one run reveals — the behavioral run on PR #1096
@@ -627,7 +410,7 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   //    inputs (bg/fg/invert/softness/threshold) clears the delta with healthy
   //    margin (Δμvar 14–2330) when it completes → pure SwiftShader contention,
   //    exactly the chroma/fader class. Shared timeout note.
-  lumakey: VIDEO_SINK_SWIFTSHADER_NOTE,
+  lumakey: VIDEO_SINK_SWIFTSHADER_NOTE + 'keyer-functional.spec.ts "LUMAKEY: threshold splits a luma ramp between bg and fg; softness ramps; invert flips".',
   //
   //    mirrorpool — did NOT time out; it completed and DETERMINISTICALLY failed
   //    the DELTA check on `rain_cv` (Δμvar 1.6–2.7 against mirrorpool's ~1428
@@ -639,14 +422,11 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   //    video-out-canvas module and therefore ALSO subject to the same rotating
   //    SwiftShader contention timeout as the group above, and (b) the video-
   //    variance tail is broader than one run shows (this is the 5th mirrorpool CV
-  //    to fall sub-threshold) — per-port would be whack-a-mole. Its 4 pre-existing
-  //    per-port mirrorpool.* sweep entries are now SHADOWED by this whole-module
-  //    skip (harmless — no orphaned-key guard; they'd correctly re-apply if the
-  //    module re-enters on module re-enable). Real coverage: mirrorpool-core.test.ts
+  //    to fall sub-threshold) — per-port would be whack-a-mole. Real coverage: mirrorpool-core.test.ts
   //    (swellField/cameraBasis math) + mirrorpool-composite.spec.ts + VRT.
   //    RE-ENABLE (whole class): a real-GPU CI lane or the shape-sensitive /
   //    per-port-calibrated video metric in the RATCHET TODO.
-  mirrorpool: 'video-out-canvas animated pool: on PR #1096 (run 29647252153, shard 3) it did not time out but DETERMINISTICALLY failed the delta on rain_cv (Δμvar 1.6–2.7 vs the ~1428 animated-pool variance floor, nb Δ=0.0000) — the same video-variance-metric class as its per-port wind_dir/wind_speed exempts (now shadowed by this whole-module skip; the cam_z/pos_z rows were deleted 2026-08-10 as DEAD keys — that camera basis no longer exists); whole-module because it is ALSO subject to the group\'s rotating SwiftShader contention timeout and the video-variance tail is broader than one run shows. Covered by mirrorpool-core.test.ts (swellField/cameraBasis) + mirrorpool-composite.spec.ts + VRT. RE-ENABLE via a real-GPU CI lane or the shape-sensitive/calibrated video metric (RATCHET TODO).',
+  mirrorpool: 'video-out-canvas animated pool: on PR #1096 (run 29647252153, shard 3) it did not time out but DETERMINISTICALLY failed the delta on rain_cv (Δμvar 1.6–2.7 vs the ~1428 animated-pool variance floor, nb Δ=0.0000) — the same video-variance-metric class as its per-port wind_dir/wind_speed exempts; whole-module because it is ALSO subject to the group\'s rotating SwiftShader contention timeout and the video-variance tail is broader than one run shows. Covered by mirrorpool-core.test.ts (swellField/cameraBasis) + mirrorpool-composite.spec.ts + VRT. RE-ENABLE via a real-GPU CI lane or the shape-sensitive/calibrated video metric (RATCHET TODO). NO TEST: wind_dir_cv, look_yaw_cv, look_pitch_cv.',
 
   // ── MOOG System 55/35 routing / mixer / utility modules (batch-2 +
   //    batch-5). These are PURE gain / patch-bay / format-converter /
@@ -673,22 +453,13 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   //  noise source on ANY of in1..in4 reach the observed out1 → all 4 inputs are
   //  real-coverage passes. Verified 3× locally.)
   //
-  // (moog993 RE-ENABLED — behavioral-recon #2. NOT a "no-upstream-source"
-  //  case: the default `route1=1` makes `trig_from1 → trig_out1` a UNITY
-  //  passthrough (the observed first output is trig_out1, gate), so the 4-Hz
-  //  gate-train source on trig_from1 reaches trig_out1 → a clean silent-vs-
-  //  gated delta. trig_from2 / env_in1 / env_in2 are per-port-exempt in
-  //  BEHAVIORAL_SWEEP_EXEMPT — route1 ignores source 2, and the env CVs feed
-  //  the SEPARATE env_out* CV outputs the gate-typed observed trig_out1 can't
-  //  see. Verified 3× locally.)
-  //
   // (moog961 RE-ENABLED — behavioral-recon #2. NOT a "no-upstream-source"
   //  case: the observed first output v_out1 = `s_in held high OR audio→trigger
   //  rising-edge` (trigger-convert-dsp.ts). The 4-Hz gate-train source on s_in
   //  reaches v_out1 (format passthrough) against a clean SILENT control → a
   //  real-coverage pass (Δμrms≈0.72). BEHAVIORAL_PARAMS pins sensitivity high
   //  so the noise *context* on audio_in can't muddy the s_in control.
-  //  audio_in / v_in_a / v_in_b are per-port-exempt; see BEHAVIORAL_SWEEP_EXEMPT
+  //  audio_in is per-port-exempt; see BEHAVIORAL_SWEEP_EXEMPT
   //  for why. Verified 3× locally.)
   //
   // (moog911a RE-ENABLED — behavioral-recon #5. The diagnosis from #4 held:
@@ -739,30 +510,12 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   //  All three clear the universal floor with margin; verified 3× locally. Per-
   //  step/range/mode logic still pinned by moog960.test.ts + seq960-dsp.test.ts.)
 
-  // ── MANDELBULB — heavy ray-marched 3D fractal video source. Each frame
-  //    is a full GPU ray-march; the behavioral sweep's 2-spawn × per-input
-  //    iteration (11 drivable CV inputs × 2 spawns × multi-second settle)
-  //    consistently exceeds the per-test wall-clock budget on cold CI Linux
-  //    (the test times out at 162s in BOTH recent failing runs — NOT a
-  //    delta failure on any single port). Same heavy-mount-exceeds-budget
-  //    class as the `foxy` exemption above. Covered by mandelbulb-related
-  //    VRT/specs which screenshot the fractal at distinct parameter values.
-  mandelbulb: 'heavy ray-marched 3D fractal; 2-spawn × per-input sweep exceeds the 162s CI test budget (times out, not a per-port delta failure — same class as foxy); covered by mandelbulb VRT/specs',
+  // Every row passes here, and proves nothing: three unpatched spawns read rms 0.257,
+  // 0.293 and 0.324, each ±0.005. FREEZE TABLE from the start gives silence instead.
+  foxy: 'builds its wavetable live from free-running oscillators, so two unpatched spawns already sound different and any input would pass. PART ONLY: morph_cv, spread_cv, fold_cv. NO TEST: pitch, fm.',
+  mandelbulb: 'ray-marched, so two spawns per input exceed the time budget. mandelbulb-render-smoke.spec.ts checks that it draws. PART ONLY: zoom_cv, power_cv, detail_cv, slice_y_cv. NO TEST: rotate_x_cv, rotate_y_cv, hue_cv, slice_rx_cv, slice_ry_cv, slice_rz_cv.',
 
-  // ── vfpgaRunner — HOST module whose def declares the FULL I/O SUPERSET (4
-  //    video in / 4 CV / 4 gate), but the LOADED VFPGA selects which subset is
-  //    ACTIVE. The only bundled VFPGA (smpte-bars) is a pure GENERATOR: it uses
-  //    cv1 (a SHIFT role that only rotates the bar columns) and ZERO video/gate
-  //    inputs — so 11 of the 12 superset ports are CORRECTLY inert for this spec
-  //    (they're activated by FUTURE VFPGAs in later waves), and cv1's bar-column
-  //    rotation moves Δμvar≈0.6 (below the universal variance floor) at the
-  //    sampled-frame statistic. The behavioral "every input perturbs the output"
-  //    invariant is fundamentally wrong for a manifest-host whose ACTIVE inputs
-  //    are per-loaded-spec; this is a HOST-SUPERSET exemption, not a regression.
-  //    Per-spec input→effect coverage lives in vfpga-runner.spec.ts (smpte-bars
-  //    renders to OUTPUT) + the spec-validation + snapshot unit tests; each
-  //    port's wire-up is still pinned by per-module-per-port-inputs.spec.ts inputs-accept.
-  vfpgaRunner: 'manifest-HOST superset class: the def declares the full I/O superset (vin1-4/cv1-4/g1-4) but the loaded VFPGA selects the active subset — the only bundled spec (smpte-bars) is a pure generator using just cv1 (SHIFT, Δμvar≈0.6 below floor) + 0 video/gate, so 11/12 superset ports are correctly inert for it. Covered by vfpga-runner.spec.ts (smpte-bars → OUTPUT) + spec-validation/snapshot unit tests; inputs-accept still pins each port wire-up.',
+  vfpgaRunner: 'a host: the loaded program decides which inputs do anything, and the default one uses only cv1. vfpga-p3-composite.spec.ts "chroma-rot: clip B (vin2) chroma transplants onto image A (Y/C, two-source)". PART ONLY: cv1, g1, g3. NO TEST: vin3, vin4, cv2, cv3, cv4, g2, g4.',
 
   // ── COARSE-METRIC subtle-CV percussion / VCO voices (2026-07-18 batch, task
   //    #188): kickdrum / tomtom / tidyVco. Each is a WORKING voice (the DSP
@@ -786,9 +539,9 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   //    admit these ports with real signal instead of growing the list.
   //    (Contrast moog911.t1_cv, per-port in BEHAVIORAL_SWEEP_EXEMPT: an ISOLATED
   //    marginal port whose siblings gate/t2_cv/t3_cv pass with real margin.)
-  kickdrum: 'working layered-kick voice whose secondary CV trims (body/sub/click EQ+level, tension, glue, drive, attack, accent, pitch-amt) perturb the output only Δμrms 0.002–0.008 — inside the coarse RMS/zc/centroid metric floor against the dominant kick transient; the sub-threshold port SET is non-deterministic (25↔26/29 pass with DISJOINT failing ports across the two attempts on run 29636629277), so per-port would be whack-a-mole → whole-module (subtle-CV-effect class, cf. buggles). CV is wired + consumed; DSP pinned by kickdrum-dsp.test.ts + kickdrum.test.ts, per-model audio by kickdrum.spec.ts + the kickdrum ART profile. RE-ENABLE via the RATCHET-TODO per-transient / calibrated metric.',
-  tomtom: 'working tom voice whose secondary CV (accent, tune, and broadly its trims — even PASSING ports span Δμrms 0.001–0.011 at the floor) perturb the output sub-threshold on the coarse metric against the strike transient; the failing port ROTATED between accent_in and tune_cv across the two attempts on run 29636629277 (10/11 each) → whole-module (subtle-CV-effect class), not per-port. CV wired + consumed; DSP pinned by tomtom-dsp.test.ts (+ tomtom-dsp.sonic-range.test.ts) + tomtom.test.ts + tomtom.spec.ts + the tomtom ART profile. RE-ENABLE via the RATCHET-TODO per-transient / calibrated metric.',
-  tidyVco: 'working VCO voice whose envelope-shape + attack CV scalers (atk/fatk/env/shape1/shape2 …) perturb the output only Δμrms 0.002–0.008 — inside the coarse metric floor against the oscillator fundamental; the sub-threshold port SET is non-deterministic (26↔23/27 pass with DISJOINT failing ports across the two attempts on run 29636629277), so per-port would be whack-a-mole → whole-module (subtle-CV-effect class). CV wired + consumed; DSP pinned by tidy-vco-dsp.test.ts (+ tidy-vco-dsp.sonic-range.test.ts) + tidy-vco.test.ts + tidy-vco.spec.ts + the tidy-vco ART profile. RE-ENABLE via the RATCHET-TODO per-transient / calibrated metric.',
+  kickdrum: 'working layered-kick voice whose secondary CV trims (body/sub/click EQ+level, tension, glue, drive, attack, accent, pitch-amt) perturb the output only Δμrms 0.002–0.008 — inside the coarse RMS/zc/centroid metric floor against the dominant kick transient; the sub-threshold port SET is non-deterministic (25↔26/29 pass with DISJOINT failing ports across the two attempts on run 29636629277), so per-port would be whack-a-mole → whole-module (subtle-CV-effect class, cf. buggles). CV is wired + consumed; DSP pinned by kickdrum-dsp.test.ts + kickdrum.test.ts, per-model audio by kickdrum.spec.ts + the kickdrum ART profile. RE-ENABLE via the RATCHET-TODO per-transient / calibrated metric. PART ONLY: tune_cv, sub_decay_cv, sub_level_cv, pitch_amt_cv, pitch_time_cv, tension_cv, body_decay_cv, body_level_cv, body_shape_cv, click_len_cv, click_tone_cv, click_level_cv, drive_cv, hard_cv, translate_cv, sub_eq_cv, body_eq_cv, attack_eq_cv, tilt_cv, attack_cv, sustain_cv, glue_cv, ceiling_cv, width_cv, level_cv.',
+  tomtom: 'working tom voice whose secondary CV (accent, tune, and broadly its trims — even PASSING ports span Δμrms 0.001–0.011 at the floor) perturb the output sub-threshold on the coarse metric against the strike transient; the failing port ROTATED between accent_in and tune_cv across the two attempts on run 29636629277 (10/11 each) → whole-module (subtle-CV-effect class), not per-port. CV wired + consumed; DSP pinned by tomtom-dsp.test.ts (+ tomtom-dsp.sonic-range.test.ts) + tomtom.test.ts + tomtom.spec.ts + the tomtom ART profile. RE-ENABLE via the RATCHET-TODO per-transient / calibrated metric. PART ONLY: tune_cv, bend_time_cv, drive_cv, level_cv.',
+  tidyVco: 'working VCO voice whose envelope-shape + attack CV scalers (atk/fatk/env/shape1/shape2 …) perturb the output only Δμrms 0.002–0.008 — inside the coarse metric floor against the oscillator fundamental; the sub-threshold port SET is non-deterministic (26↔23/27 pass with DISJOINT failing ports across the two attempts on run 29636629277), so per-port would be whack-a-mole → whole-module (subtle-CV-effect class). CV wired + consumed; DSP pinned by tidy-vco-dsp.test.ts (+ tidy-vco-dsp.sonic-range.test.ts) + tidy-vco.test.ts + tidy-vco.spec.ts + the tidy-vco ART profile. RE-ENABLE via the RATCHET-TODO per-transient / calibrated metric. PART ONLY: cutoff_cv, res_cv, pwm_cv, drive_cv, shape1_cv, level_cv. NO TEST: fold_cv, sym_cv, shape2_cv, detune_cv, oct2_cv, mix_cv, sub_cv, env_cv, track_cv, fatk_cv, fdec_cv, fsus_cv, frel_cv, atk_cv, dec_cv, sus_cv, rel_cv, width_cv.',
 };
 
 // ────────── Reconciliation law: every exemption is BACKLOG ──────────
@@ -841,7 +594,7 @@ const BEHAVIORAL_PARAMS: Record<string, Record<string, number>> = {
   ridgeline: { base_vol: 1, release: 1 },
   // adsr (re-enabled, behavioral-recon #3): the `decay` + `release` CV scalers
   // are the two drivable shape inputs (gate is the dominant silent→~0.8 pass;
-  // attack/sustain/retrig are per-port-exempt). At the DEFAULT decay=0.1 /
+  // attack and sustain have rows of their own below). At the DEFAULT decay=0.1 /
   // release=0.3 with the HIGH default sustain=0.7 the decay barely drops the
   // level (1→0.7), so a BUGGLES ±1V CV on decay/release only nudged the
   // per-snapshot RMS by ~1.05-1.65× the floor across a 3× check → near-threshold.
@@ -1050,19 +803,8 @@ const BEHAVIORAL_SWEEP_EXEMPT: Record<string, string> = {
   'lushgarden.rate': 'stochastic-garden variance floor (±300 std) masks the spawn-cadence wiggle (Δμvar 2.8–132 across repeats) → near-threshold class; rate→interval math pinned in lushgarden-scene.test.ts; re-enable via per-port-calibrated metric or a __lushgardenVrtSeed-seeded driver',
   'lushgarden.horizon': 'stochastic-garden variance floor (±300 std) swamps the depth-proportional horizon anchor shift (Δμvar 0.7–117) → near-threshold class, cf. lines.phase/textmarquee.posY; placement math pinned in lushgarden-scene.test.ts; re-enable via per-port-calibrated metric or a __lushgardenVrtSeed-seeded driver',
   'lushgarden.view': 'parallax pan is a horizontal TRANSLATION — frame-variance ~invariant (the lines.phase class), Δμvar 2.8–99 across repeats → near-threshold; parallax shift math pinned in lushgarden-scene.test.ts; re-enable via per-port-calibrated metric or a __lushgardenVrtSeed-seeded driver',
-  // ── RECORDERBOX audio inputs. audio_l / audio_r are RECORDED into the MP4
-  //    soundtrack — they do NOT render into the module's VIDEO `out` (which is
-  //    a pure passthrough of the `in` video). So driving an audio input
-  //    produces ZERO change in the observable video output, by design: the
-  //    only "delta" the sweep could ever see is the ACIDWARP context
-  //    animation's own per-frame variance noise (the same animated-video
-  //    variance-floor class as b3ntb0x / backdraft / bentbox). A pass would be
-  //    on noise, not a real effect → flaky. Exempt these two ports; the `in`
-  //    port IS exercised here (it drives the passthrough `out`). The audio
-  //    capture → MP4 path is covered by the dedicated recorderbox.spec.ts
-  //    (real VCO → audio_l → finalized MP4 + crash-recovery assertions).
-  'recorderbox.audio_l': 'audio is recorded into the MP4 soundtrack, not rendered into the video out (a pure passthrough of in) → no observable video-output delta; covered by recorderbox.spec.ts (real VCO → audio_l → finalized MP4)',
-  'recorderbox.audio_r': 'audio is recorded into the MP4 soundtrack, not rendered into the video out → no observable video-output delta; covered by recorderbox.spec.ts',
+  'recorderbox.audio_l': 'recorded into the MP4, not drawn, so the video output cannot show it. e2e/tests/recorderbox.spec.ts "RECORDERBOX captures patched audio at an ENCODABLE (AAC-LC) sample rate".',
+  'recorderbox.audio_r': 'recorded into the MP4, not drawn, so the video output cannot show it. NO TEST: audio_r.',
   // ── PENTEMELODICA per-voice FM jacks. fm1..fm5 are audio-rate FM/PM
   //    modulators that only affect a voice that is SOUNDING — i.e. whose ADSR
   //    has been gated open by its poly lane. The behavioral sweep drives ONE
@@ -1109,17 +851,9 @@ const BEHAVIORAL_SWEEP_EXEMPT: Record<string, string> = {
   //    everGated, poly chord).
   'cube.poly': 'single gated voice at default ~pass-through ADSR ≈ the lane-0 drone (same phase accumulator, env→1, 1/sqrt(1) norm) → no delta vs the drone control; per-voice ADSR + chord behavior covered by adsr-env/poly-osc-sum unit tests + cube.test.ts + adsr-poly-midilane.spec.ts',
   'cube.trigger': 'gating the mono TRIGGER opens lane-0\'s env to ≈1 over the SAME drone accumulator → ≈ the drone waveform → no delta vs the drone control; gate→env→release covered by adsr-env.test.ts + adsr-poly-midilane.spec.ts (TRIGGER gates env / drone back-compat / everGated)',
-  'wavecel.poly': 'single gated voice at default ~pass-through ADSR ≈ the lane-0 drone (env→1, 1/sqrt(1) norm) → no delta vs the drone control; per-voice ADSR + chord behavior covered by adsr-env/poly-osc-sum unit tests + wavecel.test.ts + adsr-poly-midilane.spec.ts',
+  'wavecel.poly': 'single gated voice at default ~pass-through ADSR ≈ the lane-0 drone (env→1, 1/sqrt(1) norm) → no delta vs the drone control; per-voice ADSR + chord behavior covered by adsr-env/poly-osc-sum unit tests + modules/wavecel.test.ts + adsr-poly-midilane.spec.ts',
   'wavecel.trigger': 'gating the mono TRIGGER opens lane-0\'s env to ≈1 over the drone oscillator → ≈ the drone waveform → no delta vs the drone control; gate→env→release covered by adsr-env.test.ts + adsr-poly-midilane.spec.ts',
 
-  // ── SYNESTHESIA copy B input. The sweep drives each input then watches a
-  //    SINGLE canonical output (a_band1_audio, copy A). SYNESTHESIA is two
-  //    INDEPENDENT copies by design — b_in feeds copy B's b_* outputs and has
-  //    no path to any copy-A output, so it correctly shows no delta on the
-  //    observed port. a_in IS exercised here (perturbs a_band1_audio); the
-  //    copy-B path is covered by synesthesia-worklet.test.ts (copy A/B
-  //    isolation) + the synesthesia composite spec.
-  'synesthesia.b_in': 'copy B is independent; b_in perturbs b_* outputs, not the observed copy-A output (covered by synesthesia-worklet.test.ts + composite spec)',
   'synesthesia.a_video_in': 'video input is consumed card-side ONLY in VIDEO mode (a_mode=1); the sweep runs the default AUDIO mode so a_video_in is a correct no-op on a_band1_audio, and forcing a_mode=1 module-wide would break the a_in audio test on the same observed output (covered by synesthesia-worklet.test.ts + composite spec)',
   'synesthesia.b_video_in': 'video input is consumed card-side ONLY in VIDEO mode (b_mode=1); the sweep runs the default AUDIO mode so b_video_in is a correct no-op on the observed output (covered by synesthesia-worklet.test.ts + composite spec)',
 
@@ -1135,23 +869,6 @@ const BEHAVIORAL_SWEEP_EXEMPT: Record<string, string> = {
   'toybox.inA': 'video input only reaches output when a layer selects it as its source; default patch selects neither (correct no-op); covered by toybox-video-inputs.spec.ts',
   'toybox.inB': 'video input only reaches output when a layer selects it as its source; default patch selects neither (correct no-op); covered by toybox-video-inputs.spec.ts',
 
-  // ── SCORE.play_cv toggles transport. With it un-driven the SUT is
-  //    in stop state (no output), with it driven the SUT plays.
-  //    But SCORE is exempt at the module level already.
-
-  // ── SCOPE ch2 input: trace overlay only, no audio path, sink sees no
-  //    delta. Covered by scope-ch2-related specs.
-  'scope.ch2':  'overlay-only input; covered by dedicated scope ch2 specs',
-
-  // ⚠ `'adsr.retrig'` DELETED 2026-08-10 — a DEAD exemption the new REGISTRY
-  //    anchor caught on its first run. ADSR declares inputs gate / attack /
-  //    decay / sustain / release; there is no `retrig` port, so the key could
-  //    never be looked up. ADSR is not whole-module exempt; of its five real
-  //    inputs, `attack` and `sustain` carry their own per-port entries (below)
-  //    and gate / decay / release are swept. Deleting this key changes no
-  //    test's behaviour — the retrigger semantics it described are still
-  //    covered by adsr-vca-invert.spec.ts, which is where the reason already
-  //    pointed.
 
 
   // ── CUBE morph_fc / connect / crush: each DOES shape the slice readout (the
@@ -1188,90 +905,13 @@ const BEHAVIORAL_SWEEP_EXEMPT: Record<string, string> = {
   'cube.space_crush':      'space-crush reshape is subtle at the default slice/tables; ±1V excursion below the centroid/RMS threshold — covered by cube-dsp.test.ts + node-ART crushed baseline',
   'cube.space_diffuse':    'space-diffuse reshape is subtle at the default slice/tables; ±1V excursion below the centroid/RMS threshold — covered by cube-dsp.test.ts',
 
-  // ── macrooscillator harm_cv: harmonics CV has no audible effect
-  //    on model 0 (simple sine) — the harmonics-mapped MI model
-  //    space requires model_cv ALSO be driven. Covered by
-  //    macrooscillator-related specs which sweep models AND harm.
-  'macrooscillator.harm_cv': 'harmonics knob no-op on default model (sine); covered by macrooscillator specs',
-
-  // ── swolevco timbre/fold/ratio: each shifts waveform shape but the
-  //    spectral signature change is below the centroid threshold at
-  //    the test's default tune (mid-range with low BUGGLES smoothness
-  //    drives partial-only excursions that don't clear the bin width).
-  //    Covered by swolevco-related specs.
-  'swolevco.timbre': 'waveform-shape CV: subtle shift below centroid threshold; covered by swolevco specs',
-  'swolevco.fold':   'fold CV: subtle harmonics shift below centroid threshold; covered by swolevco specs',
-  'swolevco.ratio':  'ratio CV: pitch-ratio shift requires longer window; covered by swolevco specs',
-
-  // ── shapegen clock_in: a clock advances shape state; the visual
-  //    delta on the canvas is subtle and below the variance metric's
-  //    threshold within 1.5s. Covered by shapegen-related specs.
-  'shapegen.clock_in': 'clock-advance visual delta too subtle for metric; covered by shapegen specs',
-
-  // ── monoglitch hRamp/vRamp/intensity: subtle scanline-glitch
-  //    parameters at intensity=0.6 with green-phosphor tint produce
-  //    pixel-level shifts that don't clear the variance threshold
-  //    against the ACIDWARP context. Covered by monoglitch VRT specs.
-  'monoglitch.hRamp':     'subtle scanline-ramp shift; covered by monoglitch VRT specs',
-  'monoglitch.vRamp':     'subtle scanline-ramp shift; covered by monoglitch VRT specs',
-  'monoglitch.intensity': 'subtle intensity shift; covered by monoglitch VRT specs',
-
-  // ── swolevco symmetry: at default tune=0, the waveform is at C4
-  //    and the symmetry knob shifts pulse-width without moving spectral
-  //    centroid much. Covered by swolevco-related specs.
-  'swolevco.symmetry': 'PW-shift without spectral movement at C4; covered by swolevco specs',
-
-  // (marbles per-port entries removed — moved to module-level
-  // BEHAVIORAL_MODULE_EXEMPT above.)
-
-  // ── macrooscillator pitch: at default `note=0`, pitch CV interacts
-  //    with the model space; BUGGLES on pitch CV is too noisy for a
-  //    clean centroid measurement (we drive trig too, so the audio
-  //    is impulsive). The PITCH input IS consumed (zc shifts visibly)
-  //    but mean delta sits at the threshold edge. Covered by
-  //    macrooscillator-related specs.
-  'macrooscillator.pitch': 'impulsive output + noisy pitch CV near threshold; covered by macrooscillator specs',
-
-
-  // (marbles per-port entries removed — moved to module-level
-  // BEHAVIORAL_MODULE_EXEMPT above.)
-
-  // ── ADSR sustain: at default sustain=1, the envelope sits at peak
-  //    for the whole sustain phase. BUGGLES on sustain at high gate
-  //    fraction never shows a meaningful delta because the envelope
-  //    is clipped at the peak. Covered by adsr-vca-invert.spec.ts
-  //    (which uses gateLength=0.4 + slow seq to expose the sustain).
-  'adsr.sustain': 'envelope clips at sustain=1 default; covered by adsr-vca-invert.spec.ts',
-
-  // ── ADSR attack: at default attack ~0.01s the rise is too fast
-  //    for BUGGLES-on-attack modulation to noticeably change the
-  //    envelope shape in the scope window. Flaky — passes in some
-  //    runs, fails in others. Covered by adsr-vca-invert.spec.ts.
-  'adsr.attack': 'fast default attack masks CV modulation in scope window; covered by adsr-vca-invert.spec.ts',
-
-  // ── analogVco fine + pmAmount/fmAmount as CV: BUGGLES.smooth even
-  //    at rate=0.7 sits near-zero often enough that the cv-modulating-
-  //    a-cv-knob-that-modulates-a-zero-input case fails to perturb in
-  //    a 1.5s window. The audio-rate fm/pm channels also need DC-biased
-  //    modulators (not zero-mean noise) to perturb pitch on average.
-  //    Covered by analog-vco-modulation.test.ts (unit-level FM/PM depth + CV
-  //    scaling) + cv-range-uniformity.spec.ts (cv knob displacement).
-  'analogVco.fm':       'audio-rate FM with zero-mean noise cancels symmetrically; covered by analog-vco-modulation.test.ts',
-  'analogVco.fine':     'cv displacement on a small-range knob (±100 cents); covered by cv-range-uniformity.spec.ts',
-  'analogVco.fmAmount': 'cv-modulates-knob-that-modulates-zero-input; covered by analog-vco-modulation.test.ts',
-  'analogVco.pmAmount': 'cv-modulates-knob-that-modulates-zero-input; covered by analog-vco-modulation.test.ts',
-  'analogVco.shape':    'morph-only param: shape morphs the morph output, not the measured sine tap; covered by analog-vco-morph.test.ts',
+  'analogVco.fm': 'zero-mean noise moves the pitch both ways and averages out. analog-vco-fm-sync.spec.ts "Config 1: B→FM A bends the carrier — FM depth grows the spectrum".',
+  'analogVco.fmAmount': 'scales the fm input, which is unpatched here. Depth maths in analog-vco-modulation.test.ts. PART ONLY: fmAmount.',
+  'analogVco.pmAmount': 'scales the pm input, which is unpatched here. Depth maths in analog-vco-modulation.test.ts. PART ONLY: pmAmount.',
   // moog921Vco: sync + lin_fm ARE covered (BEHAVIORAL_PARAMS opens sync=HARD +
   // linFmAmount=0.6). These two remain legit no-ops on the sine tap:
   'moog921Vco.width_cv':    'pulse-width sets the pulse/square output, not the measured sine tap; covered by moog921-vco.test.ts',
   'moog921Vco.linFmAmount': 'cv-modulates-the-FM-depth-knob — a no-op on output when the lin_fm signal input is unpatched (same pattern as analogVco.fmAmount); covered by moog921-vco.test.ts',
-
-  // moog921A driver — observed output is `freq_bus`. freq_cv (the pitch CONTROL
-  // INPUT) IS covered: driving it moves freq_bus. width_cv feeds the SEPARATE
-  // `width_bus` output (not freq_bus), so it correctly shows no delta on the
-  // observed port — same independent-output shape as synesthesia's b_in. The
-  // width passthrough is pinned by moog921a.test.ts (worklet width-bus sum).
-  'moog921a.width_cv': 'width_cv feeds the separate width_bus output, not the observed freq_bus (independent CV buses by design, like synesthesia.b_in); width passthrough pinned by moog921a.test.ts',
 
   // moog921B slave VCO — observed output is `sine`. freq_bus (pitch), dc_mod,
   // ac_mod + sync ARE covered (freq_bus is the pitch; BEHAVIORAL_PARAMS opens
@@ -1280,22 +920,12 @@ const BEHAVIORAL_SWEEP_EXEMPT: Record<string, string> = {
   // identical legit no-op as moog921Vco.width_cv. Pinned by moog921b.test.ts.
   'moog921b.width_bus': 'pulse-width sets the rect/saw duty cycle, not the measured sine tap (same shape as moog921Vco.width_cv); covered by moog921b.test.ts',
 
-  // ── MOOG 993 trigger/envelope patch-bay (re-enabled, behavioral-recon #2).
-  //    Observed first output is trig_out1 (gate). The default `route1=1` makes
-  //    trig_from1 → trig_out1 a unity passthrough (real coverage). The other
-  //    inputs are legit no-ops on the observed trig_out1:
-  'moog993.trig_from2': 'route1=1 (default) selects SOURCE 1 only, so trig_from2 is muted into trig_out1; the from-2 routing (route1=2) is pinned by moog993.test.ts',
-  'moog993.env_in1':    'env_in1 is a unity passthrough to the SEPARATE env_out1 CV output, not the observed gate-typed trig_out1 (independent buses by design, like moog921a.width_cv); env passthrough pinned by moog993.test.ts',
-  'moog993.env_in2':    'env_in2 is a unity passthrough to the SEPARATE env_out2 CV output, not the observed gate-typed trig_out1 (independent buses by design); env passthrough pinned by moog993.test.ts',
-
   // ── MOOG 961 S/V-trigger format converter (re-enabled, behavioral-recon #2).
   //    Observed first output is v_out1 (gate). s_in (format passthrough) is the
   //    real-coverage input: its 4-Hz gate train drives v_out1 against a clean
-  //    SILENT control (Δμrms≈0.72; see BEHAVIORAL_PARAMS.moog961). The other
-  //    three inputs are legit no-ops / masked on the observed v_out1:
+  //    SILENT control (Δμrms≈0.72; see BEHAVIORAL_PARAMS.moog961). v_in_a and
+  //    v_in_b are measured on the outputs they feed. audio_in is masked:
   'moog961.audio_in': 'audio_in DOES drive v_out1 (level→trigger detector), but the behavioral harness fires the s_in CONTEXT gate at 240 BPM in BOTH runs — so v_out1 is already pulsing at rms≈0.7 and audio_in\'s added transients shift it by only Δμrms≈0.01 (straddles the threshold → near-threshold jitter). The audio→trigger detector path is pinned by moog961.test.ts (rectified-level crossing fires v_out1/v_out2)',
-  'moog961.v_in_a': 'v_in_a → s_out_a only (column-A width-matched passthrough), never the observed v_out1; the v_in_a → s_out_a path is pinned by moog961.test.ts',
-  'moog961.v_in_b': 'v_in_b → s_out_b only (column-B fixed-width one-shot), never the observed v_out1; the v_in_b → s_out_b path is pinned by moog961.test.ts',
 
   // ── MOOG 911A dual trigger DELAY (re-enabled, behavioral-recon #5). Observed
   //    first output is out1 (gate). trig1 is the real-coverage input: the
@@ -1357,10 +987,9 @@ const BEHAVIORAL_SWEEP_EXEMPT: Record<string, string> = {
   // ── wavetableVco mirrors analogVco's FM/PM gating shape. Same set
   //    of fundamentally-gated inputs that need DC-biased modulators
   //    or non-default knob state. Covered by wavetable-vco.test.ts.
-  'wavetableVco.fm':       'audio-rate FM with zero-mean noise cancels; covered by wavetable-vco.test.ts',
-  'wavetableVco.fine':     'cv on small-range knob (±100 cents); covered by cv-range-uniformity.spec.ts',
-  'wavetableVco.fmAmount': 'cv-modulates-knob-that-modulates-zero-input; covered by wavetable-vco.test.ts',
-  'wavetableVco.pmAmount': 'cv-modulates-knob-that-modulates-zero-input; covered by wavetable-vco.test.ts',
+  'wavetableVco.fm': 'zero-mean noise moves the pitch both ways and averages out. wavetable-vco/cv-path.test.ts "the three audio-rate input PORTS each change the audio".',
+  'wavetableVco.fmAmount': 'scales the fm input, which is unpatched here. wavetable-vco/cv-path.test.ts "every paramTarget input moves the audio through the CV path".',
+  'wavetableVco.pmAmount': 'scales the pm input, which is unpatched here. wavetable-vco/cv-path.test.ts "every paramTarget input moves the audio through the CV path".',
 
 
   // ── TREE.oh.VOX subtle filter/envelope/tune CV scalers (module re-enabled,
@@ -1380,13 +1009,13 @@ const BEHAVIORAL_SWEEP_EXEMPT: Record<string, string> = {
   //    .test.ts + treeohvox-parity.test.ts (Open303 CV→filter/envelope response)
   //    and the treeohvox ART baseline. (Re-enterable with a per-port-calibrated
   //    floor sized to that stable baseline OR a DC-biased/swept driver per CV.)
-  'treeohvox.pitch_in':   'pitch CV on a held-note baseline: the centroid swing flakes run-to-run (Δrms.range≈0.012-0.015 straddling the 0.02 floor; cent.range 15→287 Hz), a near-threshold jitter; pitch→filter-tracking response pinned by treeohvox-dsp.test.ts',
-  'treeohvox.tune_cv':    'tune (±12 st) CV: the fine pitch shift on a held note straddles the floor (Δr cent 20→69 Hz, Δμrms<0.01 both runs) — near-threshold jitter; covered by treeohvox-dsp.test.ts',
-  'treeohvox.cutoff_cv':  'filter-cutoff CV: zero-mean BUGGLES on the cutoff averages out over the 50 ms window (Δμrms≈0.001-0.002, Δrms.range 0.015-0.018 straddling the 0.02 floor) — fails one run, marginal the next; cutoff→spectrum response pinned by treeohvox-dsp.test.ts',
-  'treeohvox.res_cv':     'resonance CV: the resonant-peak shift sits at the gate-retrigger jitter floor (passes on Δr.rms one run / Δr.zc the next, both ~1× floor) — near-threshold; res→Q response pinned by treeohvox-dsp.test.ts',
-  'treeohvox.env_cv':     'envelope-mod-depth CV: the filter-env-sweep depth shift is below the windowed RMS/centroid floor (Δμrms≈0.000-0.002, Δrms.range 0.001→0.027 flaking across the 0.02 floor); env→filter-sweep response pinned by treeohvox-dsp.test.ts',
-  'treeohvox.decay_cv':   'filter-decay-time CV: the tail-length shift straddles the floor on the gate-loop transient (Δμrms 0.001-0.010, Δrms.range 0.008-0.010, both ~at floor) — flakes; decay→envelope response pinned by treeohvox-dsp.test.ts',
-  'treeohvox.accent_cv':  'accent-intensity CV: a GENUINE ~0 delta on audio_out (Δμrms≈0.001-0.003, Δrms.range≈0.005-0.016, all below floor both runs) — the accent CV scaler barely moves the bulk energy under a non-accented held note; accent→boost response pinned by treeohvox-dsp.test.ts',
+  'treeohvox.pitch_in':   'pitch CV on a held-note baseline: the centroid swing flakes run-to-run (Δrms.range≈0.012-0.015 straddling the 0.02 floor; cent.range 15→287 Hz), a near-threshold jitter; pitch→filter-tracking response pinned by lib/treeohvox-dsp.test.ts',
+  'treeohvox.tune_cv':    'tune (±12 st) CV: the fine pitch shift on a held note straddles the floor (Δr cent 20→69 Hz, Δμrms<0.01 both runs) — near-threshold jitter; covered by lib/treeohvox-dsp.test.ts',
+  'treeohvox.cutoff_cv':  'filter-cutoff CV: zero-mean BUGGLES on the cutoff averages out over the 50 ms window (Δμrms≈0.001-0.002, Δrms.range 0.015-0.018 straddling the 0.02 floor) — fails one run, marginal the next; cutoff→spectrum response pinned by lib/treeohvox-dsp.test.ts',
+  'treeohvox.res_cv':     'resonance CV: the resonant-peak shift sits at the gate-retrigger jitter floor (passes on Δr.rms one run / Δr.zc the next, both ~1× floor) — near-threshold; res→Q response pinned by lib/treeohvox-dsp.test.ts',
+  'treeohvox.env_cv':     'envelope-mod-depth CV: the filter-env-sweep depth shift is below the windowed RMS/centroid floor (Δμrms≈0.000-0.002, Δrms.range 0.001→0.027 flaking across the 0.02 floor); env→filter-sweep response pinned by lib/treeohvox-dsp.test.ts',
+  'treeohvox.decay_cv':   'filter-decay-time CV: the tail-length shift straddles the floor on the gate-loop transient (Δμrms 0.001-0.010, Δrms.range 0.008-0.010, both ~at floor) — flakes; decay→envelope response pinned by lib/treeohvox-dsp.test.ts',
+  'treeohvox.accent_cv':  'accent-intensity CV: a GENUINE ~0 delta on audio_out (Δμrms≈0.001-0.003, Δrms.range≈0.005-0.016, all below floor both runs) — the accent CV scaler barely moves the bulk energy under a non-accented held note; accent→boost response pinned by lib/treeohvox-dsp.test.ts',
 
 
   // ── RINGS subtle resonator-timbre CVs on a strummed transient. RINGS is
@@ -1405,18 +1034,6 @@ const BEHAVIORAL_SWEEP_EXEMPT: Record<string, string> = {
   'rings.pos_cv':    'position CV: pickup-position comb shift below centroid threshold on a strummed transient; covered by rings.test.ts',
 
 
-  // ── ACIDWARP (acidwarp.ts): full-screen plasma video source that already
-  //    fills every frame with high-variance colour. speed_cv displaces the
-  //    palette-ROTATION RATE of that already-busy pattern (the per-frame
-  //    variance is near-maxed in BOTH control + patched, so the rate change
-  //    doesn't move the frame-variance/non-black metric — video-variance
-  //    class). scene_cv rising-edges advance the scene, but scene changes
-  //    are INFREQUENT (mean seconds between auto-changes) and may not land a
-  //    transition inside the 1.5s window. Covered by the acidwarp VRT/spec
-  //    coverage which screenshots distinct scenes/palettes.
-  'acidwarp.speed_cv': 'palette-rotation RATE of an already-full-screen high-variance plasma; frame-variance unchanged (video-variance class); covered by acidwarp VRT/specs',
-  'acidwarp.scene_cv': 'infrequent scene transitions may not land inside the 1.5s window; covered by acidwarp VRT/specs',
-
   // ── TEMPEST (tempest.ts): the rim CV moves the player CLAW — a glowing yellow
   //    claw spanning ONE of 16 lanes — around the rim. The claw DOES move (proven
   //    GL-free in tempest.test.ts: buildTempestLines claw vertices shift with the
@@ -1426,13 +1043,6 @@ const BEHAVIORAL_SWEEP_EXEMPT: Record<string, string> = {
   //    tempest-render-smoke E2E.
   'tempest.rim': 'claw occupies ~1 of 16 lanes; sliding it does not move global frame-variance (video-variance class); claw motion unit-proven in tempest.test.ts + render-smoke',
 
-  // ── MANDLEBLOT (mandleblot.ts): self-running Mandelbrot fractal whose
-  //    color_out frame is already high-variance at every zoom level. zoom_cv
-  //    zooms the fractal, but the per-frame variance/non-black metric stays
-  //    saturated across the zoom (different region, similar statistic) —
-  //    the SAME video-variance class as acidwarp.speed_cv. Covered by the
-  //    mandleblot VRT coverage which screenshots distinct zoom depths.
-  'mandleblot.zoom_cv': 'zooms a self-running high-variance fractal; frame-variance metric stays saturated across zoom (video-variance class); covered by mandleblot VRT/specs',
   // ── LINES (lines.ts): phase offset SCROLLS the procedural line pattern. Shifting
   //    the phase TRANSLATES the bands but preserves the frame's overall variance /
   //    non-black statistic (Δμvar=2.36 vs a ±63.7 per-snapshot variance floor) →
@@ -1484,40 +1094,24 @@ const BEHAVIORAL_SWEEP_EXEMPT: Record<string, string> = {
   //    see the systemic-fix TODO at the BEHAVIORAL_SWEEP_EXEMPT header below.)
   'dx7.poly': 'poly note/gate retriggers the FM voice (zc/centroid wobble) but mean-RMS delta straddles the ~0.01 floor under the overlapping context-gate voice (jitter); covered by dx7.test.ts + dx7 ART/specs',
 
-  // ── MIRRORPOOL spatial-rearrangement CVs (wind_speed / wind_dir).
-  //    The pool surface animates every frame (wind swell + rain rings), so the
-  //    OUT carries a ~1390 luma-variance floor. Most CVs perturb it clearly
-  //    (rain / brightness / surface_mode / the orbit + look camera CVs / zoom
-  //    all read observable deltas). These two are the video-variance class (cf.
-  //    lines.phase / tempest.rim / lushgarden.view): they REARRANGE the ripple
-  //    field WITHOUT moving global frame-variance — Δμvar 0.06–3.7 vs the ±16
-  //    floor → NO-DELTA.
-  //      • wind_dir  — rotates the swell crest direction; a busy field of the
-  //        same energy just reorients (variance-invariant).
-  //      • wind_speed — adds swell energy on top of the already-rippling base
-  //        (default 0.3 + rain chop); the incremental variance change stays
-  //        sub-threshold vs the animation floor.
-  //    Both are real, CV-wired inputs — the swell field (wind_dir/wind_speed
-  //    change the height + gradient) is pinned in mirrorpool-core.test.ts's
-  //    swellField tests, and the composite VRT (mirrorpool-composite.spec.ts,
-  //    baseline held for owner preview) shows them visually. RE-ENABLE via a
-  //    per-port-calibrated (optical-flow / spatial) metric — the systemic
-  //    behavioral-metric fix.
-  //
-  // ⚠ `'mirrorpool.cam_z_cv'` and `'mirrorpool.pos_z_cv'` DELETED 2026-08-10 —
-  //    two more DEAD exemptions the new REGISTRY anchor caught on its first
-  //    run, and the most instructive of the four. MIRRORPOOL's camera model was
-  //    reworked from a cam_*/pos_* basis to an orbit/look one: its live CV
-  //    inputs are now orbit_az_cv / orbit_el_cv / orbit_dist_cv / look_yaw_cv /
-  //    look_pitch_cv / zoom_cv, and NONE of cam_x/cam_y/cam_z/pos_x/pos_y/pos_z
-  //    exists any more. Both keys, and the "pos_x_cv/pos_y_cv stay gated,
-  //    paralleling cam_x/cam_y which PASS" reasoning attached to them, referred
-  //    to ports that had already been deleted. MIRRORPOOL is additionally
-  //    WHOLE-module exempt (BEHAVIORAL_MODULE_EXEMPT), so these per-port rows
-  //    were doubly unreachable. Deleting them changes no test's behaviour.
-  'mirrorpool.wind_dir_cv': 'rotates swell direction — variance-invariant reorientation of an equal-energy field (video-variance class, cf. lines.phase); covered by mirrorpool-core.test.ts:swellField + mirrorpool-composite.spec.ts',
-  'mirrorpool.wind_speed_cv': 'adds swell energy on top of the already-animating base (default wind+rain); incremental Δμvar sub-threshold vs the ~1390 animation floor; covered by mirrorpool-core.test.ts:swellField + mirrorpool-composite.spec.ts',
-
+  // What is left of modules that used to be exempt whole. The rest of their inputs are measured now.
+  'buggles.clock_cv': 'the sweep also clocks this module, and an external clock overrides the rate this input sets. NO TEST: clock_cv.',
+  'buggles.chaos_cv': 'changes how random a random output is, which a few captures cannot tell apart. NO TEST: chaos_cv.',
+  'shapedramps.mix1_cv': 'fades between mix1_a and mix1_b, which are unpatched here, so there is nothing to fade. The knob is tested in reshaper-shapedramps.spec.ts "onboard mix1 crossfades two LINES into RESHAPER.x and reacts to mix1 knob". PART ONLY: mix1_cv.',
+  'shapedramps.mix2_cv': 'fades between mix2_a and mix2_b, which are unpatched here, so there is nothing to fade. NO TEST: mix2_cv.',
+  'reshaper.x': 'the test picture moves, and differs more between frames than this input moves it. reshaper-shapedramps.spec.ts "shaped wiring renders a non-uniform deformed coordinate field".',
+  'reshaper.y': 'the test picture moves, and differs more between frames than this input moves it. reshaper-shapedramps.spec.ts "shaped wiring renders a non-uniform deformed coordinate field".',
+  'reshaper.xDisp': 'the test picture moves, and differs more between frames than this input moves it. PART ONLY: xDisp.',
+  'reshaper.yDisp': 'the test picture moves, and differs more between frames than this input moves it. PART ONLY: yDisp.',
+  'ruttetra.xDisp': 'the test picture moves, and differs more between frames than this input moves it. PART ONLY: xDisp.',
+  'ruttetra.yDisp': 'the test picture moves, and differs more between frames than this input moves it. PART ONLY: yDisp.',
+  'ruttetra.intensity': 'the test picture moves, and differs more between frames than this input moves it. PART ONLY: intensity.',
+  'ruttetra.xFreq': 'the test picture moves, and differs more between frames than this input moves it. NO TEST: xFreq.',
+  'ruttetra.yFreq': 'the test picture moves, and differs more between frames than this input moves it. NO TEST: yFreq.',
+  // Inputs whose only pointer was to specs that do not exist, or to one that is parked.
+  'shapegen.clock_in': 'holds the shape between clocks, which the picture statistics barely show. Its own e2e spec is parked (#1847). PART ONLY: clock_in.',
+  'monoglitch.hRamp': 'scrolls the picture sideways with wrap, which leaves its statistics alone. PART ONLY: hRamp.',
+  'monoglitch.vRamp': 'scrolls the picture up or down with wrap, which leaves its statistics alone. PART ONLY: vRamp.',
 };
 
 // ─── ARTIFACT ANCHOR — behavioral exemption keys must name live modules/ports ─
@@ -1779,6 +1373,19 @@ const steadyCv = (level: 'high' | 'low'): InputSource => ({
  *  longer travel from its default. Every row here read INCONCLUSIVE on CI under
  *  the random walk (run 52028866026, five passes), or was within a hair of it. */
 const STEADY_ROWS: Record<string, 'high' | 'low'> = {
+  'acidwarp.scene_cv': 'high', 'acidwarp.speed_cv': 'high',
+  'adsr.attack': 'high', 'adsr.sustain': 'low',
+  'analogVco.fine': 'high', 'analogVco.shape': 'high',
+  'cvBuddy.pitch': 'high', 'cvBuddy.velocity': 'high', 'cvBuddyMini.pitch': 'high',
+  'macrooscillator.harm_cv': 'high', 'macrooscillator.pitch': 'high',
+  'mandleblot.zoom_cv': 'high', 'monoglitch.intensity': 'low',
+  'moog921a.width_cv': 'high', 'moog993.env_in1': 'high', 'moog993.env_in2': 'high',
+  'reshaper.intensity': 'low', 'ruttetra.xShape': 'high', 'ruttetra.yShape': 'high',
+  'shapedramps.h_freq': 'high', 'shapedramps.h_phase': 'high', 'shapedramps.h_shape': 'high',
+  'shapedramps.v_freq': 'high', 'shapedramps.v_phase': 'high', 'shapedramps.v_shape': 'high',
+  'shapes.rotate': 'high', 'shapes.shape': 'high', 'shapes.tile': 'high', 'shapes.zoom': 'low',
+  'swolevco.fold': 'high', 'swolevco.ratio': 'high', 'swolevco.symmetry': 'high', 'swolevco.timbre': 'high',
+  'wavetableVco.fine': 'high',
   'adsr.decay': 'low',
   'beads.blend_cv': 'low', 'beads.density_cv': 'high', 'beads.feedback_cv': 'high',
   'beads.pitch': 'low', 'beads.pitch_cv': 'low', 'beads.reverb_cv': 'high',
@@ -2566,6 +2173,20 @@ const BEHAVIORAL_DATA: Record<string, Record<string, unknown>> = {
 };
 
 const BEHAVIORAL_PORT_PARAMS: Record<string, Record<string, number>> = {
+  // Output 1 listens to source 1 unless ROUTE 1 says 2.
+  'moog993.trig_from2': { route1: 2 },
+  // Hold the note at full level, so a lower sustain has somewhere to fall.
+  'adsr.sustain': { sustain: 1, decay: 0.005 },
+  // A half turn of a square is the same square. This one stops at an eighth.
+  'shapes.rotate': { shape: 1, rotate: 2.356 },
+  // FINE travels one semitone. Three octaves up that is over 100 Hz.
+  'analogVco.fine': { tune: 36 }, 'wavetableVco.fine': { tune: 36 },
+  // In the FM model HARMONICS picks the ratio; in the default one it only detunes.
+  'macrooscillator.harm_cv': { model: 2, harmonics: 0 },
+  // The default view is all inside the set, so it is one flat colour at any zoom.
+  'mandleblot.zoom_cv': { center_x: -0.75, center_y: 0.1 },
+  // Speed 0 stands still, so anything that moves or jumps came from the input.
+  'acidwarp.speed_cv': { speed: 0 }, 'acidwarp.scene_cv': { speed: 0 },
   // Turn up the channel under test and mute channel 1, which carries the
   // sweep's context picture; at the defaults channels 2-4 are off.
   'videoMixer.in2': { amount1: 0, amount2: 1 },
@@ -3018,6 +2639,18 @@ const BEHAVIORAL_OBSERVED_OUTPUT_BY_PORT: Record<string, { out: string; why: str
   ...Object.fromEntries(['cursor', 'samplesPerFrame', 'gain', 'wrap'].map((port) => [`rasterize.${port}`, {
     out: 'out', why: 'These shape the painted picture. `thru` is the audio input passed on untouched.',
   }])),
+  ...Object.fromEntries(Object.entries({
+    'cvBuddy.gate': 'gate', 'cvBuddy.velocity': 'velCv', 'cvBuddyMini.gate': 'gate',
+    'moog921a.width_cv': 'width_bus',
+    'moog961.v_in_a': 's_out_a', 'moog961.v_in_b': 's_out_b',
+    'moog993.env_in1': 'env_out1', 'moog993.env_in2': 'env_out2',
+    'shapedramps.h_freq': 'h_out', 'shapedramps.h_phase': 'h_out', 'shapedramps.h_shape': 'h_out',
+    'shapedramps.v_freq': 'v_out', 'shapedramps.v_phase': 'v_out', 'shapedramps.v_shape': 'v_out',
+    'shapedramps.mix1_a': 'mix1_out', 'shapedramps.mix1_b': 'mix1_out',
+    'shapedramps.mix2_a': 'mix2_out', 'shapedramps.mix2_b': 'mix2_out',
+    'synesthesia.b_in': 'b_band1_audio',
+  }).map(([row, out]) => [row, { out, why: 'This input feeds this output and no other jack the sweep would pick.' }])),
+  'analogVco.shape': { out: 'morph', why: 'SHAPE bends the MORPH output. The sine output is a fixed wave.' },
   'moog923.audio': { out: 'lp', why: 'The audio input feeds the two filters. `white` is the module\'s own noise.' },
   'moog994.b_in': { out: 'b1', why: 'The B multiple copies b_in to b1..b3; a1 belongs to a_in.' },
   'seqtris.clock': { out: 'piece', why: '`line` needs a completed row. `piece` moves on every gravity step.' },
