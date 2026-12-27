@@ -5,7 +5,7 @@
 // hard to measure. Each reason names what a fix needs.
 //
 // Each reason says what the sweep cannot see and what would let it, so it can be
-// checked. There were 132 rows here. 104 left once the sweep held still whatever hid the
+// checked. There were 132 rows here. 102 left once the sweep held still whatever hid the
 // control: noise in place of a tone, a melody playing the voice, a moving test picture,
 // random voltage on the neighbouring inputs (HOLD_STILL in the sweep). Suspect the sweep
 // first, then the module.
@@ -38,6 +38,12 @@ export const UNRESOLVED_ROWS: Readonly<Record<string, string>> = {
   ]),
   ...because('BLOOM is how fast the crash swells in, and the sweep never looks at the start of a hit. Needs a capture locked to the strike.', [
     'cymbal.bloom_cv',
+  ]),
+  ...because('AIR lifts only the very top of a sound that is mostly top already, which sits right at the sweep\'s threshold: one miss in five passes. Needs the level of the top octave alone.', [
+    'cymbal.air_cv',
+  ]),
+  ...because('With COHERENCE at 0 the picture drifts apart slowly, and three frames see only the start of it. Needs captures further apart.', [
+    'warrensvisions.coherence_cv',
   ]),
   ...because('WIDTH changes how much left and right differ, and the sweep hears one side. Needs a left-right comparison.', [
     'cymbal.width_cv',
