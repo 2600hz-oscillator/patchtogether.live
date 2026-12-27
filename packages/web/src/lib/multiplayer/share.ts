@@ -6,6 +6,7 @@
 
 import * as Y from 'yjs';
 import { seedLocalReplica } from './local-replica';
+import { markRoomRack } from './room-rack';
 import { randomToken } from './rtc-wire';
 
 export interface ShareLink {
@@ -21,9 +22,26 @@ export function mintShareLink(): ShareLink {
   return { roomId, key, path: `/r/${roomId}#${key}` };
 }
 
+/** A rack on its way to its room in a browser that stores nothing. The room is
+ *  another page in the same tab, so memory gets it there. */
+let handed: { roomId: string; state: Uint8Array } | null = null;
+
+/** The rack `shareRack` could not store, once, for the room it was shared to. */
+export function takeHandedRack(roomId: string): Uint8Array | null {
+  if (handed?.roomId !== roomId) return null;
+  const { state } = handed;
+  handed = null;
+  return state;
+}
+
 /** Mint a link and copy `ydoc`'s current state into the new room's replica. */
-export async function shareRack(ydoc: Y.Doc): Promise<ShareLink & { seeded: boolean }> {
+export async function shareRack(ydoc: Y.Doc): Promise<ShareLink> {
   const link = mintShareLink();
-  const seeded = await seedLocalReplica(link.roomId, Y.encodeStateAsUpdate(ydoc));
-  return { ...link, seeded };
+  const room = new Y.Doc();
+  Y.applyUpdate(room, Y.encodeStateAsUpdate(ydoc));
+  markRoomRack(room);
+  const state = Y.encodeStateAsUpdate(room);
+  room.destroy();
+  if (!(await seedLocalReplica(link.roomId, state))) handed = { roomId: link.roomId, state };
+  return link;
 }

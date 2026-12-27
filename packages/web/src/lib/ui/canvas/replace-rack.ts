@@ -133,3 +133,13 @@ export const loadRackQuestion = (title: string, shared: boolean): RackQuestion =
   ],
   confirm: 'Replace rack',
 });
+
+/** Load set. It leaves the rack alone, and everyone else's slots too. */
+export const loadSetQuestion = (): RackQuestion => ({
+  title: 'Load this set?',
+  lines: [
+    'This replaces everything in your five slots, and your MIDI mappings. You will not be able to get them back.',
+    'The rack you have open does not change.',
+  ],
+  confirm: 'Load set',
+});

@@ -67,17 +67,21 @@ describe('P1 — computeRackStatus', () => {
 });
 
 describe('P2 — computeSaveStatus', () => {
+  it('never says saved while this browser keeps no copy', () => {
+    expect(computeSaveStatus({ hasUnsyncedChanges: false, synced: true, keptHere: false })).toBe('idle');
+  });
+
   it('is "saving" whenever there are unsynced changes (even mid-initial-connect)', () => {
-    expect(computeSaveStatus({ hasUnsyncedChanges: true, synced: false })).toBe('saving');
-    expect(computeSaveStatus({ hasUnsyncedChanges: true, synced: true })).toBe('saving');
+    expect(computeSaveStatus({ hasUnsyncedChanges: true, synced: false, keptHere: true })).toBe('saving');
+    expect(computeSaveStatus({ hasUnsyncedChanges: true, synced: true, keptHere: true })).toBe('saving');
   });
 
   it('is "saved" when synced with nothing outstanding', () => {
-    expect(computeSaveStatus({ hasUnsyncedChanges: false, synced: true })).toBe('saved');
+    expect(computeSaveStatus({ hasUnsyncedChanges: false, synced: true, keptHere: true })).toBe('saved');
   });
 
   it('is "idle" before the first sync with nothing outstanding (banner owns this phase)', () => {
-    expect(computeSaveStatus({ hasUnsyncedChanges: false, synced: false })).toBe('idle');
+    expect(computeSaveStatus({ hasUnsyncedChanges: false, synced: false, keptHere: true })).toBe('idle');
   });
 });
 

@@ -169,6 +169,7 @@
   import {
     clearRackQuestion,
     loadRackQuestion,
+    loadSetQuestion,
     newRackFromRoomQuestion,
     newRackQuestion,
     rackHasContent,
@@ -325,6 +326,8 @@
     type CandidatePort,
     type ModuleEntry,
   } from '$lib/ui/port-patch-helpers';
+  import ShareLinkBox from '$lib/ui/ShareLinkBox.svelte';
+  import { screenToRack } from '$lib/multiplayer/cursor-coords';
   import AwarenessLayer from '$lib/ui/AwarenessLayer.svelte';
   import { videoAspectStore } from '$lib/ui/video-aspect-store.svelte';
   import { audioLatencyStore, type AudioLatencyMode } from '$lib/ui/audio-latency-store.svelte';
@@ -2762,6 +2765,8 @@
     const z = flowApi?.getViewport?.()?.zoom;
     if (typeof z === 'number') setWorkflowZoom(z);
   }
+  /** Moving the view under a still pointer moves what it points at. */
+  let republishCursor: (() => void) | null = null;
   function onViewportMoveStart(): void {
     dockPanTails = buildDockPanTails();
   }
@@ -2769,6 +2774,7 @@
     if (dockPanTails.length > 0) dockPanTick++;
     wcolViewportTick++;
     publishWorkflowZoom();
+    republishCursor?.();
   }
   function onViewportMoveEnd(): void {
     if (dockPanTails.length > 0) dockPanTails = [];
@@ -5011,6 +5017,15 @@
       const file = await pickFile('.set,.zip,application/zip');
       if (!file) { trace('load set cancelled'); return; }
       const bytes = new Uint8Array(await file.arrayBuffer());
+      parseSet(bytes); // a file that is no set is an error, not a question
+      const occupied = await listOccupied();
+      if (
+        (occupied.some(Boolean) || exportMidiBindings().length > 0) &&
+        !(await askRack(loadSetQuestion()))
+      ) {
+        trace('load set cancelled (kept the slots)');
+        return;
+      }
       await loadSetBytes(bytes);
       showDockToast('Set loaded into the slots');
     } catch (e) {
@@ -8868,7 +8883,8 @@
   // ---------------- Awareness wiring (B4) ----------------
   //
   // Sets the local awareness state's `user` field once the provider attaches,
-  // then forwards pointer-move events on the .flow region as `cursor` updates
+  // then forwards pointer-move events on the canvas as `cursor` updates, in rack
+  // coordinates (cursor-coords.ts),
   // at most CURSOR_PUBLISH_HZ times a second (presence.ts says why not at
   // display refresh rate). Y.Awareness GCs disconnected
   // peers automatically (30s default); the provider's destroy() also
@@ -8991,11 +9007,22 @@
     const cursor = createLatestThrottle<CursorPos>(CURSOR_PUBLISH_INTERVAL_MS, (pos) =>
       awareness.setLocalStateField('cursor', pos),
     );
-    const onMove = (e: PointerEvent) => {
-      const rect = root.getBoundingClientRect();
-      cursor.push({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+    let pointer: CursorPos | null = null;
+    const send = () => {
+      const view = flowApi?.getViewport();
+      if (pointer && view) cursor.push(screenToRack(pointer, root.getBoundingClientRect(), view));
     };
+    const onMove = (e: PointerEvent) => {
+      // An open pane or a picture floating over the canvas is not a place in
+      // the rack.
+      const canvas = (e.target as Element | null)?.closest?.('.svelte-flow');
+      if (canvas?.parentElement !== root) return onLeave();
+      pointer = { x: e.clientX, y: e.clientY };
+      send();
+    };
+    republishCursor = send;
     const onLeave = () => {
+      pointer = null;
       cursor.cancel();
       const local = awareness.getLocalState();
       if (local && 'cursor' in (local as object)) {
@@ -9009,6 +9036,7 @@
     return () => {
       root.removeEventListener('pointermove', onMove);
       root.removeEventListener('pointerleave', onLeave);
+      republishCursor = null;
       cursor.cancel();
     };
   });
@@ -9703,23 +9731,7 @@
     />
   {/if}
   {#if linkToCopy}
-    <RackDialog
-      title="Copy this link"
-      lines={['Your browser did not let us copy it for you. Anyone with this link can join.']}
-      cancel="Done"
-      onCancel={() => (linkToCopy = null)}
-    >
-      <!-- svelte-ignore a11y_autofocus -- opened by the person, to copy this very field -->
-      <input
-        class="link-to-copy"
-        data-testid="share-link-text"
-        aria-label="Share link"
-        readonly
-        autofocus
-        value={linkToCopy}
-        onfocus={(e) => e.currentTarget.select()}
-      />
-    </RackDialog>
+    <ShareLinkBox link={linkToCopy} onClose={() => (linkToCopy = null)} />
   {/if}
 
   {#if error}
@@ -9871,6 +9883,7 @@
            to flow space. -->
       <ChannelColumnsOverlay columnColors={wcolColumnColors} laneTopY={wcolLaneTopY} tick={wcolViewportTick} pitch={wcolPitch} paneLocalProjection={true} />
       <CadillacOverlay {provider} />
+      <AwarenessLayer {provider} />
       <!-- 2026-05-27: the per-node editable name label moved INSIDE every
            module card's title chrome (see ModuleTitle.svelte). The floating
            NodeToolbar overhead label was dropped — the spec asks for the
@@ -9957,7 +9970,6 @@
     >
       {minimapOpen ? '▾ map' : '▴ map'}
     </button>
-    <AwarenessLayer {provider} />
     <!-- `<HeadlessSourceHost>` STOOD HERE (legacy-removal S1.5 retired it):
          it kept a LOAD-BEARING CARD mounted off-screen for the DOM-source and
          card-producer modules. Both populations are node-owned now — the
@@ -10370,17 +10382,6 @@
     font-size: 0.75rem;
     font-family: ui-monospace, monospace;
     pointer-events: none;
-  }
-  .link-to-copy {
-    box-sizing: border-box;
-    width: 100%;
-    padding: 6px 8px;
-    border: 1px solid #404652;
-    border-radius: 3px;
-    background: #0e1116;
-    color: #eef1f5;
-    font-family: ui-monospace, monospace;
-    font-size: 0.75rem;
   }
   .dock-toast button {
     margin-left: 12px;

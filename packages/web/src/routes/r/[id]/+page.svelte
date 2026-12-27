@@ -4,6 +4,10 @@
   import Canvas from '$lib/ui/Canvas.svelte';
   import AudioGate from '$lib/ui/AudioGate.svelte';
   import { createAudioGate } from '$lib/audio/audio-gate.svelte';
+  import * as Y from 'yjs';
+  import { hasRoomRack } from '$lib/multiplayer/room-rack';
+  import { takeHandedRack } from '$lib/multiplayer/share';
+  import ShareLinkBox from '$lib/ui/ShareLinkBox.svelte';
   import { ydoc, patch, bindRackspace, unbindRackspace } from '$lib/graph/store';
   import { attachProvider } from '$lib/multiplayer/provider';
   import { isFirstIn, keyFromHash, type Member, type Role } from '$lib/multiplayer/rtc-wire';
@@ -103,7 +107,6 @@
   let queuePosition = $state<number | null>(null);
   let roster = $state<readonly Member[]>([]);
   let firstIn = $state(false);
-  const canEdit = $derived(role === 'collaborator');
   // Owner ruling 2026-12-26: "clear rack should ony be for the first person in,
   // if the first person leaves then that falls to the next person".
   const clearBlocked = $derived(
@@ -116,10 +119,7 @@
 
   // ---- Persistence-hardening P1/P2: durability status signals ----
   // Fed to the pure helpers in $lib/ui/rack-status; the RackStatusBanner is a
-  // non-blocking overlay driven off these. Reset per rackspace (the provider
-  // $effect re-runs on a rack change) so navigating A→B doesn't inherit A's
-  // "seeded" latch.
-  let replicaSeeded = $state(false); // replica seed resolved to 'seeded'
+  // non-blocking overlay driven off these.
   let providerSynced = $state(false); // provider.synced (latched true)
   let hasUnsyncedChanges = $state(false); // provider.hasUnsyncedChanges
   let offlineElapsed = $state(0); // ms; bumped to the threshold on timeout
@@ -140,6 +140,21 @@
   let providerHoldsRack = $state(false); // latched, like `providerSynced`
   const roomRackLoaded = $derived(localCopyLoaded && providerHoldsRack);
 
+  // ---- Is there a rack to show? ----
+  // Until this tab has the room's rack, from its own saved copy or from someone
+  // here, there is no canvas: a blank one looks like the rack, and anything put
+  // on it (default modules, a loaded file, a key press) would go into the real
+  // rack when it arrives. The page says what it is waiting for instead.
+  let haveCopy = $state(false);
+  let nobodyHasRack = $state(false);
+  const rackHere = $derived(haveCopy || roomRackLoaded);
+  const canEdit = $derived(role === 'collaborator' && rackHere);
+  const waitingFor = $derived<'nobody' | 'sending' | 'offline' | 'connecting'>(
+    role === null
+      ? offlineElapsed > 0 ? 'offline' : 'connecting'
+      : localCopyLoaded && nobodyHasRack ? 'nobody' : localCopyLoaded ? 'sending' : 'connecting',
+  );
+
   $effect(() => {
     if (!linkKey) return;
     // LOCAL REPLICA (before the provider): seed the freshly-bound Y.Doc
@@ -148,31 +163,44 @@
     // replica-vs-server both ways (CRDT merge; no custom merge code).
     // Anon guests get a replica too; it's wiped on auth rejection below.
     // Corrupt replicas self-clear + refetch (see local-replica.ts).
-    // Reset the seed latch for THIS rack before (re)attaching — the page
-    // script survives an A→B navigation, so a stale latch would otherwise
-    // mark B "ready-from-local" on a cold load.
-    replicaSeeded = false;
+    // Reset the latches for THIS rack before (re)attaching.
+    haveCopy = false;
+    nobodyHasRack = false;
     localCopyLoaded = false;
     providerHoldsRack = false;
     let current = true;
     localSave = undefined;
+    // Just shared from a browser that stores nothing: the rack comes along in
+    // memory. Here and not beside the bind above, because the private rack's
+    // page unbinds as it goes, which is after this page's script has run.
+    const handedRack = takeHandedRack(data.rackspace.id);
+    if (handedRack) Y.applyUpdate(ydoc, handedRack);
+    const copyLoaded = () => {
+      if (!current || !hasRoomRack(ydoc)) return;
+      haveCopy = true;
+      attached?.recheckRack();
+    };
+    let attached: CollabProvider | null = null;
     const replica = attachLocalReplica(data.rackspace.id, ydoc, {
-      onSaveState: (s) => { localSave = s; },
+      onSaveState: (s) => {
+        localSave = s;
+        // A copy that loads after the wait below was given up still counts.
+        copyLoaded();
+      },
     });
-    // P1: only a real prior local copy ('seeded') clears "restoring" locally.
-    // A 'fresh' / 'disabled' / 'cleared-corrupt' replica has nothing to
-    // restore yet, so the page keeps waiting on the relay (the exact cold-
-    // load-with-slow-relay case the banner exists for). Any result at all
-    // means the saved copy is done loading, which is what Canvas waits on.
-    void replica.whenSeeded.then((result) => {
+    // Any result at all means the saved copy is done loading, which is what
+    // Canvas waits on. Whether there was a rack in it is asked of the document:
+    // a blank room that was open here before also comes back as 'seeded'.
+    void replica.whenSeeded.then(() => {
       if (!current) return;
-      if (result === 'seeded') replicaSeeded = true;
       localCopyLoaded = true;
+      copyLoaded();
     });
     const p = attachProvider({
       rackspaceId: data.rackspace.id,
       ydoc,
       key: linkKey,
+      hasRack: () => hasRoomRack(ydoc),
       // Also on in test-hook builds: CI runs the production bundle, and a
       // failure trace with no transport log cannot be explained (PR #2450).
       debug: import.meta.env.DEV || testHooksEnabled(),
@@ -195,6 +223,8 @@
     };
     p.on('roster', onRoster as (payload: never) => void);
     p.on('rack', () => { providerHoldsRack = true; });
+    p.on('nobody', ((e: { nobody: boolean }) => { nobodyHasRack = e.nobody; }) as (payload: never) => void);
+    attached = p;
     // Specs read seats and peer links off the live provider.
     if (testHooksEnabled()) (window as unknown as { __provider?: unknown }).__provider = p;
     provider = p;
@@ -267,7 +297,7 @@
 
   const rackStatus = $derived(
     computeRackStatus({
-      seeded: replicaSeeded,
+      seeded: rackHere,
       synced: providerSynced,
       elapsedMs: offlineElapsed,
     }),
@@ -278,7 +308,7 @@
     rackStatus === 'restoring' && !graceElapsed ? 'ready' : rackStatus,
   );
   const saveStatus = $derived(
-    computeSaveStatus({ hasUnsyncedChanges, synced: providerSynced }),
+    computeSaveStatus({ hasUnsyncedChanges, synced: providerSynced, keptHere: localSave === 'saved' }),
   );
 
   // Strict unsaved-changes guard: prompt on unload ONLY when there are
@@ -315,7 +345,8 @@
   // pull the active clock via `setActiveSharedClock`.
   let sharedClock: SharedClockHandle | null = $state(null);
   $effect(() => {
-    if (!provider) return;
+    // It writes the room's start time, so it waits for the room's rack.
+    if (!provider || !rackHere) return;
     const clock = createSharedClock({ provider, ydoc });
     sharedClock = clock;
     setActiveSharedClock(clock);
@@ -563,6 +594,7 @@
   });
 
   let copied = $state(false);
+  let linkToCopy = $state<string | null>(null);
   async function copyShareUrl() {
     // The address bar IS the share link: room in the path, key in the fragment.
     try {
@@ -570,7 +602,7 @@
       copied = true;
       setTimeout(() => (copied = false), 1500);
     } catch {
-      /* clipboard permission denied — the link is still in the address bar */
+      linkToCopy = window.location.href;
     }
   }
 </script>
@@ -718,7 +750,7 @@
         onclick={copyShareUrl}
         title="Copy the link to this rack. Anyone with it can join — no account needed."
       >
-        {copied ? 'Copied' : 'Copy share link'}
+        {copied ? 'Link copied' : 'Copy share link'}
       </button>
     </div>
     <!-- {#key data.rackspace.id} forces a full Canvas remount when the
@@ -730,6 +762,7 @@
          keyboard and focus reach. This is the courtesy half of view-only; the
          enforcing half is in the transport, where collaborators discard
          anything an observer sends. -->
+    {#if rackHere}
     <div class="canvas-host" inert={role === 'observer'} data-testid="canvas-host" data-view-only={role === 'observer'}>
       {#key data.rackspace.id}
         <Canvas
@@ -745,9 +778,36 @@
       {/key}
     </div>
     <AudioGate gate={audioGate} />
+    {:else}
+      <div class="waiting" data-testid="room-waiting" data-waiting-for={waitingFor}>
+        <div class="join-card" role="status">
+          {#if waitingFor === 'nobody'}
+            <h1>Nobody who has this rack is here</h1>
+            <p class="meta">
+              A shared rack is kept by the people who have opened it. Leave this page open and the
+              rack will show up when one of them comes back.
+            </p>
+          {:else if waitingFor === 'sending'}
+            <h1>Getting the rack</h1>
+            <p class="meta">It is coming from the people who are here. A big rack can take a moment.</p>
+          {:else if waitingFor === 'offline'}
+            <h1>Cannot connect</h1>
+            <p class="meta">Check your internet connection. This page keeps trying.</p>
+          {:else}
+            <h1>Connecting</h1>
+          {/if}
+          <a href="/rack" data-testid="room-waiting-own-rack">Open your own rack</a>
+        </div>
+      </div>
+    {/if}
+    {#if linkToCopy}
+      <ShareLinkBox link={linkToCopy} onClose={() => (linkToCopy = null)} />
+    {/if}
     <!-- Non-blocking durability status (P1 restore/offline + P2 saving). Sits
          OUTSIDE {#key} so it isn't torn down on a rackspace switch. -->
+    {#if rackHere}
     <RackStatusBanner status={displayStatus} {saveStatus} />
+    {/if}
   </div>
 {/if}
 
@@ -757,6 +817,13 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
+  }
+  .waiting {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
   }
   .rackspace-shell {
     height: 100vh;
@@ -956,6 +1023,9 @@
   .join-card h1 {
     margin-top: 0;
     font-size: 1.2rem;
+  }
+  .join-card a {
+    color: var(--accent, #6fb3ff);
   }
   .join-card .meta {
     color: var(--text-dim);

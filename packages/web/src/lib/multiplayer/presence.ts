@@ -26,6 +26,7 @@ export interface PresenceUser {
   isRackOwner?: boolean;
 }
 
+/** A place in the rack, not on anyone's screen (cursor-coords.ts). */
 export interface CursorPos {
   x: number;
   y: number;

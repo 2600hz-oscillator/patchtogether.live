@@ -149,6 +149,8 @@ async function join(browser: Browser, url: string, role: 'collaborator' | 'obser
 }
 
 async function addNode(p: Peer, id: string): Promise<void> {
+  // A room shows its canvas, and its test hooks, once this tab has the rack.
+  await p.page.waitForFunction(() => !!(window as unknown as { __patch?: unknown }).__patch, undefined, { timeout: SYNC_BUDGET_MS });
   await p.page.evaluate((nodeId) => {
     const w = window as unknown as {
       __patch: { nodes: Record<string, unknown> };
@@ -415,7 +417,7 @@ test.describe('@collab shared rack over WebRTC', () => {
       await expect(badge(first)).toContainText('#1 in line');
       await expect(badge(second)).toContainText('#2 in line');
       await expect(owner.page.getByTestId('member-count')).toContainText('4/4 collaborators · 2 watching');
-      await expect(first.page.getByTestId('canvas-host')).toHaveAttribute('data-view-only', 'true');
+      await expect(first.page.getByTestId('canvas-host')).toHaveAttribute('data-view-only', 'true', { timeout: SYNC_BUDGET_MS });
 
       // Observers see the rack live.
       await addNode(peers[2], 'while-watched');
@@ -541,8 +543,8 @@ test.describe('@collab shared rack over WebRTC', () => {
       peers.push(owner);
       const guest = await join(browser, url, 'collaborator');
       peers.push(guest);
-      // Seats come from the rendezvous service alone, so each tab gets a module
-      // of its own and nothing here waits on the two racks meeting.
+      // Each tab gets a module of its own to look for. The guest's canvas opens
+      // once it has the rack, so its module goes in after that.
       await addNode(owner, 'owner-module');
       await addNode(guest, 'guest-module');
       await clickThroughAudioGate(owner);
@@ -619,6 +621,13 @@ test.describe('@collab shared rack over WebRTC', () => {
       await refused.page.getByTestId('workflow-file-trigger').click();
       await refused.page.getByTestId('workflow-file-share').click();
       await expect(refused.page.getByTestId('rack-dialog')).toBeVisible();
+      await refused.page.getByTestId('rack-dialog-cancel').click();
+      // And so does the button in the room's own bar.
+      await refused.page.getByTestId('copy-share-link').click();
+      await expect(box).toHaveValue(refused.page.url());
+      await clickThroughAudioGate(ok);
+      await ok.page.getByTestId('copy-share-link').click();
+      await expect(ok.page.getByTestId('copy-share-link')).toHaveText('Link copied');
     } finally {
       await closeAll(peers);
     }
@@ -787,6 +796,162 @@ test.describe('@collab shared rack over WebRTC', () => {
       await filler.page.evaluate(() => (window as unknown as { __fillers: WebSocket[] }).__fillers[15].close());
       await late.page.getByTestId('full-try-again').click();
       await expect(badge(late)).toHaveAttribute('data-role', 'observer', { timeout: SYNC_BUDGET_MS });
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  // The review: "say 'nobody who has this rack is here' instead of showing a
+  // blank rack as saved". The guest has the highest client id there is, so a
+  // default module it wrote while waiting would win over the owner's for certain.
+  test('with nobody who has the rack there, the page says so, and the rack is untouched when they come back', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { owner, url } = await shareFromScratch(browser);
+      peers.push(owner);
+      await owner.page.waitForFunction(() =>
+        !!(window as unknown as { __patch?: { nodes: Record<string, unknown> } }).__patch?.nodes['pinned-mixmstrs'], undefined, { timeout: SYNC_BUDGET_MS });
+      await owner.page.evaluate(() => {
+        const w = window as unknown as { __patch: { nodes: Record<string, RoomNode> } };
+        w.__patch.nodes['pinned-mixmstrs'].params.master_volume = 0.42;
+      });
+      await addNode(owner, 'owners-last-edit');
+      await expect.poll(() => replicaHolds(owner, 'owners-last-edit'), POLL).toBe(true);
+      // The owner closes the tab. Their browser keeps the rack.
+      await owner.page.close();
+
+      const guest = await open(browser, url, { clientId: HIGHEST_CLIENT_ID });
+      peers.push(guest);
+      const waiting = guest.page.getByTestId('room-waiting');
+      const saysNobody = async () => {
+        await expect(waiting).toHaveAttribute('data-waiting-for', 'nobody', { timeout: SYNC_BUDGET_MS });
+        await expect(guest.page.getByRole('heading')).toHaveText('Nobody who has this rack is here');
+        // No blank rack, and nothing that says saved.
+        await expect(guest.page.getByTestId('canvas-host')).toHaveCount(0);
+        await expect(guest.page.getByTestId('workflow-save-chip')).toHaveCount(0);
+        await expect(guest.page.getByTestId('rack-save-indicator')).toHaveCount(0);
+        await expect(guest.page.getByTestId('room-waiting-own-rack')).toHaveAttribute('href', '/rack');
+        expect((await transport(guest)).holdsRack).toBe(false);
+      };
+      await saysNobody();
+      // Coming back to the page does not turn what the browser stored, which is
+      // a blank document, into the rack.
+      await guest.page.reload();
+      await saysNobody();
+
+      // The owner opens the link again, and the waiting page fills in by itself.
+      owner.page = await owner.ctx.newPage();
+      await owner.page.goto(url);
+      await expect(waiting).toHaveCount(0, { timeout: SYNC_BUDGET_MS });
+      await expect(guest.page.getByTestId('canvas-host')).toBeVisible();
+      await expectNode(guest, 'owners-last-edit');
+      await expectNode(owner, 'owners-last-edit');
+      await expect.poll(async () => (await transport(owner)).links.every((l) => l.synced), POLL).toBe(true);
+      await frames(guest, 3);
+      await frames(owner, 3);
+      for (const p of [owner, guest]) {
+        expect((await roomView(p)).masterVolume).toBe(0.42);
+        const roots = await rootsWrittenBy(p, HIGHEST_CLIENT_ID);
+        expect(roots.filter((r) => r === 'nodes' || r === 'edges')).toEqual([]);
+      }
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  // One browser is enough for what the page says and does while it waits, so
+  // this half also runs where two browsers cannot link.
+  test('a link nobody is at offers your own rack, and keys do nothing to the blank room', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const guest = await open(browser, `/r/empty-${Date.now()}-${Math.random().toString(36).slice(2, 8)}#${'k'.repeat(43)}`, { clientId: HIGHEST_CLIENT_ID });
+      peers.push(guest);
+      await expect(guest.page.getByTestId('room-waiting')).toHaveAttribute('data-waiting-for', 'nobody', { timeout: SYNC_BUDGET_MS });
+      await expect(guest.page.getByTestId('member-count')).toContainText('1/4 collaborators');
+      await expect(guest.page.getByTestId('carl-spawn-button')).toHaveCount(0);
+      for (const key of ['m', 'c', 'Tab', 'Space', 'ControlOrMeta+v']) await guest.page.keyboard.press(key);
+      await frames(guest, 3);
+      expect(await guest.page.evaluate(() => (window as unknown as { __firstOwnWrite: unknown }).__firstOwnWrite)).toBeNull();
+      await guest.page.getByTestId('room-waiting-own-rack').click();
+      await guest.page.waitForURL(/\/rack$/);
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  test('a rack shared from a browser that stores nothing still gets there, and is never called saved', async ({ browser }) => {
+    const ctx = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
+    await ctx.addInitScript(() => {
+      Object.defineProperty(window, 'indexedDB', { configurable: true, value: undefined });
+    });
+    const owner: Peer = { ctx, page: await ctx.newPage() };
+    try {
+      await owner.page.goto('/rack?seed=none');
+      await addNode(owner, 'made-before-sharing');
+      await owner.page.getByTestId('workflow-file-trigger').click();
+      await owner.page.getByTestId('workflow-file-share').click();
+      await owner.page.waitForURL(/\/r\/[A-Za-z0-9_-]{8,}#[A-Za-z0-9_-]{16,}$/);
+      await expect(badge(owner)).toHaveAttribute('data-role', 'collaborator', { timeout: SYNC_BUDGET_MS });
+      await expectNode(owner, 'made-before-sharing');
+      await expect(owner.page.getByTestId('workflow-save-chip')).toHaveAttribute('data-save', 'blocked');
+      await expect.poll(async () => (await transport(owner)).holdsRack, POLL).toBe(true);
+      await frames(owner, 3);
+      await expect(owner.page.getByTestId('rack-save-indicator')).toHaveCount(0);
+    } finally {
+      await closeAll([owner]);
+    }
+  });
+
+  test('another person\'s cursor sits on the same module whatever each person\'s pan and zoom', async ({ browser }) => {
+    const peers: Peer[] = [];
+    type View = { x: number; y: number; zoom: number };
+    const ID = 'pointed-at';
+    const setView = async (p: Peer, zoom: number, left: number, top: number) => {
+      // Put the module's corner `left`,`top` px into this person's canvas.
+      await p.page.evaluate(([id, z, l, t]) => {
+        const w = window as unknown as {
+          __patch: { nodes: Record<string, RoomNode> };
+          __flow: { setViewport(v: View): void };
+        };
+        const at = w.__patch.nodes[id as string].position;
+        const n = z as number;
+        w.__flow.setViewport({ x: (l as number) - at.x * n, y: (t as number) - at.y * n, zoom: n });
+      }, [ID, zoom, left, top] as const);
+      await expect.poll(() => p.page.evaluate(() =>
+        (window as unknown as { __flow: { getViewport(): View } }).__flow.getViewport().zoom), POLL).toBeCloseTo(zoom, 5);
+    };
+    const card = (p: Peer) => p.page.locator(`.svelte-flow__node[data-id="${ID}"]`);
+    const cursor = (p: Peer) => p.page.getByTestId('remote-cursor');
+    /** Where the cursor is, from the module's corner, in rack units. */
+    const cursorOnModule = async (p: Peer, zoom: number) => {
+      const [c, m] = [await cursor(p).boundingBox(), await card(p).boundingBox()];
+      return c && m ? { x: Math.round((c.x - m.x) / zoom), y: Math.round((c.y - m.y) / zoom) } : null;
+    };
+    try {
+      const { owner, url } = await shareFromScratch(browser);
+      peers.push(owner);
+      await addNode(owner, ID);
+      const guest = await join(browser, url, 'collaborator');
+      peers.push(guest);
+      await expectNode(guest, ID);
+      await clickThroughAudioGate(owner);
+      await clickThroughAudioGate(guest);
+
+      await setView(owner, 1, 300, 150);
+      await setView(guest, 0.5, 700, 320);
+      await card(owner).hover({ position: { x: 30, y: 12 } });
+      await expect.poll(() => cursorOnModule(guest, 0.5), POLL).toEqual({ x: 30, y: 12 });
+      // Control: on the two screens those are different places.
+      const [a, b] = [await card(owner).boundingBox(), await card(guest).boundingBox()];
+      expect(Math.abs(a!.x - b!.x)).toBeGreaterThan(100);
+
+      // The guest moves their own view: the cursor stays on the module.
+      await setView(guest, 1.5, 200, 100);
+      await expect.poll(() => cursorOnModule(guest, 1.5), POLL).toEqual({ x: 30, y: 12 });
+
+      // The owner's view moves under a still pointer, so it points elsewhere.
+      await setView(owner, 1, 280, 150);
+      await expect.poll(() => cursorOnModule(guest, 1.5), POLL).toEqual({ x: 50, y: 12 });
     } finally {
       await closeAll(peers);
     }
