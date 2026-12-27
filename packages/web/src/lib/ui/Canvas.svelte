@@ -8107,6 +8107,9 @@
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (!hitShortcut('drop-cable', e)) return;
+      // The patch bay carries a cable nobody sees. Taking Esc for that cable
+      // here made the first press in the bay do nothing.
+      if (dropModal) return;
       if (connectDragState.mode !== 'pickup') return;
       e.preventDefault();
       e.stopPropagation();
