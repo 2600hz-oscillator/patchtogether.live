@@ -623,8 +623,8 @@ describe('clipplayer face — what a def-reading gate cannot see', () => {
     expect(panel).toContain('clipplayer-now-');
     // It must actually MODIFY the launch, not merely paint: both the pad click
     // and the scene launch read it.
-    expect(panel).toMatch(/ev\.shiftKey \|\| nowSticky/);
-    expect(panel).toMatch(/e\.shiftKey \|\| nowSticky/);
+    expect(panel).toMatch(/heldFor\('clip-now', ev\) \|\| nowSticky/);
+    expect(panel).toMatch(/heldFor\('clip-now', e\) \|\| nowSticky/);
     // …and it is VIEW-LOCAL, like the card's: a performance modifier is not
     // patch content and must not reach a collaborator's screen.
     expect(panel).not.toMatch(/nowSticky[^\n]*writeClipplayer/);
@@ -664,8 +664,8 @@ describe('clipplayer face — what a def-reading gate cannot see', () => {
 
   it('keeps velocity editing on the VEL latch and Alt-click alongside Shift-click ties', () => {
     const src = read('ClipplayerNotePanel.svelte');
-    expect(src).toContain('Alt-click: cycle velocity');
-    expect(src).toMatch(/velMode \|\| e\.altKey/);
+    expect(src).toContain("${shortcutLabel('clip-velocity')}: cycle velocity");
+    expect(src).toMatch(/velMode \|\| heldFor\('clip-velocity', e\)/);
     expect(src).toContain('tieClipplayerNote(nodeId, selectedClip, anchor.step, step, midi)');
   });
 

@@ -45,6 +45,9 @@ export const RECORDING_HERE = 'TWOTRACKS is recording. Stop the recording first.
 export const RECORDING_ELSEWHERE =
   'Someone else here is recording on TWOTRACKS. They need to stop the recording first.';
 
+/** For a delete made on the way out, put back on return (storage/put-back.ts). */
+export const RECORDING_KEPT = 'The TWOTRACKS you deleted is still here. Someone is recording on it.';
+
 /** Why these modules cannot be removed now, or null when they can. */
 export function recordingBlocksRemoval(nodeIds: Iterable<string>): string | null {
   const ids = new Set(nodeIds);

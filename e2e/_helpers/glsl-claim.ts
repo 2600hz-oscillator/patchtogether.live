@@ -165,12 +165,16 @@ export interface ReadDeliveredOpts {
  */
 async function stepFrames(page: Page, n: number): Promise<void> {
   for (let i = 0; i < n; i++) {
-    await page.evaluate(() => {
+    const lost = await page.evaluate(() => {
       const w = globalThis as unknown as {
-        __engine: () => { getDomain: (d: string) => { step: () => void } };
+        __engine: () => { getDomain: (d: string) => { step: () => void; gl: WebGL2RenderingContext } };
       };
-      w.__engine().getDomain('video').step();
+      const vid = w.__engine().getDomain('video');
+      vid.step();
+      return vid.gl.isContextLost();
     });
+    // A lost context draws nothing and says nothing: every later read is black.
+    if (lost) throw new Error(`GL context lost at frame ${i + 1} of ${n}: the browser dropped it, so no picture is coming`);
   }
 }
 

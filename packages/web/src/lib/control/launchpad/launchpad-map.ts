@@ -63,7 +63,6 @@ import {
   lanePlaying,
   laneQueued,
   laneMono,
-  laneMuted,
   laneColorEff,
   noteCovering,
   noteEffProb,
@@ -282,8 +281,11 @@ export const RGB_RESET: Rgb = [24, 52, 120]; // steel blue
 // dim. Teal is distinct from the row-0 COPY green + the amber scenes.
 export const RGB_MONO_ON: Rgb = [8, 78, 92]; // teal (mono engaged)
 export const RGB_MONO_OFF: Rgb = [4, 16, 20]; // dim teal (poly — the default)
-// ── Per-lane MUTE toggle (P3) — a muted lane KEEPS advancing its playhead (stays
-// locked to the transport) but emits NO audio. ON (muted) = bright orange, OFF
+/** Which lanes' mixer channels are muted (control/lane-mixer.ts); undefined in a
+ *  rack with no mixer. */
+export type LaneMutes = readonly boolean[] | undefined;
+// ── Per-lane MUTE toggle (P3): the lane's channel MUTE on the rack's mixer. Its
+// clip and its notes go on; its sound is out of the master. ON (muted) = bright orange, OFF
 // (live) = dim. Orange is distinct from the red per-lane STOP (which halts the
 // lane) so mute-in-place reads apart from stop.
 export const RGB_MUTE_ON: Rgb = [110, 44, 4]; // orange (muted — silent, still running)
@@ -511,7 +513,7 @@ export function rDeckKeysHold(x: number, y: number): 'keysRec' | 'keysOverdub' |
 // computeRDeckFrame), so single (which IS the R brain) and pair match:
 //   row 1 col 2 = RESET (snap all active lanes to step 1 — bumps resetNonce).
 //   row 2       = per-lane MONO toggle (mono[lane]).
-//   row 3       = per-lane MUTE toggle (muted[lane] — advance-but-silent).
+//   row 3       = per-lane MUTE toggle (the lane's mixer channel MUTE).
 //   row 4       = per-lane RATE cycle (rate[lane] — 1/8..4x, taps step up).
 // Each is a currently-dark pad; none touches the row-0 function pads, the KEYS
 // holds (row 1 cols 0-1), the scene STOP column, or any top CC.
@@ -760,10 +762,11 @@ export interface LSessionOpts {
     keysArm: KeysArm;
   };
   /** PAIR unit L: paint the previously-dead top row (CC 91..98) as the 8 per-lane
-   *  MUTE pads (col = lane), read from the `data` passed to computeLSessionFrame.
+   *  MUTE pads (col = lane), from `mutes`.
    *  Undefined in single mode (the arm strip owns the top row) → the top row
    *  paints exactly as before. */
   lTopMute?: boolean;
+  mutes?: LaneMutes;
 }
 
 // The faint target dot painted on EMPTY pads under the aiming wash.
@@ -837,7 +840,7 @@ export function computeLSessionFrame(
   if (opts.arm) paintClipArmStrip(frame, opts.arm, blinkOn);
   else if (opts.lTopMute) {
     for (let lane = 0; lane < CLIP_LANES; lane++) {
-      put(frame, colTopCc(lane), laneMuted(data, lane) ? RGB_MUTE_ON : RGB_MUTE_OFF);
+      put(frame, colTopCc(lane), opts.mutes?.[lane] ? RGB_MUTE_ON : RGB_MUTE_OFF);
     }
   }
   return frame;
@@ -893,6 +896,7 @@ function paintClipArmStrip(
 
 // ── UNIT R (session command deck) ──
 export interface RSessionOpts {
+  mutes?: LaneMutes;
   blinkOn?: boolean;
   transportRunning?: boolean;
   editArmed?: boolean;
@@ -963,7 +967,7 @@ export function computeRDeckFrame(opts: RSessionOpts = {}): LaunchpadFrame {
   // RATE (a cool→warm ramp per rate index). All read from the live node data.
   for (let lane = 0; lane < CLIP_LANES; lane++) {
     put(frame, padNote(lane, DECK_MONO_ROW), laneMono(opts.data, lane) ? RGB_MONO_ON : RGB_MONO_OFF);
-    put(frame, padNote(lane, DECK_MUTE_ROW), laneMuted(opts.data, lane) ? RGB_MUTE_ON : RGB_MUTE_OFF);
+    put(frame, padNote(lane, DECK_MUTE_ROW), opts.mutes?.[lane] ? RGB_MUTE_ON : RGB_MUTE_OFF);
     put(frame, padNote(lane, DECK_RATE_ROW), RGB_RATE_BY_INDEX[laneRateIndex(opts.data, lane)]);
   }
   // R scene column = per-lane STOP (bright red where a lane plays).
@@ -2333,6 +2337,7 @@ export function countdownRgb(paint: CountdownPaint): Rgb {
 }
 
 export interface SingleControlOpts {
+  mutes?: LaneMutes;
   top: PermanentTopOpts;
   blinkOn?: boolean;
   /** Arranger record-arm (node.data.recording) — lights the re-homed REC red + pulse. */
@@ -2356,7 +2361,7 @@ export function computeSingleControlFrame(opts: SingleControlOpts): LaunchpadFra
   put(frame, padNote(DECK_RESET_COL, DECK_RESET_ROW), RGB_RESET);
   for (let lane = 0; lane < CLIP_LANES; lane++) {
     put(frame, padNote(lane, DECK_MONO_ROW), laneMono(data, lane) ? RGB_MONO_ON : RGB_MONO_OFF);
-    put(frame, padNote(lane, DECK_MUTE_ROW), laneMuted(data, lane) ? RGB_MUTE_ON : RGB_MUTE_OFF);
+    put(frame, padNote(lane, DECK_MUTE_ROW), opts.mutes?.[lane] ? RGB_MUTE_ON : RGB_MUTE_OFF);
     put(frame, padNote(lane, DECK_RATE_ROW), RGB_RATE_BY_INDEX[laneRateIndex(data, lane)]);
   }
   // Per-lane STOP scene column (row = lane, exactly like the pair deck).

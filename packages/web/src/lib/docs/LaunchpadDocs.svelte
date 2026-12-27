@@ -669,7 +669,7 @@
   const SINGLE_CONTROL_COLORS: { state: string; rgb: Rgb; note: string }[] = [
     { state: 'RESET (RST)', rgb: RGB_RESET, note: 'steel blue — snap every active channel back to step 1 (row 1, col 2)' },
     { state: 'MONO on / off', rgb: RGB_MONO_ON, note: 'teal — channel is MONO (one note per column); dim teal = poly (row 2)' },
-    { state: 'MUTE on / off', rgb: RGB_MUTE_ON, note: 'orange — channel muted (advances but silent); dim = live (row 3)' },
+    { state: 'MUTE on / off', rgb: RGB_MUTE_ON, note: 'orange: channel muted on the rack’s mixer (its clip keeps playing); dim = live (row 3)' },
     { state: 'RATE (per channel)', rgb: RGB_RATE_BY_INDEX[3], note: 'a cool→warm ramp (1/8…4x); the shown green = the default ‘1’ (row 4). Tap to cycle up' },
     { state: 'TEMPO nudge − / +', rgb: RGB_TEMPO_NUDGE, note: 'dim white — step TIMELORDE’s bpm ±2' },
     { state: 'per-lane STOP idle', rgb: RGB_STOP_IDLE, note: 'dim red — right column (also the idle REC / STOP-ALL re-homed pads, and the “available” lanes of the top-row arm map under SHIFT)' },
@@ -683,7 +683,7 @@
     { state: 'NOW', rgb: RGB_DECK_NOW, note: 'purple — launches ignore quantize (hold on the PAIR deck; the single-mode Grid-shift column no longer carries NOW — its bottom two buttons are the amber scene-scroll)' },
     { state: 'RESET (RST)', rgb: RGB_RESET, note: 'steel blue — snap every active lane back to step 1 (deck row 1 col 2; pair: also the R deck)' },
     { state: 'MONO on / off', rgb: RGB_MONO_ON, note: 'teal — per-lane MONO (one note per column) engaged; dim teal = poly (deck row 2)' },
-    { state: 'MUTE on / off', rgb: RGB_MUTE_ON, note: 'orange — lane muted (advances but silent); dim = live (deck row 3 · pair: L top row)' },
+    { state: 'MUTE on / off', rgb: RGB_MUTE_ON, note: 'orange: lane muted on the rack’s mixer (its clip keeps playing); dim = live (deck row 3 · pair: L top row)' },
     { state: 'RATE (per lane)', rgb: RGB_RATE_BY_INDEX[3], note: 'a cool→warm ramp (1/8…4x); the shown green = the default ‘1’ (deck row 4). Tap to cycle up' },
     { state: 'TEMPO nudge − / +', rgb: RGB_TEMPO_NUDGE, note: 'dim white — step TIMELORDE’s bpm ±2 (CC 93 / 94)' },
     { state: 'KEYS panic', rgb: RGB_PANIC, note: 'red-orange — kill every sounding KEYS note (KEYS bottom row)' },
@@ -803,7 +803,7 @@
     { what: 'ARRANGER', addr: 'inert placeholder (faint grid, dark right column). The arrangement engine exists but has no launchpad UI yet; ARRANGER RECORD (REC) + SONG live in CONTROL for now' },
   ];
   const PAIR_MAP_MATRIX: MapRow[] = [
-    { what: 'Unit L top row (CC 91..98)', addr: 'the 8 per-lane MUTE pads (col = lane) — orange = muted (advances but silent), dim = live. On the always-visible matrix unit' },
+    { what: 'Unit L top row (CC 91..98)', addr: 'the 8 per-lane MUTE pads (col = lane) — orange = muted on the rack’s mixer (the clip keeps playing), dim = live. On the always-visible matrix unit' },
   ];
   const PAIR_MAP_DECK: MapRow[] = [
     { what: 'deck hold-modifiers (R, row 0)', addr: 'EDIT · COPY · PASTE · P-REV · NOW — hold on R + tap a clip on L. BUF (col 4) = tap to clear the clipboard' },
@@ -1411,9 +1411,9 @@
         instant. Same field as Clip Player’s RST button and the reset gate. Reset ≠ stop: clips keep playing,
         just re-aligned.</li>
       <li><strong>MONO row (teal):</strong> toggle a channel between MONO (one note per column) and POLY.
-        <strong>MUTE row (orange):</strong> mute a channel <em>in place</em> — it keeps advancing its
-        playhead but goes silent, so it drops out and snaps back on the beat (different from per-lane STOP,
-        which halts the channel).</li>
+        <strong>MUTE row (orange):</strong> the same MUTE as the channel’s button on the rack’s mixer. Its
+        clip keeps playing, but you don’t hear it. A send set to PRE still carries it, so a reverb can ring
+        on. (Per-lane STOP is different: it stops the clip.)</li>
       <li><strong>RATE row:</strong> tap to cycle a channel's clock division up through <strong>1/8 · 1/4 ·
         1/2 · 1 · 2x · 4x</strong> (wrapping; green = the default '1'). A clip's own Grid-shift CLIP-DIV
         overrides this per clip.</li>
@@ -1522,9 +1522,9 @@
         <em>Deck</em> tab) to fire instantly.</li>
       <li>Empty pads glow <strong>dim red</strong> while <strong>ARRANGER RECORD</strong> is armed — armed
         from the Deck's <strong>REC</strong> button (CC 91; see the <em>Deck</em> tab).</li>
-      <li><strong>TOP ROW = per-lane MUTE:</strong> tap CC <em>N</em> to mute/un-mute lane <em>N</em> right
-        on the always-visible matrix. A muted lane keeps running its playhead but goes silent; orange =
-        muted, dim = live. This is <em>mute in place</em>, distinct from the R deck's per-lane STOP.</li>
+      <li><strong>TOP ROW = per-lane MUTE:</strong> tap CC <em>N</em> to mute lane <em>N</em> or hear it again,
+        right on the always-visible matrix. It is the MUTE of that channel on the rack’s mixer. The clip
+        keeps playing; orange = muted, dim = live. The R deck's per-lane STOP is different: it stops the clip.</li>
       <li>The matrix <strong>stays live while you edit</strong> — editing happens on Unit R.</li>
     </ul>
     <h4>Clip-state colours</h4>
@@ -1562,8 +1562,8 @@
       <li><strong>RST (row 1, col 2):</strong> snap every playing lane back to step 1 — a shared re-sync
         (the RESET button on Clip Player’s Setup tab, and its reset gate input).</li>
       <li><strong>MONO row (row 2):</strong> per-lane MONO ⇄ POLY (teal = mono).</li>
-      <li><strong>MUTE row (row 3):</strong> per-lane mute-in-place (orange = muted) — mirrors Unit L's top
-        row (either surface toggles the same lane).</li>
+      <li><strong>MUTE row (row 3):</strong> the MUTE of that lane’s channel on the rack’s mixer (orange =
+        muted). Unit L's top row does the same.</li>
       <li><strong>RATE row (row 4):</strong> tap to cycle a lane's clock division 1/8…4x (colour ramps with
         the rate; green = the default ‘1’).</li>
       <li><strong>T− / T+ (CC 93 / 94):</strong> nudge the transport tempo ±2 bpm per tap.</li>

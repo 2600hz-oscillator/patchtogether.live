@@ -133,6 +133,7 @@ import {
   EDIT_ROWS,
 } from './launchpad-map';
 import { customScaleRowsFor, clampRowOffsetFor } from '$lib/control/clip-surface-map';
+import { laneMixer, toggleLaneMute } from '$lib/control/lane-mixer';
 import { keyboardCellToMidi } from '$lib/audio/modules/keyboard-map';
 import { recordNoteAt, extendRecordedNote } from '$lib/audio/modules/clip-record';
 import { pushAudition } from '$lib/audio/modules/clip-audition';
@@ -1324,7 +1325,8 @@ function toggleLaneAutoArm(nodeId: string, lane: number): void {
 // ── Performance-deck seams (P1/P4/P3/P2/P5). Each writes the SAME synced node
 // field the engine already consumes (or the card writes), so the surface only
 // SURFACES existing model capability — no new engine logic on the launchpad side
-// except the RESET nonce bump / MUTE flag that the engine reads. All are
+// except the RESET nonce bump that the engine reads. MUTE is not here: it is the lane's
+// channel MUTE on the rack's mixer (control/lane-mixer.ts). All are
 // deployment-agnostic (single deck + pair share them via handleRDeck/handleL). ──
 
 /** RESET — bump node.data.resetNonce (the SAME synced counter the card RST button
@@ -1343,16 +1345,6 @@ function toggleMono(nodeId: string, lane: number): void {
     if (Array.isArray(d.mono)) for (let i = 0; i < d.mono.length && i < CLIP_LANES; i++) m[i] = !!d.mono[i];
     m[lane] = !m[lane];
     d.mono = m;
-  });
-}
-/** Toggle lane L's MUTE flag (node.data.muted[lane]) — the lane keeps advancing
- *  its playhead but emits no audio (the engine gates it). In-place Y write. */
-function toggleMute(nodeId: string, lane: number): void {
-  editData(nodeId, (d) => {
-    const m = new Array<boolean>(CLIP_LANES).fill(false);
-    if (Array.isArray(d.muted)) for (let i = 0; i < d.muted.length && i < CLIP_LANES; i++) m[i] = !!d.muted[i];
-    m[lane] = !m[lane];
-    d.muted = m;
   });
 }
 /** Cycle lane L's clock RATE up one step, wrapping (node.data.rate[lane]) — the
@@ -3107,7 +3099,7 @@ function handleSingleControl(nodeId: string, e: LaunchpadKeyEvent): void {
     const monoLane = rDeckMonoLane(ev.x, ev.y);
     if (monoLane !== null) { toggleMono(nodeId, monoLane); return; }
     const muteLane = rDeckMuteLane(ev.x, ev.y);
-    if (muteLane !== null) { toggleMute(nodeId, muteLane); return; }
+    if (muteLane !== null) { toggleLaneMute(muteLane); return; }
     const rateLane = rDeckRateLane(ev.x, ev.y);
     if (rateLane !== null) { cycleRate(nodeId, rateLane); return; }
     // Re-homed deck top-row functions (tempo ∓ / STOP-ALL / arranger REC / SONG).
@@ -3235,7 +3227,7 @@ function handleL(nodeId: string, e: LaunchpadKeyEvent): void {
   if (ev.type === 'top') {
     if (ev.s !== 1) return;
     const lane = lTopMuteLane(ev.cc);
-    if (lane !== null) toggleMute(nodeId, lane);
+    if (lane !== null) toggleLaneMute(lane);
     return;
   }
 }
@@ -3288,7 +3280,7 @@ function handleRDeck(nodeId: string, e: LaunchpadKeyEvent): void {
       const monoLane = rDeckMonoLane(ev.x, ev.y);
       if (monoLane !== null) { if (ev.s === 1) toggleMono(nodeId, monoLane); return; }
       const muteLane = rDeckMuteLane(ev.x, ev.y);
-      if (muteLane !== null) { if (ev.s === 1) toggleMute(nodeId, muteLane); return; }
+      if (muteLane !== null) { if (ev.s === 1) toggleLaneMute(muteLane); return; }
       const rateLane = rDeckRateLane(ev.x, ev.y);
       if (rateLane !== null) { if (ev.s === 1) cycleRate(nodeId, rateLane); return; }
     }
@@ -3517,6 +3509,7 @@ function paintLRole(target: LaunchpadUnit, data: ClipPlayerData | undefined, bli
       blinkOn,
       recording: recordArmed(data),
       lTopMute: true, // pair-L top row = per-lane MUTE
+      mutes: laneMixer()?.muted,
     }),
   );
 }
@@ -3571,6 +3564,7 @@ function paintRRole(
     keysRecHeld,
     keysOverdubHeld,
     data,
+    mutes: laneMixer()?.muted,
   }));
 }
 
@@ -3855,6 +3849,7 @@ function renderLeds(): void {
             recording: recordArmed(data),
             arrangeMode: arrangeMode(data),
             data,
+            mutes: laneMixer()?.muted,
           }),
         );
         break;

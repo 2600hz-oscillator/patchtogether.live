@@ -365,11 +365,16 @@ describe('maschineAct and maschineWorld: the printed buttons', () => {
     expect(at(3).steps.some((n) => n.step === 5)).toBe(true);
   });
 
-  it('mute, solo, tempo and restart reach the clip player and the clock', () => {
+  it('mute and solo reach the mixer, tempo and restart the clock and the clip player', () => {
+    makeNode('pinned-mixmstrs', 'mixmstrs', 'audio');
     maschineAct({ kind: 'muteLane', lane: 1 });
     expect(maschineWorld().lanes.map((l) => l.muted)).toEqual([false, true, false, false, false, false, false, false]);
-    maschineAct({ kind: 'setMutes', muted: [true, false, true, true, true, true, true, true] });
-    expect(clipData().muted).toEqual([true, false, true, true, true, true, true, true]);
+    maschineAct({ kind: 'soloLane', lane: 4 });
+    expect(maschineWorld().lanes.map((l) => l.soloed)).toEqual([false, false, false, false, true, false, false, false]);
+    maschineAct({ kind: 'soloLane', lane: null });
+    expect(maschineWorld().lanes.some((l) => l.soloed)).toBe(false);
+    expect(clipData().muted, 'the clip player is not touched').toBeUndefined();
+    delete patch.nodes['pinned-mixmstrs'];
     expect(maschineWorld().bpm).toBe(120); // TIMELORDE's default
     maschineAct({ kind: 'tempo', bpm: 97.5 });
     flushGraphCcCommits();
