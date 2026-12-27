@@ -50,6 +50,10 @@ func start(t *testing.T) *rig {
 			t.Errorf("daemon: %v", err)
 		}
 	})
+	// every run starts with the announcement, before anything else is sent
+	if got := r.sent(t); !bytes.Equal(got, protocol.HelloReply()) {
+		t.Fatalf("the first message is % x, want the HELLO reply", got)
+	}
 	return r
 }
 
@@ -320,7 +324,7 @@ func TestButtonsPadsAndTheNavEncoderReachTheApp(t *testing.T) {
 	}
 }
 
-func TestLedRunsLandAndHelloClearsThem(t *testing.T) {
+func TestLedRunsLandAndHelloLeavesThemLit(t *testing.T) {
 	r := start(t)
 	until(t, "the LEDs to be cleared at start", func() bool { _, n := r.panel.LEDs(); return n >= 1 })
 	// pads 5 and 6 bright red, then a run that runs off the end
@@ -337,8 +341,35 @@ func TestLedRunsLandAndHelloClearsThem(t *testing.T) {
 	if got := r.sent(t); !bytes.Equal(got, protocol.HelloReply()) {
 		t.Fatalf("hello reply % x", got)
 	}
-	until(t, "HELLO to turn the LEDs off", func() bool {
-		l, _ := r.panel.LEDs()
-		return l == [protocol.LEDCount]byte{}
+	// Both are read in order, so once the next LED lands, HELLO is done with:
+	// the lights it found are still on.
+	r.midi.Send(sx(protocol.CmdLeds, 0, 5))
+	until(t, "the next LED to land", func() bool { l, _ := r.panel.LEDs(); return l[0] == 5 })
+	if l, _ := r.panel.LEDs(); l[protocol.LEDPad+5] != 6 || l[protocol.LEDPad+6] != 6 || l[protocol.LEDCount-1] != 31<<2|3 {
+		t.Fatalf("HELLO changed the lights: %v", l)
+	}
+}
+
+func TestAReopenedPortIsAnnounced(t *testing.T) {
+	r := start(t)
+	r.midi.Send(sx(protocol.CmdHello))
+	r.sent(t)
+	r.midi.Reopen()
+	if got := r.sent(t); !bytes.Equal(got, protocol.HelloReply()) {
+		t.Fatalf("after the port came back: % x, want the HELLO reply", got)
+	}
+}
+
+// The app answers the announcement by drawing, with no HELLO of its own. The
+// screens must take that as an app being there.
+func TestAnAppThatOnlyDrawsIsShown(t *testing.T) {
+	r := start(t)
+	r.midi.Send(sx(protocol.CmdScreenMode, 1, protocol.ModeLegends, 'L', '1'))
+	r.midi.Send(sx(protocol.CmdSlotLegend, 0, 1, 127, 0, 0, 0, 0, 'C', 'u', 't'))
+	until(t, "the red bar on the left screen", func() bool {
+		return r.disp.Snapshot(0).At32(60, 242) == render.RGB(255, 0, 0)
 	})
+	if s := r.d.State(); !s.Connected || s.Hellos != 0 {
+		t.Fatalf("connected %v after %d hellos, want connected after none", s.Connected, s.Hellos)
+	}
 }
