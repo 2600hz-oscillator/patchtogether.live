@@ -4,7 +4,7 @@
 // IDEAS shows in a view is on the page for that view, the panel lights are
 // the modes' own, and the "not used" list is what no view uses.
 import { describe, expect, it } from 'vitest';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { render } from 'svelte/server';
 import MaschineDocs, { maschineUnusedButtons } from './MaschineDocs.svelte';
@@ -34,6 +34,32 @@ describe('the Maschine+ guide', () => {
     expect(existsSync(route), route).toBe(true);
     expect(GUIDE_PAGES.some((g) => g.slug === MASCHINE_CONTROL_TYPE)).toBe(true);
     expect(guideFor(MASCHINE_CONTROL_TYPE)?.href).toBe(`/docs/modules/${MASCHINE_CONTROL_TYPE}`);
+  });
+
+  it('the setup says what to type, and it is what the stick’s own files do', () => {
+    const read = (p: string) => readFileSync(fileURLToPath(new URL(`../../../../maschine-plus/${p}`, import.meta.url)), 'utf8');
+    const html = page();
+    const setup = html.slice(html.indexOf('data-testid="maschine-setup"'), html.indexOf('id="panel"'));
+    const readme = read('README.md').replace(/\\\n\s*/g, '').replace(/packages\/maschine-plus\/bin\/(?=pt-maschine-stick)/g, '');
+    const script = read('stick/stick.sh');
+
+    const typed = [...html.matchAll(/<pre[^>]*><code>([^]*?)<\/code><\/pre>/g)].map((m) => m[1]!.replace(/&lt;/g, '<').replace(/&amp;/g, '&'));
+    expect(typed).toHaveLength(3);
+    const [link, copy, byHand] = typed as [string, string, string];
+    expect(script).toContain(link);
+    expect(readme).toContain(link);
+    expect(readme).toContain(copy);
+    expect(script).toMatch(/^ {2}install\)$/m);
+    expect(script).toMatch(/^ {2}uninstall\)$/m);
+    expect(read('scripts/build-target.sh')).toContain('pt-maschine-stick.tar.gz');
+    expect(script).toContain(byHand.match(/pt-maschine-linux-amd64/)![0]);
+    for (const s of ['ni-maschine-plus-demo', 'ni-mh1071-console']) expect(script).toContain(s);
+
+    expect(setup, 'the whole setup is here').not.toContain('README');
+    expect((setup.match(/<li[ >]/g) ?? []).length).toBe(9);
+    // The step that cannot be undone is warned about before the steps start.
+    expect(html.indexOf('can’t be undone')).toBeLessThan(html.indexOf('data-testid="maschine-setup"'));
+    for (const [, id] of html.matchAll(/href="#([a-z]+)"/g)) expect(html, `#${id}`).toContain(`id="${id}"`);
   });
 
   it('in every view, the tables hold every line IDEAS shows there, on the side it shows it', () => {

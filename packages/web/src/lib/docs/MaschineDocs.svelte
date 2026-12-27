@@ -132,6 +132,13 @@
   };
   const shiftRows = [13, 9, 5, 1].map((first) => [0, 1, 2, 3].map((k) => first + k));
 
+  // What packages/maschine-plus/README.md says to type, in the folder with the file.
+  const COPY_LINE =
+    "ssh root@192.168.99.1 'tar -C /data -xzf - && sh /data/pt-maschine/stick.sh install' < pt-maschine-stick.tar.gz";
+
+  const BY_HAND =
+    "ssh -t root@192.168.99.1 'systemctl stop pt-maschine ni-maschine-plus-demo ni-mh1071-console; /data/pt-maschine/pt-maschine-linux-amd64'";
+
   const unused = maschineUnusedButtons().map(printedName);
   const rates = MASCHINE_REPEAT_RATES.map((r) => r.label);
 </script>
@@ -158,14 +165,74 @@
   <p>
     This doesn’t use NI’s Maschine software. The Maschine+ starts from a USB stick and runs a small program of
     ours, <code>pt-maschine</code>, which sends the panel to the browser and draws what the browser sends back
-    on the screens. Getting the stick ready is a one-time job, and its first step, unlocking the Maschine+, is
-    permanent and may void NI’s warranty. The steps are in <code>packages/maschine-plus/README.md</code>.
+    on the screens. Your Maschine’s own storage, with your projects on it, isn’t touched: pull the stick out
+    and it starts the way it always has.
   </p>
-  <ol>
-    <li>Start the Maschine+ from the stick, plug it into your computer and start <code>pt-maschine</code>. The screens say “waiting for patchtogether.live”.</li>
-    <li>Add <strong>maschine control</strong> to the rack. It’s under Hybrid, and a rack takes only one. The Maschine plays the rack’s clip player, so add one of those too; <a href="/docs/modules/clipplayer#quick-start">Clip Player’s guide</a> shows how to wire it.</li>
-    <li>Press <strong>Connect Maschine</strong> in Chrome or Edge. The browser may ask two things: to use MIDI devices, and to reach devices on your local network. Allow both. The button says <strong>Connected</strong> and CHANNEL lights up on the Maschine.</li>
+  <p>
+    You need a USB stick of 16 GB or more that you can erase, a USB keyboard for one step, a USB cable, and a
+    Mac. You only do steps 1 to 7 once.
+  </p>
+  <p class="warn">
+    <strong>Step 2 can’t be undone.</strong> Unlocking a Maschine+ is permanent, and NI says it may void the
+    warranty. Step 1 is a normal update, but there’s no way back to the older version either.
+  </p>
+  <ol data-testid="maschine-setup">
+    <li>
+      <strong>Update the Maschine+.</strong> Open SETTINGS, then SYSTEM. If the version is older than 2.4.0,
+      install the update.
+    </li>
+    <li>
+      <strong>Unlock it.</strong> In the same place, press ADVANCED, read the warning, and press UNLOCK.
+    </li>
+    <li>
+      <strong>Make the stick.</strong> Download the developer image for Maschine+ 2.4.0 from NI’s
+      <a href="https://docs.native-instruments.com/online-guides/maschine-plus-manual/en/maschine-plus-lab">Maschine Plus Lab page</a>
+      (about 1 GB) and write it to the stick with balenaEtcher. This erases the stick, so check you picked the
+      right one.
+    </li>
+    <li>
+      <strong>Start from the stick.</strong> Switch the Maschine+ off, plug the stick in and switch it on. NI’s
+      demo comes up on the left screen, and white text on the right one. Anyone on the same network can log in
+      while it runs from the stick, so only use networks you trust.
+    </li>
+    <li>
+      <strong>Turn on its USB link.</strong> Connect the Maschine+ to the Mac with the cable, in the port you’d
+      use for Controller mode. Plug the keyboard into the other USB port, type this and press Return:
+      <pre><code>ni-system-tools-cli otg set ethernet midi</code></pre>
+      Wait about ten seconds. You can unplug the keyboard now.
+    </li>
+    <li>
+      <strong>Copy our files to the stick.</strong> You need <code>pt-maschine-stick.tar.gz</code>. There’s no
+      download for it yet: build it from our source code with
+      <code>flox activate -- task maschine:build</code>, which puts it in
+      <code>packages/maschine-plus/bin</code>. In that folder, in Terminal on the Mac, run:
+      <pre><code>{COPY_LINE}</code></pre>
+      If it asks whether to trust the Maschine, type <code>yes</code>. It’s done when it says “Installed”.
+    </li>
+    <li>
+      <strong>Switch the Maschine+ off and on.</strong> Leave the stick and the cable in. After a minute or so
+      the screens say “waiting for patchtogether.live”. It does this by itself every time you switch it on.
+    </li>
+    <li>
+      <strong>Add the modules.</strong> Put <strong>maschine control</strong> in the rack. It’s under Hybrid,
+      and a rack takes only one. The Maschine plays the rack’s clip player, so add one of those too;
+      <a href="/docs/modules/clipplayer#quick-start">Clip Player’s guide</a> shows how to wire it.
+    </li>
+    <li>
+      <strong>Connect.</strong> Press <strong>Connect Maschine</strong> in Chrome or Edge. The browser may ask
+      two things: to use MIDI devices, and to reach devices on your local network. Allow both. The button says
+      <strong>Connected</strong> and CHANNEL lights up on the Maschine.
+    </li>
   </ol>
+  <p>
+    Step 7 is new and hasn’t been tried on a real Maschine+ yet. If the screens never say “waiting”,
+    <a href="#byhand">start it by hand</a>.
+  </p>
+  <p>
+    <strong>To update later,</strong> get the new file and run the line from step 6 again.
+    <strong>To stop using it,</strong> switch off and pull the stick out. To keep the stick but get NI’s demo
+    back, run <code>ssh root@192.168.99.1 sh /data/pt-maschine/stick.sh uninstall</code>.
+  </p>
   <p>
     The module has nothing to set. It shows which mode you’re in and a small copy of each screen. Video for
     the screens goes over the USB cable’s network link when the browser allows it, and over MIDI when it
@@ -503,13 +570,13 @@
   <h2 id="trouble">If it doesn’t work</h2>
   <dl class="facts">
     <dt>No Maschine found</dt>
-    <dd>The browser can’t see it. Check the cable and that the Maschine started from the stick. After the Maschine restarts, its USB link has to be turned on again, even though the cable is in; the README has the line to type. It connects by itself once the browser sees it.</dd>
+    <dd>The browser can’t see it. Check the cable and that the Maschine started from the stick. It can take a minute after you switch it on. If its screens still show NI’s demo, do <a href="#setup">step 7</a>, or <a href="#byhand">start it by hand</a>. It connects by itself once the browser sees it.</dd>
     <dt>Maschine unplugged</dt>
-    <dd>It was connected and went away. Plug it back in. If it restarted, turn its USB link on again.</dd>
+    <dd>It was connected and went away. Plug it back in. If it restarted, give it a minute.</dd>
     <dt>Maschine not ready</dt>
-    <dd>It’s plugged in, but <code>pt-maschine</code> isn’t running. Start it and it connects by itself.</dd>
+    <dd>It’s plugged in, but <code>pt-maschine</code> isn’t running. Switch the Maschine off and on, or <a href="#byhand">start it by hand</a>. It connects by itself.</dd>
     <dt>Update needed</dt>
-    <dd>The Maschine is running a different version of <code>pt-maschine</code> from this page. The line under the button gives both numbers. If the Maschine’s is lower, copy the new build onto the stick. If it’s higher, reload the page.</dd>
+    <dd>The Maschine is running a different version of <code>pt-maschine</code> from this page. The line under the button gives both numbers. If the Maschine’s is lower, build the new file and do <a href="#setup">step 6</a> again. If it’s higher, reload the page.</dd>
     <dt>MIDI not allowed</dt>
     <dd>Allow MIDI for this site in the browser’s settings and press again.</dd>
     <dt>Allow MIDI first</dt>
@@ -521,6 +588,17 @@
     <dt>Connected · slow screens</dt>
     <dd>Everything works, but video is going over MIDI, about 5 pictures a second. In Chrome, allow local network access for this site and press the button. Edge on a Mac blocks the fast link; use Chrome there.</dd>
   </dl>
+  <h3 id="byhand">Starting it by hand</h3>
+  <p>
+    If the Maschine+ doesn’t start <code>pt-maschine</code> by itself, do step 5 of the setup again, then run
+    this in Terminal on the Mac and leave the window open:
+  </p>
+  <pre><code>{BY_HAND}</code></pre>
+  <p>
+    The screens should say “waiting for patchtogether.live”. If they don’t, the window says why. What happened
+    at switch-on is in <code>/data/pt-maschine/run.log</code> on the stick.
+  </p>
+
   <p class="small">
     The pictures and lists on this page come from the same code the Maschine runs, so they match what you see
     on the device. The panel is drawn to show where things are, not to scale.
@@ -559,6 +637,25 @@
     gap: 0.4rem 1.1rem;
     padding: 0.8rem 0;
     border-bottom: 1px solid #2a2f3a;
+  }
+  ol li {
+    margin: 0.45rem 0;
+  }
+  pre {
+    /* The whole line shows; it still copies as one. */
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    margin: 0.4rem 0;
+    padding: 0.55rem 0.8rem;
+    background: #181b22;
+    border: 1px solid #2c313c;
+    border-radius: 6px;
+    font-size: 0.88rem;
+  }
+  .warn {
+    padding: 0.6rem 0.8rem;
+    border-left: 3px solid #e8433a;
+    background: #221a1c;
   }
   .tabs {
     display: flex;

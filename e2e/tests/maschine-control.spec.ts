@@ -284,7 +284,6 @@ async function installSimulatedMaschine(page: Page, socket: 'open' | 'refuse') {
         const end = d.length - 1;
         if (cmd === 0x01) {
           sim.hellos++;
-          sim.leds.fill(0);
           sim.overlays = {};
           toApp([...HDR, 0x02, 2, 0xf7]);
         } else if (cmd === 0x10) sim.legends[d[6]] = ascii(d, 13, end);
@@ -326,6 +325,7 @@ async function installSimulatedMaschine(page: Page, socket: 'open' | 'refuse') {
       sysexEnabled: true,
     };
     sim.plug = (on) => {
+      if (!on) sim.leds.fill(0); // it lost its power with the cable
       for (const port of [input, output]) {
         port.state = on ? 'connected' : 'disconnected';
         access.onstatechange?.({ port });

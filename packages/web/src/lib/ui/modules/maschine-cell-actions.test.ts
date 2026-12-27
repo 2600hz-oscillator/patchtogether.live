@@ -1180,7 +1180,7 @@ describe('staying connected (usability item 21)', () => {
 
     sim.stopDaemon();
     await flush();
-    sim.startDaemon();
+    sim.startDaemon({ announces: false });
     await video.tick(5000);
     expect(locked()).toBe(true);
 
@@ -1238,7 +1238,7 @@ describe('staying connected (usability item 21)', () => {
     const slow = sim.hellos();
     for (let t = 0; t < MASCHINE_HELLO_SLOW_EVERY_MS; t += MASCHINE_HELLO_EVERY_MS) await video.tick(MASCHINE_HELLO_EVERY_MS);
     expect(sim.hellos()).toBe(slow + 1); // one in five now
-    sim.startDaemon();
+    sim.startDaemon({ announces: false });
     await video.tick(MASCHINE_HELLO_SLOW_EVERY_MS);
     expect(maschineLinkStatus()).toBe('ready');
     const done = sim.hellos();
@@ -1254,13 +1254,46 @@ describe('staying connected (usability item 21)', () => {
     await flush();
     expect(maschineVideoTransport()).toBe('sysex');
     await video.tick(2000); // tries, refused
-    sim.startDaemon();
+    sim.startDaemon({ announces: false });
     expect(sim.slots.size + sim.screens.size).toBe(0);
     await video.tick(5000);
     expect(maschineLinkStatus()).toBe('ready');
     expect(maschineVideoTransport()).toBe('websocket');
     expect(sim.screens.size).toBe(2);
     expect(maschineModeLine()).toBe(ELSEWHERE);
+  });
+
+  it('a daemon that says it started is repainted at once, with no socket, no video and no HELLO from here', async () => {
+    const sim = createSimulatedMaschine({ socketOpens: false });
+    const video = await connect(sim);
+    goElsewhere(sim);
+    await video.tick();
+    const lit = Uint8Array.from(sim.leds);
+    const hellos = sim.hellos();
+    expect(lit.some((b) => b !== 0)).toBe(true);
+    sim.stopDaemon();
+    await video.tick(1000);
+    expect(maschineLinkStatus(), 'nothing gives the restart away').toBe('ready');
+    sim.startDaemon();
+    expect(sim.screens.size).toBe(2);
+    expect(Uint8Array.from(sim.leds)).toEqual(lit);
+    expect(maschineLinkStatus()).toBe('ready');
+    expect(maschineModeLine()).toBe(ELSEWHERE);
+    await video.tick(1000);
+    expect(sim.hellos(), 'an announcement is not answered with a HELLO').toBe(hellos);
+  });
+
+  it('a HELLO that leaves the lights on ends with every light right, the dark ones too', async () => {
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    await video.tick();
+    const want = Uint8Array.from(sim.leds);
+    expect(want.some((b) => b === 0)).toBe(true);
+    sim.unplug();
+    sim.leds.fill(maschineLedByte(MaschineColour.White, MaschineLedState.Bright)); // left over from before
+    sim.plugIn();
+    await video.tick();
+    expect(Uint8Array.from(sim.leds)).toEqual(want);
   });
 
   it('with no socket, frames nothing answers bring a HELLO', async () => {
@@ -1272,7 +1305,7 @@ describe('staying connected (usability item 21)', () => {
     for (let i = 0; i < 14; i++) await video.frame(MASCHINE_VIDEO.ackTimeoutMs);
     await video.tick();
     expect(maschineLinkStatus()).toBe('connecting');
-    sim.startDaemon();
+    sim.startDaemon({ announces: false });
     await video.tick(MASCHINE_HELLO_EVERY_MS);
     expect(maschineLinkStatus()).toBe('ready');
     expect(maschineModeLine()).toMatch(/^Video/);

@@ -267,7 +267,7 @@ test('livecode: editable name label — rename + reject duplicate', async ({ pag
   // bare-prefix instance only.
   const labelA = page.locator('[data-testid="tile-name-label-button"]', { hasText: /^ANALOGVCO$/ });
   await expect(labelA).toBeVisible();
-  await labelA.click();
+  await labelA.dblclick();
   const inputA = page.locator('[data-testid="tile-name-label-input"]');
   await expect(inputA).toBeFocused();
   await inputA.fill('BASS');
@@ -277,7 +277,7 @@ test('livecode: editable name label — rename + reject duplicate', async ({ pag
   await expect(renamed).toBeVisible();
 
   const labelB = page.locator('[data-testid="tile-name-label-button"]', { hasText: 'ANALOGVCO2' });
-  await labelB.click();
+  await labelB.dblclick();
   const inputB = page.locator('[data-testid="tile-name-label-input"]');
   await inputB.fill('BASS');
   await inputB.press('Enter');
