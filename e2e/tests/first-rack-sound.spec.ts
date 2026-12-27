@@ -143,18 +143,46 @@ test('it is still there after a refresh, and one change makes the front page ask
   await expect(dialog(page)).toContainText('Your last rack will be gone');
 });
 
-test('undo does not take it away, and once deleted it stays deleted', async ({ page }) => {
+/** The synth, its clip and every cable, as they are in the rack now. */
+const seed = (page: Page) =>
+  page.evaluate(() => {
+    const p = (globalThis as unknown as { __patch: { nodes: Record<string, any>; edges: Record<string, unknown> } }).__patch;
+    return JSON.stringify([p.nodes['first-synth'], p.nodes['pinned-clipplayer']?.data?.clips, Object.keys(p.edges).sort()]);
+  });
+
+test('undo does not take any of it away, and once deleted it stays deleted', async ({ page }) => {
   await firstVisit(page);
+  const before = await seed(page);
   await page.keyboard.press('ControlOrMeta+z');
   const synth = page.locator('.svelte-flow__node[data-id="first-synth"]');
-  await expect(synth).toBeVisible();
-
+  // The menu opening is a later turn of the page than the undo.
   await synth.click({ button: 'right', position: { x: 60, y: 15 } });
-  await page.getByRole('menuitem', { name: /^Delete/ }).click();
+  const remove = page.getByRole('menuitem', { name: /^Delete/ });
+  await expect(remove).toBeVisible();
+  expect(await seed(page)).toBe(before);
+
+  await remove.click();
   await expect.poll(() => nodeIds(page)).not.toContain('first-synth');
   await page.reload();
   await expect.poll(() => nodeIds(page), { timeout: BOOT_MS }).toContain('workflow-recorderbox');
   expect(await nodeIds(page)).not.toContain('first-synth');
+});
+
+test('its clip can be deleted and brought back, and is then as it came', async ({ page }) => {
+  await firstVisit(page);
+  const before = await seed(page);
+  await page.keyboard.press('c');
+  const pad = page.getByTestId('clipplayer-face-grid').getByTestId('clipplayer-pad-0');
+  await expect(pad).toHaveAttribute('data-state', 'playing');
+
+  await pad.click({ button: 'right' });
+  await page.getByTestId('clipplayer-menu-clear-pinned-clipplayer').click();
+  await expect(pad).toHaveAttribute('data-state', 'empty');
+  const toast = page.getByTestId('dock-toast');
+  await expect(toast).toContainText('Deleted');
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await expect(pad).not.toHaveAttribute('data-state', 'empty');
+  expect(await seed(page)).toBe(before);
 });
 
 test('from the front page: an untouched first rack is replaced without asking', async ({ page }) => {
