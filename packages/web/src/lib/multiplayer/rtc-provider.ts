@@ -53,6 +53,8 @@ const MSG_RACK = 6;
 
 const SYNC_STEP1 = 0;
 const SYNC_STEP2 = 1;
+/** A Yjs update with no items and no deletions in it. */
+const EMPTY_UPDATE_BYTES = 2;
 
 /** Hold sends while this much is already queued in the channel. */
 const HIGH_WATER = 1024 * 1024;
@@ -129,8 +131,12 @@ interface Link {
   lastFrameAt: number;
   /** We have received this peer's full state at least once. */
   synced: boolean;
-  /** Bytes of sync answers received on this link. Specs read it. */
-  answerBytes: number;
+  /** What the peer had when it last asked us (its state vector); null until
+   *  its question arrives. It never has less than this. */
+  has: Uint8Array | null;
+  /** Bytes of the document received on this link, as answers and as changes
+   *  passed on: the rack comes either way. Specs read it. */
+  docBytes: number;
   /** What the peer last said about holding the rack; null if it never said
    *  (an older build). */
   holdsRack: boolean | null;
@@ -561,7 +567,7 @@ export class RtcProvider {
     const link: Link = {
       id, pc, channel: null, open: false, initiate, clientId: null,
       reassembler: new Reassembler(), queue: [], pendingCandidates: [],
-      remoteSet: false, asked: false, lastFrameAt: 0, synced: false, answerBytes: 0, holdsRack: null, hears: null,
+      remoteSet: false, asked: false, lastFrameAt: 0, synced: false, has: null, docBytes: 0, holdsRack: null, hears: null,
       passedOn: 0,
       regreets: 0, regreetTimer: null, dead: false,
     };
@@ -894,7 +900,8 @@ export class RtcProvider {
         // Peek the sync sub-type without consuming it.
         const subtype = decoding.readVarUint(decoding.createDecoder(message.subarray(d.pos)));
         if (subtype !== SYNC_STEP1 && !senderWrites) return; // view-only, enforced here
-        if (subtype === SYNC_STEP2) link.answerBytes += message.length;
+        if (subtype === SYNC_STEP1) link.has = decoding.readVarUint8Array(decoding.createDecoder(message.subarray(d.pos + 1)));
+        else link.docBytes += message.length;
         const reply = encoding.createEncoder();
         encoding.writeVarUint(reply, MSG_SYNC);
         const handled = syncProtocol.readSyncMessage(d, reply, this.document, link);
@@ -973,7 +980,7 @@ export class RtcProvider {
       parkedDeletes: !!store?.pendingDs,
       links: [...this.links.values()].map((l) => ({
         id: l.id, initiate: l.initiate, open: l.open, dead: l.dead, asked: l.asked, synced: l.synced,
-        answerBytes: l.answerBytes, holdsRack: l.holdsRack, hears: l.hears ? [...l.hears] : null, passedOn: l.passedOn,
+        docBytes: l.docBytes, holdsRack: l.holdsRack, hears: l.hears ? [...l.hears] : null, passedOn: l.passedOn,
         clientId: l.clientId, queued: l.queue.length, regreets: l.regreets,
         pc: l.pc.connectionState, ice: l.pc.iceConnectionState, signaling: l.pc.signalingState,
         channel: l.channel?.readyState ?? null, buffered: l.channel?.bufferedAmount ?? null,
@@ -984,10 +991,25 @@ export class RtcProvider {
   private onDocUpdate = (update: Uint8Array, origin: unknown): void => {
     // An observer's local writes go nowhere: peers would discard them.
     if (this.me?.role !== 'collaborator') return;
-    const e = encoding.createEncoder();
-    encoding.writeVarUint(e, MSG_SYNC);
-    syncProtocol.writeUpdate(e, update);
-    const message = encoding.toUint8Array(e);
+    const wrap = (u: Uint8Array): Uint8Array => {
+      const e = encoding.createEncoder();
+      encoding.writeVarUint(e, MSG_SYNC);
+      syncProtocol.writeUpdate(e, u);
+      return encoding.toUint8Array(e);
+    };
+    const message = wrap(update);
+    // While we are still getting the rack, what a peer sends us may be all of
+    // it, and most of the room has it already. Someone who has asked us is
+    // sent the part they lacked when they asked; someone who has not is sent
+    // nothing, because our answer, when they do ask, will have it.
+    if (!this._holdsRack && this.links.has((origin as Link | null)?.id ?? '')) {
+      for (const link of this.links.values()) {
+        if (link === origin || !link.has) continue;
+        const lacked = Y.diffUpdate(update, link.has);
+        if (lacked.length > EMPTY_UPDATE_BYTES) this.sendTo(link, wrap(lacked));
+      }
+      return;
+    }
     // Forward to everyone but the link it came from. A peer that already has
     // the update applies it as a no-op and emits nothing, so this terminates —
     // and it keeps a partially connected mesh (no TURN) converging.

@@ -279,7 +279,7 @@ function join(
   return tab;
 }
 
-interface LinkSnap { id: string; open: boolean; asked: boolean; synced: boolean; answerBytes: number }
+interface LinkSnap { id: string; open: boolean; asked: boolean; synced: boolean; docBytes: number }
 interface Snap { synced: boolean; holdsRack?: boolean; askedEveryone: number; links: LinkSnap[] }
 const snap = (t: Tab) => t.provider.debugSnapshot() as unknown as Snap;
 const linkTo = (t: Tab, other: Tab) => snap(t).links.find((l) => l.id === other.provider.localPeerId);
@@ -300,12 +300,12 @@ const seedRack = (doc: Y.Doc) => doc.getMap('rack').set('payload', RACK_MARKER +
  *  defaults its canvas writes at mount (measured ~6 KB on CI, PR #2473). */
 const seedOwn = (name: string) => (doc: Y.Doc) => doc.getMap(`own-${name}`).set('defaults', name.repeat(8_000 / name.length));
 
-/** The rule rack-share.spec.ts asserts: links whose answers were more than
- *  half the largest. */
-const bigAnswers = (t: Tab) => {
+/** The rule rack-share.spec.ts asserts: links that brought more than half of
+ *  what the busiest one did, as answers or as changes passed on. */
+const rackLinks = (t: Tab) => {
   const links = snap(t).links;
-  const largest = Math.max(...links.map((l) => l.answerBytes));
-  return links.filter((l) => l.answerBytes > largest / 2);
+  const largest = Math.max(...links.map((l) => l.docBytes));
+  return links.filter((l) => l.docBytes > largest / 2);
 };
 
 /** Owner plus `n` collaborators, each holding the rack, every link open. */
@@ -347,7 +347,7 @@ describe('asking for the rack, over a fake mesh', () => {
 
     expect(hasRack(x)).toBe(true);
     expect(snap(x).askedEveryone).toBe(0);
-    expect(bigAnswers(x).map((l) => l.id)).toEqual([c3.provider.localPeerId]);
+    expect(rackLinks(x).map((l) => l.id)).toEqual([c3.provider.localPeerId]);
     expect(net.rackCameFrom('x')).toEqual(['c3']);
   });
 
@@ -385,8 +385,67 @@ describe('asking for the rack, over a fake mesh', () => {
       hasRack(x) && snap(x).links.every((l) => l.asked && l.synced));
 
     expect(snap(x).askedEveryone).toBe(0);
-    expect(bigAnswers(x).map((l) => l.id)).toEqual([c3.provider.localPeerId]);
+    expect(rackLinks(x).map((l) => l.id)).toEqual([c3.provider.localPeerId]);
     expect(net.rackCameFrom('x')).toEqual(['c3']);
+  });
+
+  // What was wrong until 2026-12-27: a tab passes on every change it is sent to
+  // everyone else it is linked to, and the rack itself arrives as one such
+  // change. So each person who joined sent the whole rack back to everyone who
+  // already had it.
+  it('nobody who has the rack is sent it again by the people who join', async () => {
+    const tabs = await roomWith(3);
+    await until('everyone has heard from everyone', () => tabs.every((t) => snap(t).links.every((l) => l.asked && l.synced)));
+    expect(tabs.map((t) => net.rackCameFrom(t.name).length)).toEqual([0, 1, 1, 1]);
+  });
+
+  // CI run 52124099568: both of the watcher's first links were to people still
+  // fetching the rack. It waits on the one it asked, and only that one sends it.
+  it('a watcher linked to two people still fetching the rack is sent it once', async () => {
+    const [owner, c1] = await roomWith(1);
+    for (const c of [owner, c1]) { net.hold(c.name, 'c2'); net.hold(c.name, 'c3'); net.gate('x', c.name); }
+    const c2 = join('c2');
+    await until('c2 is linked to the holders', () => c2.provider.connectedPeers.length === 2);
+    const c3 = join('c3');
+    await until('c3 is linked to everyone', () => c3.provider.connectedPeers.length === 3);
+    net.gate('x', 'c2');
+    const x = join('x');
+    await until('c3 has answered x', () => x.provider.role === 'observer' && !!linkTo(x, c3)?.synced);
+    net.ungate('x', 'c2');
+    await until('x is linked to both', () => x.provider.connectedPeers.length === 2);
+    expect([c2, c3, x].some(hasRack)).toBe(false);
+
+    for (const c of [owner, c1]) { net.release(c.name, 'c2'); net.release(c.name, 'c3'); }
+    await until('x has the rack', () => hasRack(x) && x.provider.holdsRack);
+    for (const c of [owner, c1]) net.ungate('x', c.name);
+    await until('x has heard from everyone', () => snap(x).links.length === 4 && snap(x).links.every((l) => l.asked && l.synced));
+    expect(net.rackCameFrom('x')).toEqual(['c3']);
+    for (const t of [owner, c1, c2, c3]) expect(Y.encodeStateVector(x.doc)).toEqual(Y.encodeStateVector(t.doc));
+  });
+
+  // It is passed on only in part, so check that nothing goes missing: c3 can
+  // reach only c2, and comes back with an old copy.
+  it('someone who can reach only a person still fetching the rack gets all of it, deletions too', async () => {
+    const owner = join('owner', seedRack);
+    owner.doc.getMap('rack').set('old', 'deleted while c3 was away');
+    const old = new Y.Doc();
+    Y.applyUpdate(old, Y.encodeStateAsUpdate(owner.doc));
+    owner.doc.getMap('rack').delete('old');
+    owner.doc.getMap('rack').set('new', 'added while c3 was away');
+    await until('the owner holds the rack', () => owner.provider.synced);
+    net.hold('owner', 'c2');
+    net.gate('owner', 'c3');
+    const c2 = join('c2');
+    await until('c2 is linked to the owner', () => c2.provider.connectedPeers.length === 1);
+    const c3 = join('c3', undefined, old, () => false);
+    await until('c2 has answered c3', () => !!linkTo(c3, c2)?.synced);
+    net.release('owner', 'c2');
+    await until('c3 has caught up', () => c3.doc.getMap('rack').has('new'));
+    expect(c3.doc.getMap('rack').toJSON()).toEqual(owner.doc.getMap('rack').toJSON());
+    // It had the rack itself already, and was not sent that part again.
+    expect(net.rackCameFrom('c3')).toEqual([]);
+    c3.doc.getMap('rack').set('back', 1);
+    await until('its edits reach the owner through c2', () => owner.doc.getMap('rack').get('back') === 1);
   });
 
   it('two newcomers that reach each other first do not wait on each other', async () => {
