@@ -492,7 +492,36 @@ export function stepModtrisState(
   };
 }
 
-/** Rising-edge detector helper. Returns true iff prev<threshold ≤ curr. */
-export function detectRisingEdge(prev: number, curr: number, threshold = 0.5): boolean {
-  return prev < threshold && curr >= threshold;
+/** How many trigger pulses each input received since the last tick. */
+export type ModtrisInputCounts = Record<keyof ModtrisInputs, number>;
+
+/** One scheduler tick of the game, applying EVERY counted pulse. Two pulses can
+ *  land in one tick (or several, after the main thread was busy), and
+ *  `stepModtrisState` takes at most one of each input: so the first step takes
+ *  the elapsed time and one of each, and the rest run with no time passing. The
+ *  events of all of them are returned together, and the tick count goes up by
+ *  one however many pulses there were. */
+export function stepModtrisCounted(
+  prev: ModtrisState,
+  counts: ModtrisInputCounts,
+  params: ModtrisParams,
+  dtSeconds: number,
+  opts: { rng?: Rng } = {},
+): ModtrisState {
+  const steps = Math.max(1, ...Object.values(counts));
+  let state = prev;
+  const events = emptyEvents();
+  for (let i = 0; i < steps; i++) {
+    state = stepModtrisState(state, {
+      rotateL: counts.rotateL > i,
+      rotateR: counts.rotateR > i,
+      dropFast: counts.dropFast > i,
+      moveL: counts.moveL > i,
+      moveR: counts.moveR > i,
+    }, params, i === 0 ? dtSeconds : 0, opts);
+    events.linesCleared += state.events.linesCleared;
+    events.overfill ||= state.events.overfill;
+    events.locked ||= state.events.locked;
+  }
+  return { ...state, events, tick: prev.tick + 1 };
 }
