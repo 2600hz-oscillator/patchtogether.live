@@ -423,10 +423,10 @@
     pointer-events: none;
   }
   .label {
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     color: var(--text-dim);
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0;
     pointer-events: none;
     /* Keep long param labels (e.g. "CUTOFF", "RES 2") from spilling past the
        knob and colliding with a sibling knob's label in a cramped host (the
@@ -468,7 +468,7 @@
     border: 1px solid #404652;
     color: var(--text);
     padding: 2px 6px;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     border-radius: 3px;
     white-space: nowrap;

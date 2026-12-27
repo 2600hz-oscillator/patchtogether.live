@@ -388,23 +388,23 @@
   .row { display: flex; gap: 4px; align-items: center; min-width: 0; }
   .type-select {
     background: #1a1f2a; color: var(--text); border: 1px solid #404652;
-    border-radius: 2px; font-size: 0.65rem; padding: 3px 4px;
+    border-radius: 2px; font-size: max(0.65rem, var(--text-floor)); padding: 3px 4px;
   }
   .search-input {
     flex: 1; min-width: 0;
     background: #11151c; color: var(--text); border: 1px solid #404652;
-    border-radius: 2px; font-size: 0.7rem; padding: 4px 6px;
+    border-radius: 2px; font-size: max(0.7rem, var(--text-floor)); padding: 4px 6px;
   }
-  .years { font-size: 0.65rem; }
+  .years { font-size: max(0.65rem, var(--text-floor)); }
   .year-input {
     width: 56px;
     background: #11151c; color: var(--text); border: 1px solid #404652;
-    border-radius: 2px; font-size: 0.65rem; padding: 3px 4px;
+    border-radius: 2px; font-size: max(0.65rem, var(--text-floor)); padding: 3px 4px;
   }
   .dash { color: var(--text-dim); }
   .search-btn, .reroll-btn {
     background: var(--cable-video); color: #000; border: none; border-radius: 2px;
-    padding: 3px 8px; font-size: 0.65rem; cursor: pointer; letter-spacing: 0.03em;
+    padding: 3px 8px; font-size: max(0.65rem, var(--text-floor)); cursor: pointer; letter-spacing: 0;
   }
   .reroll-btn { background: #2a3340; color: var(--text); }
   .search-btn:disabled, .reroll-btn:disabled { opacity: 0.5; cursor: default; }
@@ -415,7 +415,7 @@
   .transport { display: flex; align-items: center; gap: 4px; }
   .play-btn {
     background: var(--cable-video); color: #000; border: none; border-radius: 2px;
-    padding: 3px 10px; font-size: 0.7rem; cursor: pointer; min-width: 52px;
+    padding: 3px 10px; font-size: max(0.7rem, var(--text-floor)); cursor: pointer; min-width: 52px;
   }
   .play-btn:hover { filter: brightness(1.1); }
   .t-btn {
@@ -429,7 +429,7 @@
 
   .meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .title-link {
-    font-size: 0.65rem; color: var(--text);
+    font-size: max(0.65rem, var(--text-floor)); color: var(--text);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     text-decoration: none;
   }

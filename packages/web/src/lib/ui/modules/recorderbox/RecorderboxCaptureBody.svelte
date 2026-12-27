@@ -548,7 +548,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--text);
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     font-family: ui-monospace, monospace;
   }
   .folder-btn {
@@ -619,12 +619,12 @@
     border-radius: 4px;
     background: var(--module-bg);
   }
-  .recover-title { margin: 0 0 6px; font-size: 0.66rem; color: var(--accent); }
+  .recover-title { margin: 0 0 6px; font-size: max(0.66rem, var(--text-floor)); color: var(--accent); }
   .recover-row { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
   .recover-name {
     flex: 1;
     min-width: 0;
-    font-size: 0.64rem;
+    font-size: max(0.64rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     color: var(--text-dim);
     overflow: hidden;

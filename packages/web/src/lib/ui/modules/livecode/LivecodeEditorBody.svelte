@@ -278,7 +278,7 @@
     border-radius: 2px;
     padding: 6px 8px;
     font-family: ui-monospace, monospace;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     color: var(--text-dim, #888);
   }
   .output-line {

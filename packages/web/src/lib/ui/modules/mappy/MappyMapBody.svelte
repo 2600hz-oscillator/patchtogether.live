@@ -549,9 +549,9 @@
     border: 1px solid var(--cable-video, #4adfff);
     border-radius: 3px;
     padding: 3px 12px;
-    font-size: 0.66rem;
+    font-size: max(0.66rem, var(--text-floor));
     font-family: ui-monospace, monospace;
-    letter-spacing: 0.06em;
+    letter-spacing: 0;
     cursor: pointer;
   }
   .map-btn:hover { background: rgba(74, 223, 255, 0.22); }

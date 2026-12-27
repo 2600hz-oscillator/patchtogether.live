@@ -335,11 +335,11 @@
     width: 100%;
     background: #11161f; color: var(--text);
     border: 1px solid var(--border); border-radius: 2px;
-    padding: 3px 6px; font-size: 0.7rem;
+    padding: 3px 6px; font-size: max(0.7rem, var(--text-floor));
   }
 
   .chan-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-  .chan-country { font-size: 0.65rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; }
+  .chan-country { font-size: max(0.65rem, var(--text-floor)); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0; }
 
   .channels {
     flex: 1; min-height: 0;
@@ -352,7 +352,7 @@
     display: flex; align-items: center; gap: 6px;
     background: transparent; color: var(--text);
     border: none; border-radius: 2px;
-    padding: 3px 6px; font-size: 0.66rem; cursor: pointer;
+    padding: 3px 6px; font-size: max(0.66rem, var(--text-floor)); cursor: pointer;
     text-align: left; width: 100%;
   }
   .chan:hover { background: rgba(0, 240, 255, 0.08); }

@@ -144,10 +144,10 @@
     min-width: 0;
   }
   .stub-name {
-    font-size: 0.68rem;
+    font-size: max(0.68rem, var(--text-floor));
     font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

@@ -363,7 +363,7 @@
     margin: 0;
     width: 100%;
     max-width: 480px;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     color: #fca5a5;
     background: rgba(220, 38, 38, 0.08);
     border: 1px solid rgba(220, 38, 38, 0.3);

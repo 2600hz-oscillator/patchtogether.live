@@ -219,7 +219,7 @@
     text-align: center;
     background: rgba(5, 6, 8, 0.78);
     color: var(--text-dim);
-    font-size: 0.65rem; padding: 6px;
+    font-size: max(0.65rem, var(--text-floor)); padding: 6px;
     font-family: ui-monospace, monospace;
     pointer-events: none;
   }

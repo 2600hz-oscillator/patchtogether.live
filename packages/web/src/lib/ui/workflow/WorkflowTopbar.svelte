@@ -831,7 +831,7 @@
   }
   .app-version {
     color: var(--text-dim);
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     margin-left: 4px;
   }
@@ -857,7 +857,7 @@
   .add-module .key {
     color: var(--text-dim);
     font-family: ui-monospace, monospace;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
   }
   .file-menu {
     position: absolute;
@@ -898,7 +898,7 @@
   .row.section .chev {
     margin-left: auto;
     color: var(--text-dim);
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .row.sub {
     padding-left: 22px;
@@ -971,7 +971,7 @@
     margin: 0;
     padding: 0 10px 7px;
     color: var(--text-dim);
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .placeholders {
     display: flex;

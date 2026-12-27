@@ -407,7 +407,7 @@
     user-select: none;
     white-space: nowrap;
   }
-  .pick-btn { padding: 3px 8px; font-size: 0.65rem; }
+  .pick-btn { padding: 3px 8px; font-size: max(0.65rem, var(--text-floor)); }
   .slot-load { padding: 1px 5px; font-size: max(0.55rem, var(--text-floor)); }
   .pick-btn input, .slot-load input { display: none; }
   .filename, .slot-name {
@@ -438,7 +438,7 @@
     gap: 4px;
   }
   .slot-note {
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     font-weight: 600;
     color: var(--cable-image);
     font-family: ui-monospace, monospace;
@@ -449,7 +449,7 @@
     border: none;
     color: var(--text-dim);
     cursor: pointer;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     padding: 0 2px;
     line-height: 1;
   }

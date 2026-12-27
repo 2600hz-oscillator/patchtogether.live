@@ -19,6 +19,10 @@ import { PALETTES } from '$lib/ui/skins';
 const SRC = resolve(import.meta.dirname, '../..');
 const TOKENS = readFileSync(resolve(SRC, 'lib/styles/tokens.css'), 'utf8');
 const FLOOR = 10;
+/** The page's root size, which every `rem` multiplies. It is NOT 16. */
+const ROOT_PX = Number(
+  /\nhtml,\s*body\s*\{[^}]*font-size:\s*(\d+)px/.exec(readFileSync(resolve(SRC, 'routes/global.css'), 'utf8'))![1],
+);
 
 /** Text that is allowed to be smaller, each with the reason. */
 const EXEMPT: Record<string, string> = {
@@ -46,7 +50,7 @@ function px(size: string): number | null {
   const m = /^(\d*\.?\d+)(px|rem|em|%)?$/.exec(size.trim());
   if (!m) return null;
   const n = Number(m[1]);
-  if (m[2] === 'rem') return n * 16;
+  if (m[2] === 'rem') return n * ROOT_PX;
   // An em or a percentage under 1 can take any parent under the floor.
   if (m[2] === 'em') return n >= 1 ? FLOOR : 0;
   if (m[2] === '%') return n >= 100 ? FLOOR : 0;
@@ -124,6 +128,12 @@ describe('the text floor', () => {
       .filter((f) => !Object.keys(EXEMPT).some((e) => f.file.startsWith(e)))
       .flatMap((f) => underFloor(f.src, f.file).map((r) => `${f.file}:${r.line}  ${r.text}`));
     expect(bad, 'write max(<size>, var(--text-floor)), and make room for it').toEqual([]);
+  });
+
+  it('a rem is measured from the page root, which is 14 px', () => {
+    expect(ROOT_PX).toBe(14);
+    expect(underFloor('.a { font-size: 0.7rem; }', 'x.svelte')).toHaveLength(1);
+    expect(underFloor('.a { font-size: 0.72rem; }', 'x.svelte')).toHaveLength(0);
   });
 
   it('the scan reads the app: many files, and hundreds of floored rules', () => {

@@ -369,9 +369,9 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0;
     color: var(--text-dim);
     padding: 6px 12px 4px;
   }

@@ -303,7 +303,7 @@
     flex: 1 1 0;
     width: 0;
     min-width: 88px;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     padding: 2px 4px;
     background: #151a21;

@@ -271,7 +271,7 @@
   .search-input {
     flex: 1; min-width: 0;
     background: #11151c; color: var(--text); border: 1px solid #404652;
-    border-radius: 2px; font-size: 0.7rem; padding: 4px 6px;
+    border-radius: 2px; font-size: max(0.7rem, var(--text-floor)); padding: 4px 6px;
   }
   .next-btn {
     background: #2a3340; color: var(--text); border: none; border-radius: 2px;
@@ -284,7 +284,7 @@
   .transport { display: flex; align-items: center; gap: 6px; }
   .play-btn {
     background: var(--cable-video); color: #000; border: none; border-radius: 2px;
-    padding: 3px 10px; font-size: 0.66rem; cursor: pointer; min-width: 52px;
+    padding: 3px 10px; font-size: max(0.66rem, var(--text-floor)); cursor: pointer; min-width: 52px;
   }
   .play-btn:hover { filter: brightness(1.1); }
   .bar { flex: 1; height: 4px; background: #1a1f2a; border-radius: 2px; overflow: hidden; }
@@ -315,9 +315,9 @@
   .result:hover { background: rgba(0, 240, 255, 0.08); }
   .result.sel { background: rgba(0, 240, 255, 0.16); }
   .thumb { width: 48px; height: 27px; object-fit: cover; border-radius: 1px; background: #000; flex: 0 0 auto; }
-  .thumb-empty { display: flex; align-items: center; justify-content: center; color: var(--text-dim); font-size: 0.7rem; }
+  .thumb-empty { display: flex; align-items: center; justify-content: center; color: var(--text-dim); font-size: max(0.7rem, var(--text-floor)); }
   .r-meta { display: flex; flex-direction: column; min-width: 0; }
-  .r-title { font-size: 0.64rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .r-title { font-size: max(0.64rem, var(--text-floor)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .r-sub { font-size: max(0.5rem, var(--text-floor)); color: var(--text-dim); font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .disclaimer {

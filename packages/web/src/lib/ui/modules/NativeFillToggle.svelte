@@ -84,14 +84,14 @@
   }
   .fit-toggle {
     font-family: inherit;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     padding: 2px 7px;
     border-radius: 2px;
     cursor: pointer;
     background: #14171f;
     color: var(--text);
     border: 1px solid var(--border);
-    letter-spacing: 0.02em;
+    letter-spacing: 0;
   }
   .fit-toggle:hover { border-color: var(--accent-dim); }
   .fit-toggle.fill {

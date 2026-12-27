@@ -106,7 +106,7 @@
     background: var(--cursor-color);
     color: #0e1116;
     font-family: ui-sans-serif, system-ui, sans-serif;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     line-height: 1;
     white-space: nowrap;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);

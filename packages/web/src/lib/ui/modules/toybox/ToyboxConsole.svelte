@@ -3698,7 +3698,7 @@
     border: 1px solid var(--border);
     border-radius: 3px;
     font-family: ui-monospace, monospace;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     padding: 3px 4px;
   }
   .content-select:hover { border-color: var(--accent-dim); }
@@ -3789,7 +3789,7 @@
     background: var(--cable-video);
     color: #000;
     border-radius: 2px;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     cursor: pointer;
     user-select: none;

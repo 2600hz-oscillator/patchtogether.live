@@ -447,8 +447,8 @@
     border-radius: 4px;
     color: var(--text, #d7dde6);
     padding: 3px 10px;
-    font: 0.68rem/1 ui-monospace, monospace;
-    letter-spacing: 0.05em;
+    font: max(0.68rem, var(--text-floor))/1 ui-monospace, monospace;
+    letter-spacing: 0;
     cursor: pointer;
   }
   .bar-btn.on {

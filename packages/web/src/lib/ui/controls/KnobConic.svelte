@@ -500,7 +500,7 @@
     border: 1px solid var(--border-strong, #404652);
     color: var(--text);
     padding: 2px 6px;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     border-radius: 3px;
     white-space: nowrap;

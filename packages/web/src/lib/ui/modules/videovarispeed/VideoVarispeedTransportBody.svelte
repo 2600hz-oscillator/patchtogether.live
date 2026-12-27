@@ -670,7 +670,7 @@
     text-align: center;
     background: rgba(5, 6, 8, 0.85);
     color: var(--text);
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     padding: 8px;
     gap: 4px;
   }
@@ -684,9 +684,9 @@
     border: none;
     border-radius: 2px;
     padding: 5px 12px;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     cursor: pointer;
-    letter-spacing: 0.03em;
+    letter-spacing: 0;
     max-width: 90%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -702,7 +702,7 @@
   .relink-hint input { display: none; }
   .relink-label {
     color: var(--text);
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     max-width: 92%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -736,9 +736,9 @@
     border: 1px dashed #404652;
     border-radius: 2px;
     padding: 4px 8px;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     cursor: pointer;
-    letter-spacing: 0.05em;
+    letter-spacing: 0;
     text-transform: uppercase;
   }
   .pick-btn input { display: none; }
@@ -754,9 +754,9 @@
     border: none;
     border-radius: 2px;
     padding: 3px 10px;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     cursor: pointer;
-    letter-spacing: 0.05em;
+    letter-spacing: 0;
     min-width: 56px;
   }
   .play-btn:hover { filter: brightness(1.1); }
@@ -847,7 +847,7 @@
     gap: 5px;
   }
   .slot-note {
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     font-weight: 600;
     color: var(--cable-video);
     font-family: ui-monospace, monospace;
@@ -883,7 +883,7 @@
     border: none;
     color: var(--text-dim);
     cursor: pointer;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     padding: 0 2px;
     line-height: 1;
   }

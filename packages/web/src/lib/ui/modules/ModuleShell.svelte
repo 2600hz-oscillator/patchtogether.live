@@ -2239,9 +2239,9 @@
   }
   .face-hint {
     margin: 3px 0 0;
-    font-size: 0.66rem;
+    font-size: max(0.66rem, var(--text-floor));
     line-height: 1.45;
-    letter-spacing: 0.02em;
+    letter-spacing: 0;
     color: var(--text-dim, #9aa3ad);
     max-width: 62ch;
   }

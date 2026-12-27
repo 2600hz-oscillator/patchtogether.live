@@ -649,7 +649,7 @@
     border: 1px solid var(--border-strong, #404652);
     color: var(--text, #eef1f5);
     font-family: var(--mono, ui-monospace, monospace);
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     white-space: nowrap;
     pointer-events: none;
   }

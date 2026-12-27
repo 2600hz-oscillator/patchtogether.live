@@ -10528,9 +10528,9 @@
     border: 1px solid var(--border);
     border-radius: 2px;
     padding: 2px 8px;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     font-family: ui-monospace, monospace;
-    letter-spacing: 0.04em;
+    letter-spacing: 0;
     cursor: pointer;
     transition: color 80ms ease-out, border-color 80ms ease-out, bottom 120ms ease-out;
   }
@@ -10690,7 +10690,7 @@
   }
   .audio-buffer-reload {
     color: var(--accent);
-    font-size: 0.68rem;
+    font-size: max(0.68rem, var(--text-floor));
     white-space: nowrap;
   }
   .cable-legend {
@@ -10735,7 +10735,7 @@
     padding: 0.4rem 1.25rem 0.6rem;
     border-top: 1px solid #1f242c;
     font-family: ui-monospace, monospace;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     color: var(--text-dim);
   }
   .trace-panel summary {

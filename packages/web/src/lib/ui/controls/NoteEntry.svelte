@@ -219,7 +219,7 @@
     border-radius: 2px;
     color: var(--text);
     font-family: ui-monospace, monospace;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     padding: 2px 3px;
     text-align: center;
     outline: none;

@@ -495,7 +495,7 @@
   }
   .recover-title {
     margin: 0 0 6px;
-    font-size: 0.66rem;
+    font-size: max(0.66rem, var(--text-floor));
     color: var(--accent);
   }
   .recover-row {
@@ -507,7 +507,7 @@
   .recover-name {
     flex: 1;
     min-width: 0;
-    font-size: 0.64rem;
+    font-size: max(0.64rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     color: var(--text-dim);
     overflow: hidden;

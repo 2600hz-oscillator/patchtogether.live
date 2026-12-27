@@ -1648,10 +1648,10 @@
     z-index: 1;
   }
   .chrome-title {
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.08em;
+    letter-spacing: 0;
     color: var(--text);
     flex: 1;
   }
@@ -1752,7 +1752,7 @@
     height: 24px;
     padding: 0 8px;
     border-radius: 2px;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .port-row:hover,
   .port-row:focus-visible {
