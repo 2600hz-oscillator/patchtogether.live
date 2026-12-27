@@ -6405,6 +6405,7 @@
   onMount(() =>
     setRackEditHost({
       who: () => ({ isRackOwner: localIsRackOwner, userId: currentUserId ?? null }),
+      watching: () => provider?.role === 'observer',
       positionOf: currentNodePosition,
       added: (id) => {
         topNodeId = id;

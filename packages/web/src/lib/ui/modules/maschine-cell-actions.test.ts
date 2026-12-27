@@ -8,7 +8,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '$lib/audio/modules';
 import '$lib/video/modules';
-import { patch, ydoc } from '$lib/graph/store';
+import * as Y from 'yjs';
+import { patch, undoManager, ydoc } from '$lib/graph/store';
+import { setRackEditHost } from '$lib/graph/rack-edit-host';
+import { audioEdgeId } from '$lib/graph/stereo-autowire';
 import type { ModuleNode } from '$lib/graph/types';
 import { getModuleDef } from '$lib/audio/module-registry';
 import { flushGraphCcCommits } from '$lib/midi/graph-param-dispatch';
@@ -91,6 +94,9 @@ const VIDEO_TYPE_2 = 'shapes';
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
+/** The Design screens last drawn for the device. */
+const painted: unknown[] = [];
+
 /** The picture edge, faked: the "engine" remembers which node it last drew,
  *  the "capture" keeps that name, and the "JPEG" is the name between JPEG
  *  start and end markers — so the device can say WHICH source a frame shows. */
@@ -117,7 +123,10 @@ function fakeVideo(sim: SimulatedMaschine) {
     encode: async (picture) =>
       Uint8Array.from([0xff, 0xd8, ...enc.encode(String(picture)), 0xff, 0xd9]),
     paintHelp: (screen, help) => `help ${screen}: ${help.title}`,
-    paintDesign: (screen, design) => `design ${screen}: ${design.title}`,
+    paintDesign: (screen, design) => {
+      painted[screen] = design;
+      return `design ${screen}: ${design.title}`;
+    },
     WebSocket: () => sim.WebSocket,
     everyFrame: () => () => {},
     now: () => clock,
@@ -806,6 +815,226 @@ describe('Design (PLUG-IN) on the live rack', () => {
     await video.tick(5000);
     expect(maschineLinkStatus()).toBe('ready');
     expect(maschineModeLine()).toBe('Play · Pad · Lane 1');
+  });
+
+  // ── what the screens say is so ──
+
+  // Design opens on SRC, the module on the screens.
+  const SRC2 = EXTRA[1]!;
+  const { PLUGIN, BUTTON_1, SHIFT } = MaschineButton;
+  const says = (sim: SimulatedMaschine) => [sim.overlays.get(0) ?? '', sim.overlays.get(1) ?? ''];
+  const lit = (sim: SimulatedMaschine, n: 6 | 7 | 8) => sim.leds[MaschineLed[`BUTTON_${n}`]] !== 0;
+  const inRack = () => ydoc.toJSON() as { nodes: Record<string, unknown>; edges: Record<string, unknown> };
+
+  /** Read the rack again, draw both screens, and light the buttons under them. */
+  async function shown(video: Awaited<ReturnType<typeof connect>>) {
+    await video.tick();
+    await video.frame();
+    await video.tick();
+  }
+
+  /** Another person in the room: an edit made in their own copy of the rack, and
+   *  sent here. */
+  function peer(edit: (nodes: Y.Map<unknown>, edges: Y.Map<unknown>) => void) {
+    const theirs = new Y.Doc();
+    Y.applyUpdate(theirs, Y.encodeStateAsUpdate(ydoc));
+    theirs.transact(() => edit(theirs.getMap('nodes'), theirs.getMap('edges')));
+    Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(theirs, Y.encodeStateVector(ydoc)), 'peer');
+    theirs.destroy();
+  }
+  const cable = (from: string, to: string) => ({
+    id: audioEdgeId(from, 'env', to, 'gate'), source: { nodeId: from, portId: 'env' }, target: { nodeId: to, portId: 'gate' }, sourceType: 'cv', targetType: 'gate',
+  });
+  afterEach(() => {
+    for (const id of Object.keys(patch.edges)) delete patch.edges[id];
+  });
+
+  it('nothing changes, and nothing is said to have, until the device shows the screen that asks', async () => {
+    const sim = createSimulatedMaschine({ ack: 'manual' });
+    const video = await connect(sim);
+    sim.press(PLUGIN);
+    sim.press(ERASE);
+    await shown(video);
+    const before = JSON.stringify(inRack());
+    expect(maschineModeLine()).toContain('Design · Review · Lane 1');
+    expect(lit(sim, 6)).toBe(false);
+    sim.press(BUTTON_6);
+    expect(says(sim)).toEqual(['Wait for the screens', 'then press again']);
+    // The device has the pictures now. The early press was dropped, not kept.
+    sim.ackAll();
+    await shown(video);
+    sim.ackAll();
+    await shown(video);
+    expect(JSON.stringify(inRack())).toBe(before);
+    expect(lit(sim, 6)).toBe(true);
+
+    // At the moment the rack changes, the device has not been told it has.
+    const at: string[] = [];
+    const note = () => at.push(sim.overlays.get(0) ?? '');
+    ydoc.on('update', note);
+    sim.press(BUTTON_6);
+    ydoc.off('update', note);
+    expect(at.length).toBeGreaterThan(0);
+    expect(at).not.toContain('Removed');
+    expect(says(sim)[0]).toBe('Removed');
+    expect(Object.keys(inRack().nodes)).not.toContain(SRC);
+  });
+
+  it('an edit asked about on the old rack is refused after another person changes it', async () => {
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    sim.press(PLUGIN);
+    sim.press(ERASE);
+    await shown(video);
+    const theirs = cable(SRC2, SRC);
+    peer((_, edges) => {
+      const e = new Y.Map();
+      for (const [k, v] of Object.entries(theirs)) e.set(k, v && typeof v === 'object' ? new Y.Map(Object.entries(v)) : v);
+      edges.set(theirs.id, e);
+    });
+    // The device still shows the question about the rack as it was.
+    sim.press(BUTTON_6);
+    expect(says(sim)[0]).toBe('It changed: look');
+    sim.press(BUTTON_6);
+    expect(says(sim)[0]).toBe('Wait for the screens');
+    expect(Object.keys(inRack().nodes)).toContain(SRC);
+    expect(Object.keys(inRack().edges)).toEqual([theirs.id]);
+    await shown(video);
+    sim.press(BUTTON_6);
+    expect(says(sim)[0]).toBe('Removed');
+    expect(inRack().edges).toEqual({});
+  });
+
+  // Every screen that has a module picked, when somebody else takes that module
+  // out: it says so, and no button does the edit to anything else.
+  it.each<[string, number[], RegExp]>([
+    ['Rack', [], /gone/],
+    ['Remove', [ERASE], /gone/],
+    ['Move', [BUTTON_6], /gone/],
+    ['Matrix', [BUTTON_8], /gone/],
+    ['Matrix, a cable about to be unplugged', [BUTTON_8, BUTTON_3, BUTTON_7], /gone/],
+    ['Matrix, Cables', [BUTTON_8, BUTTON_3], /No cable|gone/],
+    ['Matrix, picking the other end', [BUTTON_8, BUTTON_5], /gone/],
+  ])('%s: the module another person takes out has gone, and nothing is done to another', async (_name, open, words) => {
+    patch.edges[cable(SRC, SRC2).id] = cable(SRC, SRC2) as never;
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    sim.press(PLUGIN);
+    for (const b of open) sim.press(b);
+    await shown(video);
+    peer((nodes, edges) => {
+      nodes.delete(SRC);
+      edges.delete(cable(SRC, SRC2).id);
+    });
+    const after = JSON.stringify(inRack());
+    await shown(video);
+    expect(JSON.stringify(painted)).toMatch(words);
+    for (const b of [BUTTON_6, BUTTON_7, BUTTON_8, MaschineButton.PUSH_ENCODER]) {
+      sim.press(b);
+      await shown(video);
+    }
+    // One of those may have opened Move or Add on another module; none may do it.
+    expect(JSON.stringify(inRack())).toBe(after);
+    // And Back always leads out.
+    for (let n = 0; n < 5 && !maschineModeLine().includes('Rack'); n++) sim.press(BUTTON_1);
+    expect(maschineModeLine()).toBe('Design · Rack · Lane 1');
+  });
+
+  it('the cable goes or the Maschine restarts in the middle of an edit: the rack is as it was, and Design starts again on a true screen', async () => {
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    const before = JSON.stringify(inRack());
+    const drops: Array<() => Promise<void>> = [
+      async () => {
+        sim.unplug();
+        sim.plugIn();
+        await video.tick();
+      },
+      async () => {
+        sim.stopDaemon();
+        await flush();
+        await video.tick(2000);
+        sim.startDaemon();
+        await video.tick(5000);
+      },
+    ];
+    for (const drop of drops) {
+      for (const open of [[ERASE], [BUTTON_5], [BUTTON_6], [BUTTON_8]]) {
+        sim.press(PLUGIN);
+        for (const b of open) sim.press(b);
+        await shown(video);
+        await drop();
+        expect(maschineModeLine()).toBe('Play · Pad · Lane 1');
+        // The answer to a question that is not there any more.
+        sim.press(BUTTON_6);
+        sim.press(BUTTON_8);
+        sim.press(BUTTON_1); // lane 1 again
+        flushGraphCcCommits();
+        expect(JSON.stringify(inRack())).toBe(before);
+      }
+    }
+    // Somebody took a module out while it was away: Design opens on what is left.
+    sim.unplug();
+    peer((nodes) => nodes.delete(SRC2));
+    sim.plugIn();
+    await video.tick();
+    sim.press(PLUGIN);
+    await shown(video);
+    expect(maschineModeLine()).toBe('Design · Rack · Lane 1');
+    sim.press(ERASE);
+    await shown(video);
+    expect(lit(sim, 6)).toBe(true);
+    sim.press(BUTTON_6);
+    expect(says(sim)[0]).toBe('Removed');
+    expect(Object.keys(inRack().nodes)).not.toContain(SRC);
+  });
+
+  it('losing only the picture link holds the edit back until the pictures come the other way', async () => {
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    sim.press(PLUGIN);
+    await shown(video);
+    sim.dropSockets();
+    sim.setSocketOpens(false);
+    sim.press(ERASE);
+    sim.press(BUTTON_6);
+    expect(says(sim)[0]).toBe('Wait for the screens');
+    expect(Object.keys(inRack().nodes)).toContain(SRC);
+    await video.frame(maschineCaptureIntervalMs('sysex') + 1);
+    await video.tick();
+    expect(sim.lastFrame(0)!.transport).toBe('sysex');
+    sim.press(BUTTON_6);
+    expect(says(sim)[0]).toBe('Removed');
+  });
+
+  it('a person who is only watching the room changes nothing, and is told so', async () => {
+    let watching = false;
+    const leave = setRackEditHost({
+      who: () => ({ isRackOwner: undefined, userId: null }), watching: () => watching, positionOf: () => null, added: () => {}, removed: () => {},
+    });
+    try {
+      const sim = createSimulatedMaschine();
+      const video = await connect(sim);
+      sim.press(PLUGIN);
+      sim.press(ERASE);
+      await shown(video);
+      sim.press(BUTTON_6);
+      expect(says(sim)[0]).toBe('Removed');
+      // The seat went to somebody else after a reconnect.
+      watching = true;
+      const before = JSON.stringify(inRack());
+      sim.hold(SHIFT);
+      sim.hit(12); // undo
+      sim.release(12);
+      sim.letGo(SHIFT);
+      expect(says(sim)).toEqual(['Undo', 'You are watching']);
+      sim.press(ERASE);
+      expect(says(sim)[0]).toBe('You are watching');
+      expect(JSON.stringify(inRack())).toBe(before);
+    } finally {
+      leave();
+      undoManager.clear();
+    }
   });
 });
 

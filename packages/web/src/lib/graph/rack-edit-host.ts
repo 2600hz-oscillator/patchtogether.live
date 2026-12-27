@@ -7,6 +7,8 @@ import { patch } from './store';
 
 export interface RackEditHost {
   who(): { isRackOwner: boolean | undefined; userId: string | null };
+  /** This person only watches the room: what they edit reaches nobody. */
+  watching(): boolean;
   positionOf(nodeId: string): { x: number; y: number } | null;
   added(nodeId: string): void;
   removed(nodeId: string): void;
@@ -14,6 +16,7 @@ export interface RackEditHost {
 
 const NO_CANVAS: RackEditHost = {
   who: () => ({ isRackOwner: undefined, userId: null }),
+  watching: () => false,
   positionOf: (id) => patch.nodes[id]?.position ?? null,
   added: () => {},
   removed: () => {},

@@ -28,6 +28,17 @@ import type {
   MaschineDesignWorld,
 } from './maschine-design';
 
+/** This button changes the rack, when it is on. */
+export const commits = (k: MaschineDesignKey): MaschineDesignKey => (k.on ? { ...k, commits: true } : k);
+
+/** The place `id` is in now: `key` while it is there, else wherever another
+ *  person has moved it to. */
+export function placeHolding(key: MaschineDesignPlaceKey, id: string, w: MaschineDesignWorld): MaschineDesignPlace {
+  const holds = (p: MaschineDesignPlace) => p.modules.some((m) => m.id === id);
+  const at = w.places.find((p) => p.key === key) ?? w.places[0]!;
+  return holds(at) ? at : (w.places.find(holds) ?? at);
+}
+
 export type MaschineMatrixSide = 'from' | 'to';
 
 /** One jack of a module. A stereo pair is one jack, unless Legs is on. */
@@ -181,7 +192,7 @@ export class MaschineMatrix {
   // ── reading ──
 
   private place(side: MaschineMatrixSide, w: MaschineDesignWorld): MaschineDesignPlace {
-    return w.places.find((p) => p.key === this[side].place) ?? w.places[0]!;
+    return placeHolding(this[side].place, this[side].id, w);
   }
 
   module(side: MaschineMatrixSide, w: MaschineDesignWorld): MaschineDesignModule | null {
@@ -268,10 +279,11 @@ export class MaschineMatrix {
 
   /** The place `by` further on that has a module for this side. */
   private stepPlace(side: MaschineMatrixSide, by: number, w: MaschineDesignWorld): void {
-    const able = w.places.map((p) => ({ p, ms: p.modules.filter((m) => !maschineFits(m, side)) })).filter((x) => x.ms.length || x.p.key === this[side].place);
-    const i = able.findIndex((x) => x.p.key === this[side].place);
+    const at = this.place(side, w).key;
+    const able = w.places.map((p) => ({ p, ms: p.modules.filter((m) => !maschineFits(m, side)) })).filter((x) => x.ms.length || x.p.key === at);
+    const i = able.findIndex((x) => x.p.key === at);
     const next = able[clamp(i + by, able.length - 1)];
-    if (!next || next.p.key === this[side].place) return;
+    if (!next || next.p.key === at) return;
     this.set(side, next.p.key, (next.p.stack ? next.ms.at(-1)! : next.ms[0]!).id, w);
   }
 
@@ -280,7 +292,7 @@ export class MaschineMatrix {
     if (!ms.length) return;
     const i = ms.findIndex((m) => m.id === this[side].id);
     const next = ms[i < 0 ? 0 : clamp(i + by, ms.length - 1)]!;
-    if (next.id !== this[side].id) this.set(side, this[side].place, next.id, w);
+    if (next.id !== this[side].id) this.set(side, this.place(side, w).key, next.id, w);
   }
 
   private stepGroup(side: MaschineMatrixSide, by: number, w: MaschineDesignWorld): void {
@@ -373,7 +385,7 @@ export class MaschineMatrix {
     if (h.x.choices) return { label: 'Choose', on: true };
     const plan = this.plan(h.ask, w);
     if (!plan || plan.why) return no(plan?.why ?? "Can't connect these");
-    return { label: plan.review.length ? 'Review' : 'Connect', on: true };
+    return plan.review.length ? { label: 'Review', on: true } : commits({ label: 'Connect', on: true });
   }
 
   keys(w: MaschineDesignWorld): Array<MaschineDesignKey | null> {

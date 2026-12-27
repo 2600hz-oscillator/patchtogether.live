@@ -29,6 +29,7 @@ import {
   planUnplug,
   planRemove,
   previewRackEdit,
+  rackEditCheck,
   sendsToRaise,
   type LaneRef,
   type RackEdit,
@@ -55,6 +56,7 @@ import {
   type MaschineDesignPlan,
   type MaschineDesignRow,
   type MaschineDesignWorld,
+  type MaschineEditResult,
 } from '$lib/control/maschine/maschine-design';
 import type { TwoTracksData } from '$lib/audio/modules/twotracks';
 import type { MaschineMatrixWorld } from '$lib/control/maschine/maschine-matrix';
@@ -298,7 +300,11 @@ export function maschineDesignPlanOf(
     in: into.length,
     review,
     // A new module gets a fresh id each time it is planned: it is not a change.
-    sig: JSON.stringify([p.removed.map((e) => e.id).sort(), p.added.map((e) => e.id).sort(), review, also]).replaceAll(id, '*'),
+    // The order of its lane is: slot 3 means nothing in another order.
+    sig: JSON.stringify([
+      p.removed.map((e) => e.id).sort(), p.added.map((e) => e.id).sort(), review, also,
+      edit && (edit.kind === 'add' || edit.kind === 'move') && edit.lane ? laneOrder(p.after, edit.lane) : null,
+    ]).replaceAll(id, '*'),
     focus: ask.kind === 'remove' ? (stayed ? { place: key, id: stayed.id } : null) : { place: key, id },
     done: ask.kind === 'move' ? ['Moved', null] : ask.kind === 'remove' ? ['Removed', 'SHIFT+pad 1: undo'] : seen ? ['Placed, not on air', 'Patch out to show it'] : ['Added', null],
     edit,
@@ -309,6 +315,7 @@ export function maschineDesignPlanOf(
 
 let watched: typeof store.ydoc | null = null;
 let kept: MaschineDesignWorld | null = null;
+let keptBlocked: string | null = null;
 const forget = () => {
   kept = null;
 };
@@ -320,6 +327,11 @@ export function maschineDesignWorld(): MaschineDesignWorld {
     watched?.off('update', forget);
     watched = store.ydoc;
     watched.on('update', forget);
+    kept = null;
+  }
+  const blocked = maschineEditBlocked();
+  if (blocked !== keptBlocked) {
+    keptBlocked = blocked;
     kept = null;
   }
   const canUndo = latestEdit() !== null;
@@ -343,6 +355,7 @@ export function maschineDesignWorld(): MaschineDesignWorld {
       },
       catalogue: () => (catalogue ??= maschineDesignCatalogue(rack)),
       plan: (ask) => {
+        if (blocked) return no(blocked);
         const k = JSON.stringify(ask);
         let plan = plans.get(k);
         if (!plan) {
@@ -353,7 +366,7 @@ export function maschineDesignWorld(): MaschineDesignWorld {
             anchorY: shellStackAnchorY(),
             positionOf: (n) => host.positionOf(n),
           };
-          plan = maschineDesignPlanOf(rack, ask, geometry, host.who(), laneHexes);
+          plan = { ...maschineDesignPlanOf(rack, ask, geometry, host.who(), laneHexes), ask };
           plans.set(k, plan);
         }
         return plan;
@@ -363,10 +376,23 @@ export function maschineDesignWorld(): MaschineDesignWorld {
   return kept;
 }
 
-/** Make an edit Design has shown, as one undo step. */
-export function maschineDesignApply(edit: RackEdit): boolean {
-  if (!applyRackEdit(edit, editDefs)) return false;
+/** Why this person may not edit the rack, or null. On screen a watcher's whole
+ *  canvas is out of reach; the device has no canvas, so it has to ask. */
+export const maschineEditBlocked = (): string | null => (rackEditHost().watching() ? 'You are watching' : null);
+
+/** Make an edit Design has shown, as one undo step. It is planned again from the
+ *  rack as it is at this moment, and refused if it would now do anything other
+ *  than what was shown. True only once the rack has been read back. */
+export function maschineDesignApply(shown: MaschineDesignPlan): MaschineEditResult {
+  if (!shown.edit || !shown.ask) return { ok: false, why: 'Not possible now' };
+  const plan = maschineDesignWorld().plan!(shown.ask);
+  if (plan.why || !plan.edit) return { ok: false, why: plan.why ?? 'Not possible now' };
+  const changed = { ok: false, why: 'The rack changed', then: 'Look, press again' } as const;
+  if (plan.sig !== shown.sig) return changed;
+  const { edit } = plan;
+  const took = rackEditCheck(store.patch as unknown as RackGraph, edit, editDefs);
+  if (!applyRackEdit(edit, editDefs)) return changed;
   if (edit.kind === 'add') rackEditHost().added(edit.node.id);
   if (edit.kind === 'remove') rackEditHost().removed(edit.nodeId);
-  return true;
+  return took() ? { ok: true, plan } : { ok: false, why: 'Check the rack', then: 'It may have changed' };
 }

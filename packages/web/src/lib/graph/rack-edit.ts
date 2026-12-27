@@ -583,6 +583,28 @@ export function asOneUndoStep(write: () => void): void {
   undoManager.stopCapturing();
 }
 
+/** Call it before an edit; what it returns, called after, reads the rack back and
+ *  says whether the edit is there. */
+export function rackEditCheck(rack: RackGraph, edit: RackEdit, defs: RackEditDefs): () => boolean {
+  const cable = edit.kind === 'connect' ? planCableLegs(rack, edit.cable, defs) : null;
+  return () => {
+    switch (edit.kind) {
+      case 'add':
+        return !!rack.nodes[edit.node.id] && (!edit.lane || laneOrder(rack, edit.lane).includes(edit.node.id));
+      case 'move':
+        return sameIds(laneOrder(rack, edit.lane), edit.order);
+      case 'remove':
+        return !rack.nodes[edit.nodeId];
+      case 'connect': {
+        const kept = new Set(cable!.legs.map((l) => l.id));
+        return cable!.legs.every((l) => !!rack.edges[l.id]) && cable!.replaceEdgeIds.every((id) => kept.has(id) || !rack.edges[id]);
+      }
+      case 'unplug':
+        return edit.edgeIds.every((id) => !rack.edges[id]);
+    }
+  };
+}
+
 /**
  * Do a planned edit to the live rack, as one undo step. False when the rack has
  * changed under the plan (another player, or an undo): nothing is written, and

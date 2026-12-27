@@ -22,6 +22,7 @@ import { spawnPatch, type SpawnNode } from './_helpers';
 import { installRenderSmokeHooks, stepAndReadStats } from './_render-smoke';
 import { readScopePeakOverWindow, setNodeParams } from './_module-coverage-helpers';
 import { BOOT_MS } from '../_helpers/boot-budget';
+import { SYNC_BUDGET_MS } from './_collab-helpers';
 import { SHELL_COLUMN_W, videoAreaBand } from '../../packages/web/src/lib/graph/channel-columns';
 import { clipIndex } from '../../packages/web/src/lib/audio/modules/clip-types';
 import {
@@ -336,6 +337,11 @@ async function installSimulatedMaschine(page: Page, socket: 'open' | 'refuse') {
 
     const RealWebSocket = globalThis.WebSocket;
     class SimSocket {
+      // The room's own link to the others compares against these.
+      static readonly CONNECTING = 0;
+      static readonly OPEN = 1;
+      static readonly CLOSING = 2;
+      static readonly CLOSED = 3;
       readyState = 0;
       bufferedAmount = 0;
       binaryType = 'blob';
@@ -1604,6 +1610,16 @@ async function pickLane1(page: Page) {
   await panel(page, { release: 12 });
 }
 
+/** Press the button that does the edit, once it is lit: it stays dark until the
+ *  device shows the screen that asks. The wait and the press are one call. */
+const commitWith = (page: Page, key: 6 | 7 | 8) =>
+  page.waitForFunction(([led, id]) => {
+    const m = (globalThis as unknown as { __maschineSim: Sim }).__maschineSim;
+    if (!m.leds[led]) return false;
+    m.press(id);
+    return true;
+  }, [MaschineLed[`BUTTON_${key}`], MaschineButton[`BUTTON_${key}`]] as const);
+
 test('simulated device: PLUG-IN opens Design on both screens, a walk through all of it edits nothing, and a pulled cable closes it', async ({ page }, testInfo) => {
   test.setTimeout(RACK_TEST_MS);
   await installSimulatedMaschine(page, 'open');
@@ -1733,7 +1749,7 @@ test('simulated device: a walk through every screen of the Matrix edits nothing'
   await pictures('design-unplug');
   expect(await walked(), 'the walk edited nothing').toEqual({ updates: 0, same: true });
   // The counter works: button 6 answers, and that is an edit.
-  await panel(page, { press: MaschineButton.BUTTON_6 });
+  await commitWith(page, 6);
   await expect.poll(async () => (await walked()).updates).toBeGreaterThan(0);
   expect((await readSim(page)).errors).toEqual([]);
 });
@@ -1781,7 +1797,7 @@ test('simulated device: Design adds a voice to an empty lane, and the keyboard p
     await expect(line).not.toHaveText(was);
   }
   expect(await laneMembers(page, 3), 'browsing adds nothing').toEqual([]);
-  await panel(page, { press: MaschineButton.BUTTON_8 });
+  await commitWith(page, 8);
   await expect.poll(async () => (await laneMembers(page, 3)).length).toBe(1);
   await expect(line).toHaveText('Design · Rack · Lane 3');
   const id = (await laneMembers(page, 3))[0]!;
@@ -1814,7 +1830,7 @@ test('simulated device: Design adds a voice to an empty lane, and the keyboard p
   await keys(MaschineButton.PLUGIN, MaschineButton.ERASE, MaschineButton.ERASE, MaschineButton.BUTTON_8);
   await expect(line).toHaveText('Design · Review · Lane 3 · Tidy VCO');
   expect(await laneMembers(page, 3)).toEqual([id]);
-  await panel(page, { press: MaschineButton.BUTTON_6 });
+  await commitWith(page, 6);
   await expect.poll(() => laneMembers(page, 3)).toEqual([]);
   await panel(page, { press: MaschineButton.KEYBOARD });
   await expect(line).toHaveText('Play · Keyboard · Lane 3');
@@ -1932,7 +1948,7 @@ test('simulated device: the Matrix unplugs a voice from the mixer and patches it
   await presses(page, { press: MaschineButton.BUTTON_7 }, { press: MaschineButton.BUTTON_7 }, { press: MaschineButton.BUTTON_8 }, { press: MaschineButton.PUSH_ENCODER }, { hit: 0 });
   await expect(line).toHaveText('Design · Review · L1 → Built-ins');
   expect(await toMixer()).toEqual(VOICE_PAIR);
-  await presses(page, { press: MaschineButton.BUTTON_6 });
+  await commitWith(page, 6);
   await expect.poll(toMixer).toEqual([]);
   await presses(page, KEYS);
   await expect(line).toHaveText('Play · Keyboard · Lane 1');
@@ -1944,7 +1960,7 @@ test('simulated device: the Matrix unplugs a voice from the mixer and patches it
   await presses(page, { press: MaschineButton.PLUGIN }, { press: MaschineButton.BUTTON_8 }, { nav: 1 }, { nav: -1 });
   await expect(line).toHaveText('Design · Matrix · L1 → Built-ins');
   expect(await toMixer(), 'picking patches nothing').toEqual([]);
-  await presses(page, { press: MaschineButton.BUTTON_8 });
+  await commitWith(page, 8);
   await expect.poll(toMixer).toEqual(VOICE_PAIR);
   await presses(page, KEYS);
   await expect(line).toHaveText('Play · Keyboard · Lane 1');
@@ -1971,10 +1987,11 @@ test('simulated device: an unplug and a connect from the Matrix are two undo ste
   const line = page.getByTestId('maschine-control-mode-line');
   await expect(line).toHaveText('Play · Pad · Lane 1');
 
-  await presses(page, { press: MaschineButton.PLUGIN }, { press: MaschineButton.BUTTON_8 }, { nav: 1 }, { nav: -1 }, { press: MaschineButton.BUTTON_7 }, { press: MaschineButton.BUTTON_6 });
+  await presses(page, { press: MaschineButton.PLUGIN }, { press: MaschineButton.BUTTON_8 }, { nav: 1 }, { nav: -1 }, { press: MaschineButton.BUTTON_7 });
+  await commitWith(page, 6);
   await expect.poll(toMixer).toEqual([]);
   await expect(line).toHaveText('Design · Matrix · L1 → Built-ins');
-  await presses(page, { press: MaschineButton.BUTTON_8 });
+  await commitWith(page, 8);
   await expect.poll(toMixer).toEqual(VOICE_PAIR);
 
   // SHIFT + printed pad 1 takes back the cable, Cmd-Z the unplugging.
@@ -1984,4 +2001,104 @@ test('simulated device: an unplug and a connect from the Matrix are two undo ste
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(toMixer).toEqual(VOICE_PAIR);
   expect((await readSim(page)).errors).toEqual([]);
+});
+
+// ── TWO PEOPLE, ONE RACK. The Maschine belongs to the SECOND person in the room,
+// who may not clear or load over everybody's rack but may patch it like anyone.
+// While they stand on a question or in the Matrix, the first person changes what
+// is on the screens. The transport is the real one, as in rack-share.spec.ts.
+test('@collab simulated device: another person changes the rack under an open Design screen, and the old edit is refused', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const poll = { timeout: SYNC_BUDGET_MS };
+  const here = async (url: string, sim: boolean) => {
+    const ctx = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
+    const page = await ctx.newPage();
+    if (sim) await installSimulatedMaschine(page, 'open');
+    await page.goto(url);
+    return { ctx, page };
+  };
+  const first = await here('/rack', false);
+  const others = [first];
+  try {
+    await waitForPinnedTrio(first.page);
+    await dropFromPalette(first.page, 'tidyVco', LANE1_DROP);
+    await expect.poll(async () => (await laneMembers(first.page, 1)).length).toBe(1);
+    const voice = (await laneMembers(first.page, 1))[0]!;
+    await addToRack(first.page, [
+      { ...MC, position: { x: 700, y: 60 } }, { id: 'scp', type: 'scope', position: { x: 1400, y: 60 }, domain: 'audio' },
+    ], []);
+    await first.page.getByTestId('workflow-file-trigger').click();
+    await first.page.getByTestId('workflow-file-share').click();
+    await first.page.waitForURL(/\/r\/[A-Za-z0-9_-]{8,}#[A-Za-z0-9_-]{16,}$/);
+    await expect(first.page.getByTestId('role-badge')).toHaveAttribute('data-role', 'collaborator', poll);
+
+    const second = await here(first.page.url(), true);
+    others.push(second);
+    const { page } = second;
+    await expect(page.getByTestId('role-badge')).toHaveAttribute('data-role', 'collaborator', poll);
+    await page.waitForFunction((id) => !!(globalThis as unknown as { __patch?: { nodes: Record<string, unknown> } }).__patch?.nodes[id], voice, poll);
+    // The sheet that asks for a click before there is sound may lie over the page.
+    await page.addLocatorHandler(page.getByTestId('audio-gate'), async (gate) => {
+      await gate.click({ position: { x: 12, y: 12 }, timeout: 2_000 }).catch(() => {});
+    });
+    await connectFromDock(page);
+    const line = page.getByTestId('maschine-control-mode-line');
+    await expect(line).toHaveText('Play · Pad · Lane 1');
+    const has = (id: string) => page.evaluate((n) => !!(globalThis as unknown as { __patch: { nodes: Record<string, unknown> } }).__patch.nodes[n], id);
+    const says = async () => (await readSim(page)).overlays[0];
+
+    // "Take out Tidy VCO?" is on the device. The first person patches a cable from
+    // it; the moment it arrives, the old question is answered.
+    await presses(page, { press: MaschineButton.PLUGIN }, { press: MaschineButton.ERASE });
+    await expect(line).toHaveText('Design · Review · Lane 1 · Tidy VCO');
+    await page.waitForFunction((led) => !!(globalThis as unknown as { __maschineSim: Sim }).__maschineSim.leds[led], MaschineLed.BUTTON_6);
+    await addToRack(first.page, [], [{ id: 'by-hand', from: { nodeId: voice, portId: 'out_l' }, to: { nodeId: 'scp', portId: 'ch1' } }]);
+    await page.waitForFunction((id) => {
+      const w = globalThis as unknown as { __patch: { edges: Record<string, unknown> }; __maschineSim: Sim };
+      if (!w.__patch.edges['by-hand']) return false;
+      w.__maschineSim.press(id);
+      return true;
+    }, MaschineButton.BUTTON_6, poll);
+    await expect.poll(says).toBe('It changed: look');
+    expect(await has(voice), 'the old edit was not made').toBe(true);
+
+    // Patch out: the Matrix, on the voice's cable. The first person takes the voice
+    // out altogether; the screens say so, and no button patches anything else.
+    await presses(page, { press: MaschineButton.BUTTON_1 }, { press: MaschineButton.BUTTON_8 }, { nav: 1 }, { nav: -1 });
+    await expect(line).toHaveText(/^Design · Matrix · L1 → /);
+    await page.waitForFunction((led) => !!(globalThis as unknown as { __maschineSim: Sim }).__maschineSim.leds[led], MaschineLed.BUTTON_7);
+    await first.page.evaluate((id) => {
+      const w = globalThis as unknown as {
+        __patch: {
+          nodes: Record<string, { data?: { columns?: Record<string, string[]> } }>;
+          edges: Record<string, { source: { nodeId: string }; target: { nodeId: string } }>;
+        };
+        __ydoc: { transact: (fn: () => void) => void };
+      };
+      w.__ydoc.transact(() => {
+        for (const [e, c] of Object.entries(w.__patch.edges)) if (c.source.nodeId === id || c.target.nodeId === id) delete w.__patch.edges[e];
+        const lane = w.__patch.nodes['pinned-mixmstrs']!.data!.columns!['1']!;
+        lane.splice(lane.indexOf(id), 1);
+        delete w.__patch.nodes[id];
+      });
+    }, voice);
+    await page.waitForFunction((led) => !(globalThis as unknown as { __maschineSim: Sim }).__maschineSim.leds[led], MaschineLed.BUTTON_7, poll);
+    const cables = () => page.evaluate(() => Object.keys((globalThis as unknown as { __patch: { edges: Record<string, unknown> } }).__patch.edges).sort());
+    const before = await cables();
+    await presses(page, { press: MaschineButton.BUTTON_7 }, { hit: 0 }, { press: MaschineButton.BUTTON_8 }, { press: MaschineButton.PUSH_ENCODER });
+    await expect.poll(says).toBe('It has gone');
+    expect(await cables()).toEqual(before);
+
+    // The second person may edit: what they add from the device reaches the first.
+    await presses(page, { press: MaschineButton.BUTTON_1 });
+    await expect(line).toHaveText(/^Design · Rack · /);
+    await presses(page, { hit: 14 }, { press: MaschineButton.BROWSER });
+    await expect(line).toHaveText(/^Design · Add · Lane 3 · /);
+    await commitWith(page, 8);
+    await expect.poll(async () => (await laneMembers(first.page, 3)).length, poll).toBe(1);
+    expect(await laneMembers(page, 3)).toEqual(await laneMembers(first.page, 3));
+    expect((await readSim(page)).errors).toEqual([]);
+  } finally {
+    await Promise.all(others.map((o) => o.ctx.close().catch(() => {})));
+  }
 });

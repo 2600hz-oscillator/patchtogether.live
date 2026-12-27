@@ -83,7 +83,8 @@ import {
 } from '$lib/ui/modules/clipplayer/clipplayer-face-actions';
 import { launchClipplayerVideoLook } from '$lib/ui/modules/clipplayer/clipplayer-video-actions';
 import { nudgeClipplayerNoteChance, nudgeClipplayerNoteEvery } from '$lib/ui/modules/clipplayer/clipplayer-face-actions';
-import { maschineDesignApply, maschineDesignWorld } from '$lib/ui/modules/maschine-design-live';
+import type { MaschineEditResult } from '$lib/control/maschine/maschine-design';
+import { maschineDesignApply, maschineDesignWorld, maschineEditBlocked } from '$lib/ui/modules/maschine-design-live';
 import { redoLatestEdit, undoLatestEdit } from '$lib/control/edit-undo';
 import { MaschineRecorder } from '$lib/ui/modules/maschine-record';
 import { MASCHINE_PADS } from '$lib/control/maschine/maschine-protocol';
@@ -367,7 +368,7 @@ const UNDO_STEPS = new Set<MaschineRackAction['kind']>(['toggleStep', 'emptyClip
 
 /** Carry out one of the modes' rack actions. A rack with no clip player has
  *  nothing to launch or play, so those do nothing. */
-export function maschineAct(action: MaschineRackAction): void {
+export function maschineAct(action: MaschineRackAction): MaschineEditResult | void {
   if (action.kind === 'transport' || action.kind === 'tempo') {
     const t = transportNode();
     if (!t) return;
@@ -376,9 +377,13 @@ export function maschineAct(action: MaschineRackAction): void {
     return;
   }
   // The app's undo needs no clip player.
-  if (action.kind === 'rackUndo') return void undoLatestEdit();
-  if (action.kind === 'rackRedo') return void redoLatestEdit();
-  if (action.kind === 'rackEdit') return void maschineDesignApply(action.edit);
+  if (action.kind === 'rackEdit') return maschineDesignApply(action.plan);
+  if (action.kind === 'rackUndo' || action.kind === 'rackRedo') {
+    const why = maschineEditBlocked();
+    if (why) return { ok: false, why };
+    const undo = action.kind === 'rackUndo';
+    return (undo ? undoLatestEdit() : redoLatestEdit()) ? { ok: true } : { ok: false, why: `Nothing to ${undo ? 'undo' : 'redo'}` };
+  }
   const clipNodeId = firstClipplayer();
   if (!clipNodeId) return;
   // Each press is its own undo step, as on Maschine; a knob turned in a burst

@@ -14,7 +14,7 @@ import {
   MaschineLedState,
   type MaschineRxEvent,
 } from './maschine-protocol';
-import { MaschineModes, type MaschineAction, type MaschineLaneWorld, type MaschineModuleView, type MaschineWorld } from './maschine-modes';
+import { MaschineModes, type MaschineAction, type MaschineDesignAction, type MaschineLaneWorld, type MaschineModuleView, type MaschineWorld } from './maschine-modes';
 import {
   MASCHINE_DESIGN_PADS,
   MASCHINE_DESIGN_ROWS,
@@ -26,6 +26,7 @@ import {
   type MaschineDesignPlan,
   type MaschineDesignScreen,
   type MaschineDesignWorld,
+  type MaschineEditResult,
 } from './maschine-design';
 import type { MaschineCrossing, MaschineDesignCable, MaschineDesignJack, MaschineMatrixSide } from './maschine-matrix';
 import { MASCHINE_DESIGN_LAYOUT, paintMaschineDesign } from './maschine-design-paint';
@@ -59,7 +60,7 @@ function planned(ask: MaschineDesignEdit, over: Partial<MaschineDesignPlan> = {}
     ...over,
   };
 }
-const edits = (out: MaschineAction[]) => out.map((a) => (a.kind === 'rackEdit' ? (a.edit as unknown as MaschineDesignEdit) : a));
+const edits = (out: MaschineAction[]) => out.map((a) => (a.kind === 'rackEdit' ? (a.plan.edit as unknown as MaschineDesignEdit) : a));
 
 /** Tidy VCO has six outputs and Filter five inputs. Each crossing is a state of
  *  its own; `on` is the cable that is there, `changed` what the rack says next. */
@@ -137,10 +138,16 @@ function rack(design: () => MaschineDesignWorld = designWorld): MaschineWorld {
 class Panel {
   readonly m = new MaschineModes();
   now = 0;
+  answer: (a: MaschineDesignAction) => MaschineEditResult = () => ({ ok: true });
   constructor(public w: MaschineWorld = rack()) {}
   send(ev: MaschineRxEvent): MaschineAction[] {
     this.now += 900;
-    return this.m.handle(ev, this.w, this.now);
+    const out = this.m.handle(ev, this.w, this.now);
+    // What the session does with an edit: the rack answers, then the panel says so.
+    for (const a of out) {
+      if (a.kind === 'rackEdit' || a.kind === 'rackUndo' || a.kind === 'rackRedo') this.m.answered(a, this.answer(a), this.w, this.now);
+    }
+    return out;
   }
   down = (id: number) => this.send({ kind: 'button', id, down: true });
   up = (id: number) => this.send({ kind: 'button', id, down: false });
@@ -586,6 +593,16 @@ describe('Design: the Matrix', () => {
     for (const again of [p.key(7), p.key(8), p.press(B.PUSH_ENCODER), p.pad(13)]) expect(again).toEqual([]);
     expect(edits(p.key(6))).toEqual([{ kind: 'unplug', edges: ['e1'] }]);
     expect(p.line).toBe('Design · Matrix · L3 → L3');
+  });
+
+  it('follows a module another person moves to another lane', () => {
+    const p = matrix();
+    expect(p.line).toBe('Design · Matrix · L3 → L3');
+    const [vco, ...rest] = designWorld().places.find((x) => x.key === 'lane:3')!.modules;
+    const moved = designWorld({ 'lane:3': rest, 'lane:5': [vco!] }, matrixWorld());
+    p.w = rack(() => moved);
+    expect(p.line).toBe('Design · Matrix · L5 → L3');
+    expect(JSON.stringify([p.screen(0), p.screen(1)])).not.toContain('gone');
   });
 
   it('a replacement cannot be confirmed with the key, or the push, that started it', () => {

@@ -303,6 +303,11 @@ export class MaschineScreenPump<C = unknown> {
     } else s.stats.deviceDropped++;
   }
 
+  /** The key of the still the device says is on `screen`, or null. */
+  shownStill(screen: number): string | null {
+    return this.screens[screen]?.stillShown ?? null;
+  }
+
   stats(screen: number): MaschineScreenStats | null {
     const s = this.screens[screen];
     return s ? { ...s.stats } : null;

@@ -285,23 +285,26 @@ scenes and still play with the lane.
 
 ## Design
 
-Being built on the branch `feat/maschine-design`; the design is in
-`evidence/active/2026-12-26-maschine-design-mode/`. Looking, adding, moving,
-removing and patching are built.
+Design is for building the rack without going back to the computer. You can add a
+module, move it, take it out, and patch cables, all from the Maschine.
 
-**PLUG-IN** opens Design over the mode you are in, on the lane or the video
-module you were on, and **PLUG-IN** again goes back there. CHANNEL's round of
-three does not stop at Design; CHANNEL leaves it, on to the next mode. A recording
-has to end first (`Finish take first`), and with LOCK on Design does not open.
-Turning LOCK on, pulling the cable or opening another rack closes it.
+Press **PLUG-IN** to open it. It opens on the lane or the video module you were
+on, and PLUG-IN again takes you back there. CHANNEL leaves too, on to the next
+mode. The clock, the scenes, MUTE, SOLO, VOLUME, TEMPO and REC work as they always
+do, so you can build while the music plays.
 
-The left screen lists what is in one place: a lane (slot 01 at the bottom), the
-video area, the built-in devices, a send, or the loose modules. The right screen
-says where the signal goes, read from the cables that are there. Knob 1 or a pad
-picks the place, knob 2 or the encoder the module, and knob 8 pages the right
-screen. The pads, by their printed numbers:
+Looking around never changes anything. No pad, knob or turn of the encoder edits
+the rack. An edit is made by one button, and the word above that button says what
+it will do.
 
-| Pad | |
+### The screens
+
+**Rack** is where you start. The left screen lists what is in one place, with a
+lane's first module at the bottom. The right screen says where the signal goes,
+read from the cables that are there. Knob 1 or a pad picks the place, the encoder
+or knob 2 picks the module, and knob 8 shows more about it.
+
+| Pad | Place |
 | --- | --- |
 | 1 to 8 | the lanes |
 | 9 | the video area |
@@ -312,57 +315,103 @@ screen. The pads, by their printed numbers:
 | 15 | the clip player |
 | 16 | Output 1 |
 
-No pad, knob or turn changes the rack. Add, Move and Remove are drafts, tried on
-a copy of the rack, and a labelled button makes the edit. The pads are dark while
-a draft is open.
+**Add** is a list of what you can put in the place you were looking at. **Move**
+shows the lane with your module sliding up and down it. **Review** shows the rack
+as it is on the left and as it would be on the right. The **Matrix** is for
+cables: one module's outputs on the left, another's inputs on the right.
+**Cables** lists what a module is already connected to.
 
-| | Opens with | Makes the edit |
+### Adding
+
+Press button 5 or BROWSER. The encoder goes through the list, knobs 1 and 2 pick
+another family or group, and Recent has what you added lately. In a lane, the
+module goes on the end; knob 4 puts it between two others instead. Press button 8
+or push the encoder to add it.
+
+A lane patches a new module in for you. The video area does not: the module is
+placed, the screen says `Placed, not on air`, and Patch out is how you get it on
+screen.
+
+### Moving
+
+Press button 6 and turn. The right screen shows the signal path as it would be.
+Button 8 puts the module there. You can move a module within its lane, not to
+another lane.
+
+### Taking a module out
+
+Press ERASE. It always asks first. Button 6 takes the module out and button 1
+keeps it. Pressing ERASE again does not answer the question.
+
+### Patching
+
+**Patch out** (button 8, or push the encoder) starts from the module's outputs and
+**Patch in** (button 7) from its inputs. The other side opens on a module it is
+already connected to, or the next one in the lane. If there is neither, you are
+asked to pick one.
+
+Each pad is where one output meets one input. The rows are outputs, the columns
+inputs. Press a pad to pick it, then press button 8.
+
+| The pad is | It means | Button 8 |
 | --- | --- | --- |
-| Add | button 5 or BROWSER | button 8, or pushing the encoder |
-| Move | button 6 | button 8, or pushing the encoder |
-| Remove | ERASE | button 6 only |
+| dark | these two don't go together, and the screen says why | does nothing |
+| dim white | nothing is connected here | Connect |
+| dim, in a cable's colour | free, and that output's other cables stay | Connect |
+| bright, in a cable's colour | connected; button 7 unplugs it | does nothing |
+| orange | the input has a cable already | Review, then button 6 to replace it |
 
-Add goes at the end of a lane or a send, or in the gap picked with knob 4. In the
-video area the module is placed and not connected: the screen says `Placed, not on
-air`. A full video area refuses. Details shows the rack before and after. Where an
-edit would lose something, or change what is heard, button 8 says `Review`, and
-Review is confirmed with button 6. If the rack changed since the question was read,
-it asks again. Each edit is one step in the app's own undo.
+The encoder steps through the inputs, and pushing it up or down steps through the
+outputs. The arrow buttons turn a page of inputs, or of outputs with SHIFT.
 
-Patch out and Patch in open the Matrix: outputs on the left screen, inputs on the
-right, one module on each. The four rows of pads are four outputs, the four
-columns four inputs, and a pad picks where they cross. It opens on the module at
-the other end of a cable that is there, or the next one in the lane; with neither,
-it asks for one.
+- **From** and **To** pick another module. BROWSER there adds a new one and brings
+  you back.
+- **Swap** turns the pair around.
+- **Cables** lists what is connected. **Show pair** takes you to that cable.
+- When one end is stereo and the other is not, button 8 says `Choose` and you pick
+  Left, Right or Both.
+- **Legs** shows left and right as separate jacks. Unplug still takes out both
+  sides.
+- A cable the lane made stays out once you unplug it, until you change the lane.
 
-| Pad | The crossing | Button 8 |
-| --- | --- | --- |
-| dark | these two do not go together; the screen says why | dim |
-| dim white | free | Connect |
-| dim, in the cable's colour | free; that output has other cables, which stay | Connect |
-| bright, in the cable's colour | connected | dim; button 7 is Unplug |
-| orange | the input has a cable | Review, then button 6: Replace |
+### When it asks, and when it says no
 
-The encoder goes through the inputs and its up and down tilts through the outputs;
-the arrow buttons page the inputs, and with SHIFT the outputs. After a change of
-module, group or page, a crossing has to be picked again before button 8 lights.
-Unplug, and anything that takes a cable out, makes a loop or changes an output that
-is already fed, asks first, and only button 6 answers. Where one end is stereo and
-the other is not, button 8 says `Choose`: Left, Right or Both, asked every time.
-Legs (button 6) shows the two sides of each pair as jacks of their own. Unplug
-takes both sides, as it does in the app.
+If an edit would cost you something, button 8 says `Review`. That is when it takes
+out a cable you made, stops something being heard, changes what is on an output,
+or may feed back. Read it, then press button 6.
 
-From and To find another module; BROWSER there adds one and comes back. Cables
-lists what is connected, and Show pair puts one on the pads; Back returns. A cable
-the lane made stays out once it is unplugged, until the lane is changed.
+The Maschine says an edit is done only after it is done. If it can't be, it says
+why, and the rack stays as it was:
 
-SHIFT with pads 1 and 2 is the app's own undo and redo, the same as Cmd-Z;
-with a draft open they only drop it (`Preview cancelled`). The other shifted pads
-do nothing here.
+| It says | Why |
+| --- | --- |
+| `Wait for the screens` | You pressed before the screens had caught up. The button is dark until they have. Press again. |
+| `It changed: look`, `The rack changed` | Somebody in the room changed the rack after your screen was drawn. Read it again. |
+| `The lane changed` | The same, for a move, or for a place you chose between two modules. |
+| `It has gone` | Somebody took that module or cable out. |
+| `Stop recording first` | This TWOTRACKS is recording, and taking it out would lose the take. |
+| `Someone is recording` | Somebody else in the room is recording on it. They have to stop. |
+| `You are watching` | You are in the room to watch, so you can't edit. |
+| `Video area full` | There is no free space there. |
+| `Limit reached`, `Already in the rack` | The rack can't have another of these. |
+| `Can't be removed` | It is one of the rack's own devices, like the mixer. |
+| `It runs the Maschine` | Take out this module and the Maschine stops working. |
 
-DOOM is not listed in Design: the owner ruled it out ("no to doom", 2026-12-27).
-A Recorderbox or a TWOTRACKS that is recording cannot be removed: `Stop recording
-first`.
+In a shared room everyone who can edit can use Design, not only the first person
+in. Only Clear, Load, Quickload and Import belong to the first person, and Design
+has none of those.
+
+A take has to end before Design opens (`Finish take first`). LOCK keeps it closed.
+Turning LOCK on, pulling the cable or opening another rack closes it, and an edit
+you had not confirmed is dropped.
+
+DOOM can't be added from here, or CADILLAC.
+
+### Undo
+
+SHIFT with pad 1 is undo, and with pad 2 redo. They are the same undo and redo as
+on the computer, one step for each edit. If you are in the middle of an edit, they
+just drop it.
 
 ## Clips from the pads
 

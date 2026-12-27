@@ -42,6 +42,8 @@ import {
 import { FULL_VOICES } from '$lib/ui/module-categories';
 import type { RackEdit } from '$lib/graph/rack-edit';
 import {
+  commits,
+  placeHolding,
   MaschineMatrix,
   maschineFits,
   maschineShortPlace,
@@ -162,9 +164,18 @@ export interface MaschineDesignPlan {
   done: [string, string | null];
   /** The word on the button that does it, where the kind of edit does not say. */
   verb?: string;
+  /** What was asked for, to ask again at the moment it is done. */
+  ask?: MaschineDesignEdit;
   /** The edit itself, for the rack. */
   edit: RackEdit | null;
 }
+
+/** What came of an edit, once it has been tried on the rack itself. `why` is at
+ *  most 20 plain characters, and so is `then`, for the other screen. */
+export type MaschineEditResult =
+  /** Done, and read back from the rack. `plan` is what was done. */
+  | { ok: true; plan?: MaschineDesignPlan }
+  | { ok: false; why: string; then?: string };
 
 export interface MaschineDesignWorld {
   /** What can be added. */
@@ -253,6 +264,8 @@ export interface MaschineDesignKey {
   picked?: boolean;
   /** What a dim one says. At most 20 plain characters: the device prints it. */
   why?: string;
+  /** It changes the rack, so it waits until the device shows this very screen. */
+  commits?: true;
 }
 
 /** One Design screen, painted by maschine-design-paint.ts. */
@@ -273,6 +286,9 @@ export interface MaschineDesignScreen {
   detail: MaschineDesignRow;
   /** The four knobs below. */
   knobs: Array<string | null>;
+  /** The plan's `sig`. Not drawn: an edit that would now do something else is a
+   *  new picture, even where the words on it are the same. */
+  sig?: string;
 }
 
 export const MASCHINE_DESIGN_ROWS = 4;
@@ -319,8 +335,8 @@ interface Selection {
 export interface MaschineDesignReply {
   /** Over the left and right screens for a moment. */
   say?: [string | null, string | null];
-  /** Make this edit. */
-  edit?: RackEdit;
+  /** Make this edit, and say so to `answered`. */
+  edit?: MaschineDesignPlan;
 }
 
 const NOTHING: MaschineDesignReply = {};
@@ -487,7 +503,7 @@ export class MaschineDesign {
   private pinned(w: MaschineDesignWorld): { place: MaschineDesignPlace; module: MaschineDesignModule | null } | null {
     if (!this.picker) return null;
     const { place: key, id } = this.picker.pinned;
-    const place = w.places.find((p) => p.key === key) ?? w.places[0]!;
+    const place = placeHolding(key, id, w);
     return { place, module: place.modules.find((m) => m.id === id) ?? null };
   }
 
@@ -644,19 +660,8 @@ export class MaschineDesign {
         ? { kind: 'connect', place: m.to.place, ask: edit, look }
         : { kind: 'unplug', place: m.to.place, edges: edit.edges, look };
     }
-    if (r.commit) return this.patched(r.commit);
+    if (r.commit) return this.commit(r.commit);
     return r.say ? { say: r.say } : NOTHING;
-  }
-
-  /** A cable goes in or out: the Matrix stays where it is. */
-  private patched(plan: MaschineDesignPlan): MaschineDesignReply {
-    if (!plan.edit) return NOTHING;
-    this.draft = null;
-    if (this.matrix) {
-      this.peers.set(`${this.matrix.from.id} to`, this.matrix.to.id);
-      this.peers.set(`${this.matrix.to.id} from`, this.matrix.from.id);
-    }
-    return { say: plan.done, edit: plan.edit };
   }
 
   button(id: number, w: MaschineDesignWorld, shift = false): MaschineDesignReply {
@@ -932,6 +937,7 @@ export class MaschineDesign {
 
   /** Why the draft cannot be done now, or null. */
   private draftWhy(d: MaschineDesignDraft, plan: MaschineDesignPlan | null, w: MaschineDesignWorld): string | null {
+    if (d.kind === 'move' && !w.places.some((p) => p.modules.some((m) => m.id === d.id))) return 'It has gone';
     if (this.stale(d, w)) return 'The lane changed';
     if (d.kind === 'add') {
       const { item } = this.item(d, w);
@@ -946,8 +952,8 @@ export class MaschineDesign {
     const plan = this.plan(d, w);
     const why = this.draftWhy(d, plan, w);
     const key = (label: string): MaschineDesignKey => (why ? { label, on: false, why } : { label, on: true });
-    if (d.look?.kind === 'review') return [{ label: 'Cancel', on: true }, null, null, null, null, key(plan?.verb ?? CONFIRM[d.kind]), null, null];
-    const go = key(!why && plan!.review.length ? 'Review' : (plan?.verb ?? CONFIRM[d.kind]));
+    if (d.look?.kind === 'review') return [{ label: 'Cancel', on: true }, null, null, null, null, commits(key(plan?.verb ?? CONFIRM[d.kind])), null, null];
+    const go = !why && plan!.review.length ? key('Review') : commits(key(plan?.verb ?? CONFIRM[d.kind]));
     if (d.kind === 'connect') {
       const sides = this.sides(d, w);
       const side = (mode: 'left' | 'right' | 'both'): MaschineDesignKey | null => {
@@ -1000,23 +1006,40 @@ export class MaschineDesign {
         d.look = { kind: 'review', page: 0, sig: plan.sig };
         return say('It changed: look', 'then button 6');
       }
-      return this.commit(d, plan, w);
+      return this.commit(plan);
     }
     if (key !== 7) return NOTHING;
     if (plan.review.length) {
       d.look = { kind: 'review', page: 0, sig: plan.sig };
       return NOTHING;
     }
-    return this.commit(d, plan, w);
+    return this.commit(plan);
   }
 
-  /** The only way an edit leaves here. */
-  private commit(d: MaschineDesignDraft, plan: MaschineDesignPlan, w: MaschineDesignWorld): MaschineDesignReply {
-    if (!plan.edit) return NOTHING;
-    if (d.kind === 'connect' || d.kind === 'unplug') return this.patched(plan);
+  /** The only way an edit leaves here. Nothing is said and nothing moves until
+   *  the rack has answered. */
+  private commit(plan: MaschineDesignPlan): MaschineDesignReply {
+    return plan.edit ? { edit: plan } : NOTHING;
+  }
+
+  /** What came of the edit `commit` sent. A refused one leaves its screen open,
+   *  read again from the rack as it is now. */
+  answered(asked: MaschineDesignPlan, r: MaschineEditResult, w: MaschineDesignWorld): MaschineDesignReply {
+    if (!r.ok) return say(r.why, r.then ?? null);
+    const plan = r.plan ?? asked;
+    const d = this.draft;
+    if (!d || d.kind === 'connect' || d.kind === 'unplug') {
+      // A cable went in or out: the Matrix stays where it is.
+      this.draft = null;
+      if (this.matrix) {
+        this.peers.set(`${this.matrix.from.id} to`, this.matrix.to.id);
+        this.peers.set(`${this.matrix.to.id} from`, this.matrix.from.id);
+      }
+      return { say: plan.done };
+    }
     if (d.kind === 'add') {
-      const { item } = this.item(d, w);
-      if (item) this.recent = [item.type, ...this.recent.filter((t) => t !== item.type)].slice(0, RECENT_MAX);
+      const type = plan.ask?.kind === 'add' ? plan.ask.type : this.item(d, w).item?.type;
+      if (type) this.recent = [type, ...this.recent.filter((t) => t !== type)].slice(0, RECENT_MAX);
     }
     this.draft = null;
     this.detail = 0;
@@ -1028,7 +1051,7 @@ export class MaschineDesign {
       this.go(this.rack, plan.focus.place);
       this.rack.focus.set(plan.focus.place, { id: plan.focus.id, index: 0 });
     } else this.rack.focus.delete(d.place);
-    return { say: plan.done, edit: plan.edit };
+    return { say: plan.done };
   }
 
   /** Browse something else. The chosen module stays chosen if it is still there. */
@@ -1105,6 +1128,11 @@ export class MaschineDesign {
   }
 
   /** Both screens' pages of what the edit would do. */
+  /** The place a draft is about: where its module is now, for a Remove. */
+  private draftPlace(d: MaschineDesignDraft, w: MaschineDesignWorld): MaschineDesignPlace {
+    return d.kind === 'remove' ? placeHolding(d.place, d.id, w) : (w.places.find((p) => p.key === d.place) ?? w.places[0]!);
+  }
+
   private lookPages(d: MaschineDesignDraft, w: MaschineDesignWorld): [MaschineDesignList[], MaschineDesignList[]] {
     const plan = this.plan(d, w);
     if (!plan || plan.why) return [[{ heading: plan?.why ?? 'Nothing to show', rows: [] }], [{ heading: '', rows: [] }]];
@@ -1113,7 +1141,13 @@ export class MaschineDesign {
   }
 
   private draftScreens(d: MaschineDesignDraft, w: MaschineDesignWorld): [MaschineDesignScreen, MaschineDesignScreen] {
-    const place = w.places.find((p) => p.key === d.place) ?? w.places[0]!;
+    const [left, right] = this.draftPages(d, w);
+    const sig = this.plan(d, w)?.sig;
+    return [left, sig === undefined ? right : { ...right, sig }];
+  }
+
+  private draftPages(d: MaschineDesignDraft, w: MaschineDesignWorld): [MaschineDesignScreen, MaschineDesignScreen] {
+    const place = this.draftPlace(d, w);
     const keys = this.draftKeys(d, w);
     const plan = this.plan(d, w);
     const why = this.draftWhy(d, plan, w);
@@ -1137,8 +1171,10 @@ export class MaschineDesign {
       ];
     }
     if (d.kind === 'move') {
-      const order = [...orderOf(place)].filter((id) => id !== d.id);
-      order.splice(d.to, 0, d.id);
+      const lane = orderOf(place);
+      const order = lane.filter((id) => id !== d.id);
+      // Another person may have taken it out of the lane.
+      if (lane.includes(d.id)) order.splice(d.to, 0, d.id);
       const first = Math.max(0, Math.min(order.length - MASCHINE_DESIGN_ROWS, d.to - 1));
       const rows = order.slice(first, first + MASCHINE_DESIGN_ROWS).map((id, i) => {
         const m = place.modules.find((x) => x.id === id);
@@ -1146,11 +1182,11 @@ export class MaschineDesign {
         return { left: `${two(first + i + 1)} ${m?.name ?? '-'}`, right: mine ? 'Moving' : (m?.tag ?? ''), picked: mine, dim: !m };
       });
       rows.reverse();
-      const from = orderOf(place).indexOf(d.id);
+      const from = lane.indexOf(d.id);
       const changes = plan && !plan.why ? (plan.out + plan.in ? `${plan.out} out, ${plan.in} in` : 'The same ones') : 'The same ones';
       return [
         {
-          ...base, title: title('MOVE', place.name), page: `${two(from + 1)} → ${two(d.to + 1)}`, keys: k0,
+          ...base, title: title('MOVE', place.name), page: from < 0 ? '' : `${two(from + 1)} → ${two(d.to + 1)}`, keys: k0,
           heading: `${place.name} · bottom up`, rows, detail: { left: 'Turn to move it' },
         },
         {
@@ -1180,7 +1216,7 @@ export class MaschineDesign {
         },
       ];
     }
-    if (d.kind !== 'add') return this.draftScreens({ ...d, look: { kind: 'review', page: 0, sig: '' } }, w);
+    if (d.kind !== 'add') return this.draftPages({ ...d, look: { kind: 'review', page: 0, sig: '' } }, w);
     const { items, index, item } = this.item(d, w);
     const f = d.filter;
     const n = orderOf(place).length;
@@ -1346,11 +1382,11 @@ export class MaschineDesign {
   where(w: MaschineDesignWorld): string {
     const d = this.draft;
     if (d) {
-      const place = w.places.find((p) => p.key === d.place);
+      const place = this.draftPlace(d, w);
       const what = d.look?.kind === 'review' ? 'Review' : d.kind === 'add' ? 'Add' : d.kind === 'move' ? 'Move' : d.kind === 'connect' ? 'Pick a side' : 'Remove';
       if (d.kind === 'connect' || d.kind === 'unplug') return `${what} · ${this.matrix?.where(w).split(' · ')[1] ?? ''}`;
-      const name = d.kind === 'add' ? this.item(d, w).item?.name : place?.modules.find((m) => m.id === d.id)?.name;
-      return [what, place?.name, name].filter(Boolean).join(' · ');
+      const name = d.kind === 'add' ? this.item(d, w).item?.name : place.modules.find((m) => m.id === d.id)?.name;
+      return [what, place.name, name].filter(Boolean).join(' · ');
     }
     if (this.matrix && !this.picker) return this.matrix.where(w);
     const s = this.select(this.cursor, w);

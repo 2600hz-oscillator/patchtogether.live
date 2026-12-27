@@ -629,6 +629,8 @@ export function maschineScreenSources(): Array<string | null> {
   return (controller?.screenStates ?? []).map((s) => s.sourceId);
 }
 
+const designKey = (design: MaschineDesignScreen): string => JSON.stringify(design);
+
 /** What the pump streams to each screen: the video module, or the help page or
  *  Design screen the app draws. */
 function pumpSources(): MaschinePumpSource[] {
@@ -636,7 +638,7 @@ function pumpSources(): MaschinePumpSource[] {
   return (controller?.screenStates ?? []).map((s) => {
     const { help, design } = s;
     if (help) return { id: 'help', key: JSON.stringify(help), paint: (screen: number) => video.paintHelp(screen, help) };
-    if (design) return { id: 'design', key: JSON.stringify(design), paint: (screen: number) => video.paintDesign(screen, design) };
+    if (design) return { id: 'design', key: designKey(design), paint: (screen: number) => video.paintDesign(screen, design) };
     return s.sourceId;
   });
 }
@@ -896,6 +898,7 @@ function startSession(ticking: boolean): void {
     resolveSlot: liveResolveSlot,
     deliver: liveDeliver,
     act: maschineAct,
+    onScreen: (screens) => screens.every((d, i) => d !== null && pump?.shownStill(i) === designKey(d)),
     send: (frame) => {
       link?.send(frame);
       controlSent();

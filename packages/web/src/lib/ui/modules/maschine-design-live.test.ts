@@ -52,7 +52,7 @@ const plan = (e: MaschineDesignEdit): MaschineDesignPlan => maschineDesignWorld(
 function make(e: MaschineDesignEdit): MaschineDesignPlan {
   const p = plan(e);
   if (!p.edit) throw new Error(`refused: ${p.why}`);
-  maschineAct({ kind: 'rackEdit', edit: p.edit });
+  expect(maschineAct({ kind: 'rackEdit', plan: p })).toMatchObject({ ok: true });
   settle();
   return p;
 }
@@ -285,11 +285,69 @@ describe('the catalogue', () => {
   });
 });
 
+describe('an edit shown on the old rack', () => {
+  // Each kind of edit, and what another person does before the button is pressed.
+  const wire = (from: [string, string], to: [string, string]) => {
+    const p = plan(connect(from, to));
+    if (p.edit?.kind !== 'connect') throw new Error(p.why);
+    applyRackEdit(p.edit, defs);
+  };
+  let a = '';
+  let b = '';
+  let c = '';
+  let d = '';
+  beforeEach(() => {
+    [a, b, c, d] = ['tidyVco', 'filter', 'adsr', 'adsr'].map((t) => add(t)) as [string, string, string, string];
+  });
+  it.each<[string, () => MaschineDesignEdit, () => void]>([
+    ['Add', () => ({ kind: 'add', type: 'cloudseed', place: 'lane:3', gap: 1 }), () => make({ kind: 'remove', id: a })],
+    ['Move', () => ({ kind: 'move', id: a, to: 1 }), () => add('cloudseed')],
+    ['Remove', () => ({ kind: 'remove', id: b }), () => wire([c, 'env'], [b, 'cutoff'])],
+    ['Remove, of one that has gone', () => ({ kind: 'remove', id: b }), () => make({ kind: 'remove', id: b })],
+    ['Connect', () => connect([c, 'env'], [b, 'cutoff']), () => wire([d, 'env'], [b, 'cutoff'])],
+    ['Unplug', () => ({ kind: 'unplug', edges: toMixer(b) }), () => make({ kind: 'unplug', edges: toMixer(b) })],
+  ])('%s: is refused, in words the device can print, and the rack is left alone', (_name, ask, meanwhile) => {
+    const shown = plan(ask());
+    expect(shown.edit, shown.why).not.toBeNull();
+    meanwhile();
+    settle();
+    const before = doc();
+    const steps = undoManager.undoStack.length;
+    const r = maschineAct({ kind: 'rackEdit', plan: shown });
+    expect(r).toMatchObject({ ok: false });
+    if (!r || r.ok) return;
+    for (const t of [r.why, r.then ?? '']) expect(t).toMatch(/^[\x20-\x7e]{0,20}$/);
+    expect(doc()).toBe(before);
+    expect(undoManager.undoStack.length).toBe(steps);
+  });
+
+  it('a knob turned meanwhile is not a change', () => {
+    const shown = plan({ kind: 'remove', id: b });
+    ydoc.transact(() => {
+      patch.nodes[a]!.params.cutoff = 0.3;
+    });
+    expect(maschineAct({ kind: 'rackEdit', plan: shown })).toMatchObject({ ok: true });
+  });
+
+  it('done is said only of what can be read back from the rack', () => {
+    // Somebody's code puts the module straight back, in the same breath.
+    const put = () => {
+      if (!patch.nodes[b]) node(b, 'filter', 'audio');
+    };
+    ydoc.on('afterTransaction', put);
+    try {
+      expect(maschineAct({ kind: 'rackEdit', plan: plan({ kind: 'remove', id: b }) })).toEqual({ ok: false, why: 'Check the rack', then: 'It may have changed' });
+    } finally {
+      ydoc.off('afterTransaction', put);
+    }
+  });
+});
+
 describe('the canvas', () => {
   it('is told what came and went, and its place for each tile counts', () => {
     const added = vi.fn();
     const removed = vi.fn();
-    const leave = setRackEditHost({ who: () => ({ isRackOwner: true, userId: 'u' }), positionOf: (id) => patch.nodes[id]?.position ?? null, added, removed });
+    const leave = setRackEditHost({ who: () => ({ isRackOwner: true, userId: 'u' }), watching: () => false, positionOf: (id) => patch.nodes[id]?.position ?? null, added, removed });
     try {
       const id = add('tidyVco');
       expect(added).toHaveBeenCalledWith(id);
