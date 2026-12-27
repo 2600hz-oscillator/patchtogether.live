@@ -1580,34 +1580,53 @@ describe('MUTE and SOLO + a lane button', () => {
     expect(m.handle(press(MaschineButton.BUTTON_3), w(), 0)).toEqual([{ kind: 'muteLane', lane: 2 }]);
     expect(m.lane).toBe(0); // not a lane change
     expect(m.view(w(), 0).screens[0].overlay?.text).toBe('Lane 3 muted');
+    m.handle(press(MaschineButton.BUTTON_2), w([false, true]), 0);
+    expect(m.view(w(), 0).screens[0].overlay?.text).toBe('Lane 2 unmuted');
   });
 
-  it('SOLO + a lane button mutes the others; again, every lane plays', () => {
+  /** Eight lanes, some of them soloed, muted, or muted in the clip player. */
+  const rig = (o: { solo?: number[]; mute?: number[]; clip?: number[] }) =>
+    world({
+      lanes: Array.from({ length: 8 }, (_, i) =>
+        lane({ soloed: !!o.solo?.includes(i), muted: !!o.mute?.includes(i), clipMuted: !!o.clip?.includes(i) })),
+    });
+  const lit = (m: MaschineModes, w1: MaschineWorld) =>
+    Array.from({ length: 8 }, (_, i) => i).filter((i) => (m.view(w1, 0).leds[MaschineLed.BUTTON_1 + i] & 3) === MaschineLedState.Bright);
+  const says = (m: MaschineModes, w1: MaschineWorld) => m.view(w1, 0).screens[0].overlay?.text;
+
+  it('SOLO + a lane button solos that lane alone; again, no lane is soloed', () => {
     const m = new MaschineModes();
-    m.handle(press(MaschineButton.SOLO), w(), 0);
-    expect(m.handle(press(MaschineButton.BUTTON_2), w(), 0)).toEqual([
-      { kind: 'setMutes', muted: [true, false, true, true, true, true, true, true] },
-    ]);
-    const solo = w([true, false, true, true, true, true, true, true]);
-    expect(m.handle(press(MaschineButton.BUTTON_2), solo, 0)).toEqual([{ kind: 'setMutes', muted: new Array(8).fill(false) }]);
-    expect(m.view(solo, 0).screens[0].overlay?.text).toBe('Every lane on');
+    m.handle(press(MaschineButton.SOLO), rig({}), 0);
+    expect(m.handle(press(MaschineButton.BUTTON_2), rig({}), 0)).toEqual([{ kind: 'soloLane', lane: 1 }]);
+    expect(says(m, rig({ solo: [1] }))).toBe('Lane 2 solo');
+    expect(lit(m, rig({ solo: [1] }))).toEqual([1]);
+    expect(m.handle(press(MaschineButton.BUTTON_5), rig({ solo: [1] }), 0), 'another lane takes over').toEqual([{ kind: 'soloLane', lane: 4 }]);
+    expect(m.handle(press(MaschineButton.BUTTON_5), rig({ solo: [1, 4] }), 0), 'one of several, from the screen').toEqual([{ kind: 'soloLane', lane: 4 }]);
+    expect(m.handle(press(MaschineButton.BUTTON_5), rig({ solo: [4] }), 0)).toEqual([{ kind: 'soloLane', lane: null }]);
+    expect(says(m, rig({}))).toBe('Solo off');
   });
 
-  it('leaving solo gives back the mutes from before it, through a change of lane too (owner, 2026-12-26)', () => {
-    const only = (n: number) => Array.from({ length: 8 }, (_, i) => i !== n);
-    const before = [false, false, false, true, false, false, false, true];
+  it('a muted lane stays silent when soloed, and one muted in the clip player says so (owner, 2026-12-27)', () => {
     const m = new MaschineModes();
-    m.handle(press(MaschineButton.SOLO), w(before), 0);
-    expect(m.handle(press(MaschineButton.BUTTON_2), w(before), 0)).toEqual([{ kind: 'setMutes', muted: only(1) }]);
-    expect(m.handle(press(MaschineButton.BUTTON_5), w(only(1)), 0)).toEqual([{ kind: 'setMutes', muted: only(4) }]);
-    expect(m.handle(press(MaschineButton.BUTTON_5), w(only(4)), 0)).toEqual([{ kind: 'setMutes', muted: before }]);
-    expect(m.view(w(before), 0).screens[0].overlay?.text).toBe('Solo off, mutes back');
-    // a mute changed during the solo ends it: those mutes are the ones to keep
-    m.handle(press(MaschineButton.BUTTON_2), w(before), 0);
-    const changed = only(1);
-    changed[2] = false;
-    expect(m.handle(press(MaschineButton.BUTTON_2), w(changed), 0)).toEqual([{ kind: 'setMutes', muted: only(1) }]);
-    expect(m.handle(press(MaschineButton.BUTTON_2), w(only(1)), 0)).toEqual([{ kind: 'setMutes', muted: changed }]);
+    m.handle(press(MaschineButton.SOLO), rig({}), 0);
+    expect(lit(m, rig({ solo: [1], mute: [1] }))).toEqual([]);
+    m.handle(press(MaschineButton.BUTTON_2), rig({ mute: [1] }), 0);
+    expect(says(m, rig({ solo: [1], mute: [1] }))).toBe('Lane 2 solo, but muted');
+    m.handle({ ...press(MaschineButton.SOLO), down: false } as never, rig({}), 0);
+    m.handle(press(MaschineButton.MUTE), rig({}), 0);
+    expect(lit(m, rig({ clip: [0, 7] }))).toEqual([1, 2, 3, 4, 5, 6]);
+    m.handle(press(MaschineButton.BUTTON_1), rig({ clip: [0], mute: [0] }), 0);
+    expect(says(m, rig({ clip: [0] }))).toBe('Muted in Clip Player');
+  });
+
+  it('with no mixer in the rack, both say so and do nothing', () => {
+    const none = world({ lanes: Array.from({ length: 8 }, () => lane({ volume: null })) });
+    for (const b of [MaschineButton.MUTE, MaschineButton.SOLO]) {
+      const m = new MaschineModes();
+      m.handle(press(b), none, 0);
+      expect(m.handle(press(MaschineButton.BUTTON_2), none, 0)).toEqual([]);
+      expect(says(m, none)).toBe('No mixer');
+    }
   });
 });
 

@@ -54,6 +54,7 @@
   // iTime to a constant (so the shader render is pixel-stable) AND pauses
   // the on-card preview pull so the captured canvas matches the frozen FBO.
 
+  import { shortcutLabel } from '$lib/graph/shortcuts';
   import { onMount, onDestroy } from 'svelte';
   import Knob from '$lib/ui/controls/Knob.svelte';
   import { useEngine } from '$lib/audio/engine-context';
@@ -2662,7 +2663,7 @@
           class="preset-btn"
           data-testid="toybox-randomize"
           aria-label="randomize patch"
-          title="Roll a new random patch (uses whatever you have patched in; Cmd-Z undoes a roll)"
+          title={`Roll a new random patch (uses whatever you have patched in; ${shortcutLabel('undo')} undoes a roll)`}
           onclick={() => void rollRandom()}
         >🎲 RANDOM</button>
         {#if preRollCaptured}

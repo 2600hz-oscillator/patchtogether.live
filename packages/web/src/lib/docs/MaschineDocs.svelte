@@ -469,7 +469,7 @@
     <dt>Scenes on A–H</dt>
     <dd>The eight group buttons launch scenes 1 to 8 from any mode, lit like the scene pads. Twice quickly launches now. A dark one does nothing.</dd>
     <dt>Mute and solo</dt>
-    <dd>Hold MUTE and press a lane button to mute or unmute it. Hold SOLO and press one to hear only that lane, and again to put the mutes back as they were. While you hold either, the lane buttons show what you can hear. A muted lane’s screens say MUTED.</dd>
+    <dd>Hold MUTE and press a lane button to mute or unmute it. Hold SOLO and press one to hear only that lane, and again to hear them all. These are the MUTE and SOLO buttons of that lane’s channel on the rack’s mixer, so its reverb on a send can go on. A lane that is both muted and soloed stays silent. While you hold either button, the lane buttons are bright for the lanes you can hear. The screens of a lane you can’t hear say MUTED.</dd>
     <dt>Volume</dt>
     <dd>Hold VOLUME: the encoder turns this lane’s volume on the rack’s mixer, and the eight knobs are the eight lanes’ volumes.</dd>
     <dt>Lock</dt>

@@ -460,8 +460,8 @@ export interface ClipPlayerData {
   /** Per-lane MUTE flag (length CLIP_LANES). A muted lane KEEPS advancing its
    *  playhead (stays locked to the transport + the other lanes) but emits NO
    *  audio — distinct from a per-lane STOP, which halts the lane entirely.
-   *  SYNCED (a performance control the Launchpad surfaces; the card may add a UI
-   *  later). Absent/false = live (the default). Back-compat on load like
+   *  SYNCED. Set by the M buttons on the PLAY tab and by nothing else: MUTE on
+   *  hardware is the mixer channel's (control/lane-mixer.ts). Absent/false = live (the default). Back-compat on load like
    *  `mono`/`rate`: a missing array reads as all-live. */
   muted?: boolean[];
   /** Per-lane clock RATE index (length CLIP_LANES) into clip-clock.ts's

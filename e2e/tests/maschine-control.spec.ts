@@ -20,6 +20,7 @@ import { type Page, type Locator } from '@playwright/test';
 import { spawnPatch, type SpawnNode } from './_helpers';
 import { installRenderSmokeHooks, stepAndReadStats } from './_render-smoke';
 import { readScopePeakOverWindow, setNodeParams } from './_module-coverage-helpers';
+import { EVERYTHING, clipMutes, expectHeard, laneRigEdges, laneRigNodes, proveMute } from './_lane-mixer-rig';
 import { BOOT_MS } from '../_helpers/boot-budget';
 import { SHELL_COLUMN_W, videoAreaBand } from '../../packages/web/src/lib/graph/channel-columns';
 import { clipIndex } from '../../packages/web/src/lib/audio/modules/clip-types';
@@ -1297,7 +1298,7 @@ test('simulated device: SHIFT+REC from the pad view arms lane 1 at once as an ov
   expect((await readSim(page)).errors).toEqual([]);
 });
 
-test('simulated device: SELECT, DUPLICATE, SHIFT+pad undo and MUTE work on the real clip player', async ({ page }) => {
+test('simulated device: SELECT, DUPLICATE and SHIFT+pad undo work on the real clip player', async ({ page }) => {
   await installSimulatedMaschine(page, 'open');
   await page.goto('/rack?seed=none');
   await page.waitForLoadState('networkidle');
@@ -1329,19 +1330,47 @@ test('simulated device: SELECT, DUPLICATE, SHIFT+pad undo and MUTE work on the r
   await panel(page, { release: 0 });
   await panel(page, { up: MaschineButton.SELECT });
   await expect(line).toHaveText('Play · Step · Lane 1 · Clip 1');
+  expect((await readSim(page)).errors).toEqual([]);
+});
 
-  // MUTE + lane button 2: lane 2 muted in the clip player.
-  await panel(page, { down: MaschineButton.MUTE });
-  await panel(page, { press: MaschineButton.BUTTON_2 });
-  await panel(page, { up: MaschineButton.MUTE });
-  await expect
-    .poll(async () =>
-      page.evaluate(() => {
-        const w = globalThis as unknown as { __patch: { nodes: Record<string, PatchNode> } };
-        return (w.__patch.nodes['cp-1']?.data as { muted?: boolean[] } | undefined)?.muted?.[1] ?? false;
-      }),
-    )
-    .toBe(true);
+test('simulated device: MUTE and SOLO work the mixer: a muted lane stays on its PRE send, a solo leaves the other sends on', async ({ page }) => {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack?seed=none');
+  await expect(page.getByTestId('workflow-topbar')).toBeVisible({ timeout: BOOT_MS });
+  await spawnPatch(
+    page,
+    [MC, { id: 'cp-1', type: 'clipplayer', position: { x: 60, y: 660 }, domain: 'audio' }, ...laneRigNodes],
+    laneRigEdges,
+  );
+  await pressConnect(page);
+  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Pad · Lane 1');
+  const with_ = async (hold: number, lane: number) => {
+    await panel(page, { down: hold });
+    await panel(page, { press: MaschineButton.BUTTON_1 + lane });
+    await panel(page, { up: hold });
+  };
+  await proveMute(page, (lane) => with_(MaschineButton.MUTE, lane));
+
+  // SOLO lane 1: lane 2 is out of the master.
+  await panel(page, { down: MaschineButton.SOLO });
+  await panel(page, { press: MaschineButton.BUTTON_1 });
+  await expectHeard(page, { ...EVERYTHING, lane2: 'silent' }, 'only lane 1 is in the master');
+  // The lane buttons show it while SOLO is held.
+  await waitForLedState(page, MaschineLed.BUTTON_1, MaschineLedState.Bright);
+  await waitForLedState(page, MaschineLed.BUTTON_2, MaschineLedState.Dim);
+  // SOLO lane 3, which is empty: what is left in the master is lane 2 coming
+  // back on its return, so its send is still open.
+  await panel(page, { press: MaschineButton.BUTTON_3 });
+  await expectHeard(
+    page,
+    { lane1: 'silent', lane2: 'silent', master: 'heard', send1: 'heard' },
+    'neither lane is in the master, and lane 2 is still heard from its return',
+  );
+  // The same button again: as it was.
+  await panel(page, { press: MaschineButton.BUTTON_3 });
+  await panel(page, { up: MaschineButton.SOLO });
+  await expectHeard(page, EVERYTHING, 'solo off: both lanes are back');
+  expect(await clipMutes(page, 'cp-1'), 'the clip player’s own lane mutes are not touched').toBeNull();
   expect((await readSim(page)).errors).toEqual([]);
 });
 

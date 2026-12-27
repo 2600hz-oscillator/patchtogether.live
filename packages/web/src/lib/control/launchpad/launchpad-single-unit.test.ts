@@ -71,6 +71,8 @@ import {
   KEYS_PANIC_COL,
   KEYS_CTRL_ROW,
 } from './launchpad-map';
+import { laneMixer } from '$lib/control/lane-mixer';
+import { PINNED_MIXER_ID } from '$lib/graph/column-reconcile';
 import { RATE_MULTS } from '$lib/audio/modules/clip-clock';
 import { setLanePlayhead, clearPlayheads } from '$lib/audio/modules/clip-playhead';
 import { drainAudition, clearAudition } from '$lib/audio/modules/clip-audition';
@@ -165,6 +167,11 @@ function seedTimelorde(running: number, bpm = 120) {
     id: 'tl', type: 'timelorde', domain: 'audio', position: { x: 0, y: 0 }, params: { running, bpm }, data: {},
   } as never;
 }
+function seedMixer() {
+  livePatch.nodes[PINNED_MIXER_ID] = {
+    id: PINNED_MIXER_ID, type: 'mixmstrs', domain: 'audio', position: { x: 0, y: 0 }, params: {}, data: {},
+  } as never;
+}
 function liveData() {
   return livePatch.nodes[NODE_ID]!.data as Record<string, unknown>;
 }
@@ -255,8 +262,10 @@ describe('PAIR regression — the single 4-view surface does not change pair beh
   it('pair-L top CC 91 toggles MUTE lane 0 (not an arm); a press still launches', () => {
     seedClipPlayer({ clips: { [clipIndex(0, 0)]: noteClip() } });
     bindLaunchpadToClip(NODE_ID);
+    seedMixer();
     sim.cc('L', colTopCc(0), 127); // pair-L top row = per-lane MUTE
-    expect((liveData().muted as boolean[] | undefined)?.[0]).toBe(true);
+    expect(laneMixer()?.muted[0]).toBe(true);
+    expect(liveData().muted, "not the clip player's").toBeUndefined();
     sim.press('L', 0, yForLane(0));
     expect(queued()![0], 'L press still launches (mute ≠ stop)').toBe(0);
   });
@@ -1110,7 +1119,11 @@ describe('SINGLE — Control view', () => {
     sim.press('L', 3, DECK_MONO_ROW);
     expect((liveData().mono as boolean[])?.[3]).toBe(true);
     sim.press('L', 5, DECK_MUTE_ROW);
-    expect((liveData().muted as boolean[])?.[5]).toBe(true);
+    expect(laneMixer(), 'no mixer in the rack: nothing to mute, and nothing breaks').toBeNull();
+    seedMixer();
+    sim.press('L', 5, DECK_MUTE_ROW);
+    expect(laneMixer()?.muted.map(Number)).toEqual([0, 0, 0, 0, 0, 1, 0, 0]);
+    expect(liveData().muted, "not the clip player's").toBeUndefined();
     sim.press('L', 1, DECK_RATE_ROW);
     expect((liveData().rate as number[])?.[1]).toBe(4); // 1 → 2x
     // rate wraps a full lap.

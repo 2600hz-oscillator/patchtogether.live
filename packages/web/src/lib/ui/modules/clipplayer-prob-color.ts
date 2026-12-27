@@ -1,7 +1,7 @@
 // PURE cell-fill colour for the clipplayer card's note grid — extracted from
 // ClipplayerCard.svelte so the SOURCE-AWARE probability colouring (white /
 // purple / orange) is unit-testable without rendering the component (the repo's
-// card-logic convention, cf. clipplayer-prob-menu.ts / clipplayer-keyboard.ts).
+// card-logic convention, cf. clipplayer-prob-menu.ts).
 // It MIRRORS the Launchpad's `noteProbRgb` bucket-for-bucket (same white/purple/
 // orange decision via `probColorBucket`, same monotonic brightness ramp), just
 // emitting an `hsl(...)` string for the DOM instead of a 0..127 LED triple.

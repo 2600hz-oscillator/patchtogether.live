@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { heldFor, shortcutLabel } from '$lib/graph/shortcuts';
   import { visualScaleOf } from '$lib/ui/dock/dock-zoom';
   import './_clipplayer-face.css';
   import { untrack } from 'svelte';
@@ -237,12 +238,12 @@
 
   function clickNote(e: MouseEvent, step: number, midi: number) {
     ensureThenEdit(() => {
-      if (velMode || e.altKey) {
+      if (velMode || heldFor('clip-velocity', e)) {
         cycleClipplayerNoteVelocity(nodeId, selectedClip, step, midi);
         return;
       }
       const anchor = selectedNote;
-      if (e.shiftKey) {
+      if (heldFor('clip-tie', e)) {
         if (anchor?.clip === selectedClip && anchor.midi === midi && step >= anchor.step) {
           tieClipplayerNote(nodeId, selectedClip, anchor.step, step, midi);
         }
@@ -397,7 +398,7 @@
 
   function cellTitle(c: NoteClipRecord, step: number, midi: number): string {
     const base =
-      'Click: add/select note; click selected note again: erase · Shift-click: hold through this step on the same row · Alt-click: cycle velocity · Right-click: note probability (colour = purple ∝ probability, white = 100%), pitch probability, skip every — plus copy / paste / clear for the whole clip';
+      `Click: add/select note; click selected note again: erase · ${shortcutLabel('clip-tie')}: hold through this step on the same row · ${shortcutLabel('clip-velocity')}: cycle velocity · Right-click: note probability (colour = purple ∝ probability, white = 100%), pitch probability, skip every — plus copy / paste / clear for the whole clip`;
     const pp = noteCellPitchProb(c, step, midi);
     return pp > 0 ? `${base} — PITCH PROBABILITY ${pitchProbLabel(pp)} (dashed border)` : base;
   }
@@ -423,10 +424,10 @@
   >
     <button
       class="cpf-btn sq"
-      title={`Previous slot in lane ${editLane + 1}. Shift-click goes back ${CLIP_SLOTS}.`}
+      title={`Previous slot in lane ${editLane + 1}. ${shortcutLabel('clip-jump')} goes back ${CLIP_SLOTS}.`}
       aria-label="previous slot in this lane"
       data-testid={`clipplayer-edit-prev-${nodeId}`}
-      onclick={(e) => stepClip(-1, e.shiftKey)}>‹</button
+      onclick={(e) => stepClip(-1, heldFor('clip-jump', e))}>‹</button
     >
     <span
       class="clip-id"
@@ -438,10 +439,10 @@
     >
     <button
       class="cpf-btn sq"
-      title={`Next slot in lane ${editLane + 1}. Shift-click goes on ${CLIP_SLOTS}.`}
+      title={`Next slot in lane ${editLane + 1}. ${shortcutLabel('clip-jump')} goes on ${CLIP_SLOTS}.`}
       aria-label="next slot in this lane"
       data-testid={`clipplayer-edit-next-${nodeId}`}
-      onclick={(e) => stepClip(1, e.shiftKey)}>›</button
+      onclick={(e) => stepClip(1, heldFor('clip-jump', e))}>›</button
     >
     <span class="cpf-sp"></span>
     <!-- Launch the clip you are editing without leaving the editor. The
@@ -525,7 +526,7 @@
         class="cpf-btn"
         class:on={velMode}
         aria-pressed={velMode}
-        title="VELOCITY mode — clicking a cell cycles its velocity. Alt-click does the same for one click."
+        title={`VELOCITY mode — clicking a cell cycles its velocity. ${shortcutLabel('clip-velocity')} does the same for one click.`}
         data-testid={`clipplayer-velmode-${nodeId}`}
         onclick={() => (velMode = !velMode)}>VEL</button
       >
