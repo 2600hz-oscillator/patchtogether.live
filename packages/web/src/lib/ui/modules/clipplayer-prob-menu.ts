@@ -1,8 +1,7 @@
 // PURE logic for the clipplayer card's PER-NOTE PROBABILITY right-click menu —
 // extracted from ClipplayerCard.svelte so the "Probability ▸" submenu (the level
 // list, the default-checked 100%, the percent labels, the write) is unit-testable
-// without rendering the component (the repo's card-logic convention, cf.
-// clipplayer-keyboard.ts). The DOM open/close + positioning stay in the card;
+// without rendering the component (the repo's card-logic convention). The DOM open/close + positioning stay in the card;
 // the visual (the purple cell) is covered by VRT.
 
 import {

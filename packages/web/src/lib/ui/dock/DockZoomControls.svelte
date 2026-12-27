@@ -27,6 +27,7 @@
   // both are absolutely placed beside it). They touch the number with no gap,
   // and hiding waits a moment: a pointer travelling from the number to + must
   // never cross a strip where nothing is hovered.
+  import { shortcutLabel } from '$lib/graph/shortcuts';
   import { ZOOM_MAX, ZOOM_MIN } from './dock-entries';
 
   interface Props {
@@ -40,6 +41,7 @@
     tone?: 'rail' | 'pane';
   }
   let { scale, onStepScale, onResetScale, tone = 'rail' }: Props = $props();
+  const wheel = shortcutLabel('pane-zoom');
 
   let compact = $derived(tone === 'pane');
 
@@ -118,7 +120,7 @@
     data-testid="dock-zoom-out"
     onclick={() => onStep(-1)}
     disabled={scale <= ZOOM_MIN}
-    title="Zoom out (Cmd/Ctrl+wheel)"
+    title={`Zoom out (${wheel})`}
     aria-label="Zoom out"
   >−</button>
 {/snippet}
@@ -131,7 +133,7 @@
     data-testid="dock-zoom-in"
     onclick={() => onStep(1)}
     disabled={scale >= ZOOM_MAX}
-    title="Zoom in (Cmd/Ctrl+wheel)"
+    title={`Zoom in (${wheel})`}
     aria-label="Zoom in"
   >+</button>
 {/snippet}
@@ -155,7 +157,7 @@
     class="dock-btn dock-zoom-pct"
     data-testid="dock-zoom-reset"
     onclick={onResetClick}
-    title={compact ? 'Zoom. Click to go back to 100%. Cmd/Ctrl+wheel zooms too.' : 'Reset zoom to 100%'}
+    title={compact ? `Zoom. Click to go back to 100%. ${wheel} zooms too.` : 'Reset zoom to 100%'}
     aria-label="Reset zoom"
   >{Math.round(scale * 100)}%</button>
   {#if !compact}{@render stepIn()}{/if}

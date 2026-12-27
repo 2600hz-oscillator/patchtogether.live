@@ -10,22 +10,16 @@ import {
   ALL_WORKFLOW_PINNED,
   WORKFLOW_DEFAULT_WIRES,
   WORKFLOW_DEFAULT_WIRE_LATCH,
-  DOCK_KEY_TO_PINNED,
+  SHORTCUT_TO_PINNED,
   planPinnedSpawns,
   planPinnedIdentityRepairs,
   RESERVED_PINNED_IDS,
   planDefaultWires,
   isPinnedNode,
-  isTypingTarget,
-  isRackFlipKey,
   RACK_FLIP_KEY,
-  SYNESTHESIA_HOTKEY,
-  WIRING_KEY_HOTKEY,
-  TUTORIAL_HOTKEY,
-  ADD_MODULE_HOTKEY,
   GLOBAL_HOTKEY_HINTS,
-  isTransportKey,
 } from './workflow-pins';
+import { isShortcut, isTypingTarget, shortcutKey } from './shortcuts';
 
 /** Fixture: every always-on module present in its pinned form. */
 function fullPinnedSet() {
@@ -34,19 +28,18 @@ function fullPinnedSet() {
 
 describe('WORKFLOW_PINNED_MODULES — the M/E/C trio contract', () => {
   it('is exactly mixmstrs + electraControl + clipplayer with deterministic ids', () => {
-    expect(WORKFLOW_PINNED_MODULES.map((s) => [s.key, s.type, s.id])).toEqual([
+    expect(WORKFLOW_PINNED_MODULES.map((s) => [shortcutKey(s.shortcut), s.type, s.id])).toEqual([
       ['m', 'mixmstrs', 'pinned-mixmstrs'],
       ['e', 'electraControl', 'pinned-electraControl'],
       ['c', 'clipplayer', 'pinned-clipplayer'],
     ]);
   });
 
-  it('dock keymap covers every spec, keyed lowercase', () => {
-    expect(DOCK_KEY_TO_PINNED.size).toBe(WORKFLOW_PINNED_MODULES.length);
-    expect(DOCK_KEY_TO_PINNED.get('m')?.type).toBe('mixmstrs');
-    expect(DOCK_KEY_TO_PINNED.get('e')?.type).toBe('electraControl');
-    expect(DOCK_KEY_TO_PINNED.get('c')?.type).toBe('clipplayer');
-    expect(DOCK_KEY_TO_PINNED.get('M')).toBeUndefined(); // callers lowercase first
+  it('dock keymap covers every spec', () => {
+    expect(SHORTCUT_TO_PINNED.size).toBe(WORKFLOW_PINNED_MODULES.length);
+    expect(SHORTCUT_TO_PINNED.get('mixer')?.type).toBe('mixmstrs');
+    expect(SHORTCUT_TO_PINNED.get('electra')?.type).toBe('electraControl');
+    expect(SHORTCUT_TO_PINNED.get('clip-player')?.type).toBe('clipplayer');
   });
 
   // OWNER 2026-12-21: the mixer "should just open as a dock module like
@@ -58,7 +51,7 @@ describe('WORKFLOW_PINNED_MODULES — the M/E/C trio contract', () => {
   // special citizen comes back.
   it('no spec names a surface — M, E and C all open the same kind of pane', () => {
     for (const s of WORKFLOW_PINNED_MODULES) {
-      expect(Object.keys(s).sort(), s.type).toEqual(['domain', 'id', 'key', 'type']);
+      expect(Object.keys(s).sort(), s.type).toEqual(['domain', 'id', 'shortcut', 'type']);
     }
   });
 });
@@ -78,7 +71,7 @@ describe('WORKFLOW_PINNED_SURFACES — the P2 topbar surface contract', () => {
       expect('key' in s).toBe(false);
     }
     // The dock keymap stays trio-only.
-    expect(DOCK_KEY_TO_PINNED.size).toBe(WORKFLOW_PINNED_MODULES.length);
+    expect(SHORTCUT_TO_PINNED.size).toBe(WORKFLOW_PINNED_MODULES.length);
   });
 
   it('ALL_WORKFLOW_PINNED is trio-then-surfaces with globally unique ids', () => {
@@ -477,7 +470,7 @@ describe('isTypingTarget — the M/E/C inert-while-typing guard', () => {
 // to keep true forever: TAB IS NEVER A FLIP (in any modifier combination),
 // and the replacement key does not silently double-bind onto another global
 // shortcut.
-describe('isRackFlipKey — the rack/dock flip shortcut', () => {
+describe('the flip row — the rack/dock flip shortcut', () => {
   /** Every modifier permutation, generated (never a typed list of combos). */
   const MODIFIERS = ['metaKey', 'ctrlKey', 'altKey', 'shiftKey'] as const;
   function modifierCombos(): Array<Record<string, boolean>> {
@@ -493,18 +486,18 @@ describe('isRackFlipKey — the rack/dock flip shortcut', () => {
   }
 
   it('a bare flip key fires, in either letter case', () => {
-    expect(isRackFlipKey({ key: RACK_FLIP_KEY })).toBe(true);
-    expect(isRackFlipKey({ key: RACK_FLIP_KEY.toUpperCase() })).toBe(true);
+    expect(isShortcut('flip', { key: RACK_FLIP_KEY })).toBe(true);
+    expect(isShortcut('flip', { key: RACK_FLIP_KEY.toUpperCase() })).toBe(true);
   });
 
   it('BARE TAB IS THE FLIP — and `f` is not (owner ruling #1629)', () => {
     // The regression leg for #1629, the inverse of the short-lived #1508
     // rebind: the flip gesture is bare Tab, and the letter key that briefly
     // replaced it must never silently come back as a second binding.
-    expect(isRackFlipKey({ key: 'Tab' }), 'bare Tab is the rack-flip shortcut').toBe(true);
+    expect(isShortcut('flip', { key: 'Tab' }), 'bare Tab is the rack-flip shortcut').toBe(true);
     const letterFlips = [{}, ...modifierCombos()]
       .map((mods) => ({ key: 'f', ...mods }))
-      .filter((e) => isRackFlipKey(e));
+      .filter((e) => isShortcut('flip', e));
     expect(letterFlips, '`f` must never be read as the rack-flip shortcut').toEqual([]);
   });
 
@@ -513,60 +506,21 @@ describe('isRackFlipKey — the rack/dock flip shortcut', () => {
     // Cmd/Ctrl/Alt-Tab belong to the OS (app switcher, browser tab cycling).
     const leaks = modifierCombos()
       .map((mods) => ({ key: RACK_FLIP_KEY, ...mods }))
-      .filter((e) => isRackFlipKey(e));
+      .filter((e) => isShortcut('flip', e));
     expect(leaks, 'the flip shortcut is BARE — no modifier form of it exists').toEqual([]);
   });
 
   it('other keys are not the flip key', () => {
-    expect(isRackFlipKey({ key: 'Escape' })).toBe(false);
-    expect(isRackFlipKey({ key: 'Enter' })).toBe(false);
-    expect(isRackFlipKey({ key: ' ' })).toBe(false);
-    expect(isRackFlipKey({})).toBe(false);
-  });
-
-  // COLLISION GATE, derived from the artifact rather than restated: the flip
-  // key is read out of the SAME map the dock keymap dispatches on, so a future
-  // pinned module that claims `f` reddens here instead of double-firing at
-  // runtime. The viewport-nav keys ('v' + the lane digits) are the other
-  // bare-key family in the shell; the digits are generated from a char range,
-  // not enumerated.
-  it('does not collide with a pinned dock key or a viewport-nav key', () => {
-    const dockKeys = [...DOCK_KEY_TO_PINNED.keys()];
-    expect(dockKeys.filter((k) => isRackFlipKey({ key: k }))).toEqual([]);
-
-    const navKeys = ['v', ...Array.from({ length: 10 }, (_, i) => String(i))];
-    expect(navKeys.filter((k) => isRackFlipKey({ key: k }))).toEqual([]);
-  });
-
-  // NEGATIVE CONTROL for the collision gate above — a gate that can only ever
-  // return [] proves nothing. Feed the SAME predicate shape a key that IS the
-  // flip key and confirm the filter catches it.
-  it('the collision gate can actually detect a collision', () => {
-    const colliding = ['x', RACK_FLIP_KEY, 'y'].filter((k) => isRackFlipKey({ key: k }));
-    expect(colliding).toEqual([RACK_FLIP_KEY]);
+    expect(isShortcut('flip', { key: 'Escape' })).toBe(false);
+    expect(isShortcut('flip', { key: 'Enter' })).toBe(false);
+    expect(isShortcut('flip', { key: ' ' })).toBe(false);
+    expect(isShortcut('flip', {})).toBe(false);
   });
 });
 
-describe('the `s` hotkey and the topbar hint', () => {
-  // Same collision families the flip key is checked against, plus the flip key
-  // itself: `s` is dispatched from the SAME keydown handler as the dock keys.
-  it('`s` collides with no dock key, the flip key, or a viewport-nav key', () => {
-    const navKeys = ['v', ...Array.from({ length: 10 }, (_, i) => String(i))];
-    const taken = [...DOCK_KEY_TO_PINNED.keys(), ...navKeys];
-    expect(taken).not.toContain(SYNESTHESIA_HOTKEY);
-    expect(isRackFlipKey({ key: SYNESTHESIA_HOTKEY })).toBe(false);
-  });
-
-  it('the wiring key and tutorial keys collide with nothing either', () => {
-    const navKeys = ['v', ...Array.from({ length: 10 }, (_, i) => String(i))];
-    const taken = [...DOCK_KEY_TO_PINNED.keys(), ...navKeys, SYNESTHESIA_HOTKEY];
-    for (const key of [WIRING_KEY_HOTKEY, TUTORIAL_HOTKEY, ADD_MODULE_HOTKEY]) {
-      expect(taken, key).not.toContain(key);
-      expect(isRackFlipKey({ key }), key).toBe(false);
-    }
-    expect(new Set([WIRING_KEY_HOTKEY, TUTORIAL_HOTKEY, ADD_MODULE_HOTKEY]).size).toBe(3);
-  });
-
+// Which keys collide, and that each hint is bound to something, is checked for
+// the whole table in shortcuts.test.ts.
+describe('the topbar hint', () => {
   // The line must not grow (owner 2026-12-19): a new key gets its own button.
   it('the line advertises exactly what the owner asked for, in that order', () => {
     expect(GLOBAL_HOTKEY_HINTS.filter((h) => h.place === 'line').map((h) => `[${h.key}] - ${h.label}`)).toEqual([
@@ -576,37 +530,5 @@ describe('the `s` hotkey and the topbar hint', () => {
       '[k] - wiring key',
       '[t] - tutorial',
     ]);
-  });
-
-  // The hint is only honest if each key it shows is a live binding. Derived
-  // from the bindings, not from the list above.
-  it('every advertised key is bound to the thing its label names', () => {
-    const boundTo = (key: string): string | undefined =>
-      DOCK_KEY_TO_PINNED.get(key)?.type ??
-      (key === SYNESTHESIA_HOTKEY
-        ? 'synesthesia'
-        : key === WIRING_KEY_HOTKEY
-          ? 'wiring key overlay'
-          : key === TUTORIAL_HOTKEY
-            ? 'tutorial overlay'
-            : key === ADD_MODULE_HOTKEY
-              ? 'module palette'
-              : undefined);
-    expect(GLOBAL_HOTKEY_HINTS.map((h) => [h.label, boundTo(h.key)])).toEqual([
-      ['clip editor', 'clipplayer'],
-      ['mixer', 'mixmstrs'],
-      ['synesthesia', 'synesthesia'],
-      ['wiring key', 'wiring key overlay'],
-      ['tutorial', 'tutorial overlay'],
-      ['add module', 'module palette'],
-    ]);
-  });
-
-  it('Space is the transport key, bare only', () => {
-    expect(isTransportKey({ key: ' ' })).toBe(true);
-    expect(isTransportKey({ key: 'Unidentified', code: 'Space' })).toBe(true);
-    for (const mod of ['metaKey', 'ctrlKey', 'altKey', 'shiftKey'])
-      expect(isTransportKey({ key: ' ', [mod]: true }), mod).toBe(false);
-    for (const h of GLOBAL_HOTKEY_HINTS) expect(isTransportKey({ key: h.key }), h.key).toBe(false);
   });
 });
