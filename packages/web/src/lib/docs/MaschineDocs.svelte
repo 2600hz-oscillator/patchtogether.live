@@ -25,6 +25,7 @@
   import { onMount } from 'svelte';
   import MaschineDiagram, { printedName } from './MaschineDiagram.svelte';
   import { MaschineDocsRig } from './maschine-docs-rig';
+  import { stickCheckLine, type StickManifest } from '$lib/ui/modules/maschineControl/maschine-stick';
   import type { MaschineHelpLine } from '$lib/control/maschine/maschine-help';
   import {
     MASCHINE_REPEAT_RATES,
@@ -35,8 +36,8 @@
     MASCHINE_KEYBOARD_START,
   } from '$lib/control/maschine/maschine-modes';
 
-  type Props = { initialView?: MaschineDocsView };
-  const { initialView = 'pad' }: Props = $props();
+  type Props = { initialView?: MaschineDocsView; stick?: StickManifest | null };
+  const { initialView = 'pad', stick = null }: Props = $props();
 
   let ready = $state(false);
   onMount(() => {
@@ -168,7 +169,7 @@
   </p>
   <p>
     You need a USB stick of 16 GB or more that you can erase, a USB keyboard for one step, a USB cable, and a
-    Mac. You only do steps 1 to 7 once.
+    Mac. You only do steps 1 to 8 once.
   </p>
   <p class="warn">
     <strong>Step 2 can’t be undone.</strong> Unlocking a Maschine+ is permanent, and NI says it may void the
@@ -200,10 +201,22 @@
       Wait about ten seconds. You can unplug the keyboard now.
     </li>
     <li>
-      <strong>Copy our files to the stick.</strong> You need <code>pt-maschine-stick.tar.gz</code>. There’s no
-      download for it yet: build it from our source code with
-      <code>flox activate -- task maschine:build</code>, which puts it in
-      <code>packages/maschine-plus/bin</code>. In that folder, in Terminal on the Mac, run:
+      <strong>Get our files.</strong> In patchtogether.live, add <strong>maschine control</strong> to a rack.
+      It’s under Hybrid. Open it and press <strong>Download the stick files</strong>. This program gets full
+      control of the Maschine+, so check that you have the right file before you use it. In Terminal on the Mac:
+      {#if stick}
+        <pre><code>{stickCheckLine(stick.sha256)}</code></pre>
+        It should end in “OK”. If it says “FAILED”, delete the file and download it again. The file’s SHA-256 is
+        <code class="sha" data-testid="maschine-stick-sha">{stick.sha256}</code>.
+      {:else}
+        <span data-testid="maschine-stick-sha-none">this copy of the guide was built without the file, so it has
+        no line to check it with. The guide on patchtogether.live does.</span>
+      {/if}
+      You can also build the file yourself from our source code, with
+      <code>flox activate -- task maschine:build</code>. It lands in <code>packages/maschine-plus/bin</code>.
+    </li>
+    <li>
+      <strong>Copy them to the stick.</strong> In the same Terminal window, in the folder with the file:
       <pre><code>{COPY_LINE}</code></pre>
       If it asks whether to trust the Maschine, type <code>yes</code>. It’s done when it says “Installed”.
     </li>
@@ -212,8 +225,8 @@
       the screens say “waiting for patchtogether.live”. It does this by itself every time you switch it on.
     </li>
     <li>
-      <strong>Add the modules.</strong> Put <strong>maschine control</strong> in the rack. It’s under Hybrid,
-      and a rack takes only one. The Maschine plays the rack’s clip player, so add one of those too;
+      <strong>Add a clip player.</strong> The Maschine plays the rack’s clip player, so the rack needs one of
+      those as well as maschine control;
       <a href="/docs/modules/clipplayer#quick-start">Clip Player’s guide</a> shows how to wire it.
     </li>
     <li>
@@ -223,11 +236,11 @@
     </li>
   </ol>
   <p>
-    Step 7 is new and hasn’t been tried on a real Maschine+ yet. If the screens never say “waiting”,
+    Step 8 is new and hasn’t been tried on a real Maschine+ yet. If the screens never say “waiting”,
     <a href="#byhand">start it by hand</a>.
   </p>
   <p>
-    <strong>To update later,</strong> get the new file and run the line from step 6 again.
+    <strong>To update later,</strong> delete the old file, then do steps 6 and 7 again.
     <strong>To stop using it,</strong> switch off and pull the stick out. To keep the stick but get NI’s demo
     back, run <code>ssh root@192.168.99.1 sh /data/pt-maschine/stick.sh uninstall</code>.
   </p>
@@ -550,13 +563,13 @@
   <h2 id="trouble">If it doesn’t work</h2>
   <dl class="facts">
     <dt>No Maschine found</dt>
-    <dd>The browser can’t see it. Check the cable and that the Maschine started from the stick. It can take a minute after you switch it on. If its screens still show NI’s demo, do <a href="#setup">step 7</a>, or <a href="#byhand">start it by hand</a>. It connects by itself once the browser sees it.</dd>
+    <dd>The browser can’t see it. Check the cable and that the Maschine started from the stick. It can take a minute after you switch it on. If its screens still show NI’s demo, do <a href="#setup">steps 7 and 8</a>, or <a href="#byhand">start it by hand</a>. It connects by itself once the browser sees it.</dd>
     <dt>Maschine unplugged</dt>
     <dd>It was connected and went away. Plug it back in. If it restarted, give it a minute.</dd>
     <dt>Maschine not ready</dt>
     <dd>It’s plugged in, but <code>pt-maschine</code> isn’t running. Switch the Maschine off and on, or <a href="#byhand">start it by hand</a>. It connects by itself.</dd>
     <dt>Update needed</dt>
-    <dd>The Maschine is running a different version of <code>pt-maschine</code> from this page. The line under the button gives both numbers. If the Maschine’s is lower, build the new file and do <a href="#setup">step 6</a> again. If it’s higher, reload the page.</dd>
+    <dd>The Maschine is running a different version of <code>pt-maschine</code> from this page. The line under the button gives both numbers. If the Maschine’s is lower, do <a href="#setup">steps 6 and 7</a> again. If it’s higher, reload the page.</dd>
     <dt>MIDI not allowed</dt>
     <dd>Allow MIDI for this site in the browser’s settings and press again.</dd>
     <dt>Allow MIDI first</dt>
@@ -631,6 +644,9 @@
     border: 1px solid #2c313c;
     border-radius: 6px;
     font-size: 0.88rem;
+  }
+  .sha {
+    overflow-wrap: anywhere;
   }
   .warn {
     padding: 0.6rem 0.8rem;

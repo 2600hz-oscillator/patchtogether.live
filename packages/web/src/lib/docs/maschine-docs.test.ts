@@ -13,6 +13,7 @@ import { MASCHINE_DOCS_VIEWS, MaschineDocsRig, maschineDocsHelp, maschineDocsLig
 import { GUIDE_PAGES, guideFor } from './module-guides';
 import { MASCHINE_SHIFT_PADS } from '$lib/control/maschine/maschine-modes';
 import { MASCHINE_LED_PAD, MaschineButton, MaschineLed } from '$lib/control/maschine/maschine-protocol';
+import { STICK_FILE, stickCheckLine } from '$lib/ui/modules/maschineControl/maschine-stick';
 import { MASCHINE_CONTROL_TYPE } from '$lib/meta/modules/maschine-control';
 
 const page = (initialView: (typeof MASCHINE_DOCS_VIEWS)[number]['id'] = 'pad') =>
@@ -56,10 +57,25 @@ describe('the Maschine+ guide', () => {
     for (const s of ['ni-maschine-plus-demo', 'ni-mh1071-console']) expect(script).toContain(s);
 
     expect(setup, 'the whole setup is here').not.toContain('README');
-    expect((setup.match(/<li[ >]/g) ?? []).length).toBe(9);
+    expect((setup.match(/<li[ >]/g) ?? []).length).toBe(10);
     // The step that cannot be undone is warned about before the steps start.
     expect(html.indexOf('can’t be undone')).toBeLessThan(html.indexOf('data-testid="maschine-setup"'));
     for (const [, id] of html.matchAll(/href="#([a-z]+)"/g)) expect(html, `#${id}`).toContain(`id="${id}"`);
+  });
+
+  it('the download is shown with its SHA-256 and a line that checks it, or says there is none', () => {
+    const sha256 = 'c0'.repeat(32);
+    const stick = { file: STICK_FILE, bytes: 3_183_909, sha256, commit: 'd1'.repeat(20) };
+    const html = render(MaschineDocs as never, { props: { stick } } as never).body;
+    expect(html).toContain(`data-testid="maschine-stick-sha">${sha256}</code>`);
+    expect(html.replace(/&amp;/g, '&').replace(/&quot;/g, '"')).toContain(stickCheckLine(sha256));
+    expect(html).not.toContain('data-testid="maschine-stick-sha-none"');
+    expect(page()).toContain('data-testid="maschine-stick-sha-none"');
+    expect(page()).not.toContain('shasum');
+    for (const h of [html, page()]) {
+      expect(h).toContain('Download the stick files');
+      expect(h).not.toContain('no download');
+    }
   });
 
   it('in every view, the tables hold every line IDEAS shows there, on the side it shows it', () => {

@@ -209,7 +209,9 @@ tasks:
       - task: dsp:build
       - task: docs:faces
       - task: docs:ensure
+      - task: maschine:stick
       - npm run build -w {{.WEB}}
+      - node {{.WEB}}/scripts/place-maschine-stick.mjs
       # Same silent-prerender-skip guard as build:web (this task INLINES the
       # web build rather than calling build:web, so it needs its own line).
       - node {{.WEB}}/scripts/check-prerender.mjs
@@ -219,7 +221,11 @@ tasks:
     cmds:
       - task: docs:faces
       - task: docs:ensure
+      # What a Maschine+'s USB stick needs, for the download button on the
+      # Maschine module. Both lines fail the build if the file is not made.
+      - task: maschine:stick
       - npm run build -w {{.WEB}}
+      - node {{.WEB}}/scripts/place-maschine-stick.mjs
       # Postbuild guard: the prerenderer can skip '/' SILENTLY (2026-07-11 —
       # an intermittent empty-shell index.html surfaced an hour later as the
       # landing-routing raw-HTML e2e red on #1059, with both Playwright
@@ -490,11 +496,17 @@ tasks:
       - flox activate -d . -- go vet ./...
       - flox activate -d . -- go test -race -count=1 ./...
 
+  maschine:stick:
+    desc: "Maschine+ daemon: the device binary (static x86-64 Linux) packed for the USB stick, and its manifest."
+    dir: packages/maschine-plus
+    cmds:
+      - flox activate -d . -- bash scripts/build-target.sh
+
   maschine:build:
     desc: "Maschine+ daemon: the device binary (static x86-64 Linux), packed for the stick, and the fake one for this computer."
     dir: packages/maschine-plus
     cmds:
-      - flox activate -d . -- bash scripts/build-target.sh
+      - task: maschine:stick
       - flox activate -d . -- go build -o bin/pt-maschine ./cmd/pt-maschine
 
   maschine:roundtrip:

@@ -739,6 +739,13 @@ jobs:
       # other half fails when too much slack opens up, forcing the budget DOWN
       # in the commit that earned it — otherwise a win silently becomes room for
       # the next regression, and the ratchet stops meaning anything.
+      # The deployed bundle must hold the Maschine+ stick files, behind the login
+      # where there is one. Only this job has that bundle, and only Cloudflare's
+      # own runtime answers the way the live tiers do: `vite preview`, which e2e
+      # uses, serves the files without running the Worker.
+      - name: Download the Maschine+ stick files from the deployable build
+        run: flox activate -- node packages/web/scripts/check-maschine-download.mjs
+
       - name: Check Cloudflare Worker size (gzipped, ratchet)
         run: flox activate -- task worker:size:check
 
