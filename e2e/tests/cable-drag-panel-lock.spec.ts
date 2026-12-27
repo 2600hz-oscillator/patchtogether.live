@@ -60,7 +60,6 @@ test.describe('PatchPanel: click-open / outside-click-close', () => {
   }) => {
     const setupAt = Date.now();
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, [{ id: 'adsr', type: 'adsr', position: { x: 200, y: 200 } }]);
     creditSetupBudget(setupAt, 'nav + spawnPatch (engine boot)'); // #1648
     await expect(chrome(page, 'adsr')).toHaveCount(0);
