@@ -1,10 +1,11 @@
 # behavioral-flake-purge: the WHOLE behavioral input-coverage sweep
-# (e2e/tests/per-module-per-port-behavioral.spec.ts). Pull requests run only the
-# six modules of ci.yml's `behavioral-smoke`; everything else is checked here.
+# (e2e/tests/per-module-per-port-behavioral.spec.ts). Pull requests run six
+# fixed modules and the ones they touch (ci.yml `behavioral-smoke`); everything else
+# is checked here.
 #
 #   NIGHTLY (owner ruling 2026-12-26): one pass on main. It is red when an input
 #     nobody listed does not resolve, when a listed one now does (delete its
-#     UNRESOLVED_ROWS entry), or when an input does nothing.
+#     UNRESOLVED_ROWS entry), or when an input, listed or not, does nothing.
 #   BY HAND, or a push to `behavioral-purge/**`: five passes, to tell a steady row
 #     from a lucky one before changing a stimulus or the list.
 #
@@ -153,6 +154,7 @@ jobs:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/patchtogether_test
       E2E_USE_PREVIEW: '1'
       BEHAVIORAL_AUDIO_CAPTURES: '9'
+      PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/behavioral-report.json
     steps:
       # No LFS: this purge job runs the behavioral sweep
       # (per-module-per-port-behavioral.spec.ts) against the PREBUILT
@@ -212,7 +214,11 @@ jobs:
             --shard=${{ matrix.shard }}/6 \
             --workers=4 \
             --retries=1 \
-            --reporter=blob,github
+            --reporter=blob,github,json
+      # Names every listed input that showed no change, even when the night is green.
+      - name: Summarise what was measured
+        if: always()
+        run: flox activate -- node scripts/behavioral-touched.mjs report behavioral-report.json >> "$GITHUB_STEP_SUMMARY"
       - name: Upload blob report (behavioral shard ${{ matrix.shard }} pass ${{ matrix.pass }})
         if: always()
         uses: actions/upload-artifact@v7

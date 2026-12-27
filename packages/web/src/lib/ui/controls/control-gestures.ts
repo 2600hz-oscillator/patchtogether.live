@@ -11,6 +11,7 @@
 // Cmd/Ctrl+wheel still zooms it. A focused control takes the event whole, so
 // neither the pane nor the canvas behind it moves as well.
 
+import { isShortcut } from '$lib/graph/shortcuts';
 import type { KnobCurve } from '$lib/graph/types';
 import { knobFracToValue, knobValueToFrac } from './knob-conic-model';
 
@@ -80,26 +81,17 @@ export interface KeyLike {
  * Cmd/Ctrl/Alt combinations belong to the browser (Alt+Left is Back).
  */
 export function valueForKey(e: KeyLike, value: number, range: ControlRange): number | null {
-  if (e.ctrlKey || e.metaKey || e.altKey) return null;
-  const step = e.shiftKey ? 0.001 : 0.01;
-  switch (e.key) {
-    case 'ArrowUp':
-    case 'ArrowRight':
-      return nudgeValue(value, step, range);
-    case 'ArrowDown':
-    case 'ArrowLeft':
-      return nudgeValue(value, -step, range);
-    case 'PageUp':
-      return nudgeValue(value, 0.1, range);
-    case 'PageDown':
-      return nudgeValue(value, -0.1, range);
-    case 'Home':
-      return range.min;
-    case 'End':
-      return range.max;
-    default:
-      return null;
-  }
+  if (isShortcut('knob-ends', e)) return e.key === 'Home' ? range.min : range.max;
+  const step = isShortcut('knob-step', e)
+    ? 0.01
+    : isShortcut('knob-fine', e)
+      ? 0.001
+      : isShortcut('knob-page', e)
+        ? 0.1
+        : 0;
+  if (step === 0) return null;
+  const up = e.key === 'ArrowUp' || e.key === 'ArrowRight' || e.key === 'PageUp';
+  return nudgeValue(value, up ? step : -step, range);
 }
 
 /**
