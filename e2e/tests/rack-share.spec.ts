@@ -171,20 +171,20 @@ async function join(browser: Browser, url: string, role: 'collaborator' | 'obser
   return peer;
 }
 
-async function addNode(p: Peer, id: string): Promise<void> {
+async function addNode(p: Peer, id: string, type = 'analogVco'): Promise<void> {
   // A room shows its canvas, and its test hooks, once this tab has the rack.
   await p.page.waitForFunction(() => !!(window as unknown as { __patch?: unknown }).__patch, undefined, { timeout: SYNC_BUDGET_MS });
-  await p.page.evaluate((nodeId) => {
+  await p.page.evaluate(({ nodeId, type }) => {
     const w = window as unknown as {
       __patch: { nodes: Record<string, unknown> };
       __ydoc: { transact: (fn: () => void) => void };
     };
     w.__ydoc.transact(() => {
       w.__patch.nodes[nodeId] = {
-        id: nodeId, type: 'analogVco', domain: 'audio', position: { x: 120, y: 120 }, params: {},
+        id: nodeId, type, domain: 'audio', position: { x: 120, y: 120 }, params: {},
       };
     });
-  }, id);
+  }, { nodeId: id, type });
 }
 
 const hasNode = (p: Peer, id: string): Promise<boolean> =>
@@ -195,11 +195,60 @@ const hasNode = (p: Peer, id: string): Promise<boolean> =>
 
 const expectNode = (p: Peer, id: string) => expect.poll(() => hasNode(p, id), POLL).toBe(true);
 
+type TapeAction = 'rec' | 'play' | 'stop';
+/** Press a button of the TWOTRACKS called 'tape'; false until its engine is up. */
+const tapeTransport = (p: Peer, action: TapeAction): Promise<boolean> =>
+  p.page.evaluate(async (what) => {
+    const w = window as unknown as {
+      __ensureEngine: () => Promise<{ read(node: unknown, key: string): unknown }>;
+      __patch: { nodes: Record<string, unknown> };
+    };
+    const port = (await w.__ensureEngine()).read(w.__patch.nodes.tape, 'workletPort') as MessagePort | undefined;
+    port?.postMessage({ type: 'transport', reel: 'a', action: what });
+    return !!port;
+  }, action);
+
+/** How far its tape has run, and whether it is recording. */
+const tapeState = (p: Peer): Promise<{ state: string; head: number }> =>
+  p.page.evaluate(async () => {
+    const w = window as unknown as {
+      __ensureEngine: () => Promise<{ read(node: unknown, key: string): unknown }>;
+      __patch: { nodes: Record<string, { data?: { transportState_a?: string } }> };
+    };
+    const node = w.__patch.nodes.tape;
+    return { state: node?.data?.transportState_a ?? 'gone', head: Number((await w.__ensureEngine()).read(node, 'playheadA') ?? -1) };
+  });
+
+/** Start recording on it. The tape is 20 seconds long and recording stops at its
+ *  end, so it runs at a twentieth of its speed and outlasts the test. */
+async function recordOnTape(p: Peer): Promise<void> {
+  await p.page.evaluate(() => {
+    const { nodes } = (window as unknown as { __patch: { nodes: Record<string, { params: Record<string, number> }> } }).__patch;
+    nodes.tape!.params.rate_a = 0.05;
+  });
+  await expect.poll(() => tapeTransport(p, 'rec'), POLL).toBe(true);
+  await tapeTransport(p, 'play');
+  await expect.poll(async () => (await tapeState(p)).state, POLL).toBe('rec');
+}
+
+/** Cut this tab off from the room and from its disk: from here on it is a page
+ *  whose edits are neither sent nor saved when it goes. */
+const cutOff = (p: Peer): Promise<void> =>
+  p.page.evaluate(() => {
+    (window as unknown as { __provider: { disconnect(): void } }).__provider.disconnect();
+    const add = IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add = function (...args: Parameters<typeof add>) {
+      const request = add.apply(this, args);
+      this.transaction.abort();
+      return request;
+    };
+  });
+
 /** Peer links with an open data channel, as this tab sees them. */
 const openLinks = (p: Peer): Promise<number> =>
   p.page.evaluate(() => (window as unknown as { __provider: { connectedPeers: string[] } }).__provider.connectedPeers.length);
 
-interface LinkView { id: string; clientId: number | null; asked: boolean; synced: boolean; answerBytes: number; hears: number[] | null; passedOn: number }
+interface LinkView { id: string; clientId: number | null; asked: boolean; synced: boolean; docBytes: number; hears: number[] | null; passedOn: number }
 const transport = (p: Peer): Promise<{ askedEveryone: number; holdsRack: boolean; links: LinkView[] }> =>
   p.page.evaluate(() => (window as unknown as {
     __provider: { debugSnapshot(): { askedEveryone: number; holdsRack: boolean; links: LinkView[] } };
@@ -218,6 +267,15 @@ const roomView = (p: Peer) =>
       synesthesiaX: nodes['workflow-synesthesia']?.position?.x ?? null,
     };
   });
+
+/** The default modules a new rack is given are all in, and in place. */
+const defaultsIn = async (p: Peer): Promise<void> => {
+  await p.page.waitForFunction(() => {
+    const n = (window as unknown as { __patch?: { nodes: Record<string, { data?: { videoZonePlaced?: boolean } }> } }).__patch?.nodes;
+    return !!n?.['pinned-mixmstrs'] && !!n['workflow-recorderbox']
+      && n['workflow-synesthesia']?.data?.videoZonePlaced === true;
+  }, undefined, { timeout: SYNC_BUDGET_MS });
+};
 
 /** Let the page draw `n` frames: effects queued by the last change have run. */
 const frames = (p: Peer, n: number): Promise<void> =>
@@ -354,11 +412,7 @@ test.describe('@collab shared rack over WebRTC', () => {
       // out the "nobody answered" fallback.
       const { owner, url } = await shareFromScratch(browser);
       peers.push(owner);
-      await owner.page.waitForFunction(() => {
-        const n = (window as unknown as { __patch?: { nodes: Record<string, { data?: { videoZonePlaced?: boolean } }> } }).__patch?.nodes;
-        return !!n?.['pinned-mixmstrs'] && !!n['workflow-recorderbox']
-          && n['workflow-synesthesia']?.data?.videoZonePlaced === true;
-      }, undefined, { timeout: SYNC_BUDGET_MS });
+      await defaultsIn(owner);
       expect((await transport(owner)).askedEveryone).toBe(0);
       // Its clock is the pinned one, not a second one dropped on the canvas.
       expect(await owner.page.evaluate(() =>
@@ -427,15 +481,24 @@ test.describe('@collab shared rack over WebRTC', () => {
     }
   });
 
+  /** Four people with seats and two watching, added to `peers` in that order. */
+  const roomOfSix = async (browser: Browser, peers: Peer[]): Promise<{ owner: Peer; first: Peer; second: Peer }> => {
+    const { owner, url } = await shareFromScratch(browser);
+    peers.push(owner);
+    // So that everything big in the rack is there before anyone joins.
+    await defaultsIn(owner);
+    for (let i = 0; i < 3; i++) peers.push(await join(browser, url, 'collaborator'));
+    const first = await join(browser, url, 'observer');
+    peers.push(first);
+    const second = await join(browser, url, 'observer');
+    peers.push(second);
+    return { owner, first, second };
+  };
+
   test('the fifth and sixth people watch, in a queue, and cannot change the rack', async ({ browser }) => {
     const peers: Peer[] = [];
     try {
-      const { owner, url } = await shareFromScratch(browser);
-      peers.push(owner);
-      for (let i = 0; i < 3; i++) peers.push(await join(browser, url, 'collaborator'));
-      const first = await join(browser, url, 'observer');
-      const second = await join(browser, url, 'observer');
-      peers.push(first, second);
+      const { owner, first, second } = await roomOfSix(browser, peers);
 
       await expect(badge(first)).toContainText('#1 in line');
       await expect(badge(second)).toContainText('#2 in line');
@@ -446,54 +509,6 @@ test.describe('@collab shared rack over WebRTC', () => {
       await addNode(peers[2], 'while-watched');
       await expectNode(first, 'while-watched');
       await expectNode(second, 'while-watched');
-
-      // Topology: an observer links to the four collaborators and not to the
-      // other observer; a collaborator links to everyone else.
-      await expect.poll(() => openLinks(first), POLL).toBe(4);
-      await expect.poll(() => openLinks(owner), POLL).toBe(5);
-
-      // Each observer was sent the rack once, by one collaborator, and asked
-      // the other three only after that, with the state vector it brought.
-      // (Negative control, 2026-12-20: asking every link as it opens, as
-      // before, gave two links with a full copy in a local run; every link
-      // that opens before the first answer arrives sends one.)
-      // If the one asked was itself still getting the rack, it says so, and
-      // the observer waits on it instead of asking the next. Before that, CI
-      // run 50812619105 failed here with two links (6477 and 8843 bytes); the
-      // same order, every time, is in rtc-provider.test.ts.
-      const evidence: Record<string, unknown> = {};
-      for (const [name, o] of [['first', first], ['second', second]] as const) {
-        await expect.poll(async () => (await transport(o)).links.every((l) => l.asked && l.synced), POLL).toBe(true);
-        const t = await transport(o);
-        evidence[name] = { askedEveryone: t.askedEveryone, answerBytes: t.links.map((l) => l.answerBytes) };
-        expect(t.askedEveryone, `${name} never fell back to asking everyone`).toBe(0);
-        const largest = Math.max(...t.links.map((l) => l.answerBytes));
-        expect(t.links.filter((l) => l.answerBytes > largest / 2), `${name}: links that sent the whole rack`).toHaveLength(1);
-      }
-
-      // Presence goes straight from its publisher. With every link up, no
-      // collaborator passes anyone else's cursor on: 20 moves of the owner's
-      // cursor reach both observers with nothing sent second-hand.
-      // (Negative control, 2026-12-20: passing everything on, as before, sends
-      // each of those moves on again from every other collaborator.)
-      const collaborators = peers.slice(0, 4);
-      const publishers = await Promise.all(collaborators.map(presenceClientId));
-      for (const p of collaborators) {
-        await expect.poll(async () => (await transport(p)).links.every((l) =>
-          l.hears !== null && publishers.every((c) => c === l.clientId || l.hears!.includes(c))), POLL).toBe(true);
-      }
-      const passedOn = async (p: Peer) => (await transport(p)).links.reduce((n, l) => n + l.passedOn, 0);
-      const before = await Promise.all(collaborators.map(passedOn));
-      for (let i = 1; i <= 20; i++) {
-        await owner.page.evaluate((n) => (window as unknown as { __setLocalCursor: (x: number, y: number) => boolean }).__setLocalCursor(n, n), i);
-      }
-      for (const o of [first, second]) {
-        await expect.poll(() => remoteCursor(o, publishers[0]), POLL).toEqual({ x: 20, y: 20 });
-      }
-      const after = await Promise.all(collaborators.map(passedOn));
-      evidence.passedOn = { before, after };
-      await test.info().attach('presence-and-sync.json', { body: JSON.stringify(evidence, null, 2), contentType: 'application/json' });
-      expect(after).toEqual(before);
 
       // View-only is enforced by the RECEIVERS. Make the observer's own tab
       // believe it is a collaborator, so it really does transmit — the worst
@@ -517,6 +532,70 @@ test.describe('@collab shared rack over WebRTC', () => {
       for (const p of peers) await expectNode(p, 'after-rogue');
       for (const p of peers.slice(0, 4)) expect(await hasNode(p, 'rogue-write')).toBe(false);
       expect(await hasNode(second, 'rogue-write')).toBe(false);
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  test('people who watch are sent the rack once, and nobody passes on cursors or copies they need not', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { owner, first, second } = await roomOfSix(browser, peers);
+      // Topology: an observer links to the four collaborators and not to the
+      // other observer; a collaborator links to everyone else.
+      await expect.poll(() => openLinks(first), POLL).toBe(4);
+      await expect.poll(() => openLinks(owner), POLL).toBe(5);
+
+      // Each observer was sent the rack once, by one collaborator, and asked
+      // the other three only after that, with the state vector it brought.
+      // (Negative control, 2026-12-20: asking every link as it opens, as
+      // before, gave two links with a full copy in a local run; every link
+      // that opens before the first answer arrives sends one.)
+      // If the one asked was itself still getting the rack, it says so, and
+      // the observer waits on it instead of asking the next. Before that, CI
+      // run 50812619105 failed here with two links (6477 and 8843 bytes); the
+      // same order, every time, is in rtc-provider.test.ts.
+      // It then gets the rack as a change passed on and not as an answer, so
+      // both are counted. Counting answers alone compared four empty ones
+      // whenever people arrived in that order (run 52124099568).
+      const evidence: Record<string, unknown> = {};
+      for (const [name, o] of [['first', first], ['second', second]] as const) {
+        await expect.poll(async () => (await transport(o)).links.every((l) => l.asked && l.synced), POLL).toBe(true);
+        const t = await transport(o);
+        evidence[name] = { askedEveryone: t.askedEveryone, docBytes: t.links.map((l) => l.docBytes) };
+        expect(t.askedEveryone, `${name} never fell back to asking everyone`).toBe(0);
+        const sizes = t.links.map((l) => l.docBytes).sort((a, b) => b - a);
+        expect(sizes[0], `${name}: the rack came over a link`).toBeGreaterThan(1_000);
+        expect(sizes.filter((n) => n > sizes[0] / 2), `${name}: links that sent the whole rack, of ${sizes}`).toHaveLength(1);
+        // And it was never sent back to the person it came from.
+        const back = (await transport(owner)).links.map((l) => l.docBytes);
+        expect(Math.max(...back), `sent back to the owner: ${back}`).toBeLessThan(sizes[0] / 2);
+      }
+
+      // Presence goes straight from its publisher. With every link up, no
+      // collaborator passes anyone else's cursor on: 20 moves of the owner's
+      // cursor reach both observers with nothing sent second-hand.
+      // (Negative control, 2026-12-20: passing everything on, as before, sends
+      // each of those moves on again from every other collaborator.)
+      const collaborators = peers.slice(0, 4);
+      const publishers = await Promise.all(collaborators.map(presenceClientId));
+      await Promise.all(collaborators.map((p) =>
+        expect.poll(async () => (await transport(p)).links.every((l) =>
+          l.hears !== null && publishers.every((c) => c === l.clientId || l.hears!.includes(c))), POLL).toBe(true)));
+      const passedOn = async (p: Peer) => (await transport(p)).links.reduce((n, l) => n + l.passedOn, 0);
+      const before = await Promise.all(collaborators.map(passedOn));
+      // Twenty changes, each its own message, from one trip to a slow page.
+      await owner.page.evaluate(() => {
+        const w = window as unknown as { __setLocalCursor: (x: number, y: number) => boolean };
+        for (let i = 1; i <= 20; i++) w.__setLocalCursor(i, i);
+      });
+      for (const o of [first, second]) {
+        await expect.poll(() => remoteCursor(o, publishers[0]), POLL).toEqual({ x: 20, y: 20 });
+      }
+      const after = await Promise.all(collaborators.map(passedOn));
+      evidence.passedOn = { before, after };
+      await test.info().attach('presence-and-sync.json', { body: JSON.stringify(evidence, null, 2), contentType: 'application/json' });
+      expect(after).toEqual(before);
     } finally {
       await closeAll(peers);
     }
@@ -558,64 +637,21 @@ test.describe('@collab shared rack over WebRTC', () => {
   });
 
   // Owner, 2026-12-26: "clear rack should ony be for the first person in, if the
-  // first person leaves then that falls to the next person".
-  test('only the first person in can clear the rack, and it passes on when they leave', async ({ browser }) => {
-    const peers: Peer[] = [];
-    try {
-      const { owner, url } = await shareFromScratch(browser);
-      peers.push(owner);
-      const guest = await join(browser, url, 'collaborator');
-      peers.push(guest);
-      // Each tab gets a module of its own to look for. The guest's canvas opens
-      // once it has the rack, so its module goes in after that.
-      await addNode(owner, 'owner-module');
-      await addNode(guest, 'guest-module');
-      await clickThroughAudioGate(owner);
-      await clickThroughAudioGate(guest);
-
-      const openMenu = (p: Peer) => p.page.getByTestId('workflow-file-trigger').click();
-      const clearRow = (p: Peer) => p.page.getByTestId('workflow-file-clear');
-      const reason = (p: Peer) => p.page.getByTestId('workflow-file-clear-reason');
-
-      await openMenu(guest);
-      await expect(clearRow(guest)).toBeDisabled();
-      await expect(reason(guest)).toHaveText('Only the first person here can clear the rack');
-
-      // The first person can, and is told it is everyone's rack.
-      await openMenu(owner);
-      await expect(clearRow(owner)).toBeEnabled();
-      await expect(reason(owner)).toHaveCount(0);
-      await clearRow(owner).click();
-      await expect(owner.page.getByTestId('rack-dialog')).toContainText('for everyone in this rack');
-      await owner.page.getByTestId('rack-dialog-cancel').click();
-      expect(await hasNode(owner, 'owner-module')).toBe(true);
-
-      // They leave. The guest's menu is still open, and the row comes alive.
-      await owner.ctx.close();
-      peers.splice(peers.indexOf(owner), 1);
-      await expect(clearRow(guest)).toBeEnabled({ timeout: SYNC_BUDGET_MS });
-      await expect(reason(guest)).toHaveCount(0);
-      await clearRow(guest).click();
-      await guest.page.getByTestId('rack-dialog-confirm').click();
-      await expect.poll(() => hasNode(guest, 'guest-module'), POLL).toBe(false);
-    } finally {
-      await closeAll(peers);
-    }
-  });
-
-  // Owner, 2026-12-26: "yes load and import should follow first person rule".
-  const LOAD_ROWS = {
+  // first person leaves then that falls to the next person", and "yes load and
+  // import should follow first person rule".
+  const REPLACE_ROWS = {
     load: { row: 'workflow-file-load-performance', why: 'Only the first person here can load a performance' },
     quickload: { row: 'workflow-file-quickload', why: 'Only the first person here can quickload' },
     import: { row: 'workflow-file-import-json', why: 'Only the first person here can import a rack' },
+    clear: { row: 'workflow-file-clear', why: 'Only the first person here can clear the rack' },
   };
-  const openLoadMenu = async (p: Peer) => {
+  const openFileMenu = async (p: Peer) => {
     await clickThroughAudioGate(p);
     await p.page.getByTestId('workflow-file-trigger').click();
     await p.page.getByTestId('workflow-file-rawjson').click();
   };
-  const cannotLoad = async (p: Peer) => {
-    for (const [action, { row, why }] of Object.entries(LOAD_ROWS)) {
+  const cannotReplace = async (p: Peer) => {
+    for (const [action, { row, why }] of Object.entries(REPLACE_ROWS)) {
       await expect(p.page.getByTestId(row)).toBeDisabled();
       await expect(p.page.getByTestId(`workflow-file-${action}-reason`)).toHaveText(why);
     }
@@ -623,70 +659,183 @@ test.describe('@collab shared rack over WebRTC', () => {
     await expect(p.page.getByTestId('workflow-file-load-set')).toBeEnabled();
     await expect(p.page.getByTestId('workflow-file-new-rack')).toBeEnabled();
   };
-  const canLoad = async (p: Peer) => {
-    for (const [action, { row }] of Object.entries(LOAD_ROWS)) {
-      await expect(p.page.getByTestId(row)).toBeEnabled({ timeout: SYNC_BUDGET_MS });
-      await expect(p.page.getByTestId(`workflow-file-${action}-reason`)).toHaveCount(0);
-    }
+  /** Every row can be clicked, with no reason under it. Read in one go: one
+   *  look at the page of the person who made the rack can take 5 seconds. */
+  const canReplace = (p: Peer) =>
+    expect.poll(() => p.page.evaluate((rows) => rows.map(([action, { row }]) => {
+      const button = document.querySelector<HTMLButtonElement>(`[data-testid="${row}"]`);
+      const reason = document.querySelector(`[data-testid="workflow-file-${action}-reason"]`);
+      return `${action}: ${!button ? 'missing' : button.disabled ? 'off' : 'on'}${reason ? ', with a reason' : ''}`;
+    }), Object.entries(REPLACE_ROWS)), POLL).toEqual(Object.keys(REPLACE_ROWS).map((action) => `${action}: on`));
+
+  /** Two people in a room, neither of whom made the rack: the maker has left,
+   *  so `first` is first in line and `second` is behind. On a slow CI machine
+   *  one click on the maker's page takes about 20 seconds, and one on the page
+   *  of someone who came by the link 0.2 (run 52133619625), so the tests that
+   *  click through a whole question use this. `beforeLeaving` runs while the
+   *  maker is still there. */
+  const roomOfTwo = async (
+    browser: Browser, peers: Peer[], beforeLeaving: (first: Peer) => Promise<void> = async () => {},
+  ): Promise<{ first: Peer; second: Peer }> => {
+    const { owner, url } = await shareFromScratch(browser);
+    peers.push(owner);
+    await addNode(owner, 'the-rack');
+    const first = await join(browser, url, 'collaborator');
+    peers.push(first);
+    await expectNode(first, 'the-rack');
+    await openFileMenu(first);
+    await beforeLeaving(first);
+    // Their menu stays open, and the rows come alive.
+    await owner.ctx.close();
+    peers.splice(peers.indexOf(owner), 1);
+    await canReplace(first);
+    const second = await join(browser, url, 'collaborator');
+    peers.push(second);
+    await expectNode(second, 'the-rack');
+    return { first, second };
+  };
+  const performanceFile = async (p: Peer) => Buffer.from(await p.page.evaluate(async () => {
+    const w = window as unknown as { __perfZip: { export(): Promise<Uint8Array> } };
+    let bin = '';
+    for (const b of await w.__perfZip.export()) bin += String.fromCharCode(b);
+    return btoa(bin);
+  }), 'base64');
+  /** From an open File menu to the question. */
+  const pickPerformance = async (p: Peer, buffer: Buffer) => {
+    const chooser = p.page.waitForEvent('filechooser');
+    await p.page.getByTestId(REPLACE_ROWS.load.row).click();
+    await (await chooser).setFiles({ name: 'rack.zip', mimeType: 'application/zip', buffer });
+    await expect(p.page.getByTestId('rack-dialog')).toContainText('for everyone here');
   };
 
-  test('only the first person in can load, quickload or import, and an old question does not go through', async ({ browser }) => {
+  test('only the first person in can load, quickload, import or clear', async ({ browser }) => {
     const peers: Peer[] = [];
-    const pickPerformance = async (p: Peer, buffer: Buffer) => {
-      const chooser = p.page.waitForEvent('filechooser');
-      await p.page.getByTestId(LOAD_ROWS.load.row).click();
-      await (await chooser).setFiles({ name: 'rack.zip', mimeType: 'application/zip', buffer });
-      await expect(p.page.getByTestId('rack-dialog')).toContainText('for everyone here');
-    };
     try {
       const { owner, url } = await shareFromScratch(browser);
       peers.push(owner);
-      await addNode(owner, 'in-the-file');
-      const zip = Buffer.from(await owner.page.evaluate(async () => {
-        const w = window as unknown as { __perfZip: { export(): Promise<Uint8Array> } };
-        let bin = '';
-        for (const b of await w.__perfZip.export()) bin += String.fromCharCode(b);
-        return btoa(bin);
-      }), 'base64');
+      await addNode(owner, 'the-rack');
       const guest = await join(browser, url, 'collaborator');
       peers.push(guest);
-      await expectNode(guest, 'in-the-file');
-      await openLoadMenu(guest);
-      await cannotLoad(guest);
-      await openLoadMenu(owner);
-      await canLoad(owner);
+      await expectNode(guest, 'the-rack');
+      await openFileMenu(guest);
+      await cannotReplace(guest);
+      await openFileMenu(owner);
+      await canReplace(owner);
+    } finally {
+      await closeAll(peers);
+    }
+  });
 
-      // The first person can: what came after the file is gone, for both.
-      await addNode(guest, 'after-the-file');
-      await expectNode(owner, 'after-the-file');
-      await pickPerformance(owner, zip);
-      await owner.page.getByTestId('rack-dialog-confirm').click();
+  // The tape is in the browser of whoever pressed REC, so the other person is
+  // told over presence, and may not remove the module either.
+  test('nobody can remove a TWOTRACKS that another person is recording on', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { owner, url } = await shareFromScratch(browser);
+      peers.push(owner);
+      await clickThroughAudioGate(owner);
+      await addNode(owner, 'tape', 'twotracks');
+      const guest = await join(browser, url, 'collaborator');
+      peers.push(guest);
+      await clickThroughAudioGate(guest);
+      await expectNode(guest, 'tape');
+
+      /** Does the guest's browser know that somebody is recording on it? */
+      const guestIsTold = () =>
+        guest.page.evaluate(() => {
+          const { awareness } = (window as unknown as {
+            __provider: { awareness: { getStates(): Map<number, { recordingNodeIds?: string[] }> } };
+          }).__provider;
+          return [...awareness.getStates().values()].some((s) => s.recordingNodeIds?.includes('tape') ?? false);
+        });
+      const guestDeletes = async () => {
+        // By keyboard: the module may be off this person's screen.
+        const node = guest.page.locator('.svelte-flow__node[data-id="tape"]');
+        if (!(await node.evaluate((el) => el.classList.contains('selected')))) await node.press('Enter');
+        await expect(node).toHaveClass(/selected/);
+        await node.press('Backspace');
+      };
+
+      await recordOnTape(owner);
+      await expect.poll(guestIsTold, POLL).toBe(true);
+      await guestDeletes();
+      await expect(guest.page.getByTestId('dock-toast')).toContainText('Someone else here is recording');
+      for (const p of peers) expect(await hasNode(p, 'tape')).toBe(true);
+
+      await tapeTransport(owner, 'stop');
+      await expect.poll(guestIsTold, POLL).toBe(false);
+      await guestDeletes();
+      for (const p of peers) await expect.poll(() => hasNode(p, 'tape'), POLL).toBe(false);
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  test('clearing passes on when the first person leaves, asks first, and clears for both', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { first } = await roomOfTwo(browser, peers, cannotReplace);
+      const dialog = first.page.getByTestId('rack-dialog');
+      await first.page.getByTestId(REPLACE_ROWS.clear.row).click();
+      await expect(dialog).toContainText('for everyone in this rack');
+      await first.page.getByTestId('rack-dialog-cancel').click();
+      await expect(dialog).toHaveCount(0);
+      for (const p of peers) expect(await hasNode(p, 'the-rack')).toBe(true);
+
+      await first.page.getByTestId('workflow-file-trigger').click();
+      await first.page.getByTestId(REPLACE_ROWS.clear.row).click();
+      await first.page.getByTestId('rack-dialog-confirm').click();
+      for (const p of peers) await expect.poll(() => hasNode(p, 'the-rack'), POLL).toBe(false);
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  test('a load by the first person asks, then replaces the rack for both', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { first, second } = await roomOfTwo(browser, peers);
+      const zip = await performanceFile(first);
+      await addNode(second, 'after-the-file');
+      await expectNode(first, 'after-the-file');
+      await pickPerformance(first, zip);
+      await first.page.getByTestId('rack-dialog-confirm').click();
       for (const p of peers) {
         await expect.poll(() => hasNode(p, 'after-the-file'), POLL).toBe(false);
-        await expectNode(p, 'in-the-file');
+        await expectNode(p, 'the-rack');
       }
+    } finally {
+      await closeAll(peers);
+    }
+  });
 
-      // The question is up when the first person drops out and comes back at the
-      // end of the line. Their "Replace rack" must not go through any more.
-      await addNode(guest, 'must-stay');
-      await expectNode(owner, 'must-stay');
-      await owner.page.getByTestId('workflow-file-trigger').click();
-      await pickPerformance(owner, zip);
-      const provider = (what: 'disconnect' | 'connect') => owner.page.evaluate((w) =>
+  // The question is up when the first person drops out and comes back at the end
+  // of the line. Their "Replace rack" must not go through any more.
+  test('an old question does not go through once someone else is first', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { first, second } = await roomOfTwo(browser, peers);
+      const zip = await performanceFile(first);
+      await addNode(second, 'must-stay');
+      await expectNode(first, 'must-stay');
+      await openFileMenu(second);
+      await cannotReplace(second);
+      await pickPerformance(first, zip);
+      const provider = (what: 'disconnect' | 'connect') => first.page.evaluate((w) =>
         (window as unknown as { __provider: Record<string, () => void> }).__provider[w](), what);
       await provider('disconnect');
-      await canLoad(guest);
+      await canReplace(second);
       await provider('connect');
-      await expect.poll(() => owner.page.evaluate(() =>
+      await expect.poll(() => first.page.evaluate(() =>
         (window as unknown as { __provider: { roster: unknown[] } }).__provider.roster.length), POLL).toBe(2);
-      await owner.page.getByTestId('rack-dialog-confirm').click();
-      await expect(owner.page.getByTestId('dock-toast')).toHaveText(LOAD_ROWS.load.why);
-      await frames(owner, 3);
+      await first.page.getByTestId('rack-dialog-confirm').click();
+      await expect(first.page.getByTestId('dock-toast')).toHaveText(REPLACE_ROWS.load.why);
+      await frames(first, 3);
       for (const p of peers) expect(await hasNode(p, 'must-stay')).toBe(true);
 
       // And the one who is first now can.
-      await pickPerformance(guest, zip);
-      await guest.page.getByTestId('rack-dialog-confirm').click();
+      await pickPerformance(second, zip);
+      await second.page.getByTestId('rack-dialog-confirm').click();
       for (const p of peers) await expect.poll(() => hasNode(p, 'must-stay'), POLL).toBe(false);
     } finally {
       await closeAll(peers);
@@ -696,7 +845,7 @@ test.describe('@collab shared rack over WebRTC', () => {
   // Nothing is clicked on the owner's page here: with three racks drawing in
   // software on one CI machine it manages about a frame a second (run
   // 52058018796), and a click there takes 15 seconds.
-  test('when the first person leaves, loading passes to the second and not the third', async ({ browser }) => {
+  test('when the first person leaves, loading and clearing pass to the second and not the third', async ({ browser }) => {
     const peers: Peer[] = [];
     try {
       const { owner, url } = await shareFromScratch(browser);
@@ -709,15 +858,15 @@ test.describe('@collab shared rack over WebRTC', () => {
       peers.push(third);
       await expectNode(third, 'the-rack');
       for (const p of [second, third]) {
-        await openLoadMenu(p);
-        await cannotLoad(p);
+        await openFileMenu(p);
+        await cannotReplace(p);
       }
       // The menus stay open while the first person goes.
       await owner.ctx.close();
       peers.splice(peers.indexOf(owner), 1);
-      await canLoad(second);
+      await canReplace(second);
       await expect(third.page.getByTestId('member-count')).toContainText('2/4 collaborators', { timeout: SYNC_BUDGET_MS });
-      await cannotLoad(third);
+      await cannotReplace(third);
     } finally {
       await closeAll(peers);
     }
@@ -1227,6 +1376,132 @@ test.describe('@collab shared rack over WebRTC', () => {
       // The owner's view moves under a still pointer, so it points elsewhere.
       await setView(owner, 1, 280, 150);
       await expect.poll(() => cursorOnModule(guest, 1.5), POLL).toEqual({ x: 50, y: 12 });
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  test('a cursor outside the view is shown at the nearest edge, and becomes the cursor again when the view moves', async ({ browser }) => {
+    const peers: Peer[] = [];
+    const setView = (p: Peer, x: number, y: number) => p.page.evaluate(([vx, vy]) => {
+      (window as unknown as { __flow: { setViewport(v: { x: number; y: number; zoom: number }): void } })
+        .__flow.setViewport({ x: vx, y: vy, zoom: 1 });
+    }, [x, y] as const);
+    try {
+      const { owner, url } = await shareFromScratch(browser);
+      peers.push(owner);
+      await addNode(owner, 'pointed-at');
+      const guest = await join(browser, url, 'collaborator');
+      peers.push(guest);
+      await expectNode(guest, 'pointed-at');
+      await clickThroughAudioGate(owner);
+      await clickThroughAudioGate(guest);
+
+      await setView(owner, 300, 150);
+      await setView(guest, 300, 150);
+      await owner.page.locator('.svelte-flow__node[data-id="pointed-at"]').hover({ position: { x: 30, y: 12 } });
+      const cursor = guest.page.getByTestId('remote-cursor');
+      const edge = guest.page.getByTestId('remote-cursor-edge');
+      await expect(cursor).toHaveCount(1, POLL);
+      await expect(edge).toHaveCount(0);
+      const name = await cursor.innerText();
+
+      const layer = (await guest.page.getByTestId('awareness-layer').boundingBox())!;
+      for (const [x, side] of [[-5000, 'left'], [5000, 'right']] as const) {
+        await setView(guest, x, 150);
+        await expect(edge).toHaveCount(1, POLL);
+        await expect(cursor).toHaveCount(0);
+        await expect(edge).toHaveText(name);
+        const at = (await edge.boundingBox())!;
+        if (side === 'left') expect(at.x).toBeCloseTo(layer.x, 0);
+        else expect(at.x + at.width).toBeCloseTo(layer.x + layer.width, 0);
+      }
+
+      await setView(guest, 300, 150);
+      await expect(cursor).toHaveCount(1, POLL);
+      await expect(edge).toHaveCount(0);
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  test('edits not yet saved or sent when someone leaves are there when they come back, and undo nothing newer', async ({ browser }) => {
+    const peers: Peer[] = [];
+    type W = {
+      __patch: { nodes: Record<string, unknown> };
+      __ydoc: { transact(fn: () => void): void };
+    };
+    const levels = (p: Peer) => p.page.evaluate(() => {
+      const { params } = (window as unknown as { __patch: { nodes: Record<string, { params: Record<string, number> }> } })
+        .__patch.nodes['pinned-mixmstrs'];
+      return [params.ch1_volume, params.ch2_volume];
+    });
+    const setLevel = (p: Peer, channel: number, to: number) => p.page.evaluate(([c, v]) => {
+      const w = window as unknown as W;
+      w.__ydoc.transact(() => {
+        (w.__patch.nodes['pinned-mixmstrs'] as { params: Record<string, number> }).params[`ch${c}_volume`] = v;
+      });
+    }, [channel, to] as const);
+    try {
+      const { owner, url } = await shareFromScratch(browser);
+      peers.push(owner);
+      await defaultsIn(owner);
+      const guest = await join(browser, url, 'collaborator');
+      peers.push(guest);
+      await expectNode(guest, 'pinned-mixmstrs');
+
+      await cutOff(guest);
+      await addNode(guest, 'last-moment');
+      await setLevel(guest, 1, 0.11);
+      await setLevel(guest, 2, 0.22);
+      expect(await replicaHolds(guest, 'last-moment'), 'not saved').toBe(false);
+      expect(await hasNode(owner, 'last-moment'), 'not sent').toBe(false);
+      await guest.page.goto('/');
+      await setLevel(owner, 1, 0.77); // newer than the guest's
+
+      await guest.page.goto(url);
+      await expect(badge(guest)).toHaveAttribute('data-role', 'collaborator', { timeout: SYNC_BUDGET_MS });
+      for (const p of [guest, owner]) {
+        await expectNode(p, 'last-moment');
+        await expect.poll(() => levels(p), POLL).toEqual([0.77, 0.22]);
+      }
+    } finally {
+      await closeAll(peers);
+    }
+  });
+
+  test('a TWOTRACKS deleted on the way out stays if someone is recording on it by the time that person is back', async ({ browser }) => {
+    const peers: Peer[] = [];
+    try {
+      const { owner, url } = await shareFromScratch(browser);
+      peers.push(owner);
+      await clickThroughAudioGate(owner);
+      await addNode(owner, 'tape', 'twotracks');
+      const guest = await join(browser, url, 'collaborator');
+      peers.push(guest);
+      await clickThroughAudioGate(guest);
+      await expectNode(guest, 'tape');
+
+      await cutOff(guest);
+      const node = guest.page.locator('.svelte-flow__node[data-id="tape"]');
+      await node.press('Enter');
+      await expect(node).toHaveClass(/selected/);
+      await node.press('Backspace');
+      await expect.poll(() => hasNode(guest, 'tape')).toBe(false);
+      await addNode(guest, 'last-moment');
+      await guest.page.goto('/');
+      expect(await hasNode(owner, 'tape'), 'the delete was not sent').toBe(true);
+
+      await recordOnTape(owner);
+      await guest.page.goto(url);
+      await expect(guest.page.getByTestId('dock-toast')).toHaveText(
+        'The TWOTRACKS you deleted is still here. Someone is recording on it.', { timeout: SYNC_BUDGET_MS });
+      // The other edit from the way out has arrived, so the delete would have too.
+      await expectNode(owner, 'last-moment');
+      for (const p of peers) expect(await hasNode(p, 'tape')).toBe(true);
+      const before = await tapeState(owner);
+      expect(before.state).toBe('rec');
+      await expect.poll(async () => (await tapeState(owner)).head, POLL).toBeGreaterThan(before.head);
     } finally {
       await closeAll(peers);
     }

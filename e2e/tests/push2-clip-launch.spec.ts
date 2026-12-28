@@ -48,6 +48,11 @@ import {
   PUSH_CC_ENCODER_BASE as CC_ENCODER_BASE,
   PUSH_CC_ENCODER_MASTER as CC_ENCODER_MASTER,
 } from '../../packages/web/src/lib/control/push2/push2-map';
+import { clipMutes, laneRigEdges, laneRigNodes, proveMute } from './_lane-mixer-rig';
+
+// DECK_MUTE_ROW in launchpad-map.ts, which cannot be imported here: it reaches a
+// file only Svelte can compile. If the row moves, the mute test fails.
+const DECK_MUTE_ROW = 3;
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -197,6 +202,31 @@ test('@push2 a simulated pad press launches a clip → audible RMS at the clippl
   expect(after.rms, 'audible gated RMS after the pad launch').toBeGreaterThan(0.03);
   expect(after.nonzeroSamples, 'structured signal, not a glitch').toBeGreaterThan(50);
   expect(after.rms, 'the pad launch raised the output').toBeGreaterThan(before.rms + 0.02);
+});
+
+// The Push shows the Launchpad's CONTROL page: button 5 of the row under the
+// screen, then the fourth pad row up, one pad per lane.
+test('@push2 the MUTE row silences a lane in the master, and its PRE send still carries it', async ({ page, rack, errorWatch }) => {
+  await spawnPatch(
+    page,
+    [{ id: 'm-cp', type: 'clipplayer', position: { x: 60, y: 660 }, domain: 'audio' }, ...laneRigNodes],
+    laneRigEdges,
+  );
+  await expect(page.locator('.svelte-flow__node:has([data-shell-type="clipplayer"])')).toHaveCount(1);
+  const installed = await page.evaluate(
+    () => (globalThis as unknown as { __push2TestInstall?: (id: string) => Promise<boolean> }).__push2TestInstall?.('m-cp') ?? false,
+  );
+  expect(installed, 'simulated Push 2 install hook present').toBe(true);
+  type Sim = { __push2Sim: { cc: (c: number, v: number) => void; press: (x: number, y: number) => void } };
+  await page.evaluate((c) => {
+    const s = (globalThis as unknown as Sim).__push2Sim;
+    s.cc(c, 127);
+    s.cc(c, 0);
+  }, PUSH_CC_PERMANENT_BASE + 4);
+  await expect.poll(async () => (await pushState(page))?.singleView).toBe('control');
+  await proveMute(page, (lane) =>
+    page.evaluate(([x, y]) => (globalThis as unknown as Sim).__push2Sim.press(x!, y!), [lane, DECK_MUTE_ROW]));
+  expect(await clipMutes(page, 'm-cp'), 'the clip player’s own lane mutes are not touched').toBeNull();
 });
 
 test('@push2 Play toggles transport; a LANE select shows that lane\u2019s PUSH CARD and its encoders drive it; D-Pad scrolls the clip window', async ({ page, rack, errorWatch }) => {

@@ -5,6 +5,7 @@
   // card's "MAP" button. All edits go through the shared $lib/ui/modules/
   // mappy-edit helpers (Yjs in-place discipline).
 
+  import { isShortcut, shortcutLabel } from '$lib/graph/shortcuts';
   import { onMount, onDestroy } from 'svelte';
   import { portal } from '$lib/ui/menu-viewport-action';
   import { useEngine } from '$lib/audio/engine-context';
@@ -158,8 +159,9 @@
     drag = null;
   }
 
+  // Capture, and stopped: on the way up the same Esc closes every pane.
   function onKey(ev: KeyboardEvent): void {
-    if (ev.key === 'Escape') { ev.preventDefault(); onClose(); }
+    if (isShortcut('close', ev)) { ev.preventDefault(); ev.stopPropagation(); onClose(); }
   }
 
   // ───────── live composite preview ─────────
@@ -192,11 +194,11 @@
 
   onMount(() => {
     drawRaf = requestAnimationFrame(draw);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
   });
   onDestroy(() => {
     if (drawRaf !== null) cancelAnimationFrame(drawRaf);
-    window.removeEventListener('keydown', onKey);
+    window.removeEventListener('keydown', onKey, true);
   });
 
   // ───────── geometry helpers (uv [0,1] → svg units) ─────────
@@ -310,7 +312,7 @@
         class="bar-btn close"
         onclick={onClose}
         data-testid="mappy-editor-close"
-        title="Close (Esc)"
+        title={`Close (${shortcutLabel('close')})`}
       >✕</button>
     </div>
 

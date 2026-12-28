@@ -42,7 +42,6 @@ test('BLOOD card mounts, idle surface paints, and boots out-of-box from bundled 
   page.on('pageerror', (e) => errors.push(e.message));
 
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
 
   const bloodId = 'blood-mount-smoke';
   await spawnPatch(

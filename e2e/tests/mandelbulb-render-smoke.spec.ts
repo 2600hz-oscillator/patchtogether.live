@@ -38,7 +38,6 @@ test.describe('MANDELBULB — deterministic render smoke', () => {
     await installRenderSmokeHooks(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // MANDELBULB is a pure generated SOURCE (no decode/getUserMedia/asset) → OUTPUT
     // so it definitely renders. We read MANDELBULB's OWN output texture (video_out).

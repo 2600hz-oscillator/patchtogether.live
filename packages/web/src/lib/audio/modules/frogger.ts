@@ -4,7 +4,7 @@
 // (github.com/adrianeyre/frogger, MIT-licensed). Lifted out of the upstream
 // React UI into a pure-stepper (frogger-state.ts) wrapped here as a
 // CV-gate-driven module. Mirrors the MODTRIS topology — scheduler-clock
-// driven, analyser-tap gate-in edge detection, ConstantSourceNode gate-out,
+// driven, trigger-tap edge counting on the inputs, ConstantSourceNode gate-out,
 // 2D canvas on the card.
 //
 // CV INPUTS (gate, rising-edge, all 5):
@@ -47,12 +47,12 @@
 import type { AudioDomainNodeHandle } from '$lib/audio/engine';
 import type { AudioModuleDef } from '$lib/audio/module-registry';
 import { getSchedulerClock, SCHEDULER_TICK_MS } from '$lib/audio/scheduler-clock';
+import { createTriggerTap } from '$lib/audio/trigger-tap';
 import {
   initFroggerState,
   stepFroggerState,
-  detectRisingEdge,
+  stepFroggerCounted,
   DEFAULT_TIME,
-  type FroggerInputs,
   type FroggerParams,
   type FroggerState,
 } from './frogger-state';
@@ -204,27 +204,17 @@ export const froggerDef: AudioModuleDef = {
   },
 
   async factory(ctx, node): Promise<AudioDomainNodeHandle> {
-    // ---- Gate-in analyser taps -----------------------------------------
-    // Same pattern as MODTRIS — one small-fftSize AnalyserNode per gate.
-    function makeGateTap() {
-      const a = ctx.createAnalyser();
-      a.fftSize = 32;
-      a.smoothingTimeConstant = 0;
-      const buf = new Float32Array(32);
-      return {
-        node: a,
-        read(): number {
-          a.getFloatTimeDomainData(buf);
-          return buf[buf.length - 1] ?? 0;
-        },
-      };
-    }
-    const upTap    = makeGateTap();
-    const downTap  = makeGateTap();
-    const leftTap  = makeGateTap();
-    const rightTap = makeGateTap();
-    const startTap = makeGateTap();
-    let lastUp = 0, lastDown = 0, lastLeft = 0, lastRight = 0, lastStart = 0;
+    // ---- Trigger inputs -------------------------------------------------
+    // All five are TRIGGERS: one hop (or one restart) per rising edge, and
+    // holding the input high does nothing more. Every edge since the last tick
+    // is counted.
+    const triggers = {
+      up: createTriggerTap(ctx),
+      down: createTriggerTap(ctx),
+      left: createTriggerTap(ctx),
+      right: createTriggerTap(ctx),
+      start: createTriggerTap(ctx),
+    };
 
     // ---- Gate outputs --------------------------------------------------
     const homeSrc = ctx.createConstantSource();  homeSrc.offset.value = 0;  homeSrc.start();
@@ -352,32 +342,23 @@ export const froggerDef: AudioModuleDef = {
         applyVrtTickPin(latePin);
         return;
       }
-      const u = upTap.read(),    d = downTap.read(),  l = leftTap.read();
-      const r = rightTap.read(), s = startTap.read();
-      // Real CV edges.
-      let upEdge    = detectRisingEdge(lastUp,    u);
-      let downEdge  = detectRisingEdge(lastDown,  d);
-      let leftEdge  = detectRisingEdge(lastLeft,  l);
-      let rightEdge = detectRisingEdge(lastRight, r);
-      let startEdge = detectRisingEdge(lastStart, s);
-      lastUp = u; lastDown = d; lastLeft = l; lastRight = r; lastStart = s;
+      const counts = {
+        up: triggers.up.poll(),
+        down: triggers.down.poll(),
+        left: triggers.left.poll(),
+        right: triggers.right.poll(),
+        start: triggers.start.poll(),
+      };
 
-      // Synthetic auto-start on the first tick. We OR it into the real
-      // start-gate edge so the stepper's existing inputs.start handler does
-      // the work — no special-cased boot branch in the stepper.
+      // Synthetic auto-start on the first tick, added to the real start_gate
+      // count so the stepper's existing inputs.start handler does the work —
+      // no special-cased boot branch in the stepper.
       if (pendingAutoStart) {
-        startEdge = true;
+        counts.start += 1;
         pendingAutoStart = false;
       }
 
-      const inputs: FroggerInputs = {
-        up: upEdge,
-        down: downEdge,
-        left: leftEdge,
-        right: rightEdge,
-        start: startEdge,
-      };
-      state = stepFroggerState(state, inputs, params, dtSeconds);
+      state = stepFroggerCounted(state, counts, params, dtSeconds);
 
       if (state.events.homesScored > 0) {
         pulseGateNTimes(homeSrc, state.events.homesScored);
@@ -394,11 +375,11 @@ export const froggerDef: AudioModuleDef = {
     return {
       domain: 'audio',
       inputs: new Map<string, { node: AudioNode; input: number; param?: AudioParam }>([
-        ['up_gate',    { node: upTap.node,    input: 0 }],
-        ['down_gate',  { node: downTap.node,  input: 0 }],
-        ['left_gate',  { node: leftTap.node,  input: 0 }],
-        ['right_gate', { node: rightTap.node, input: 0 }],
-        ['start_gate', { node: startTap.node, input: 0 }],
+        ['up_gate',    { node: triggers.up.node, input: 0 }],
+        ['down_gate',  { node: triggers.down.node, input: 0 }],
+        ['left_gate',  { node: triggers.left.node, input: 0 }],
+        ['right_gate', { node: triggers.right.node, input: 0 }],
+        ['start_gate', { node: triggers.start.node, input: 0 }],
       ]),
       outputs: new Map([
         ['home_gate',  { node: homeSrc,  output: 0 }],
@@ -426,11 +407,7 @@ export const froggerDef: AudioModuleDef = {
         homeSrc.disconnect();
         deadSrc.disconnect();
         levelSrc.disconnect();
-        upTap.node.disconnect();
-        downTap.node.disconnect();
-        leftTap.node.disconnect();
-        rightTap.node.disconnect();
-        startTap.node.disconnect();
+        for (const t of Object.values(triggers)) t.dispose();
       },
     };
   },

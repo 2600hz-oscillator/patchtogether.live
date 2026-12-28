@@ -70,7 +70,6 @@ async function setupPage(page: Page): Promise<string[]> {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   return errors;
 }
 
@@ -276,8 +275,11 @@ test.describe('SAMSLOOP START/END loop window', () => {
     await spawnPatch(page, SAMS_AND_SCOPE.nodes, SAMS_AND_SCOPE.edges);
     const len = await loadStaircase(page);
 
+    // `sampleLength` lands before the picture does: the face decodes the upload
+    // on its own and paints on a later frame. Wait for the drawn trace.
+    await expect.poll(async () => (await readWaveform(page)).trace, { message: 'the sample must be drawn at all (trace px)' })
+      .toBeGreaterThan(20);
     const full = await readWaveform(page);
-    expect(full.trace, `the sample must be drawn at all (trace px ${full.trace})`).toBeGreaterThan(20);
     expect(full.band, `the full window must be drawn (band px ${full.band})`).toBeGreaterThan(200);
 
     // Crop END back into the QUIET half. Both halves were audible before; only

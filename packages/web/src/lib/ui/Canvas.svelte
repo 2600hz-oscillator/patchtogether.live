@@ -453,28 +453,30 @@
   import {
     WORKFLOW_PIN_SPAWN_ORIGIN,
     WORKFLOW_DEFAULT_WIRE_LATCH,
-    DOCK_KEY_TO_PINNED,
-    SYNESTHESIA_HOTKEY,
-    ADD_MODULE_HOTKEY,
-    WIRING_KEY_HOTKEY,
-    TUTORIAL_HOTKEY,
-    isTransportKey,
+    SHORTCUT_TO_PINNED,
     planPinnedSpawns,
     planPinnedIdentityRepairs,
     planDefaultWires,
     isPinnedNode,
-    isTypingTarget,
-    isRackFlipKey,
     RACK_FLIP_KEY,
     flipKeyOwner,
     setFlipKeyOccupancy,
   } from '$lib/graph/workflow-pins';
+  import {
+    hitShortcut,
+    isShortcut,
+    matchShortcut,
+    shortcutKeys,
+    type ShortcutId,
+  } from '$lib/graph/shortcuts';
   import DropPatchModal from '$lib/ui/patch-drop/DropPatchModal.svelte';
   import { pickDropTarget, type DropRect } from '$lib/ui/patch-drop/drop-target';
   import { buildDropPlan,
     startDirection, dropEdgeKey, type DropDefLike,
     type DropDirection, type DropEdge } from '$lib/ui/patch-drop/drop-plan';
-  import { removePatchNodeBridging, mutateNode } from '$lib/graph/mutate';
+  import { removeAllPatchNodes, removePatchNodeBridging, mutateNode } from '$lib/graph/mutate';
+  import { RECORDING_HERE, recordingBlocksRemoval, recordingHere } from '$lib/graph/recording-lock';
+  import { leaveLanes, writeOrder } from '$lib/graph/lane-order';
   import { planDeleteBridge } from '$lib/graph/delete-bridge';
   import DetachedDisplay from '$lib/ui/modules/DetachedDisplay.svelte';
   import {
@@ -577,6 +579,8 @@
     // Is this browser keeping a copy of the rack? Shown as a chip in the top
     // bar. Undefined while unknown, and then no chip.
     localSave?: import('$lib/multiplayer/local-replica').LocalSaveState;
+    /** /r/[id] only: something the page has to say, shown as a toast. */
+    notice?: string | null;
   }
   let {
     currentUserId,
@@ -591,6 +595,7 @@
     replaceLock = null,
     roomRackLoaded = undefined,
     localSave = undefined,
+    notice = null,
   }: Props = $props();
 
   /** `?seed=none` — A TEST-ONLY EMPTY RACK. Suppresses the four one-shot
@@ -2296,10 +2301,10 @@
   // panes: they open beside whatever is already open and close only
   // themselves (owner request 2026-12-21; ruling 4 for `e`). `s` does the same
   // for the rack's SYNESTHESIA.
-  // ESC closes every open pane. Workflow-only; inert while typing
-  // (input/textarea/select/contenteditable — isTypingTarget) and under any
-  // modifier. Plain listener (not capture) so capture-phase ESC consumers
-  // (pickup-cancel, lasso, the File.. menu) win first.
+  // ESC closes every open pane, unless something nearer already used the press.
+  // The keys, and when each is off, are in the shortcut table
+  // (graph/shortcuts.ts). Plain listener (not capture) so capture-phase ESC
+  // consumers (pickup-cancel, lasso, the menus) win first.
   // SPACE = PLAY / STOP for the rack, the same write the clip player's play
   // button makes. Tap tempo is on the TAP buttons. (Space used to tap while a
   // TIMELORDE was selected.)
@@ -2316,17 +2321,15 @@
   $effect(() => {
     let ours = false;
     function onSpaceDown(e: KeyboardEvent) {
-      if (!isTransportKey(e) || e.defaultPrevented) return;
-      if (isTypingTarget(e.target)) return;
-      // In a dialog, Space presses the button that has focus.
-      if (e.target instanceof Element && e.target.closest('dialog, [role="dialog"]')) return;
+      if (!hitShortcut('play', e)) return;
       e.preventDefault();
       if (e.repeat) return;
       ours = true;
       toggleRackTransport();
     }
     function onSpaceUp(e: KeyboardEvent) {
-      if (!ours || (e.key !== ' ' && e.code !== 'Space')) return;
+      // The modifiers may have changed since the key went down.
+      if (!ours || !isShortcut('play', { key: e.key, code: e.code })) return;
       ours = false;
       e.preventDefault();
     }
@@ -2338,14 +2341,26 @@
     };
   });
 
-  /** What one of the advertised keys does. The key handler below and the top
+  /** What one of the rack's shortcuts does. The key handler below and the top
    *  bar's buttons both come here. False: nothing to open, key not ours. */
-  function runGlobalHotkey(key: string): boolean {
-    if (key === ADD_MODULE_HOTKEY) {
+  function runShortcut(id: ShortcutId): boolean {
+    if (id === 'sheet') {
+      helpOverlay.toggleSheet();
+      return true;
+    }
+    if (id === 'wiring-key') {
+      helpOverlay.toggleWiring();
+      return true;
+    }
+    if (id === 'tutorial') {
+      helpOverlay.toggleTutorial();
+      return true;
+    }
+    if (id === 'add-module') {
       openPaletteAtCentre();
       return true;
     }
-    if (key === SYNESTHESIA_HOTKEY) {
+    if (id === 'synesthesia') {
       // S = the rack's SYNESTHESIA as a full-view PANE (owner 2026-12-19),
       // the same surface `c` gives the clip player, so the two can sit side
       // by side. Synesthesia is a deletable default, not a pinned singleton:
@@ -2355,7 +2370,7 @@
       dockStore.toggleFullView(target);
       return true;
     }
-    const spec = DOCK_KEY_TO_PINNED.get(key);
+    const spec = SHORTCUT_TO_PINNED.get(id);
     // Only toggle once the pinned node exists (the ensure above lands it
     // within the same tick on an empty rack; pre-sync there's nothing to
     // show yet).
@@ -2373,28 +2388,29 @@
 
   /** For the top bar's buttons: is the thing this key opens open, and is it
    *  there to open at all? */
-  function hotkeyState(key: string): { open: boolean; available: boolean } {
-    if (key === ADD_MODULE_HOTKEY) return { open: paletteOpen, available: true };
-    if (key === WIRING_KEY_HOTKEY) return { open: helpOverlay.wiringOpen, available: true };
-    if (key === TUTORIAL_HOTKEY) return { open: helpOverlay.tutorialOpen, available: true };
+  function hotkeyState(shortcut: ShortcutId): { open: boolean; available: boolean } {
+    if (shortcut === 'sheet') return { open: helpOverlay.sheetOpen, available: true };
+    if (shortcut === 'add-module') return { open: paletteOpen, available: true };
+    if (shortcut === 'wiring-key') return { open: helpOverlay.wiringOpen, available: true };
+    if (shortcut === 'tutorial') return { open: helpOverlay.tutorialOpen, available: true };
     const id =
-      key === SYNESTHESIA_HOTKEY
+      shortcut === 'synesthesia'
         ? resolveSynesthesiaHotkeyTarget(snapshot.nodes)
-        : snapshot.nodes.find((n) => n.id === DOCK_KEY_TO_PINNED.get(key)?.id)?.id;
+        : snapshot.nodes.find((n) => n.id === SHORTCUT_TO_PINNED.get(shortcut)?.id)?.id;
     return { open: !!id && dockStore.fullViewNodeIds.includes(id), available: !!id };
   }
 
   $effect(() => {
     function onDockKey(e: KeyboardEvent) {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (isTypingTarget(e.target)) return;
+      // The patch bay is on top and takes this one for itself.
+      if (dropModal && isShortcut('bay-close', e)) return;
       // K (wiring key), T (tutorial), and Esc / the arrows while one of them is
       // up. First, so Esc closes an open overlay before it closes the dock.
       if (handleHelpKey(e)) {
         e.preventDefault();
         return;
       }
-      if (e.key === 'Escape') {
+      if (hitShortcut('close', e)) {
         // ESC closes EVERY open pane at once; closing just one is that pane's
         // own ✕. With no pane open ESC is not ours — a parked-cards rail has
         // nothing to close.
@@ -2404,9 +2420,9 @@
         }
         return;
       }
-      if (isRackFlipKey(e)) {
-        // FLIP SEAM (rear card): the bare flip key (Tab, see workflow-pins.ts
-        // `isRackFlipKey`) flips the OPEN panes to their rear/patch face —
+      if (hitShortcut('flip', e)) {
+        // FLIP SEAM (rear card): the bare flip key (Tab, `flip` in the
+        // shortcut table) flips the OPEN panes to their rear/patch face —
         // every pane together (global flip). Only claim it while a pane
         // is open; with it closed the canvas-wide `isFlip` below
         // owns the same key (SINGLE-OWNER, by occupancy).
@@ -2426,7 +2442,8 @@
         }
         return;
       }
-      if (runGlobalHotkey(e.key.toLowerCase())) e.preventDefault();
+      const id = matchShortcut(e, ['sheet', 'add-module', 'mixer', 'electra', 'clip-player', 'synesthesia']);
+      if (id && runShortcut(id)) e.preventDefault();
     }
     window.addEventListener('keydown', onDockKey);
     return () => window.removeEventListener('keydown', onDockKey);
@@ -2458,20 +2475,15 @@
 
   // WORKFLOW MODE — VIEWPORT NAVIGATION keys. Keeps the CURRENT zoom; only pans.
   //  * '1'..'8' → center that channel column horizontally in the viewport with
-  //    its BASELINE (where the number sits) at the viewport BOTTOM. Numbers
-  //    beyond the active column count (COLUMN_COUNT) are ignored.
+  //    its BASELINE (where the number sits) at the viewport BOTTOM.
   //  * 'v'/'V'  → snap the video zone's TOP-LEFT corner to the viewport's
   //    TOP-LEFT corner (the zone is taller than a laptop screen, and the
   //    default output row is at its top).
-  // Inert while typing (isTypingTarget: input/textarea/select/contenteditable —
-  // so a card control's number entry is never hijacked) and under any modifier.
   // The pure translate math lives in channel-columns (laneCenterViewport /
   // videoAreaViewport); here we read the live SCREEN-space pane size + current
   // zoom and hand the transform to xyflow's animated setViewport.
   $effect(() => {
     function onNavKey(e: KeyboardEvent) {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (isTypingTarget(e.target)) return;
       // ── NO LANES ⇒ NO NAV. ────────────────────────────────────────────────
       // The pinned mixer owns the channel-column manifest, so without it there
       // are no lanes to centre on and `laneCenterViewport` would teleport the
@@ -2479,30 +2491,18 @@
       // `if (!workflowMode) return` — dawless had no mixer — and has to be said
       // against the ARTIFACT now that every rack is a shell rack.
       if (!patch.nodes[WCOL_MIXER_ID]) return;
-      // ── A CARD THAT OWNS THE KEYBOARD WINS. ───────────────────────────────
-      // `isTypingTarget` only catches input/textarea/select/contenteditable. A
-      // module card can own the keyboard WITHOUT any of those: the clip player
-      // arms its 1–8 clip keys on FOCUS-WITHIN (you click into the card), and
-      // its own spec asserts those digits are inert until you do. This listener
-      // is on `window`, so before the shell became the only rack it simply did
-      // not exist on the rack that spec ran against — now it fires on the same
-      // keystroke and pans the camera to lane 5 while the card handles the 5.
-      // Two features, one keystroke; the focused card is the one the user is
-      // looking at, so it wins.
-      const active = document.activeElement;
-      if (active instanceof Element && active.closest('.svelte-flow__node')) return;
-      const k = e.key;
-      if (k === 'v' || k === 'V') {
+      // Both keys are off while focus is inside a module in the rack
+      // (`in-module` in the table): a focused module may own the keyboard
+      // without being a text field, and it is what the player is looking at.
+      if (hitShortcut('video-area', e)) {
         const vp = readWorkflowViewportMetrics();
         if (!vp || !flowApi) return;
         e.preventDefault();
         flowApi.setViewport(videoAreaViewport(vp, wcolPitch), { duration: WCOL_PAN_MS });
         return;
       }
-      // '1'..'8' → center that lane (guard against '0'/'9'+ and > column count).
-      if (k >= '1' && k <= '9') {
-        const ch = k.charCodeAt(0) - 48;
-        if (ch < 1 || ch > COLUMN_COUNT) return; // ignore > active column count
+      if (hitShortcut('lane', e)) {
+        const ch = Number(e.key);
         const vp = readWorkflowViewportMetrics();
         if (!vp || !flowApi) return;
         e.preventDefault();
@@ -2633,6 +2633,9 @@
     deleted = { step: latestEdit(), action: { label: 'Undo', run: () => void undoLatestEdit() } };
     showDockToast('Deleted', { action: deleted.action, ms: 8000 });
   }
+  $effect(() => {
+    if (notice) showDockToast(notice, { ms: 8000 });
+  });
   $effect(() => onDeleted(showDeletedToast));
   $effect(() =>
     onEditUndoChange(() => {
@@ -3951,6 +3954,13 @@
   function refuseReplace(action: ReplaceAction): boolean {
     const why = replaceBlocked(replaceLock, action);
     if (why) showDockToast(why);
+    return why !== null || refuseWhileRecording(Object.keys(patch.nodes));
+  }
+
+  /** True, and says why, when one of these modules is recording a take. */
+  function refuseWhileRecording(nodeIds: string[]): boolean {
+    const why = recordingBlocksRemoval(nodeIds);
+    if (why) showDockToast(why);
     return why !== null;
   }
 
@@ -4017,24 +4027,7 @@
   }
 
   function clearPatch() {
-    ydoc.transact(() => {
-      for (const id of Object.keys(patch.edges)) delete patch.edges[id];
-      for (const id of Object.keys(patch.nodes)) {
-        // PINNED workflow singletons survive Clear — they're structural to
-        // a workflow rack (the always-on M/E/C modules). Their edges still go
-        // (Clear = unpatch everything).
-        if (isPinnedNode(patch.nodes[id])) continue;
-        // RESERVED DEVICE SLOTS survive it too, and by their ID rather than a
-        // data flag — an OUTPUT slot cannot carry `data.pinned` without losing
-        // the card it presents from (see graph/device-slots.ts). Deleting the
-        // id here would retire the node-keyed registries that own the camera
-        // MediaStream, which is the same "device access breaks" this layer
-        // exists to prevent — Clear just reaches it by a different route than
-        // load does.
-        if (isDeviceSlotId(id)) continue;
-        delete patch.nodes[id];
-      }
-    }, LOCAL_ORIGIN);
+    removeAllPatchNodes();
     // No defensive flowNodes=[] anymore: B3's snapshot bus pushes the
     // empty snapshot to this $effect synchronously on the same Yjs
     // update, and SvelteFlow now consumes a one-way `nodes` prop so it
@@ -4081,6 +4074,11 @@
   }
 
   async function mayStartNewRack(): Promise<boolean> {
+    // Somebody else's recording does not matter: in a room this only leaves it.
+    if (recordingHere().length > 0) {
+      showDockToast(RECORDING_HERE);
+      return false;
+    }
     if (!inSharedRoom()) {
       return rackIsEmpty() || askRack(newRackQuestion(), () => void exportPerformanceZip());
     }
@@ -5815,6 +5813,7 @@
    *  over the EXPANDED set, or the reconciler would re-add the sibling leg on
    *  its next pass. */
   function handleDelete(payload: { nodes: FlowNode[]; edges: FlowEdge[] }) {
+    if (refuseWhileRecording(payload.nodes.map((n) => n.id))) return;
     if (payload.nodes.length === 0 && payload.edges.length === 0) return;
     const edgeIds = expandLegGroups(
       payload.edges.map((e) => e.id),
@@ -5884,6 +5883,7 @@
         // shared delete discipline: pinned nodes are undeletable).
         if (isPinnedNode(patch.nodes[n.id])) continue;
         if (defLookup(patch.nodes[n.id]?.type ?? '')?.undeletable) continue;
+        leaveLanes([n.id]);
         if (patch.nodes[n.id]) delete patch.nodes[n.id];
         // Also drop any edges that referenced the deleted node.
         for (const [edgeId, edge] of Object.entries(patch.edges)) {
@@ -6955,7 +6955,7 @@
     return map?.[String(key)] ?? [];
   }
 
-  /** Write ONE column/send order array (single-key in-place) on the pinned
+  /** Write ONE column/send order array (in place, lane-order.ts) on the pinned
    *  mixer — never a whole-map rebuild. Caller wraps in a transact. */
   function setWcolOrder(kind: 'columns' | 'sends', key: number, ids: string[]): void {
     const live = patch.nodes[WCOL_MIXER_ID];
@@ -6963,7 +6963,7 @@
     if (!live.data) live.data = {};
     const d = live.data as { columns?: Record<string, string[]>; sends?: Record<string, string[]> };
     if (!d[kind]) d[kind] = {};
-    d[kind]![String(key)] = ids;
+    writeOrder(d[kind]!, String(key), ids);
   }
 
   /** Set/clear a member node's channel/sendSlot membership scalar (the CRDT-safe
@@ -7739,7 +7739,7 @@
     // The menu's "all" row, rather than one cable (which may be two legs).
     const all = edgeIds.length > expandLegGroups([seedEdgeIds[0]!], patch.edges, stereoDefForNode).length;
     let removed = 0;
-    if (all) undoManager.stopCapturing(); // its own undo step
+    undoManager.stopCapturing(); // its own undo step
     ydoc.transact(() => {
       for (const id of edgeIds) {
         const live = patch.edges[id];
@@ -8126,7 +8126,10 @@
       lastPointer = { x: e.clientX, y: e.clientY };
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (!hitShortcut('drop-cable', e)) return;
+      // The patch bay carries a cable nobody sees. Taking Esc for that cable
+      // here made the first press in the bay do nothing.
+      if (dropModal) return;
       if (connectDragState.mode !== 'pickup') return;
       e.preventDefault();
       e.stopPropagation();
@@ -8273,6 +8276,7 @@
         return;
       }
     }
+    if (refuseWhileRecording([nodeId])) return;
     // Shared delete primitive (graph/mutate.ts): removes the node + every
     // touching edge in one undoable transact, and REFUSES pinned workflow
     // singletons (node-level data.pinned — the M/E/C trio).
@@ -9409,6 +9413,18 @@
         };
         return true;
       };
+      // Simulated MONOME GRID for e2e: an in-memory grid (no WebSerial prompt)
+      // bound to a clip player; presses take the path a real grid's do.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (globalThis as any).__monomeTestInstall = async (clipNodeId: string) => {
+        const { installSimulatedGrid } = await import('$lib/control/monome/monome-device.svelte');
+        const { bindGridToClip } = await import('$lib/control/monome/monome-control.svelte');
+        const sim = await installSimulatedGrid();
+        bindGridToClip(clipNodeId);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (globalThis as any).__monomeSim = { press: sim.press, release: sim.release };
+        return true;
+      };
       // midi-learn singleton API for e2e. The midi REGRESSION spec needs to
       // drive exportBindings/importBindings/connect against the SAME module
       // singleton the app uses. It previously did `import('/src/lib/midi/...')`
@@ -9506,37 +9522,13 @@
   // Clip edits live in managers of their own; `edit-undo.ts` picks whichever
   // edit was most recent, so this key means "undo what I just did" for both.
   $effect(() => {
-    function isUndo(e: KeyboardEvent): boolean {
-      const mod = e.metaKey || e.ctrlKey;
-      return mod && !e.shiftKey && (e.key === 'z' || e.key === 'Z');
-    }
-    function isRedo(e: KeyboardEvent): boolean {
-      const mod = e.metaKey || e.ctrlKey;
-      // Cmd-Shift-Z (mac standard) AND Cmd-Y (windows standard) both mapped.
-      return (
-        mod && ((e.shiftKey && (e.key === 'z' || e.key === 'Z')) || e.key === 'y' || e.key === 'Y')
-      );
-    }
-    function shouldIgnore(target: EventTarget | null): boolean {
-      // Don't hijack OS-level undo inside text inputs (note-name boxes,
-      // save/load dialogs, anywhere a textarea is focused). Lets the
-      // browser handle text-edit undo natively.
-      if (!(target instanceof HTMLElement)) return false;
-      const tag = target.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable) return true;
-      return false;
-    }
     function isFlip(e: KeyboardEvent): boolean {
       // The bare flip key (Tab — owner ruling #1629) toggles rear view. ONE
-      // predicate shared with the dock owner above (workflow-pins.ts
-      // `isRackFlipKey`), so the two can never drift onto different keys; it
+      // row of the shortcut table, shared with the dock owner above; it
       // rejects every modifier combo, so Shift-Tab stays native traversal and
       // Cmd/Ctrl/Alt-Tab stay with the OS.
-      if (!isRackFlipKey(e)) return false;
-      // Typing targets keep native Tab (blur/advance out of the field); this
-      // also covers SELECT, which shouldIgnore() above (built for the
-      // undo/redo pair) does not.
-      if (isTypingTarget(e.target)) return false;
+      // Typing targets keep native Tab (blur/advance out of the field).
+      if (!hitShortcut('flip', e)) return false;
       // SINGLE-OWNER FLIP KEY (double-handler fix): while the dock full-view is
       // OPEN the DOCK owns it — onDockKey (above) flips the full-view panes to
       // their rear cards. Both handlers are plain `window` keydown listeners, so
@@ -9555,12 +9547,11 @@
       return flipKeyOwner() === 'canvas';
     }
     function onKey(e: KeyboardEvent) {
-      if (shouldIgnore(e.target)) return;
-      if (isUndo(e)) {
+      if (hitShortcut('undo', e)) {
         if (!undoLatestEdit()) return;
         e.preventDefault();
         trace('undo');
-      } else if (isRedo(e)) {
+      } else if (hitShortcut('redo', e)) {
         if (!redoLatestEdit()) return;
         e.preventDefault();
         trace('redo');
@@ -9821,7 +9812,7 @@
     cameraNodes={workflowCameraNodes}
     cameraAtCap={workflowCameraAtCapNow}
     {hotkeyState}
-    onHotkey={(key) => { if (!handleHelpKey({ key })) runGlobalHotkey(key); }}
+    onHotkey={runShortcut}
     onToggleTransport={toggleRackTransport}
     {localSave}
   />
@@ -9896,7 +9887,8 @@
       onclickconnectend={handleClickConnectEnd}
       connectionDragThreshold={5}
       connectionMode={ConnectionMode.Loose}
-      deleteKey={['Backspace', 'Delete']}
+      deleteKey={shortcutKeys('delete')}
+      onbeforedelete={async ({ nodes }) => !refuseWhileRecording(nodes.map((n) => n.id))}
       ondelete={handleDelete}
       onnodedragstart={handleNodeDragStart}
       onnodedragstop={handleNodeDragStop}

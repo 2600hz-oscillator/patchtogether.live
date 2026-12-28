@@ -26,7 +26,6 @@ test.describe('ACIDWARP — deterministic render smoke (Phase-0 foundation proof
     await installRenderSmokeHooks(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // ACIDWARP (a pure generated source — no decode/getUserMedia/asset) → OUTPUT
     // so it definitely renders. We read ACIDWARP's OWN output texture.

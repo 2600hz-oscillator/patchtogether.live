@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isShortcut } from '$lib/graph/shortcuts';
   import { onDestroy, onMount } from 'svelte';
   import { patch } from '$lib/graph/store';
   import { nodeVersion } from '$lib/graph/node-versions.svelte';
@@ -133,7 +134,7 @@
   }
 
   function vertexKey(event: KeyboardEvent, vertex: PhasesVertex): void {
-    if (event.key === 'Delete' || event.key === 'Backspace') {
+    if (isShortcut('note-delete', event)) {
       event.preventDefault(); event.stopPropagation();
       const next = removePhasesVertex(nodeId, vertex.x);
       if (next !== null) selectedX = next;

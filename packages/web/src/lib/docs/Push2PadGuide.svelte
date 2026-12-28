@@ -51,7 +51,8 @@
   </div>
   {#if mode === 'grid'}
     <h3>Launch, inspect, copy and repeat</h3>
-    <p>Columns are lanes; rows are slots. Tap to launch or stop the playing clip. <strong>Hold GRID + tap</strong> to inspect without changing playback. A note clip still opens CLIP when it has an attached audio take; use CONTROL → AUDIO for its recording and source controls. Legacy standalone audio clips open AUDIO. Double-tap also opens the clip, but the first tap is a launch gesture before its prior intent is restored.</p>
+    <p>Columns are lanes; rows are slots. Tap a clip to launch it, or the playing one to stop it, when the loop comes round. If NOW is on on the screen, it happens at once. <strong>Tap twice quickly</strong> to launch a clip now, whatever NOW says. If it was playing, it plays on. <strong>Hold GRID + tap</strong> to open a clip without changing playback. A note clip still opens CLIP when it has an attached audio take; use CONTROL → AUDIO for its recording and source controls. Legacy standalone audio clips open AUDIO. Two quick taps on an empty pad make a clip and open it.</p>
+    <p><strong>UNDO and REDO</strong> take the same steps as ↶ ↷ on Clip Player: your last edit to its clips, made here or on the screen. Cmd-Z (Ctrl-Z on Windows) on the screen undoes edits made here too, knob turns included. Launches and stops are not edits.</p>
     <p>Hold SHIFT for the right-column tools shown above. COPY and PASTE stay armed when SHIFT is released; select their clip target afterward. Whole-clip copies carry notes, automation and attached audio together. For scene copy/paste, release SHIFT and use a scene button. Clipboard types must match. CLIP-DIV and LENGTH require SHIFT to remain held while targeting a clip. SCROLL UP/DOWN reaches later scene slots; swing buttons adjust the selected lane.</p>
     <p><strong>Scene repeats:</strong> hold GRID and the desired scene button together, then choose a pad in the orange count grid. Pads count 1–63 from the upper-left across rows; pad 64 means infinity. Release either held button to exit. See <a href="/docs/modules/clipplayer#scenes">scene behavior</a>.</p>
   {:else if mode === 'clip'}
@@ -67,7 +68,7 @@
     <p>Arp offers range, direction, timing, swing and latch. Its generated notes are not written by QUEUE-REC; use <a href="/docs/modules/clipplayer#audio">audio capture</a> to save that sound. The underlying clip continues playing while KEYS supplies live notes.</p>
   {:else if mode === 'control'}
     <h3>Performance controls</h3>
-    <p>Top grid row: tempo − / RESET / tempo + / STOP-ALL. Second row: arranger REC and SES/ARR playback toggle; AUDIO is column {AUDIO_ENTRY.x + 1}. The MONO, MUTE and RATE rows have one pad per lane. The right column stops individual lanes.</p>
+    <p>Top grid row: tempo − / RESET / tempo + / STOP-ALL. Second row: arranger REC and SES/ARR playback toggle; AUDIO is column {AUDIO_ENTRY.x + 1}. The MONO, MUTE and RATE rows have one pad per lane. MUTE is the lane’s channel mute on the rack’s mixer. The right column stops individual lanes.</p>
     <p><strong>AUTO arm:</strong> hold the permanent-row SHIFT and press the lane 1–7 function button. Lane 8 uses the pad directly below SHIFT. That arm belongs to <a href="/docs/modules/clipplayer#automation">the playing note clip’s automation</a>; it is not AUDIO or arranger REC.</p>
   {:else if mode === 'audio'}
     <h3 id="audio">Record and replay audio</h3>

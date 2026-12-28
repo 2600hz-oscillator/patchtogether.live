@@ -225,7 +225,6 @@ test('RECORDERBOX captures patched audio at an ENCODABLE (AAC-LC) sample rate', 
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
 
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
 
   // Real source chain: an always-on ANALOG VCO (saw) → recorderbox.audio_l.
   await spawnPatch(
@@ -351,7 +350,6 @@ test('RECORDERBOX SIZE selector defaults to BALANCED + maps to a smaller profile
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
 
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
 
   await spawnPatch(page, [
     { id: 'rec', type: 'recorderbox', position: { x: 200, y: 80 }, domain: 'video' },
@@ -438,7 +436,6 @@ test('RECORDERBOX RECORD picks a FOLDER (no per-save file prompt)', async ({ pag
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
 
   await spawnPatch(page, [
     { id: 'rec', type: 'recorderbox', position: { x: 200, y: 80 }, domain: 'video' },
@@ -535,7 +532,6 @@ test.fixme(
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
 
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
 
   // Real source chain: VCO (audio) → audio_l ; ACIDWARP (video) → in.
   await spawnPatch(
@@ -659,7 +655,6 @@ test('RECORDERBOX destination folder is RE-PICKABLE (CHANGE re-prompts; cancel �
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, [
     { id: 'rec', type: 'recorderbox', position: { x: 200, y: 80 }, domain: 'video' },
   ]);

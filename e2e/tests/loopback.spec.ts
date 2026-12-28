@@ -58,7 +58,6 @@ test.describe('LOOPBACK (deterministic render smoke)', () => {
     await installLoopbackTestFrame(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     await spawnPatch(
       page,
@@ -98,7 +97,6 @@ test.describe('LOOPBACK (deterministic render smoke)', () => {
     await installLoopbackTestFrame(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // One LOOPBACK node sampling the synthetic frame; toggle `crop` between the
     // two reads via the engine directly. The gradient frame makes whole-tab vs
@@ -141,7 +139,6 @@ test.describe('LOOPBACK -> RECORDERBOX (real chain)', () => {
     await installLoopbackTestFrame(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     await spawnPatch(
       page,

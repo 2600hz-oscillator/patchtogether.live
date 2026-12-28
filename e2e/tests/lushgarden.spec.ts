@@ -116,7 +116,6 @@ test.describe('LUSH GARDEN — generative garden source', () => {
   test('continuous mode: plants spawn at RATE and the clean preview renders non-black', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     await spawnPatch(page, [
       { id: 'lg', type: 'lushgarden', position: { x: 300, y: 100 }, domain: 'video' },
@@ -167,7 +166,6 @@ test.describe('LUSH GARDEN — generative garden source', () => {
   test('grow gate: [GATED] badge, rate-spawning stops, one plant per rising edge, reset clears', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // Two STOPPED sequencers: growSeq → grow, rstSeq → reset. Both idle at
     // spawn so we control exactly when edges arrive. 30 BPM → 500 ms step.
@@ -267,7 +265,6 @@ test.describe('LUSH GARDEN — generative garden source', () => {
   test.fixme('background input passes through the clean output outside plant silhouettes', { annotation: { type: 'fixme', description: 'FLAKE-PARK #1847 — nondeterministic on CI: 3 recovered-on-retry observations in the 96 h census to 2026-08-18; parked until root-caused' } }, async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // Keep the garden EMPTY (gated mode via a stopped sequencer → zero
     // spawns, ever) so every pixel is "outside a plant silhouette": the

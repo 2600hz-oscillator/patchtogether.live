@@ -119,7 +119,6 @@ test.describe('PICTUREBOX — steady under graph writes (the dock-knob flicker)'
     test.setTimeout(120_000);
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(
       page,
       [

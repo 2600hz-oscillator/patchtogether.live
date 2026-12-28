@@ -669,7 +669,7 @@
   const SINGLE_CONTROL_COLORS: { state: string; rgb: Rgb; note: string }[] = [
     { state: 'RESET (RST)', rgb: RGB_RESET, note: 'steel blue — snap every active channel back to step 1 (row 1, col 2)' },
     { state: 'MONO on / off', rgb: RGB_MONO_ON, note: 'teal — channel is MONO (one note per column); dim teal = poly (row 2)' },
-    { state: 'MUTE on / off', rgb: RGB_MUTE_ON, note: 'orange — channel muted (advances but silent); dim = live (row 3)' },
+    { state: 'MUTE on / off', rgb: RGB_MUTE_ON, note: 'orange: channel muted on the rack’s mixer (its clip keeps playing); dim = live (row 3)' },
     { state: 'RATE (per channel)', rgb: RGB_RATE_BY_INDEX[3], note: 'a cool→warm ramp (1/8…4x); the shown green = the default ‘1’ (row 4). Tap to cycle up' },
     { state: 'TEMPO nudge − / +', rgb: RGB_TEMPO_NUDGE, note: 'dim white — step TIMELORDE’s bpm ±2' },
     { state: 'per-lane STOP idle', rgb: RGB_STOP_IDLE, note: 'dim red — right column (also the idle REC / STOP-ALL re-homed pads, and the “available” lanes of the top-row arm map under SHIFT)' },
@@ -683,7 +683,7 @@
     { state: 'NOW', rgb: RGB_DECK_NOW, note: 'purple — launches ignore quantize (hold on the PAIR deck; the single-mode Grid-shift column no longer carries NOW — its bottom two buttons are the amber scene-scroll)' },
     { state: 'RESET (RST)', rgb: RGB_RESET, note: 'steel blue — snap every active lane back to step 1 (deck row 1 col 2; pair: also the R deck)' },
     { state: 'MONO on / off', rgb: RGB_MONO_ON, note: 'teal — per-lane MONO (one note per column) engaged; dim teal = poly (deck row 2)' },
-    { state: 'MUTE on / off', rgb: RGB_MUTE_ON, note: 'orange — lane muted (advances but silent); dim = live (deck row 3 · pair: L top row)' },
+    { state: 'MUTE on / off', rgb: RGB_MUTE_ON, note: 'orange: lane muted on the rack’s mixer (its clip keeps playing); dim = live (deck row 3 · pair: L top row)' },
     { state: 'RATE (per lane)', rgb: RGB_RATE_BY_INDEX[3], note: 'a cool→warm ramp (1/8…4x); the shown green = the default ‘1’ (deck row 4). Tap to cycle up' },
     { state: 'TEMPO nudge − / +', rgb: RGB_TEMPO_NUDGE, note: 'dim white — step TIMELORDE’s bpm ±2 (CC 93 / 94)' },
     { state: 'KEYS panic', rgb: RGB_PANIC, note: 'red-orange — kill every sounding KEYS note (KEYS bottom row)' },
@@ -778,10 +778,10 @@
     { what: 'permanent top row (every view)', addr: 'CC 91 = transport (red stopped / green playing) · 92 = GRID · 93 = CLIP · 94 = ARRANGER · 95 = CONTROL (purple; bright = active) · 96 = UNDO · 97 = REDO (orange) · 98 = SHIFT (yellow: dim off / bright held). Without SHIFT these meanings are stable; SHIFT exposes the automation-arm map' },
     { what: 'SHIFT (CC 98)', addr: 'MOMENTARY HOLD — effective only while physically held down (bright yellow); a short tap does nothing (there is no latch). HOLD shift + tap a right-column / top-row function to use its shift meaning. Only COPY and PASTE survive releasing SHIFT; keep SHIFT held for CLIP-DIV and LENGTH targets' },
     { what: 'AUTOMATION ARM (HOLD SHIFT + top row)', addr: 'while SHIFT is HELD, the top row becomes the PER-LANE ARM MAP: press column 1–7 to toggle that lane’s automation record (red pulse = armed · dim red = available); lane 8 = the pad DIRECTLY BELOW SHFT (topmost 8×8 row, rightmost column), lit in the arm map. Works from EVERY view; the press is consumed (no transport/view/undo/launch side-effect). An armed lane’s button red-flashes over its normal colour all the time' },
-    { what: 'UNDO / REDO (CC 96 / 97)', addr: 'launchpad-scoped: undoes only THIS launchpad’s persistent clip edits (div / swing / length / paste / content / scale) — never a collaborator’s edit, never a transient launch. Lit orange when the stack has something; dim otherwise. Under SHIFT these presses are the lane 6/7 arm toggles instead' },
+    { what: 'UNDO / REDO (CC 96 / 97)', addr: 'the same steps as ↶ ↷ on Clip Player: your last edit to its clips (notes / division / swing / length / paste / scale), made here or on the screen. Never someone else’s edit, never a launch or a stop. Cmd-Z on the screen undoes edits made here too. Lit orange when the stack has something; dim otherwise. Under SHIFT these presses are the lane 6/7 arm toggles instead' },
   ];
   const SINGLE_MAP_GRID: MapRow[] = [
-    { what: 'GRID — the clip matrix', addr: 'column = channel / lane (1–8 left→right), row = clip slot (top row = slot 1). Single-tap = launch / stop (queued to the boundary). HOLD GRID + a clip = inspect without launching. DOUBLE-TAP a clip = select it + open CLIP on it (empty pad = create a clip). No-shift right column = ROW / scene launch — a SCROLLING window of position-relative buttons over up to 64 scenes (slid by Grid+shift SCR▲/SCR▼)' },
+    { what: 'GRID — the clip matrix', addr: 'column = channel / lane (1–8 left→right), row = clip slot (top row = slot 1). One tap = launch / stop (when the loop comes round, or at once with NOW on on the screen). DOUBLE-TAP a clip = launch it now. HOLD GRID + a clip = open it in CLIP without launching. Double-tap an empty pad = make a clip and open it. No-shift right column = ROW / scene launch — a SCROLLING window of position-relative buttons over up to 64 scenes (slid by Grid+shift SCR▲/SCR▼)' },
     { what: 'CLIP-DEFAULT PROBABILITY — SHIFT + a clip pad', addr: 'SHIFT + press a clip PAD (with NO armed function) → the 8×8 becomes a 40-level ORANGE bar (top 5 rows; each pad = 2.5%) for that clip’s DEFAULT firing probability. Tap pad k = k×2.5%, pad 40 = 100% (clears the clip default); the page auto-returns on the tap, a bottom-3-row tap cancels. The default is used by EVERY note with no probability of its own (a note’s own prob is used as-is, incl 100% which pins above the default). Opens only on a pad holding a clip; single-unit only. An armed copy/paste/div/len still consumes the tap; a no-shift tap still launches. Also in Clip Player: right-click a clip pad → “note probability”' },
     { what: 'GRID + shift right column', addr: 'top→bottom: COPY · PASTE · CLIP-DIV · SWING+ · SWING− · LENGTH · SCROLL▲ · SCROLL▼ (amber). Copy / Paste / Clip-Div / Length are TAP-TO-ARM (tap → arm → tap a target). COPY/PASTE survive SHIFT release; CLIP-DIV/LENGTH require SHIFT held. Copy + a ROW/scene press grabs the WHOLE SCENE (all 8 lanes) — release SHIFT first so the column shows the ROW ▶ buttons (clip-pad targets work under either shift state); Paste is type-gated (clip→clip + scene→scene apply, the cross-type pastes are no-ops). Swing ± are direct ±2 % nudges on the SELECTED channel. SCROLL ▲▼ slide the scene window (up to 64 scenes; each dims at its limit)' },
     { what: 'SCENE REPEATS — HOLD GRID + HOLD a scene button', addr: 'the 8×8 becomes the orange REPEAT-COUNT view for that scene (no shift — SHIFT+top-row stays the arm map). Tap pad k (row-major from the upper-left) = k repeats (1–63) · pad 64 = INFINITE (default). Pads 1..N stay lit for count N; all 64 lit = infinite. The held button is POSITION-RELATIVE through the scene scroll (button i edits scene offset+i); the press never launches. Release either button = back to the grid. After N passes of the scene’s longest clip (frozen at launch) the next content scene down auto-launches via the normal quantized path' },
@@ -803,7 +803,7 @@
     { what: 'ARRANGER', addr: 'inert placeholder (faint grid, dark right column). The arrangement engine exists but has no launchpad UI yet; ARRANGER RECORD (REC) + SONG live in CONTROL for now' },
   ];
   const PAIR_MAP_MATRIX: MapRow[] = [
-    { what: 'Unit L top row (CC 91..98)', addr: 'the 8 per-lane MUTE pads (col = lane) — orange = muted (advances but silent), dim = live. On the always-visible matrix unit' },
+    { what: 'Unit L top row (CC 91..98)', addr: 'the 8 per-lane MUTE pads (col = lane) — orange = muted on the rack’s mixer (the clip keeps playing), dim = live. On the always-visible matrix unit' },
   ];
   const PAIR_MAP_DECK: MapRow[] = [
     { what: 'deck hold-modifiers (R, row 0)', addr: 'EDIT · COPY · PASTE · P-REV · NOW — hold on R + tap a clip on L. BUF (col 4) = tap to clear the clipboard' },
@@ -981,9 +981,10 @@
         when you're not in them, <strong>bright purple</strong> for the one you're in. While
         <strong>KEYS</strong> is open (a sub-view of Clip) the <strong>CLIP</strong> button also lights
         bright; pressing any view button leaves KEYS for that view.</li>
-      <li><strong>UNDO / REDO (CC 96 / 97):</strong> launchpad-scoped — they revert only <em>this</em>
-        launchpad's persistent clip edits (div, swing, length, paste, note content, scale), never a
-        collaborator's edits and never a transient launch. Orange when there's something on the stack, dim
+      <li><strong>UNDO / REDO (CC 96 / 97):</strong> the same steps as ↶ ↷ on Clip Player. They
+        take back your last edit to its clips (notes, division, swing, length, paste, scale), made here or
+        on the screen, never someone else's edit and never a launch or a stop. Cmd-Z (Ctrl-Z on Windows)
+        on the screen undoes edits made here too. Orange when there's something on the stack, dim
         when empty.</li>
       <li><strong>SHIFT (CC 98):</strong> the alt-layer key (next). Dim yellow off, bright yellow while
         held. <strong>Momentary hold only</strong> — a short tap does nothing; there is no latch.</li>
@@ -1059,7 +1060,7 @@
     </ul>
 
     <h4 id="single-select">Launch versus inspect</h4>
-    <p><strong>Tap</strong> a clip to launch or stop it. <strong>HOLD GRID + tap a clip</strong> selects and opens it without changing playback. Note clips open CLIP, including those with attached audio; their recording and source controls stay in CONTROL → AUDIO. Legacy standalone audio clips open AUDIO. Empty pads create a note clip. A <strong>double-tap</strong> also opens the clip; it restores the lane’s pre-tap play/queue intent after the first launch tap. Use HOLD GRID when you want inspection with no first launch.</p>
+    <p><strong>Tap</strong> a clip to launch or stop it when the loop comes round. If NOW is on on the screen, it happens at once. <strong>Tap it twice quickly</strong> to launch it now, whatever NOW says. If the clip was playing, it plays on. <strong>HOLD GRID + tap a clip</strong> selects and opens it without changing playback. Note clips open CLIP, including those with attached audio; their recording and source controls stay in CONTROL → AUDIO. Legacy standalone audio clips open AUDIO. On an empty pad, HOLD GRID + tap, or two quick taps, makes a note clip and opens it.</p>
     <p>The selected note clip is the target for CLIP, KEYS and Swing ±. <a href="/docs/modules/clipplayer#session">Clip Player Session</a> explains lane, clip and queue behavior. A clip with saved audio keeps the same launch/stop gestures and has a purple loaded-state LED. Choose NOTES in AUDIO to hear note edits; they do not change the saved take. Whole-clip copy/paste carries notes, automation and attached audio together.</p>
 
     <h4>GRID + shift — the function palette (home of copy/paste)</h4>
@@ -1186,7 +1187,7 @@
   <div id="lp1-panel-clip" role="tabpanel" tabindex="0" aria-labelledby="lp1-tab-clip">
     <h3>CLIP Mode — the note editor</h3>
     <p>
-      CLIP edits the <strong>selected clip</strong> (set by a Grid double-tap, or press the
+      CLIP edits the <strong>selected clip</strong> (HOLD GRID + tap one in Grid, or press the
       <strong>CLIP</strong> top-row button to open the current selection). X = step (an 8-step window =
       half a 16-step block), Y = pitch (in-key rows, bottom = lowest). The right column is CLIP's own
       controls. <em>There is no copy/paste here — that lives on the Grid page.</em>
@@ -1410,9 +1411,9 @@
         instant. Same field as Clip Player’s RST button and the reset gate. Reset ≠ stop: clips keep playing,
         just re-aligned.</li>
       <li><strong>MONO row (teal):</strong> toggle a channel between MONO (one note per column) and POLY.
-        <strong>MUTE row (orange):</strong> mute a channel <em>in place</em> — it keeps advancing its
-        playhead but goes silent, so it drops out and snaps back on the beat (different from per-lane STOP,
-        which halts the channel).</li>
+        <strong>MUTE row (orange):</strong> the same MUTE as the channel’s button on the rack’s mixer. Its
+        clip keeps playing, but you don’t hear it. A send set to PRE still carries it, so a reverb can ring
+        on. (Per-lane STOP is different: it stops the clip.)</li>
       <li><strong>RATE row:</strong> tap to cycle a channel's clock division up through <strong>1/8 · 1/4 ·
         1/2 · 1 · 2x · 4x</strong> (wrapping; green = the default '1'). A clip's own Grid-shift CLIP-DIV
         overrides this per clip.</li>
@@ -1453,7 +1454,7 @@
       <li><strong>Capture controls:</strong> follow <a href="/docs/modules/clipplayer#automation">Assign to automation lane</a>, play its note clip, then HOLD SHIFT + the lane’s top button to arm AUTO. Disarm the same way.</li>
       <li><strong>Capture the performance:</strong> use CONTROL → REC, perform launches in Grid, then CONTROL → REC to finish. SONG switches arrangement playback. Read <a href="/docs/modules/clipplayer#song">arrangement versus Print</a> before replacing or printing a take.</li>
     </ol>
-    <p>UNDO / REDO on the permanent row covers this single-device session’s persistent edits. Live launches are not undo entries. The pair has no equivalent dedicated undo buttons.</p>
+    <p>UNDO / REDO on the permanent row takes back edits to this Clip Player’s clips, made here or on the screen. Launches and stops are not edits, so undo leaves them alone. The pair has no undo buttons: use Cmd-Z (Ctrl-Z on Windows) on the screen.</p>
   </div>
   {/if}
 </div>
@@ -1505,12 +1506,13 @@
       scene={matrixScene}
       callouts={matrixMuteCallouts}
       accent={hex(RGB_MUTE_ON)}
-      caption="PAIR · UNIT L. Rows = the 8 instrument lanes (top→bottom, lane 1 is the top row; this is rotated relative to the launch grid on Clip Player’s Play tab), columns = the 8 clip slots. Tap a clip to launch it / stop its lane (next quantize boundary; hold NOW on R — a Deck hold, see the Deck tab — to fire instantly). Right column = scene launch (amber). TOP ROW = the 8 per-lane MUTE pads (numbered 1–8; orange = muted, dim = live)."
+      caption="PAIR · UNIT L. Rows = the 8 instrument lanes (top→bottom, lane 1 is the top row; this is rotated relative to the launch grid on Clip Player’s Play tab), columns = the 8 clip slots. Tap a clip to launch it / stop its lane (next quantize boundary; tap twice quickly, or hold NOW on R — a Deck hold, see the Deck tab — to fire instantly). Right column = scene launch (amber). TOP ROW = the 8 per-lane MUTE pads (numbered 1–8; orange = muted, dim = live)."
     />
     <ul class="tight">
       <li><strong>Tap a loaded clip</strong> (dim blue) to <strong>launch</strong> — flashing green =
         queued for the boundary, solid green = playing. Tap the playing clip to queue a
-        <strong>stop</strong> (flashes red).</li>
+        <strong>stop</strong> (flashes red). <strong>Tap a clip twice quickly</strong> to launch it now;
+        a clip that was playing plays on.</li>
       <li>Pad <code>(slot, lane)</code> is clip <code>lane*64 + slot</code> (a fixed stride-64 flat clip
         key, independent of the 8 visible slots); <strong>lane 1 = the TOP physical row</strong>, matching
         the card.</li>
@@ -1520,9 +1522,9 @@
         <em>Deck</em> tab) to fire instantly.</li>
       <li>Empty pads glow <strong>dim red</strong> while <strong>ARRANGER RECORD</strong> is armed — armed
         from the Deck's <strong>REC</strong> button (CC 91; see the <em>Deck</em> tab).</li>
-      <li><strong>TOP ROW = per-lane MUTE:</strong> tap CC <em>N</em> to mute/un-mute lane <em>N</em> right
-        on the always-visible matrix. A muted lane keeps running its playhead but goes silent; orange =
-        muted, dim = live. This is <em>mute in place</em>, distinct from the R deck's per-lane STOP.</li>
+      <li><strong>TOP ROW = per-lane MUTE:</strong> tap CC <em>N</em> to mute lane <em>N</em> or hear it again,
+        right on the always-visible matrix. It is the MUTE of that channel on the rack’s mixer. The clip
+        keeps playing; orange = muted, dim = live. The R deck's per-lane STOP is different: it stops the clip.</li>
       <li>The matrix <strong>stays live while you edit</strong> — editing happens on Unit R.</li>
     </ul>
     <h4>Clip-state colours</h4>
@@ -1560,8 +1562,8 @@
       <li><strong>RST (row 1, col 2):</strong> snap every playing lane back to step 1 — a shared re-sync
         (the RESET button on Clip Player’s Setup tab, and its reset gate input).</li>
       <li><strong>MONO row (row 2):</strong> per-lane MONO ⇄ POLY (teal = mono).</li>
-      <li><strong>MUTE row (row 3):</strong> per-lane mute-in-place (orange = muted) — mirrors Unit L's top
-        row (either surface toggles the same lane).</li>
+      <li><strong>MUTE row (row 3):</strong> the MUTE of that lane’s channel on the rack’s mixer (orange =
+        muted). Unit L's top row does the same.</li>
       <li><strong>RATE row (row 4):</strong> tap to cycle a lane's clock division 1/8…4x (colour ramps with
         the rate; green = the default ‘1’).</li>
       <li><strong>T− / T+ (CC 93 / 94):</strong> nudge the transport tempo ±2 bpm per tap.</li>

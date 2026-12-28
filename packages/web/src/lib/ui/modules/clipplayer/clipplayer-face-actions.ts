@@ -350,6 +350,17 @@ export function launchClipplayerPad(nodeId: string, index: number, immediate = f
   else if ((d?.clips ?? {})[String(index)]) queueClipplayerLane(nodeId, lane, slot, immediate);
 }
 
+/** The second of two quick taps on a controller's clip pad: launch the clip NOW,
+ *  whatever NOW and QNT say (owner, 2026-12-26). It replaces what the first tap
+ *  queued, so nothing is left to fire later. If the first tap asked a playing
+ *  clip to stop, the stop is dropped and the clip plays on; if it has already
+ *  stopped, it starts again. False on an empty pad: there is nothing to launch. */
+export function launchClipplayerPadNow(nodeId: string, index: number): boolean {
+  if (!(clipplayerData(nodeId)?.clips ?? {})[String(index)]) return false;
+  queueClipplayerLane(nodeId, laneOf(index), slotOf(index), true);
+  return true;
+}
+
 /** What one lane is doing and is about to do. */
 export interface ClipplayerLaneMoment {
   playing: number | null;
@@ -369,7 +380,7 @@ export function clipplayerLaneMoment(nodeId: string, lane: number): ClipplayerLa
 
 /** Put a lane back as it was at `before`: the first press of a double-click
  *  has already launched (or stopped) something, and opening the editor must not
- *  change what plays. The Launchpad's double tap does the same.
+ *  change what plays.
  *
  *  Usually the launch is still waiting and is taken off the queue. When it has
  *  already happened (NOW, QNT off, or the loop came round between the two
@@ -713,13 +724,6 @@ export function clearClipplayerClipAuto(nodeId: string, index: number): void {
   if (!d0?.auto || d0.auto[key] === undefined || d0.auto[key] === null) return;
   writeClipplayerDataUndoable(nodeId, (d) => {
     if (d.auto) delete d.auto[key];
-  });
-}
-
-/** Set every lane's mute at once (the Maschine's SOLO). */
-export function setClipplayerLaneMutes(nodeId: string, muted: readonly boolean[]): void {
-  writeClipplayerData(nodeId, (d) => {
-    d.muted = Array.from({ length: CLIP_LANES }, (_, i) => !!muted[i]);
   });
 }
 

@@ -262,7 +262,6 @@ const sinkNode: SpawnNode = { id: 'f-out', type: 'videoOut', position: { x: 980,
 async function bootRack(page: Page): Promise<void> {
   await installRenderSmokeHooks(page);
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
 }
 
 /** solid(r,g,b) → posterbox(params) → out, ready for centre probes. */

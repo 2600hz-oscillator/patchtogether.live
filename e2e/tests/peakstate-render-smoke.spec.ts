@@ -92,7 +92,6 @@ test.describe('PEAKSTATE — deterministic render smoke', () => {
     });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // PEAKSTATE is a pure generated SOURCE (no video input) → OUTPUT so it
     // definitely renders. We read PEAKSTATE's OWN canonical RGB output texture
@@ -167,7 +166,6 @@ test.describe('PEAKSTATE — deterministic render smoke', () => {
       (globalThis as unknown as { __peakstateVrtSeed?: boolean }).__peakstateVrtSeed = true;
     });
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // Spawn all three sinks up front but wire ONLY rgb_out, so phase 2 is a
     // pure edge addition (no re-mount, no second page nav).

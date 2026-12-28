@@ -52,6 +52,30 @@ export interface RegistryManifest {
   sourceFingerprint: string;
   /** Sorted by module type — `getAllModuleSpecs()` guarantees the order. */
   modules: ModuleSpec[];
+  /**
+   * Repo-relative def file(s) of every module type, so a script outside Vite can
+   * go from a changed file to a module (`scripts/behavioral-touched.mjs`).
+   */
+  sources: Record<string, string[]>;
+}
+
+const DEF_FILES = import.meta.glob<Record<string, unknown>>(
+  ['../{audio,video,meta}/modules/*.ts', '!../**/*.test.ts', '!../**/index.ts'],
+  { eager: true },
+);
+
+/** Type → the file(s) that export a def of that type. */
+export function moduleSources(types: readonly string[]): Record<string, string[]> {
+  const out: Record<string, string[]> = Object.fromEntries(types.map((t) => [t, []]));
+  for (const [path, mod] of Object.entries(DEF_FILES)) {
+    for (const [name, value] of Object.entries(mod)) {
+      const type = (value as { type?: unknown } | null)?.type;
+      if (!name.endsWith('Def') || typeof type !== 'string') continue;
+      const file = path.replace('../', 'packages/web/src/lib/');
+      if (out[type] && !out[type].includes(file)) out[type].push(file);
+    }
+  }
+  return out;
 }
 
 /** Absolute path of the emitted manifest. Five `..` hops:
@@ -66,10 +90,12 @@ export const REGISTRY_MANIFEST_PATH: string = resolve(
 export function buildRegistryManifest(
   fingerprint: string = manifestSourceFingerprint(),
 ): RegistryManifest {
+  const modules = getAllModuleSpecs();
   return {
     schemaVersion: MANIFEST_SCHEMA_VERSION,
     sourceFingerprint: fingerprint,
-    modules: getAllModuleSpecs(),
+    modules,
+    sources: moduleSources(modules.map((m) => m.type)),
   };
 }
 

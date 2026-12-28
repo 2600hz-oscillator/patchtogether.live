@@ -134,7 +134,6 @@ test.describe('SOURCERY — 2-input region shape-match recolor', () => {
 
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, baseNodes(), baseEdges());
 
     // DOM structure — the card + its preview canvas + the OUTPUT sink render.
@@ -160,7 +159,6 @@ test.describe('SOURCERY — 2-input region shape-match recolor', () => {
 
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, baseNodes(), baseEdges());
 
     // ROT rotates the sampling frame inside each region (a live per-frame fill
@@ -187,7 +185,6 @@ test.describe('SOURCERY — 2-input region shape-match recolor', () => {
 
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, baseNodes(), baseEdges());
 
     // COLOR-SKEW rotates every filled pixel's hue → the per-channel color
@@ -209,7 +206,6 @@ test.describe('SOURCERY — 2-input region shape-match recolor', () => {
 
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     // Only A + the module + output — B (chroma) deliberately not wired to src.b.
     const nodes = baseNodes().filter((n) => n.id !== 'chroma' && n.id !== 'linesB');
     const edges = baseEdges().filter((e) => e.id === 'e-a' || e.id === 'e-o');

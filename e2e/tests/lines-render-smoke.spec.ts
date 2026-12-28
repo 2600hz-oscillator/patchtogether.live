@@ -1,6 +1,6 @@
 // DETERMINISTIC render-smoke (DRS) for LINES — a pure-GL procedural mono-video
-// SOURCE (category 'sources'; the `fm` mono-video input is a Phase-0 stub the
-// shader multiplies by 0.0, so it is never sampled — LINES renders standalone).
+// SOURCE (category 'sources'; the `fm` mono-video input is left
+// unpatched here, so LINES renders standalone; lines-fm.spec.ts covers it).
 //
 // WHY THIS IS DETERMINISTIC WHEN FROZEN: draw() derives its ONLY time-varying
 // term from the engine clock — `autoPhase = (frame.time * 0.15) % 1` — and feeds
@@ -27,7 +27,6 @@ test.describe('LINES — deterministic render smoke', () => {
     await installRenderSmokeHooks(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // LINES (a pure procedural source — no decode/getUserMedia/asset) → OUTPUT
     // so it definitely renders. We read LINES's OWN output texture.

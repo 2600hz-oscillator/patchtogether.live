@@ -21,6 +21,8 @@
   import type { CollabProvider } from '$lib/multiplayer/provider';
   import { getDefaultSnapshotBus, type PatchSnapshot } from '$lib/graph/snapshot';
   import { patch, ydoc, LOCAL_ORIGIN } from '$lib/graph/store';
+  import { leaveLanes } from '$lib/graph/lane-order';
+  import { recordingBlocksRemoval } from '$lib/graph/recording-lock';
   import { getMetaModuleDef } from '$lib/meta/module-registry';
   import { getModuleDef } from '$lib/audio/module-registry';
   import { getVideoModuleDef } from '$lib/video/module-registry';
@@ -196,7 +198,8 @@
       }
 
       const carAABB = { x: r.xFlow, y: r.yFlow, width: CAR_W, height: CAR_H };
-      const victims = hits(carAABB, others);
+      // It cannot run over a module that is recording a take.
+      const victims = hits(carAABB, others).filter((id) => !recordingBlocksRemoval([id]));
       if (victims.length > 0) {
         ydoc.transact(() => {
           for (const vid of victims) {
@@ -208,6 +211,7 @@
                 delete patch.edges[eid];
               }
             }
+            leaveLanes([vid]);
             delete patch.nodes[vid];
           }
         }, LOCAL_ORIGIN);
@@ -279,6 +283,7 @@
               delete patch.edges[eid];
             }
           }
+          leaveLanes([car.id]);
           delete patch.nodes[car.id];
         }, LOCAL_ORIGIN);
       }

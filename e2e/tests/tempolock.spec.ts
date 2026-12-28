@@ -229,7 +229,6 @@ test.describe('TEMPOLOCK — tracked clock through the real patch seams', () => 
     page.on('pageerror', (e) => errors.push(e.message));
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // MOOG 960 free-running at 3.6 Hz — eighth-note pulses on clock_out (the
     // tap-tempo spec's documented "chain a clock into TIMELORDE" source), a

@@ -89,6 +89,14 @@ import {
 } from '$lib/audio/modules/clip-types';
 import { applySceneLaunchWrite } from '$lib/audio/modules/clip-scene-repeats';
 import { getLanePlayhead } from '$lib/audio/modules/clip-playhead';
+import { clipUndoGesture, clipUndoTransact } from '$lib/control/clip-undo';
+import { DoubleTap } from '$lib/control/double-tap';
+import {
+  launchClipplayerPad,
+  launchClipplayerPadNow,
+  queueClipplayerLane,
+} from '$lib/ui/modules/clipplayer/clipplayer-face-actions';
+import { clipplayerNowSticky } from '$lib/ui/modules/clipplayer/clipplayer-face-selection.svelte';
 
 const STORAGE_KEY = 'pt.grid.boundClipNode';
 // Blink toggles every BLINK_TICKS scheduler ticks (~25ms each) → ~2 Hz.
@@ -134,6 +142,9 @@ let pasteRevHeld = false;
 // belongs to the clip — a paste moves it with the notes; null = none).
 let clipBuffer: { clip: NoteClipRecord; auto: AutoClipRecord | null; audio: AudioClipRecord | null } | null = null;
 
+// Two quick taps on a clip pad launch it now.
+const clipTap = new DoubleTap();
+
 /** Reactive version — bump on bind/unbind so card UI re-derives. */
 let bindingVersion = $state(0);
 export function bindingRune(): number {
@@ -158,6 +169,7 @@ function start(): void {
   copyHeld = false;
   pasteHeld = false;
   pasteRevHeld = false;
+  clipTap.clear();
   // NOTE: clipBuffer survives a re-bind on purpose (it's the machine's clipboard).
   unsubKey = onKey(handleKey);
   unsubTick = getSchedulerClock().subscribe(renderLeds);
@@ -210,24 +222,22 @@ export function restoreGridBinding(): void {
 function liveData(nodeId: string): ClipPlayerData | undefined {
   return livePatch.nodes[nodeId]?.data as ClipPlayerData | undefined;
 }
+/** A clip edit: one step on the clip player's undo, like an edit on the screen. */
 function editData(nodeId: string, mut: (d: ClipPlayerData) => void): void {
+  const node = livePatch.nodes[nodeId];
+  if (!node) return;
+  clipUndoTransact(nodeId, () => {
+    if (!node.data) node.data = {};
+    mut(node.data as ClipPlayerData);
+  });
+}
+/** A launch or a stop: never an undo step. */
+function launchData(nodeId: string, mut: (d: ClipPlayerData) => void): void {
   const node = livePatch.nodes[nodeId];
   if (!node) return;
   ydoc.transact(() => {
     if (!node.data) node.data = {};
     mut(node.data as ClipPlayerData);
-  });
-}
-function queueLane(nodeId: string, lane: number, action: number | 'stop' | null): void {
-  editData(nodeId, (d) => {
-    // SyncedStore Y.Arrays reject index assignment — rebuild a plain array and
-    // assign the whole thing (the same discipline the factory uses).
-    const base: (number | 'stop' | null)[] = new Array(CLIP_LANES).fill(null);
-    if (Array.isArray(d.queued)) {
-      for (let i = 0; i < d.queued.length && i < CLIP_LANES; i++) base[i] = d.queued[i];
-    }
-    base[lane] = action;
-    d.queued = base;
   });
 }
 function clipAtIndex(data: ClipPlayerData | undefined, index: number): NoteClipRecord | null {
@@ -315,7 +325,9 @@ function toggleTransport(): void {
 function handleKey(e: GridKeyEvent): void {
   const nodeId = boundNodeId;
   if (!nodeId || !livePatch.nodes[nodeId]) return;
-
+  clipUndoGesture(nodeId, e.s === 1, () => routeKey(nodeId, e)); // one press, one undo step
+}
+function routeKey(nodeId: string, e: GridKeyEvent): void {
   // SESSION EDIT pad (15,0) — hold to arm; a clip tap then enters the editor.
   if (mode === 'session' && isEditPad(e.x, e.y)) {
     editArmed = e.s === 1;
@@ -458,6 +470,7 @@ function handleKey(e: GridKeyEvent): void {
   if (clipIdx !== null) {
     // Held-modifier branches FIRST, in precedence order editArmed > copy > paste.
     // Only one is realistically held at a time; this fixes the order if not.
+    if (editArmed || copyHeld || pasteHeld || pasteRevHeld) clipTap.clear();
     if (editArmed) {
       // hold-EDIT + tap → open the editor. If the slot is EMPTY, create the clip
       // first so the gesture both initializes AND enters it (no card round-trip):
@@ -506,16 +519,15 @@ function handleKey(e: GridKeyEvent): void {
       );
       return;
     }
-    const lane = laneOf(clipIdx);
-    const slot = slotOf(clipIdx);
-    if (lanePlaying(data, lane) === slot) queueLane(nodeId, lane, 'stop');
-    else if (data?.clips?.[String(clipIdx)]) queueLane(nodeId, lane, slot);
+    // One tap follows NOW and QNT; a second quick one launches the clip now.
+    if (clipTap.tap(clipIdx, performance.now())) launchClipplayerPadNow(nodeId, clipIdx);
+    else launchClipplayerPad(nodeId, clipIdx, clipplayerNowSticky(nodeId));
     return;
   }
 
   const stopLane = stopLaneForPad(e.x, e.y);
   if (stopLane !== null) {
-    if (lanePlaying(data, stopLane) !== null) queueLane(nodeId, stopLane, 'stop');
+    if (lanePlaying(data, stopLane) !== null) queueClipplayerLane(nodeId, stopLane, 'stop', clipplayerNowSticky(nodeId));
     return;
   }
 
@@ -525,14 +537,14 @@ function handleKey(e: GridKeyEvent): void {
     // the whole scene (was 8 separate queueLane writes) + the `sceneLaunch`
     // marker bump the repeat tracker re-anchors from. Content-gated (an empty
     // scene is a no-op, not a stop-all).
-    editData(nodeId, (d) => {
-      applySceneLaunchWrite(d, sceneSlot, false);
+    launchData(nodeId, (d) => {
+      applySceneLaunchWrite(d, sceneSlot, clipplayerNowSticky(nodeId));
     });
     return;
   }
 
   if (isStopAllPad(e.x, e.y)) {
-    editData(nodeId, (d) => { d.queued = new Array(CLIP_LANES).fill('stop'); });
+    launchData(nodeId, (d) => { d.queued = new Array(CLIP_LANES).fill('stop'); });
     return;
   }
   if (isTransportPad(e.x, e.y)) {
@@ -595,6 +607,7 @@ export function __test_resetBinding(): void {
   copyHeld = false;
   pasteHeld = false;
   pasteRevHeld = false;
+  clipTap.clear();
   clipBuffer = null;
 }
 /** Read internal mode state — tests only. */

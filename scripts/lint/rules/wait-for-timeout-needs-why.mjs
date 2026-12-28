@@ -25,6 +25,7 @@ import {
   readLedger,
   hasJustification,
 } from '../wait-ledger.mjs';
+import { noNetworkidle } from './no-networkidle.mjs';
 
 const LEDGER = readLedger();
 
@@ -178,5 +179,5 @@ export const waitForTimeoutNeedsWhy = {
 
 /** The plugin object eslint.config.mjs registers under the `local` namespace. */
 export const localPlugin = {
-  rules: { 'wait-for-timeout-needs-why': waitForTimeoutNeedsWhy },
+  rules: { 'wait-for-timeout-needs-why': waitForTimeoutNeedsWhy, 'no-networkidle': noNetworkidle },
 };

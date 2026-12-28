@@ -30,7 +30,6 @@ test('soak: voice patch produces finite, in-range audio over 30s', async ({ page
   });
 
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
 
   // Voice chain + a Scope tap to read the output stream.
   await spawnPatch(

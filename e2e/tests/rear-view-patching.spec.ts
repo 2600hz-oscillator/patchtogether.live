@@ -79,7 +79,6 @@ function backJack(
  *  vca.cv (cv IN) is a valid, lightweight, non-WebGL fixture. */
 async function spawnAdsrVca(page: Page) {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, [
     { id: 'adsr', type: 'adsr', position: { x: 120, y: 140 } },
     { id: 'vca', type: 'vca', position: { x: 560, y: 140 } },

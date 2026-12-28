@@ -37,7 +37,6 @@ test('audioOut: master fader sweep changes downstream signal level', async ({ pa
   });
 
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
 
   // noise -> audioOut.L AND noise -> scope.ch1 (the scope is a parallel
   // tap so we can read the actual signal hitting the path). The audioOut

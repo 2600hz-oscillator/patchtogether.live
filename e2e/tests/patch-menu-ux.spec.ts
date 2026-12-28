@@ -49,7 +49,6 @@ async function carryGateToPicker(page: Page) {
 
 async function spawnSeqAdsr(page: Page) {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, [
     { id: 'seq', type: 'kria', position: { x: 80, y: 120 } },
     { id: 'adsr', type: 'adsr', position: { x: 900, y: 120 } },

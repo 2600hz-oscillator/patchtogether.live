@@ -2073,13 +2073,12 @@ jobs:
 
   # -----------------------------------------------------------------------
   # behavioral-smoke — the FAST, REQUIRED pre-merge SUBSET of the behavioral
-  # input-coverage sweep, and SINCE 2026-08-17 THE ONLY LANE THAT RUNS ANY OF
-  # IT. The full per-module-per-port-behavioral lane (`behavioral-coverage`, 6
-  # shards, push/label-only, continue-on-error) was deleted with the other
+  # input-coverage sweep, plus the inputs of every module the PR touches.
+  # The WHOLE sweep runs nightly on main (behavioral-flake-purge.yml). The old
+  # full lane on pushes (`behavioral-coverage`, 6 shards, push/label-only, continue-on-error) was deleted with the other
   # informational jobs: it could not block a merge, and at a 125-minute cap it
-  # was reporting `cancelled` on main. The modules outside this subset therefore
-  # have NO dead-input detection on CI — that is the known, accepted cost, and
-  # the reason to widen THIS subset rather than resurrect that one.
+  # was reporting `cancelled` on main. A dead input that shared code causes
+  # outside this subset still shows up the morning after a merge, not before it.
   # This job runs on EVERY PR a small hand-picked subset of rock-solid CORE
   # signal-path modules — adsr,
   # analogVco, filter, lfo, noise, vca, stereovca — whose behavioral deltas are
@@ -2100,7 +2099,9 @@ jobs:
     name: behavioral smoke (required subset)
     needs: [dsp-build, build-web]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The six fixed modules take about 4 min. All 200-odd, which only a change to the
+    # sweep itself could ask for, would take about 25.
+    timeout-minutes: 40
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/patchtogether_test
       # STATISTICAL POWER, bought only where it is cheap (#1337).
@@ -2119,16 +2120,17 @@ jobs:
       # arms ≈ 0.72 s/row — so 4 extra captures ≈ 72 s on a job that runs ~4
       # min against a 15 min timeout.
       #
-      # The FULL sweep (informational, ~100 modules) deliberately stays at 5:
-      # the same raise there is the ~+50% on a 30-50 min lane that is a real
-      # budget decision, recorded in the spec under "WHAT THIS MODEL STILL
-      # CANNOT SEE" rather than absorbed here.
+      # The nightly full sweep uses the same 9, so both lanes judge a row alike.
       BEHAVIORAL_AUDIO_CAPTURES: '9'
     steps:
       - name: Checkout (no LFS — serves the prebuilt bundle)
         uses: actions/checkout@v7
         with:
           lfs: false
+          # The whole history, without file contents: behavioral-touched.mjs diffs
+          # against the merge base with main.
+          fetch-depth: 0
+          filter: blob:none
       # Postgres as a STEP, not a `services:` block (#1828). A service
       # container is initialised BEFORE step 1, so a transient registry error
       # there kills the job with nothing run and nothing a step could have done
@@ -2234,6 +2236,32 @@ jobs:
           set -euo pipefail
           flox activate -- node scripts/e2e-report-audit.mjs \
             "${{ github.workspace }}/behavioral-smoke-report.json" --fail-on-flaky
+
+      # THE MODULES THIS PULL REQUEST TOUCHES, under the same rule. The script derives
+      # them from the diff and the registry, and its header says what it does with shared
+      # code. A push to main skips this: the pull request ran it, and the night runs all.
+      - name: Select the modules this change touches
+        id: touched
+        if: github.event_name != 'push'
+        run: flox activate -- node scripts/behavioral-touched.mjs select
+      # No flake gate here: these are the nightly sweep's rows, near their own noise, so
+      # they get the nightly's one retry.
+      - name: Run behavioral on the touched modules
+        if: steps.touched.outputs.grep != ''
+        env:
+          E2E_USE_PREVIEW: '1'
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/behavioral-touched-report.json
+          TOUCHED_GREP: ${{ steps.touched.outputs.grep }}
+        run: |
+          flox activate -- npx --workspace e2e playwright test \
+            per-module-per-port-behavioral.spec.ts \
+            --grep "$TOUCHED_GREP" \
+            --workers=4 \
+            --retries=1 \
+            --reporter=line,json,github
+      - name: Summarise what was measured
+        if: always()
+        run: flox activate -- node scripts/behavioral-touched.mjs report behavioral-smoke-report.json behavioral-touched-report.json >> "$GITHUB_STEP_SUMMARY"
 
   # -----------------------------------------------------------------------
   # ci (umbrella) — gates branch protection. Required status check named

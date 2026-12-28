@@ -1,4 +1,4 @@
-// The last edits to the private rack, kept when the page goes before they are saved.
+// The last edits to a rack, kept when the page goes before they are saved.
 //
 // Every edit is written to IndexedDB, one transaction each, and a browser throws
 // away the transactions still queued when the page goes. After a quick run of
@@ -6,49 +6,93 @@
 // them, and the front page took a rack with something in it for an empty one.
 //
 // localStorage is written on the spot, so as the page goes the edits IndexedDB
-// has not confirmed are put there, and the next page that opens or looks at the
-// rack reads them too. One key, for the one private rack, holding "<id>\n<base64>".
+// has not confirmed are put there, and the next page that opens the rack puts
+// them back. Each edit is a line of base64 under a first line. The one private
+// rack has one key, headed by its id. Each shared room has its own, headed by the
+// time in ms, and differs in three ways:
+//   - only this person's edits are kept; the others have their own
+//   - they go back once the room's rack is here (put-back.ts says why)
+//   - a room nobody opens again would keep its key for good, so old ones go
 
 import * as Y from 'yjs';
 import { peekLocalScratchId } from './local-scratch';
+import { putBackEdits, withoutRecordedRemovals } from './put-back';
 
 const KEY = 'pt:local-scratch-unsaved';
+const ROOM_PREFIX = 'pt:room-unsaved:';
+export const ROOM_EDITS_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** The edits left behind for this rack, or null. */
-export function readUnsavedEdits(id: string): Uint8Array | null {
+const keyOf = (id: string, room: boolean): string => (room ? ROOM_PREFIX + id : KEY);
+
+function readEdits(id: string, room: boolean): Uint8Array[] {
   try {
-    const [owner, body] = (localStorage.getItem(KEY) ?? '').split('\n');
-    if (owner !== id || !body) return null;
-    return Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
+    const [head, ...lines] = (localStorage.getItem(keyOf(id, room)) ?? '').split('\n');
+    if (!room && head !== id) return [];
+    return lines.filter(Boolean).map((line) => Uint8Array.from(atob(line), (c) => c.charCodeAt(0)));
   } catch {
-    return null;
+    return [];
   }
 }
 
-function writeUnsavedEdits(id: string, edits: Uint8Array[]): boolean {
+/** The edits left behind for this rack, as one, or null. */
+export function readUnsavedEdits(id: string, room = false): Uint8Array | null {
+  const edits = readEdits(id, room);
+  return edits.length > 0 ? Y.mergeUpdates(edits) : null;
+}
+
+function writeUnsavedEdits(id: string, room: boolean, edits: Uint8Array[]): boolean {
   // A new rack has taken this one's place: nobody can open it again.
-  if (peekLocalScratchId() !== id) return false;
+  if (!room && peekLocalScratchId() !== id) return false;
   try {
-    const earlier = readUnsavedEdits(id); // from another tab on the same rack
-    let body = '';
-    for (const b of Y.mergeUpdates(earlier ? [earlier, ...edits] : edits)) body += String.fromCharCode(b);
-    localStorage.setItem(KEY, `${id}\n${btoa(body)}`);
+    const lines = [...readEdits(id, room), ...edits].map((edit) => { // the first from another tab on the same rack
+      let body = '';
+      for (const b of edit) body += String.fromCharCode(b);
+      return btoa(body);
+    });
+    localStorage.setItem(keyOf(id, room), [room ? Date.now() : id, ...new Set(lines)].join('\n'));
     return true;
   } catch {
     return false; // full or blocked: no worse off than without it
   }
 }
 
+/** Remove what was kept for rooms that have not been opened for a long time. */
+function dropOldRoomEdits(): void {
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+    for (const key of keys) {
+      if (!key?.startsWith(ROOM_PREFIX)) continue;
+      const when = Number.parseInt(localStorage.getItem(key) ?? '', 10);
+      if (!(Date.now() - when < ROOM_EDITS_KEPT_MS)) localStorage.removeItem(key);
+    }
+  } catch {
+    /* blocked: nothing was kept either */
+  }
+}
+
 export interface UnsavedEdits {
-  /** The saved rack is in `doc`, and `db` now takes every edit. Puts back what
-   *  an earlier page left behind; true when there was something. */
+  /** The saved rack is in `doc`, and `db` now takes every edit. On the private
+   *  rack this puts back what an earlier page left behind; true when there was
+   *  something. */
   saved(db: IDBDatabase): boolean;
+  /** Rooms: the room's rack is in `doc` too and this person may edit it. Puts
+   *  back what an earlier page left behind, once. `true` when a delete was left
+   *  out because someone is recording on what it would remove. */
+  roomReady(): boolean;
   stop(): void;
 }
 
 /** Follow `doc` and keep whatever IndexedDB has not confirmed when the page goes.
  *  `isLoad` picks out updates that come from the saved copy itself. */
-export function keepUnsavedEdits(id: string, doc: Y.Doc, isLoad: (origin: unknown) => boolean): UnsavedEdits {
+export function keepUnsavedEdits(
+  id: string,
+  doc: Y.Doc,
+  isLoad: (origin: unknown) => boolean,
+  room = false,
+): UnsavedEdits {
+  dropOldRoomEdits();
+  let ready = !room; // what an earlier page left may go back as soon as the saved copy is in
+  let leftIsBack = false;
   let pending: Uint8Array[] = [];
   let db: IDBDatabase | null = null;
   let scheduled = false;
@@ -87,13 +131,8 @@ export function keepUnsavedEdits(id: string, doc: Y.Doc, isLoad: (origin: unknow
       tx.oncomplete = () => {
         if (refused) return;
         pending = pending.slice(count);
-        if (pending.length === 0 && ours) {
-          ours = false;
-          try {
-            localStorage.removeItem(KEY);
-          } catch {
-            /* harmless: putting the same edits back twice changes nothing */
-          }
+        if (pending.length === 0 && ours && leftIsBack) {
+          letGo();
         }
         again();
       };
@@ -104,8 +143,8 @@ export function keepUnsavedEdits(id: string, doc: Y.Doc, isLoad: (origin: unknow
       checking = false; // the database is closing
     }
   };
-  const onUpdate = (update: Uint8Array, origin: unknown): void => {
-    if (isLoad(origin)) return;
+  const onUpdate = (update: Uint8Array, origin: unknown, _doc: Y.Doc, tr: Y.Transaction): void => {
+    if (isLoad(origin) || (room && !tr.local)) return;
     pending.push(update);
     confirm();
   };
@@ -116,27 +155,59 @@ export function keepUnsavedEdits(id: string, doc: Y.Doc, isLoad: (origin: unknow
     if ((e.target as IDBTransaction).mode === 'readwrite') refused = true;
   };
   const onPageHide = (): void => {
-    if (pending.length > 0 && writeUnsavedEdits(id, pending)) ours = true;
+    if (pending.length > 0 && writeUnsavedEdits(id, room, pending)) ours = true;
   };
   doc.on('update', onUpdate);
   globalThis.addEventListener?.('pagehide', onPageHide);
+
+  let recordingKept = false;
+  const letGo = (): void => {
+    ours = false;
+    try {
+      localStorage.removeItem(keyOf(id, room));
+    } catch {
+      /* harmless: putting the same edits back twice changes nothing */
+    }
+  };
+  const putLeftBack = (): boolean => {
+    if (!db || !ready || leftIsBack) return false;
+    leftIsBack = true;
+    let left = readEdits(id, room);
+    if (left.length === 0) return false;
+    try {
+      if (room) {
+        const all = left.length;
+        left = withoutRecordedRemovals(doc, left);
+        recordingKept = left.length < all;
+      }
+      if (left.length === 0) {
+        letGo();
+        return false;
+      }
+      const edits = Y.mergeUpdates(left);
+      ours = true;
+      pending.push(...left); // kept until confirmed, even if nothing in it was new
+      if (room) putBackEdits(doc, edits, KEY);
+      else Y.applyUpdate(doc, edits, KEY);
+    } catch {
+      /* unreadable: it goes once the rest is confirmed */
+      ours = true;
+    }
+    return true;
+  };
 
   return {
     saved(open) {
       db = open;
       db.addEventListener('abort', onAbort);
-      const left = readUnsavedEdits(id);
-      if (left) {
-        ours = true;
-        pending.push(left); // kept until confirmed, even if nothing in it was new
-        try {
-          Y.applyUpdate(doc, left, KEY);
-        } catch {
-          /* unreadable: it goes once the rest is confirmed */
-        }
-      }
+      const wasBack = putLeftBack();
       confirm();
-      return left !== null;
+      return wasBack;
+    },
+    roomReady() {
+      ready = true;
+      if (putLeftBack()) confirm();
+      return recordingKept;
     },
     stop() {
       doc.off('update', onUpdate);

@@ -126,7 +126,6 @@ async function frameSignatures(page: Page, id: string, samples: number, framesAp
 async function bootRack(page: Page, errors: string[]) {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/rack?shell=1&seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, NODES, []);
 }
 
