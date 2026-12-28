@@ -1307,11 +1307,9 @@ describe('module-face lint — MOMENTARY pads (face.momentary)', () => {
     // player sets and leaves. Classified AT THE READ SITE, not from the shape.
     //
     // OVERDUB (per reel) is the persisted on/off of sound-on-sound. Its read
-    // site is the module's param poll, which turns a CHANGE in the flag into ONE
-    // pulsed `overdub_toggle` for the worklet — so the level is the state and
-    // the pulse is derived from it. A momentary render would fire that pulse
-    // TWICE per press (on the way down and again on release) and land the reel
-    // exactly where it started, i.e. the control could never be used at all.
+    // site is the module's param poll, which sends the tape where the switch
+    // stands. A momentary render would turn it off again on release, i.e. the
+    // control could never be left on.
     // Layering a take is also the slowest gesture on the module: you engage it
     // and then play for a minute.
     'twotracks:overdub_flag_a',
