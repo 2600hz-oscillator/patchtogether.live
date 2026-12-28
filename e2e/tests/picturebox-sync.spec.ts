@@ -13,6 +13,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { SYNC_BUDGET_MS, SYNC_POLL_INTERVALS } from './_collab-helpers';
+import { waitForRackUp } from '../_helpers/rack-up';
 
 interface CollabContexts {
   pageA: Page;
@@ -32,7 +33,7 @@ async function openTwoContexts(
 
   for (const p of [pageA, pageB]) {
     await p.goto('/rack?seed=none');
-    await p.waitForLoadState('networkidle');
+    await waitForRackUp(p);
     await p.waitForFunction(
       () =>
         typeof (window as unknown as { __attachProvider?: unknown }).__attachProvider === 'function',

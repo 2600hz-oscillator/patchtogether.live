@@ -25,7 +25,6 @@ async function attach(
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await page.waitForFunction(() => {
     const w = window as unknown as {
       __attachProvider?: unknown;

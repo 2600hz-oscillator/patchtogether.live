@@ -74,7 +74,6 @@ test.describe('cross-domain bridge: late-materialization regression (Codex audit
     });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // Wait for the dev __ydoc / __patch / __ensureEngine globals.
     await page.waitForFunction(() => {
@@ -196,7 +195,6 @@ test.describe('cross-domain bridge: late-materialization regression (Codex audit
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     await page.waitForFunction(() => {
       const w = globalThis as unknown as {

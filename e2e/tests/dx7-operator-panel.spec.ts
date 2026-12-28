@@ -21,10 +21,14 @@ test.describe.configure({ mode: 'parallel', timeout: SLOW_BOOT_TEST_TIMEOUT_MS }
 
 async function bootDx7Dock(page: Page): Promise<string> {
   await page.goto('/rack');
-  await page.waitForLoadState('networkidle');
   await page.waitForFunction(() => {
-    const w = globalThis as unknown as { __setSpawnFlowPos?: unknown; __spawnFromPalette?: unknown };
-    return typeof w.__setSpawnFlowPos === 'function' && typeof w.__spawnFromPalette === 'function';
+    const w = globalThis as unknown as {
+      __setSpawnFlowPos?: unknown; __spawnFromPalette?: unknown;
+      __patch?: { nodes: Record<string, unknown> };
+    };
+    // The mixer too: it is what records which lane a module was dropped in.
+    return typeof w.__setSpawnFlowPos === 'function' && typeof w.__spawnFromPalette === 'function'
+      && !!w.__patch?.nodes['pinned-mixmstrs'];
   });
   await page.evaluate(() => {
     const w = globalThis as unknown as {

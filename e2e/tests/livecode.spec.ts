@@ -327,7 +327,6 @@ set('out', 'master',   0.4);`;
   const dslSummary = await readPatchSummary(page);
 
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await loadVoiceDemo(page);
   await page.waitForFunction(() => {
     const w = globalThis as unknown as { __patch: { nodes: Record<string, unknown> } };
