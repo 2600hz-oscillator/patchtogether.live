@@ -54,7 +54,6 @@ async function engineState(page: Page): Promise<unknown> {
 
 async function spawnClock(page: Page): Promise<void> {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(
     page,
     [{ id: TL, type: 'timelorde', position: { x: 200, y: 80 }, domain: 'audio', params: { bpm: BPM } }],

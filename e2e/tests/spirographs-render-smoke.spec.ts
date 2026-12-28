@@ -31,7 +31,6 @@ test.describe('SPIROGRAPHS — deterministic render smoke', () => {
     await installRenderSmokeHooks(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // SPIROGRAPHS is a pure generated SOURCE (no video input) → OUTPUT so it
     // definitely renders. We read SPIROGRAPHS's OWN canonical output texture.

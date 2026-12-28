@@ -191,7 +191,6 @@ test.describe('QUADRALOGICAL face — the screen', () => {
     page,
   }) => {
     await page.goto('/rack?shell=1&seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, buildNodes(), buildEdges());
 
     const dockShell = await openQuadDock(page);
@@ -233,7 +232,6 @@ test.describe('QUADRALOGICAL face — the screen', () => {
     page,
   }) => {
     await page.goto('/rack?shell=1&seed=none');
-    await page.waitForLoadState('networkidle');
     // ⚠ THE QUAD ALONE — this leg needs NO inputs, and spawning them was real
     // cost for nothing. Its subject is the TOGGLE: the canvas mounts and
     // unmounts, the frame re-aspects, and the state persists on `node.data`,

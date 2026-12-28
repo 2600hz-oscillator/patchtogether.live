@@ -151,7 +151,6 @@ test.describe('present on a second display SURVIVES the card collapsing', () => 
     await injectScreens(page);
     // DEFAULT shell (faceplates) — this is the configuration the bug needs.
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     await spawnPatch(
       page,

@@ -139,7 +139,6 @@ test.describe('GRAINS OF VISION — granular video synthesizer', () => {
     void errorWatch;
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, baseNodes(), baseEdges());
 
     // DOM structure — the card + its preview canvas + the OUTPUT sink render.
@@ -164,7 +163,6 @@ test.describe('GRAINS OF VISION — granular video synthesizer', () => {
     void errorWatch;
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     // Both blocks bypassed → the chain is transparent → out == grains.
     await spawnPatch(page, baseNodes({ fb_dry: 1, rev_dry: 1 }), baseEdges());
 
@@ -181,7 +179,6 @@ test.describe('GRAINS OF VISION — granular video synthesizer', () => {
     void errorWatch;
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     // Bypass feedback + reverb so we read the PURE grain field (isolates Size).
     await spawnPatch(page, baseNodes({ fb_dry: 1, rev_dry: 1 }), baseEdges());
 
@@ -199,7 +196,6 @@ test.describe('GRAINS OF VISION — granular video synthesizer', () => {
     // Mono (no B): composite is inert → a full grain field.
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, baseNodes({ fb_dry: 1, rev_dry: 1, composite: 1, comp_amount: 1 }), baseEdges(false));
     const mono = await setStepRead(page, { nodeId: 'gov', steps: STEPS, scale: RENDER_SCALE });
     assertFrame(mono, STEPS, 0.05);
@@ -208,7 +204,6 @@ test.describe('GRAINS OF VISION — granular video synthesizer', () => {
     // the grains out → the coverage/structure changes materially vs mono.
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, baseNodes({ fb_dry: 1, rev_dry: 1, composite: 1, comp_amount: 1 }, true), baseEdges(true));
     const comp = await setStepRead(page, { nodeId: 'gov', steps: STEPS, scale: RENDER_SCALE });
     assertFrame(comp, STEPS, 0.02);

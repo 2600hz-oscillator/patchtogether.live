@@ -179,7 +179,6 @@ test('skifree: shell mounts, canvas renders, x/y inputs + gate/out outputs prese
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, [{ id: 's', type: 'skifree', position: { x: 200, y: 160 } }]);
 
   const tile = page.locator('.svelte-flow__node:has([data-shell-type="skifree"])');

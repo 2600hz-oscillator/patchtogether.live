@@ -69,7 +69,6 @@ async function expectGraph(page: Page, expected: string[]) {
  */
 async function spawnRig(page: Page) {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, [
     { id: 'vco', type: 'analogVco', position: { x: 80, y: 120 } },
     { id: 'vco2', type: 'analogVco', position: { x: 80, y: 520 } },

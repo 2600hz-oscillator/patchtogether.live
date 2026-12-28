@@ -110,7 +110,6 @@ async function boot(
   // arm died with the card fleet, and connectAndBind routes the binder
   // through the face (tile CONNECT cell + dock device body) for every test.
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   const nodes: SpawnNode[] = opts.nodes ?? [{ id: NODE, type: TYPE, position: { x: 400, y: 200 } }];
   const edges: SpawnEdge[] = [];
   if (opts.lfo) {

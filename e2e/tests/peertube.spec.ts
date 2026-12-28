@@ -171,7 +171,6 @@ async function gotoApp(page: Page): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   return errors;
 }
 
@@ -310,7 +309,6 @@ test.describe('PEERTUBE — network-mocked source chain', () => {
 
     await installHlsMocks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // PEERTUBE -> (video) VIDEO OUT, plus audio_l/audio_r fanned to a SCOPE +
     // AUDIO OUT (the genuine audibility probe: the limiter feeding ctx.destination).

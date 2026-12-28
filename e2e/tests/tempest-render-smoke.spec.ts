@@ -16,7 +16,6 @@ test('TEMPEST — vector well renders non-black + structured (deterministic smok
   test.setTimeout(60_000);
   await installRenderSmokeHooks(page);
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
 
   await spawnPatch(
     page,

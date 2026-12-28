@@ -32,7 +32,6 @@ async function setup(page: Page): Promise<string[]> {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await installMidiMock(page); // BEFORE goto so the first requestMIDIAccess sees the mock
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   return errors;
 }
 

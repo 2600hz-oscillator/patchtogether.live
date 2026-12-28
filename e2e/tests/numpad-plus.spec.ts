@@ -18,7 +18,6 @@ import { spawnPatch } from './_helpers';
  *  factory. */
 async function spawnNumpadPlusShell(page: Page): Promise<void> {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, [{ id: 'np', type: 'numpadPlus', position: { x: 200, y: 200 } }]);
   await expect(
     page.locator('.svelte-flow__node[data-id="np"] [data-testid="module-shell"]'),
@@ -77,7 +76,6 @@ const readStep0 = (page: Page) =>
 test.describe('NUMPAD+ — the ENGINE, on the default (faceplate) shell', () => {
   test('pressing Numpad1 at octave 4 drives l1_pitch ~ 0 V/oct (C4)', async ({ page, rack }) => {
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(
       page,
       [
@@ -284,7 +282,6 @@ test.describe('NUMPAD+ — the ENGINE, on the default (faceplate) shell', () => 
   test('layer-CV input wins over the activeLayer param', async ({ page, rack }) => {
     // JOYSTICK pinned to x=0.75 → cv 0.75 → round(0.75*4) = 3 → L4.
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(
       page,
       [

@@ -55,7 +55,6 @@ function undoDepth(page: Page): Promise<number> {
 
 async function setup(page: Page): Promise<void> {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, [
     { id: MM, type: 'matrixMix', position: { x: 520, y: 80 }, domain: 'meta' },
     { id: ADSR, type: 'adsr', position: { x: 60, y: 80 }, domain: 'audio' },
