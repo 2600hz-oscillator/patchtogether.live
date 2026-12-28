@@ -43,7 +43,6 @@ async function paneBox(page: Page) {
 
 async function ready(page: Page) {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await page.waitForFunction(() => {
     const w = window as unknown as { __patch?: unknown; __flow?: unknown };
     return !!w.__patch && !!w.__flow;

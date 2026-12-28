@@ -9,6 +9,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { spawnPatch } from './_helpers';
 import { SYNC_BUDGET_MS, SYNC_POLL_INTERVALS } from './_collab-helpers';
+import { waitForRackUp } from '../_helpers/rack-up';
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -237,7 +238,7 @@ test('@collab duplicate in A appears in B', async ({ browser }) => {
   try {
     for (const p of [pageA, pageB]) {
       await p.goto('/rack?seed=none');
-      await p.waitForLoadState('networkidle');
+      await waitForRackUp(p);
       await p.waitForFunction(
         () =>
           typeof (window as unknown as { __attachProvider?: unknown }).__attachProvider === 'function',

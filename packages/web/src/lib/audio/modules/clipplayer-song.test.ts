@@ -424,6 +424,30 @@ describe('clipplayer SONG playback (authoritative)', () => {
     expect(hasHighEvent(gateOf(handle, 1))).toBe(false);
   });
 
+  // Audio can be rendered between two writes, and a voice takes a note's
+  // loudness as its gate rises, so the velocity has to be there first.
+  it('writes a printed note\'s velocity before any gate goes up', async () => {
+    const song: SongData = {
+      v: 1, lengthBeats: 0, loop: true,
+      notes: { '0': { events: [{ beat: 0, midi: 72, velocity: 127, lengthBeats: 0.25 }] } },
+    };
+    seed({ stepDiv: 2, quantize: 0, octave: 0 }, { clips: {}, clipMode: 'song', song });
+    seedTimelorde(1);
+    const ctx = new FakeAudioContext();
+    const handle = await build(ctx);
+    const vel = (handle.outputs.get('vel1')!.node as unknown as FakeConstantSource).offset;
+    const ready: Record<string, boolean[]> = { mono: [], poly: [] };
+    for (const [name, gate] of [['mono', gateOf(handle, 0)], ['poly', polyGateOf(handle, 0)]] as const) {
+      const write = gate.setValueAtTime.bind(gate);
+      gate.setValueAtTime = (value, time) => {
+        if (value === 1) ready[name]!.push(vel.events.some((e) => e.time === time && e.value === 1));
+        return write(value, time);
+      };
+    }
+    run(ctx, 0, 0.1);
+    expect(ready).toEqual({ mono: [true], poly: [true] });
+  });
+
   it('OCT transposes SONG playback pitch live (OCT not baked into the print)', async () => {
     const song: SongData = {
       v: 1, lengthBeats: 0, loop: true,

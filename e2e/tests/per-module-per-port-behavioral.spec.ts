@@ -3968,6 +3968,17 @@ const FLAKE_PARK_1847: Record<string, string> = {
   if (broken.length > 0) throw new Error(`behavioral stimuli name ports that do not exist:\n  ${broken.join('\n  ')}`);
 }
 
+/**
+ * A module with a row that is read from a picture. CI draws in software on four
+ * cores, so browsers side by side slow each other down. With four at once a row of
+ * 'shapegen.raster_b' took 61 to 71 s against its budget of 52.5 s, and 13 s once it
+ * had the runner to itself; 'sourcery.thresholdA' ran over too, and 'onetonine.in'
+ * drew 1.3 frames a second and missed the capture's cap. So
+ * ci.yml and behavioral-flake-purge.yml run these one at a time and the rest four at
+ * a time. scripts/behavioral-video-lane.test.ts pins both.
+ */
+const VIDEO_ROWS_TAG = '@video-rows';
+
 test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on driven input vs unpatched)', () => {
   for (const mod of REGISTRY) {
     if (mod.inputs.length === 0) continue;
@@ -4055,7 +4066,12 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
     // belongs in BEHAVIORAL_SWEEP_EXEMPT with that reason — not left to pass
     // on a retry. Not done here: it needs a repro on the real sweep, and this
     // session's remit was the gates, not this module.
-    test(title, async ({ page }) => {
+    // The lanes run these with one worker (VIDEO_ROWS_TAG). See its comment.
+    const drawsRows = drivableInputs.some((p) => {
+      const seen = pickObservedOutput(mod, driverFor(mod), p.id) ?? pickObservedOutput(mod, driverFor(mod));
+      return seen !== null && sinkKindOf(seen.sink) === 'video';
+    });
+    test(title, { tag: drawsRows ? VIDEO_ROWS_TAG : [] }, async ({ page }) => {
       const errors = collectPageErrors(page);
 
       const driver = driverFor(mod);
@@ -4131,6 +4147,7 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
       // capture decides neither. See needsAnotherLook.
       const queue = drivableInputs.map((port) => ({ port, results: [] as RowResult[] }));
       for (const { port, results } of queue) {
+        const startedAt = Date.now();
         // OBSERVE THE OUTPUT THIS PORT ACTUALLY FEEDS. The module-level pick
         // above is the default and is right for the common single-output case;
         // a per-port entry overrides it where inputs route to different
@@ -4283,7 +4300,8 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
         // eslint-disable-next-line no-console
         console.log(`[behavioral][row] ${JSON.stringify({
           row, type: port.type, out: observed.outPort, verdict, decisive,
-          listed: row in UNRESOLVED_ROWS, z: Number(delta.nullZ.toFixed(2)), detail: delta.description,
+          listed: row in UNRESOLVED_ROWS, z: Number(delta.nullZ.toFixed(2)),
+          seconds: Math.round((Date.now() - startedAt) / 1000), detail: delta.description,
         })}`);
         if (identical && negativeControl) {
           // Expected here: this arm has no perturbation edge at all.

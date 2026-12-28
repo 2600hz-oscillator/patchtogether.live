@@ -24,6 +24,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { spawnPatch, openModulePalette, canvasPane} from './_helpers';
 import { SYNC_BUDGET_MS, SYNC_POLL_INTERVALS } from './_collab-helpers';
+import { waitForRackUp } from '../_helpers/rack-up';
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -86,7 +87,6 @@ function rectsOverlap(a: { x: number; y: number; w: number; h: number }, b: { x:
 
 async function ready(page: Page) {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await page.waitForFunction(() => {
     const w = window as unknown as { __patch?: unknown; __flow?: unknown };
     return !!w.__patch && !!w.__flow;
@@ -509,7 +509,7 @@ test.describe('@collab', () => {
     const pageB = await ctxB.newPage();
     for (const p of [pageA, pageB]) {
       await p.goto('/rack?seed=none');
-      await p.waitForLoadState('networkidle');
+      await waitForRackUp(p);
       await p.waitForFunction(
         () => typeof (window as unknown as { __attachProvider?: unknown }).__attachProvider === 'function',
       );

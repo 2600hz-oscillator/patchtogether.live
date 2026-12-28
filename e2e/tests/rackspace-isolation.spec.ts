@@ -36,7 +36,6 @@ async function bootTab(browser: import('@playwright/test').Browser) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await page.waitForFunction(
     () =>
       typeof (window as unknown as { __attachProvider?: unknown })

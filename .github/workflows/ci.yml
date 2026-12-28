@@ -2246,8 +2246,29 @@ jobs:
         run: flox activate -- node scripts/behavioral-touched.mjs select
       # No flake gate here: these are the nightly sweep's rows, near their own noise, so
       # they get the nightly's one retry.
-      - name: Run behavioral on the touched modules
+      # Two runs, because CI draws in software: four browsers drawing at once made a
+      # picture row about four times slower than one alone, past its time budget. Rows
+      # read from a picture run one at a time, the rest four at a time. Between them the
+      # two greps cover every touched module; the --list fails if they name none.
+      - name: Run behavioral on the touched modules (picture rows, one at a time)
         if: steps.touched.outputs.grep != ''
+        env:
+          E2E_USE_PREVIEW: '1'
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/behavioral-touched-video-report.json
+          TOUCHED_GREP: ${{ steps.touched.outputs.grep }}
+        run: |
+          flox activate -- npx --workspace e2e playwright test \
+            per-module-per-port-behavioral.spec.ts \
+            --grep "$TOUCHED_GREP" --list --reporter=line
+          flox activate -- npx --workspace e2e playwright test \
+            per-module-per-port-behavioral.spec.ts \
+            --grep "$TOUCHED_GREP.*@video-rows" \
+            --pass-with-no-tests \
+            --workers=1 \
+            --retries=1 \
+            --reporter=line,json,github
+      - name: Run behavioral on the touched modules (the rest)
+        if: ${{ !cancelled() && steps.touched.outputs.grep != '' }}
         env:
           E2E_USE_PREVIEW: '1'
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/behavioral-touched-report.json
@@ -2256,12 +2277,14 @@ jobs:
           flox activate -- npx --workspace e2e playwright test \
             per-module-per-port-behavioral.spec.ts \
             --grep "$TOUCHED_GREP" \
+            --grep-invert "@video-rows" \
+            --pass-with-no-tests \
             --workers=4 \
             --retries=1 \
             --reporter=line,json,github
       - name: Summarise what was measured
         if: always()
-        run: flox activate -- node scripts/behavioral-touched.mjs report behavioral-smoke-report.json behavioral-touched-report.json >> "$GITHUB_STEP_SUMMARY"
+        run: flox activate -- node scripts/behavioral-touched.mjs report behavioral-smoke-report.json behavioral-touched-video-report.json behavioral-touched-report.json >> "$GITHUB_STEP_SUMMARY"
 
   # -----------------------------------------------------------------------
   # ci (umbrella) — gates branch protection. Required status check named
