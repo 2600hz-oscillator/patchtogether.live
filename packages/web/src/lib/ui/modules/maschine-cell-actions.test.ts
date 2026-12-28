@@ -9,14 +9,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '$lib/audio/modules';
 import '$lib/video/modules';
 import * as Y from 'yjs';
-import { patch, undoManager, ydoc } from '$lib/graph/store';
+import { LOCAL_ORIGIN, patch, undoManager, ydoc } from '$lib/graph/store';
 import { setRackEditHost } from '$lib/graph/rack-edit-host';
 import { audioEdgeId } from '$lib/graph/stereo-autowire';
 import type { ModuleNode } from '$lib/graph/types';
 import { getModuleDef } from '$lib/audio/module-registry';
 import { flushGraphCcCommits } from '$lib/midi/graph-param-dispatch';
 import { MASCHINE_CONTROL_TYPE } from '$lib/graph/maschine-control';
-import { PINNED_CLIP_ID, PINNED_MIXER_ID } from '$lib/graph/column-reconcile';
+import { PINNED_CLIP_ID, PINNED_MIXER_ID, reconcileColumns } from '$lib/graph/column-reconcile';
 import { columnPitch, videoAreaBand } from '$lib/graph/channel-columns';
 import { resolvePushCardControls, type PushCardDefLike } from '$lib/control/push2/push-card-schema';
 import {
@@ -226,6 +226,15 @@ afterEach(() => {
     if (patch.nodes[id]) delete patch.nodes[id];
   }
 });
+
+/** SHIFT + the pad Maschine numbers `n` (1 = bottom left). */
+const shiftPad = (sim: SimulatedMaschine, n: number) => {
+  const p = [12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3][n - 1]!;
+  sim.hold(MaschineButton.SHIFT);
+  sim.hit(p);
+  sim.release(p);
+  sim.letGo(MaschineButton.SHIFT);
+};
 
 describe('maschine port selection', () => {
   it("matches NI's gadget name and ours, and nothing else", () => {
@@ -463,14 +472,6 @@ describe('maschineConnect — clips, record and help (owner, 2026-12-24)', () =>
     expect(notesAt(6)).toEqual([3]);
   });
 
-  /** SHIFT + the pad Maschine numbers `n` (1 = bottom left). */
-  const shiftPad = (sim: SimulatedMaschine, n: number) => {
-    const p = [12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3][n - 1]!;
-    sim.hold(MaschineButton.SHIFT);
-    sim.hit(p);
-    sim.release(p);
-    sim.letGo(MaschineButton.SHIFT);
-  };
 
   it('SHIFT+pad 1 undoes a step the Maschine wrote, through the clip player’s own undo; pad 2 redoes it', async () => {
     const sim = createSimulatedMaschine();
@@ -936,6 +937,107 @@ describe('Design (PLUG-IN) on the live rack', () => {
     const added = Object.keys(inRack().nodes).filter((id) => !before.includes(id));
     expect(added).toHaveLength(1);
     delete patch.nodes[added[0]!];
+  });
+
+  it('the first ten minutes with the device: add a voice, patch it, take the cable back, take it out, bring it back', async () => {
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    const screen = (i: number) => painted[i] as { rows: Array<{ left: string; picked?: boolean }>; detail: { left: string } };
+    // The canvas wires the lanes when the rack changes; there is none here.
+    const settle = async () => {
+      reconcileColumns((t) => getModuleDef(t as never) as never);
+      await shown(video);
+    };
+    const press = async (b: number) => {
+      sim.press(b);
+      await settle();
+    };
+    const bright = maschineLedByte(nearestMaschineColour('#38d3c8'), MaschineLedState.Bright);
+    const before = Object.keys(inRack().nodes);
+    try {
+      await press(PLUGIN);
+      sim.hit(14, 100); // printed pad 3
+      sim.release(14);
+      await press(BUTTON_5);
+      for (let n = 0; n < 60 && screen(1).rows.find((r) => r.picked)?.left !== 'Tidy VCO'; n++) {
+        sim.nav(1);
+        await shown(video);
+      }
+      expect(lit(sim, 8)).toBe(true);
+      await press(BUTTON_8);
+      expect(says(sim)[0]).toBe('Added');
+      await press(MaschineButton.KEYBOARD);
+      await press(PLUGIN);
+      await press(BUTTON_8);
+      expect(sim.screens.get(1)?.title).toBe('TO / MIXER');
+      // Printed pads 13 to 16 are the top row.
+      const top = () => [0, 1, 2, 3].map((p) => (sim.leds[MASCHINE_LED_PAD + p] === bright ? 'bright' : sim.leds[MASCHINE_LED_PAD + p] ? 'dim' : 'dark'));
+      expect(top()).toEqual(['dim', 'dim', 'bright', 'dim']);
+      const group = async (want: string) => {
+        for (let n = 0; n < 20 && !screen(1).detail.left.endsWith(want); n++) {
+          sim.turn(6, want === 'Aux Sends' ? 1 : -1);
+          await shown(video);
+        }
+        expect(screen(1).detail.left).toContain(want);
+      };
+      await group('Aux Sends');
+      expect(top()).toEqual(['dark', 'dark', 'dark', 'dark']);
+      await group('Signal, Mute, Solo');
+      sim.hit(3, 100); // printed pad 16
+      sim.release(3);
+      await shown(video);
+      await press(BUTTON_8);
+      expect(top()[3]).toBe('bright');
+      await video.tick(2500);
+      sim.hold(SHIFT);
+      expect(says(sim)[0]).toBe('Undo connect Tidy VC');
+      sim.letGo(SHIFT);
+      shiftPad(sim, 1);
+      await settle();
+      expect(top()[3]).toBe('dim');
+      await press(BUTTON_1);
+      await press(ERASE);
+      expect(lit(sim, 6)).toBe(true);
+      const withVoice = Object.keys(inRack().nodes);
+      await press(BUTTON_6);
+      await press(MaschineButton.KEYBOARD);
+      expect(Object.keys(inRack().nodes)).toEqual(before);
+      await press(PLUGIN);
+      shiftPad(sim, 1);
+      expect(Object.keys(inRack().nodes).sort()).toEqual(withVoice.sort());
+    } finally {
+      for (const id of Object.keys(patch.nodes)) if (!before.includes(id)) delete patch.nodes[id];
+    }
+  });
+
+  it('SHIFT says what undo and redo will do, and an edit from the computer takes a second press', async () => {
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    sim.press(PLUGIN);
+    sim.press(ERASE);
+    await shown(video);
+    sim.press(BUTTON_6);
+    expect(says(sim)[0]).toBe('Removed');
+    await video.tick(2500);
+    sim.hold(SHIFT);
+    const [undo] = says(sim);
+    expect(undo).toMatch(/^Undo remove \w/);
+    sim.letGo(SHIFT);
+    shiftPad(sim, 1);
+    expect(says(sim)[0]).toBe('Undone');
+    expect(says(sim)[1]).toMatch(/^Remove \w/);
+    expect(Object.keys(inRack().nodes)).toContain(SRC);
+    // Now one made on the screen.
+    ydoc.transact(() => void (patch.nodes[SRC]!.params.attack = 0.5), LOCAL_ORIGIN);
+    const turned = JSON.stringify(inRack());
+    await video.tick(2500);
+    shiftPad(sim, 1);
+    expect(says(sim)[0]).toMatch(/^Undo turn \w/);
+    expect(says(sim)[1]).toBe('Press again to undo');
+    expect(JSON.stringify(inRack())).toBe(turned);
+    shiftPad(sim, 1);
+    expect(says(sim)[0]).toBe('Undone');
+    expect(JSON.stringify(inRack())).not.toBe(turned);
   });
 
   it('an edit asked about on the old rack is refused after another person changes it', async () => {

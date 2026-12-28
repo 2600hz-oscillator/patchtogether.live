@@ -138,6 +138,40 @@ describe('each edit', () => {
     });
   }
 
+  it('names what undo would undo: Design’s own edits, and the ones made on the screen', () => {
+    const next = () => [maschineDesignWorld().undo, maschineDesignWorld().redo].map((s) => s && [s.words, s.here]);
+    expect(next()).toEqual([null, null]);
+    const vco = add('tidyVco');
+    expect(next()[0]).toEqual(['add Tidy VCO', true]);
+    const filter = add('filter');
+    make({ kind: 'move', id: filter, to: 0 });
+    expect(next()[0]).toEqual(['move Filter', true]);
+    make({ kind: 'remove', id: filter });
+    expect(next()[0]).toEqual(['remove Filter', true]);
+    maschineAct({ kind: 'rackUndo', step: maschineDesignWorld().undo!.step });
+    settle();
+    expect(next()).toEqual([['move Filter', true], ['remove Filter', true]]);
+    // On the screen, by the same person.
+    const local = (fn: () => void) => {
+      undoManager.stopCapturing();
+      ydoc.transact(fn, LOCAL_ORIGIN);
+    };
+    local(() => void (patch.nodes[vco]!.params.cutoff = 0.2));
+    expect(next()).toEqual([['turn Tidy VCO', false], null]);
+    const shown = maschineDesignWorld().undo!;
+    local(() => {
+      delete patch.nodes[filter];
+    });
+    expect(next()[0]).toEqual(['remove Filter', false]);
+    // The step the screens named is not the next one any more.
+    const before = doc();
+    expect(maschineAct({ kind: 'rackUndo', step: shown.step })).toEqual({ ok: false, why: 'Look, press again' });
+    expect(doc()).toBe(before);
+    // Another person's edit is not in this list at all.
+    ydoc.transact(() => void (patch.nodes[vco]!.params.cutoff = 0.9), 'peer');
+    expect(next()[0]).toEqual(['remove Filter', false]);
+  });
+
   it('two quick adds take two undos', () => {
     const a = add('tidyVco');
     add('filter');

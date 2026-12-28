@@ -39,6 +39,7 @@ import {
   type MaschineDesignPlaceKey,
   type MaschineDesignRow,
   type MaschineDesignWorld,
+  type MaschineHistoryStep,
 } from '$lib/control/maschine/maschine-design';
 
 export type Def = ConvenienceDef & { label?: string; domain?: string };
@@ -166,8 +167,8 @@ function group(links: readonly Link[], by: 'from' | 'to'): Map<string, Link[]> {
 export interface MaschineDesignSource {
   defs: Defs;
   laneHexes: readonly string[];
-  canUndo: boolean;
-  canRedo: boolean;
+  undo?: MaschineHistoryStep | null;
+  redo?: MaschineHistoryStep | null;
   /** Names to use, so a rack before an edit and after it say the same ones. */
   names?: ReadonlyMap<string, string>;
 }
@@ -352,7 +353,7 @@ export function maschineDesignWorldOf(rack: RackGraph, src: MaschineDesignSource
       synesthesia: seed.synesthesia ?? 'missing:synesthesia',
       recorderbox: seed.recorderbox ?? 'missing:recorderbox',
     },
-    canUndo: src.canUndo,
-    canRedo: src.canRedo,
+    undo: src.undo ?? null,
+    redo: src.redo ?? null,
   };
 }

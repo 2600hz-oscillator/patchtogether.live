@@ -39,7 +39,7 @@ import {
   type RackGeometry,
 } from '$lib/graph/rack-edit';
 import { rackEditHost } from '$lib/graph/rack-edit-host';
-import { latestEdit, latestRedo } from '$lib/control/edit-undo';
+import { editStep, latestEdit, latestRedo, nameLatestEdit } from '$lib/control/edit-undo';
 import { groupDefs, type DefLike } from '$lib/ui/module-categories';
 import { SHELL_TILE_H_SLOT, SHELL_TILE_W } from '$lib/ui/workflow/module-shell-model';
 import { getModuleDef, listModuleDefs } from '$lib/audio/module-registry';
@@ -58,6 +58,7 @@ import {
   type MaschineDesignRow,
   type MaschineDesignWorld,
   type MaschineEditResult,
+  type MaschineHistoryStep,
 } from '$lib/control/maschine/maschine-design';
 import type { MaschineMatrixWorld } from '$lib/control/maschine/maschine-matrix';
 import { closesLoop, maschineConnectEdit, maschineMatrixWorldOf } from './maschine-matrix-world';
@@ -200,7 +201,7 @@ export function maschineDesignPlanOf(
   const nodes = { ...nodesOf(p.before), ...nodesOf(p.after) };
   const names = moduleNames({ nodes, edges: {} }, def, canonicalClipPlayerId(nodes));
   const name = (n: string) => names.get(n) ?? n;
-  const read = (r: RackGraph) => maschineDesignWorldOf(r, { defs: def, laneHexes, canUndo: false, canRedo: false, names });
+  const read = (r: RackGraph) => maschineDesignWorldOf(r, { defs: def, laneHexes, names });
   const [before, after] = [read(p.before), read(p.after)];
   const holds = (w: MaschineDesignWorld, m: string) =>
     w.places.find((x) => x.key !== 'builtins' && x.modules.some((y) => y.id === m)) ?? w.places.find((x) => x.modules.some((y) => y.id === m));
@@ -312,6 +313,45 @@ const forget = () => {
   kept = null;
 };
 
+/** Every name a module has had while Design was looking: one that has been taken
+ *  out can still be called by it. */
+const known = new Map<string, string>();
+
+/** What a step of the app's undo did, to read after "Undo". */
+function historyStep(rack: RackGraph, step: object | null): MaschineHistoryStep | null {
+  if (!step) return null;
+  const made = editStep(step);
+  if (made?.name) return { step, words: made.name, here: true };
+  const f = made?.facts;
+  const one = (verb: string, ids: ReadonlySet<string>): string => {
+    const [id] = ids;
+    return ids.size === 1 ? `${verb} ${known.get(id!) ?? 'a module'}` : `${verb} ${ids.size} modules`;
+  };
+  const say = (): string => {
+    if (!f) return 'last edit';
+    if (f.added.size) return one('add', f.added);
+    if (f.removed.size) return one('remove', f.removed);
+    if (f.cablesIn && f.cablesOut) return 'change of cables';
+    if (f.cablesIn) return 'connect';
+    if (f.cablesOut) return 'unplug';
+    if (f.lanes) return 'move in a lane';
+    if (f.moved.size) return one('move', f.moved);
+    if (f.turned.size) return one('turn', f.turned);
+    if (f.edited.size) return [...f.edited].every((id) => rack.nodes[id]?.type === 'clipplayer') ? 'clip edit' : one('edit', f.edited);
+    return 'last edit';
+  };
+  return { step, words: say(), here: false };
+}
+
+/** What Design calls an edit it has made. */
+function editName(plan: MaschineDesignPlan): string {
+  const ask = plan.ask!;
+  if (ask.kind === 'connect') return plan.out ? 'replace a cable' : `connect ${known.get(ask.from.id) ?? ''}`.trim();
+  if (ask.kind === 'unplug') return 'unplug';
+  if (ask.kind === 'add') return `add ${words(def(ask.type)?.label ?? ask.type)}`;
+  return `${ask.kind} ${known.get(ask.id) ?? 'a module'}`;
+}
+
 /** The live rack as Design reads it. */
 export function maschineDesignWorld(): MaschineDesignWorld {
   if (watched !== store.ydoc) {
@@ -320,24 +360,25 @@ export function maschineDesignWorld(): MaschineDesignWorld {
     watched = store.ydoc;
     watched.on('update', forget);
     kept = null;
+    known.clear();
   }
   const blocked = maschineEditBlocked();
   if (blocked !== keptBlocked) {
     keptBlocked = blocked;
     kept = null;
   }
-  const canUndo = latestEdit() !== null;
-  const canRedo = latestRedo() !== null;
-  if (!kept || kept.canUndo !== canUndo || kept.canRedo !== canRedo) {
+  const [undo, redo] = [latestEdit(), latestRedo()];
+  if (!kept || (kept.undo?.step ?? null) !== undo || (kept.redo?.step ?? null) !== redo) {
     const colors = canonicalLaneColors(store.patch.nodes as never);
     const laneHexes = Array.from({ length: MASCHINE_LANES }, (_, i) => colors[i] ?? defaultLaneColorHex(i));
     const rack = copyRack(store.patch as unknown as RackGraph);
+    for (const [id, name] of moduleNames(rack, def, canonicalClipPlayerId(rack.nodes as never))) known.set(id, name);
     let catalogue: MaschineDesignFamily[] | null = null;
     const plans = new Map<string, MaschineDesignPlan>();
     let matrix: MaschineMatrixWorld | null = null;
     const jacks = () => (matrix ??= maschineMatrixWorldOf(rack, def));
     kept = {
-      ...maschineDesignWorldOf(rack, { defs: def, laneHexes, canUndo, canRedo }),
+      ...maschineDesignWorldOf(rack, { defs: def, laneHexes, undo: historyStep(rack, undo), redo: historyStep(rack, redo) }),
       matrix: {
         jacks: (...a) => jacks().jacks(...a),
         cross: (...a) => jacks().cross(...a),
@@ -386,9 +427,14 @@ export function maschineDesignApply(shown: MaschineDesignPlan): MaschineEditResu
   const changed = { ok: false, why: 'The rack changed', then: 'Look, press again' } as const;
   if (plan.sig !== shown.sig) return changed;
   const { edit } = plan;
+  const last = latestEdit();
   const took = rackEditCheck(store.patch as unknown as RackGraph, edit, editDefs);
   if (!applyRackEdit(edit, editDefs)) return changed;
   if (edit.kind === 'add') rackEditHost().added(edit.node.id);
   if (edit.kind === 'remove') rackEditHost().removed(edit.nodeId);
-  return took() ? { ok: true, plan } : { ok: false, why: 'Check the rack', then: 'It may have changed' };
+  const done = took();
+  // Not a name for whatever was there before, if nothing went in.
+  if (latestEdit() !== last) nameLatestEdit(editName(plan));
+  forget();
+  return done ? { ok: true, plan } : { ok: false, why: 'Check the rack', then: 'It may have changed' };
 }

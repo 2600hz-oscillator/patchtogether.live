@@ -46,7 +46,7 @@ const PINS = [
 ];
 const MASTER = [cable([PINNED_MIXER_ID, 'masterL'], ['pinned-audioOut', 'L'], 'audio'), cable([PINNED_MIXER_ID, 'masterR'], ['pinned-audioOut', 'R'], 'audio')];
 const inLane = (n: number) => ({ data: { channel: n } });
-const read = (rack: RackGraph): MaschineDesignWorld => maschineDesignWorldOf(rack, { defs, laneHexes: Array.from({ length: 8 }, () => '#2060ff'), canUndo: false, canRedo: false });
+const read = (rack: RackGraph): MaschineDesignWorld => maschineDesignWorldOf(rack, { defs, laneHexes: Array.from({ length: 8 }, () => '#2060ff') });
 const at = (w: MaschineDesignWorld, key: MaschineDesignPlaceKey) => w.places.find((p) => p.key === key)!;
 const lineOf = (r: { left: string; right?: string }) => `${r.left} ${r.right ?? ''}`;
 

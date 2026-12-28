@@ -84,7 +84,7 @@ import { launchClipplayerVideoLook } from '$lib/ui/modules/clipplayer/clipplayer
 import { nudgeClipplayerNoteChance, nudgeClipplayerNoteEvery } from '$lib/ui/modules/clipplayer/clipplayer-face-actions';
 import type { MaschineEditResult } from '$lib/control/maschine/maschine-design';
 import { maschineDesignApply, maschineDesignWorld, maschineEditBlocked } from '$lib/ui/modules/maschine-design-live';
-import { redoLatestEdit, undoLatestEdit } from '$lib/control/edit-undo';
+import { latestEdit, latestRedo, redoLatestEdit, undoLatestEdit } from '$lib/control/edit-undo';
 import { MaschineRecorder } from '$lib/ui/modules/maschine-record';
 import { MASCHINE_PADS } from '$lib/control/maschine/maschine-protocol';
 import {
@@ -389,7 +389,11 @@ export function maschineAct(action: MaschineRackAction): MaschineEditResult | vo
     const why = maschineEditBlocked();
     if (why) return { ok: false, why };
     const undo = action.kind === 'rackUndo';
-    return (undo ? undoLatestEdit() : redoLatestEdit()) ? { ok: true } : { ok: false, why: `Nothing to ${undo ? 'undo' : 'redo'}` };
+    const { step } = action;
+    if (step && step !== (undo ? latestEdit() : latestRedo())) return { ok: false, why: 'Look, press again' };
+    if (undo ? undoLatestEdit(step) : redoLatestEdit(step)) return { ok: true };
+    // Named, and it changed nothing: somebody else took out what it was about.
+    return { ok: false, why: step ? 'It has gone' : `Nothing to ${undo ? 'undo' : 'redo'}` };
   }
   if (action.kind === 'muteLane') return toggleLaneMute(action.lane);
   if (action.kind === 'soloLane') return soloLaneOnly(action.lane);

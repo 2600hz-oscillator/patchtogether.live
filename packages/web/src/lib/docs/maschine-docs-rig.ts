@@ -124,7 +124,7 @@ function designWorld(): MaschineDesignWorld {
     ...w,
     places: w.places.map((p) => ({ ...p, ...fill[p.key] })),
     devices: { mixer: 'mixer', clips: 'clip-player', synesthesia: 'synesthesia', recorderbox: 'recorderbox', output1: 'output-1' },
-    canUndo: true,
+    undo: { step: {}, words: 'add Filter', here: true },
   };
 }
 

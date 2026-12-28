@@ -91,6 +91,7 @@ const matrixWorld = (): Partial<MaschineDesignWorld> => ({
     : e.kind === 'unplug' ? { review: ['Unplugs it'], verb: 'Unplug', done: ['Unplugged', null], focus: null } : {}),
 });
 
+const STEP = { step: { n: 1 }, words: 'remove Filter', here: true };
 function designWorld(over: Partial<Record<MaschineDesignPlaceKey, MaschineDesignModule[]>> = {}, undo: Partial<MaschineDesignWorld> = {}): MaschineDesignWorld {
   const modules: Partial<Record<MaschineDesignPlaceKey, MaschineDesignModule[]>> = {
     'lane:1': stack('Kick', 'Drive'),
@@ -1011,7 +1012,7 @@ describe('Design: Move and Remove', () => {
 
   it('SHIFT + pad 1 drops an open edit and leaves the rack; the next one is the app’s undo', () => {
     for (const open of [(p: Panel) => p.key(5), (p: Panel) => p.key(6), (p: Panel) => p.press(B.ERASE)]) {
-      const p = designing(rack(() => designWorld({}, { canUndo: true })));
+      const p = designing(rack(() => designWorld({}, { undo: STEP })));
       p.pad(3);
       open(p);
       p.down(B.SHIFT);
@@ -1021,7 +1022,7 @@ describe('Design: Move and Remove', () => {
       expect(p.overlays[0]).toBe('Preview cancelled');
       expect(p.line).toBe('Design · Rack · Lane 3');
       p.down(B.SHIFT);
-      expect(p.pad(1)).toEqual([{ kind: 'rackUndo' }]);
+      expect(p.pad(1)).toEqual([{ kind: 'rackUndo', step: STEP.step, words: 'remove Filter' }]);
     }
   });
 
@@ -1061,11 +1062,34 @@ describe('Design: what keeps working, and SHIFT', () => {
     expect(p.line).toBe('Design · Rack · Lane 1');
   });
 
-  it('SHIFT + pad 1 and 2 are the app’s undo and redo; the other pads do nothing', () => {
-    const p = designing(rack(() => designWorld({}, { canUndo: true })));
+  it('an edit made anywhere else is named, and asked about before it is undone', () => {
+    let next = { step: {}, words: 'turn A Very Long Name Indeed', here: false };
+    const p = designing(rack(() => designWorld({}, { undo: next, redo: { step: {}, words: 'clip edit', here: false } })));
     p.down(B.SHIFT);
-    expect(p.overlays).toEqual(['Pad 1: undo', 'Nothing to redo']);
-    expect(p.pad(1)).toEqual([{ kind: 'rackUndo' }]);
+    expect(p.overlays).toEqual(['Undo turn A Very Lon', 'Redo clip edit']);
+    expect(p.pad(1)).toEqual([]);
+    expect(p.overlays).toEqual(['Undo turn A Very Lon', 'Press again to undo']);
+    // Something newer is on top now: the question was not about that one.
+    next = { ...next, step: {}, words: 'clip edit' };
+    expect(p.pad(1)).toEqual([]);
+    expect(p.overlays).toEqual(['Undo clip edit', 'Press again to undo']);
+    expect(p.pad(2)).toEqual([]);
+    expect(p.overlays[1]).toBe('Press again to redo');
+    // Redo was asked about last, so undo asks again.
+    expect(p.pad(1)).toEqual([]);
+    expect(p.pad(1)).toEqual([{ kind: 'rackUndo', step: next.step, words: 'clip edit' }]);
+    expect(p.overlays).toEqual(['Undone', 'Clip edit']);
+    // A question left alone goes away.
+    expect(p.pad(1)).toEqual([]);
+    p.now += 6000;
+    expect(p.pad(1)).toEqual([]);
+  });
+
+  it('SHIFT + pad 1 and 2 are the app’s undo and redo; the other pads do nothing', () => {
+    const p = designing(rack(() => designWorld({}, { undo: STEP })));
+    p.down(B.SHIFT);
+    expect(p.overlays).toEqual(['Undo remove Filter', 'Nothing to redo']);
+    expect(p.pad(1)).toEqual([{ kind: 'rackUndo', step: STEP.step, words: 'remove Filter' }]);
     expect(p.pad(2)).toEqual([]);
     for (let n = 3; n <= 16; n++) {
       expect(p.pad(n, true)).toEqual([]);

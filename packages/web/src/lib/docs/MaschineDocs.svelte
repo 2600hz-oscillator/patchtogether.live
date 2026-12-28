@@ -459,8 +459,9 @@
         <li>The rack’s own devices, like the mixer, can’t be taken out.</li>
       </ul>
       <p>
-        SHIFT with pads 1 and 2 is undo and redo, the same ones as Cmd-Z on the computer. In the middle of an
-        edit they just drop it. If the cable comes out, an edit you hadn’t confirmed is dropped too.
+        SHIFT with pads 1 and 2 is undo and redo, the same ones as Cmd-Z on the computer. Hold SHIFT
+        and the screens say what each would do. If the last edit wasn’t made in Design, it takes a second press.
+        In the middle of an edit they just drop it. If the cable comes out, an edit you hadn’t confirmed is dropped too.
       </p>
       <p>The clock, the scenes, MUTE, SOLO, VOLUME, TEMPO and REC work here as they do everywhere. With LOCK on, Design doesn’t open.</p>
     {/if}

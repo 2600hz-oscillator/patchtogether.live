@@ -438,6 +438,12 @@ SHIFT with pad 1 is undo, and with pad 2 redo. They are the same undo and redo a
 on the computer, one step for each edit. If you are in the middle of an edit, they
 just drop it.
 
+While SHIFT is down the screens say what each of them would do, like
+`Undo remove Filter`. If the last edit was not made in Design, the first press
+says `Press again to undo` and the second one does it. It might be a clip, or a
+knob you turned on the computer. Only your own edits are there, never somebody
+else's.
+
 ## Clips from the pads
 
 The owner asked for copy, paste, edit and new clip on 2026-12-24, and the

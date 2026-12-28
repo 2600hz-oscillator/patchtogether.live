@@ -85,6 +85,7 @@ import {
   type MaschineDesignReply,
   type MaschineDesignScreen,
   type MaschineDesignWorld,
+  type MaschineHistoryStep,
   type MaschineEditResult,
 } from './maschine-design';
 import {
@@ -410,11 +411,11 @@ export type MaschineAction =
   | { kind: 'undo' }
   | { kind: 'redo' }
   /** The app's own undo and redo, Cmd-Z's (Design's SHIFT+pad 1 and 2). */
-  | { kind: 'rackUndo' }
+  | ({ kind: 'rackUndo' } & Partial<Pick<MaschineHistoryStep, 'step' | 'words'>>)
   /** Make an edit Design has shown. The answer goes back to `answered`, and only
    *  then does the panel say it is done. */
   | { kind: 'rackEdit'; plan: MaschineDesignPlan }
-  | { kind: 'rackRedo' }
+  | ({ kind: 'rackRedo' } & Partial<Pick<MaschineHistoryStep, 'step' | 'words'>>)
   /** Move every note in the clip a step earlier or later (SHIFT+pad 7, 8). */
   | { kind: 'nudgeNotes'; lane: number; slot: number; delta: number }
   /** Delete the clip's automation, keep its notes (SHIFT+pad 10). */
@@ -586,6 +587,9 @@ interface HelpFocus {
 /** The colour of a take: the screens' accent and the overlays. */
 export const MASCHINE_RECORD_HEX = '#ff2020';
 /** Scene mode: its name and the screens' titles. */
+/** As much of a message as the device prints. */
+const short = (t: string) => t.replace(/[^\x20-\x7e]/g, '?').slice(0, MASCHINE_OVERLAY_MAX).trimEnd();
+
 const SCENE_HEX = '#20ff40';
 /** A chance knob detent: 5%. */
 export const MASCHINE_CHANCE_STEP = 0.05;
@@ -659,6 +663,8 @@ export class MaschineModes {
    *  so SHIFT+pad never works on a clip picked long ago. */
   private readonly editSlots: Array<number | null> = new Array(MASCHINE_LANES).fill(null);
   /** SHIFT+STOP once in STEP: the clip, until the second press must come. */
+  /** The step of the app's undo that Design has asked about. */
+  private undoAsked: { step: object; until: number } | null = null;
   private confirmDelete: { lane: number; slot: number; until: number } | null = null;
   /** The HOLD_BUTTONS held down now. */
   private readonly holding = new Set<number>();
@@ -888,10 +894,12 @@ export class MaschineModes {
       return;
     }
     const [name, done] = a.kind === 'rackUndo' ? ['Undo', 'Undone'] : ['Redo', 'Redone'];
-    this.show([name!, r.ok ? done! : r.why], '#ffffff', now);
+    if (!r.ok) this.show([name!, r.why], '#ffffff', now);
+    else this.show([done!, a.words ? short(a.words[0]!.toUpperCase() + a.words.slice(1)) : null], '#ffffff', now);
   }
 
-  /** SHIFT + pad in Design: 1 and 2 are the app's undo and redo. */
+  /** SHIFT + pad in Design: 1 and 2 are the app's undo and redo, of the step the
+   *  screens name. One that was not made in Design takes a second press. */
   private designShiftPad(pad: number, world: MaschineWorld, now: number): MaschineAction[] {
     const n = risingIndex(pad);
     const f = MASCHINE_SHIFT_PADS[n]!;
@@ -899,9 +907,16 @@ export class MaschineModes {
     if (n > 1) return this.reply({ say: [f.name, 'Not used here'] }, now);
     // An edit is open: this drops it, and the rack is left alone.
     if (this.design.cancelDraft()) return this.reply({ say: ['Preview cancelled', null] }, now);
-    const can = n === 0 ? w.canUndo : w.canRedo;
-    if (!can) this.reply({ say: [f.name, `Nothing to ${f.name.toLowerCase()}`] }, now);
-    return can ? [{ kind: n === 0 ? 'rackUndo' : 'rackRedo' }] : [];
+    const next = n === 0 ? w.undo : w.redo;
+    const verb = f.name.toLowerCase();
+    if (!next) return this.reply({ say: [f.name, `Nothing to ${verb}`] }, now);
+    const asked = this.undoAsked?.step === next.step && now < this.undoAsked.until;
+    this.undoAsked = null;
+    if (!next.here && !asked) {
+      this.undoAsked = { step: next.step, until: now + MASCHINE_CONFIRM_MS };
+      return this.reply({ say: [short(`${f.name} ${next.words}`), `Press again to ${verb}`] }, now);
+    }
+    return [{ kind: n === 0 ? 'rackUndo' : 'rackRedo', step: next.step, words: next.words }];
   }
 
   // ── the stage lock ──
@@ -1864,15 +1879,15 @@ export class MaschineModes {
     if (this.shiftDown && this.design.draft) {
       screens[0].overlay = { text: 'Pad 1: drop this', colorHex: '#ffffff' };
     } else if (this.shiftDown) {
-      screens[0].overlay = { text: w.canUndo ? 'Pad 1: undo' : 'Nothing to undo', colorHex: '#ffffff' };
-      screens[1].overlay = { text: w.canRedo ? 'Pad 2: redo' : 'Nothing to redo', colorHex: '#ffffff' };
+      screens[0].overlay = { text: w.undo ? short(`Undo ${w.undo.words}`) : 'Nothing to undo', colorHex: '#ffffff' };
+      screens[1].overlay = { text: w.redo ? short(`Redo ${w.redo.words}`) : 'Nothing to redo', colorHex: '#ffffff' };
     }
     this.putOverlay(screens, now);
     if (this.touched !== null) {
       const screen = screens[this.touched < MASCHINE_KNOBS_PER_SCREEN ? 0 : 1];
       const name = volume ? null : this.design.touched(this.touched, w);
       if (volume) screen.touched = this.touched;
-      else if (name) screen.overlay = { text: name.replace(/[^\x20-\x7e]/g, '?').slice(0, MASCHINE_OVERLAY_MAX), colorHex: screen.accentHex };
+      else if (name) screen.overlay = { text: short(name), colorHex: screen.accentHex };
     }
     return {
       screens,

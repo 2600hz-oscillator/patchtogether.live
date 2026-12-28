@@ -190,9 +190,19 @@ export interface MaschineDesignWorld {
   /** In the order K1 goes through them. */
   places: readonly MaschineDesignPlace[];
   devices: MaschineDesignDevices;
-  /** The app's own undo (Cmd-Z) has something to undo, or to redo. */
-  canUndo: boolean;
-  canRedo: boolean;
+  /** What the app's own undo (Cmd-Z) would undo next, and redo. */
+  undo: MaschineHistoryStep | null;
+  redo: MaschineHistoryStep | null;
+}
+
+/** One step of the app's undo. */
+export interface MaschineHistoryStep {
+  /** Which one: undo refuses if it is not the next one any more. */
+  step: object;
+  /** What it did, to read after "Undo": "add Filter", "clip edit". */
+  words: string;
+  /** It was made in Design. Any other is asked about before it is undone. */
+  here: boolean;
 }
 
 export const MASCHINE_DESIGN_VIDEO_HEX = '#8040ff';
@@ -227,8 +237,8 @@ export function emptyMaschineDesignWorld(laneHexes: readonly string[]): Maschine
       place('loose', 'Loose', MASCHINE_DESIGN_DEVICE_HEX),
     ],
     devices: { mixer: null, synesthesia: null, recorderbox: null, clips: null, output1: null },
-    canUndo: false,
-    canRedo: false,
+    undo: null,
+    redo: null,
   };
 }
 
@@ -1435,8 +1445,6 @@ export class MaschineDesign {
                 ? 'No patch points on this one'
                 : this.addWhy(s) ? 'Nothing here to patch' : 'Add a module',
       details: !d && !this.picker && !this.matrix && this.detailPages(s).length > 1,
-      canUndo: w.canUndo,
-      canRedo: w.canRedo,
     };
   }
 }
@@ -1465,6 +1473,4 @@ export interface MaschineDesignHelpFacts {
   push: string;
   /** The right screen has more than one page. */
   details: boolean;
-  canUndo: boolean;
-  canRedo: boolean;
 }
