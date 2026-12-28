@@ -219,17 +219,16 @@ const tapeState = (p: Peer): Promise<{ state: string; head: number }> =>
     return { state: node?.data?.transportState_a ?? 'gone', head: Number((await w.__ensureEngine()).read(node, 'playheadA') ?? -1) };
   });
 
-/** Start recording on it, for as long as the test needs: a plain recording stops
- *  where the tape ends, after 20 seconds, and an overdub goes round. */
+/** Start recording on it. The tape is 20 seconds long and recording stops at its
+ *  end, so it runs at a twentieth of its speed and outlasts the test. */
 async function recordOnTape(p: Peer): Promise<void> {
+  await p.page.evaluate(() => {
+    const { nodes } = (window as unknown as { __patch: { nodes: Record<string, { params: Record<string, number> }> } }).__patch;
+    nodes.tape!.params.rate_a = 0.05;
+  });
   await expect.poll(() => tapeTransport(p, 'rec'), POLL).toBe(true);
   await tapeTransport(p, 'play');
   await expect.poll(async () => (await tapeState(p)).state, POLL).toBe('rec');
-  await p.page.evaluate(() => {
-    const { nodes } = (window as unknown as { __patch: { nodes: Record<string, { params: Record<string, number> }> } }).__patch;
-    nodes.tape!.params.overdub_flag_a = 1;
-  });
-  await expect.poll(async () => (await tapeState(p)).state, POLL).toBe('overdub');
 }
 
 /** Cut this tab off from the room and from its disk: from here on it is a page
@@ -1501,8 +1500,8 @@ test.describe('@collab shared rack over WebRTC', () => {
       await expectNode(owner, 'last-moment');
       for (const p of peers) expect(await hasNode(p, 'tape')).toBe(true);
       const before = await tapeState(owner);
-      expect(before.state).toBe('overdub');
-      await expect.poll(async () => (await tapeState(owner)).head, POLL).not.toBe(before.head);
+      expect(before.state).toBe('rec');
+      await expect.poll(async () => (await tapeState(owner)).head, POLL).toBeGreaterThan(before.head);
     } finally {
       await closeAll(peers);
     }
