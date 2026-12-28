@@ -5,7 +5,7 @@
 // hard to measure. Each reason names what a fix needs.
 //
 // Each reason says what the sweep cannot see and what would let it, so it can be
-// checked. There were 132 rows here. 102 left once the sweep held still whatever hid the
+// checked. There were 132 rows here. 99 left once the sweep held still whatever hid the
 // control: noise in place of a tone, a melody playing the voice, a moving test picture,
 // random voltage on the neighbouring inputs (HOLD_STILL in the sweep). Suspect the sweep
 // first, then the module.
@@ -63,5 +63,18 @@ export const UNRESOLVED_ROWS: Readonly<Record<string, string>> = {
   ]),
   ...because('WRAP matters only once the paint reaches the bottom of the picture, after about a hundred frames. The sweep looks at the first thirty-three.', [
     'rasterize.wrap',
+  ]),
+  // Measured in CI run 52197941516, five passes. Each passed on every retry.
+  ...because('Needed its retry in 2 of 5 passes: the unpatched picture is still filling with repeats when it is captured. Needs captures after the repeats have built up.', [
+    'vdelay.time_cv',
+  ]),
+  ...because('Needed its retry in 2 of 5 passes: the level and the zero crossings do not move, and the brightness moves by less than its own spread. Needs a finer measure of the spectrum.', [
+    'swolevco.mod_pitch',
+  ]),
+  ...because('Needed its retry in 1 of 5 passes: one loop of the envelope is about as long as one capture, so each capture starts at a different point of it. Needs captures several loops long.', [
+    'phases.phase_trigger',
+  ]),
+  ...because('Needed its retry in 1 of 5 passes: gates are short and far apart, so some passes catch almost none in either arm. Needs a count of gates over a longer time.', [
+    'holidayCheer.clock',
   ]),
 };
