@@ -42,9 +42,6 @@ export const UNRESOLVED_ROWS: Readonly<Record<string, string>> = {
   ...because('AIR lifts only the very top of a sound that is mostly top already, which sits right at the sweep\'s threshold: one miss in five passes. Needs the level of the top octave alone.', [
     'cymbal.air_cv',
   ]),
-  ...because('With COHERENCE at 0 the picture drifts apart slowly, and three frames see only the start of it. Needs captures further apart.', [
-    'warrensvisions.coherence_cv',
-  ]),
   ...because('WIDTH changes how much left and right differ, and the sweep hears one side. Needs a left-right comparison.', [
     'cymbal.width_cv',
   ]),
@@ -54,8 +51,9 @@ export const UNRESOLVED_ROWS: Readonly<Record<string, string>> = {
   ...because('It changes only colour, and the sweep measures only brightness. Needs a colour measure.', [
     'peakstate.color_speed_cv',
   ]),
-  ...because('The picture is still being drawn while it is measured (the garden loads and fills, the figure grows), so the unpatched arm swings as much as the control moves it. Needs captures after the picture is complete.', [
+  ...because('The picture is still being drawn while it is measured (the garden loads and fills, the figure grows, the paint covers it), so the unpatched arm swings as much as the control moves it. Needs captures after the picture is complete.', [
     'lushgarden.background', 'lushgarden.reset', 'peakstate.complexity_cv',
+    'rasterize.samplesPerFrame',
   ]),
   ...because('CURSOR moves where the next samples are painted, not how much is painted. Needs a measure of position.', [
     'rasterize.cursor',

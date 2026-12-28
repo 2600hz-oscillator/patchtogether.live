@@ -875,6 +875,9 @@ const BEHAVIORAL_PARAMS: Record<string, Record<string, number>> = {
   wavetableVco: { fmAmount: 0.5, pmAmount: 0.5, wavePos: 0.5 },
   // swolevco: timbre/symmetry/fold/ratio default tuned for clean; boost.
   swolevco: { timbre: 0.5, symmetry: 0.5, fold: 0.4, ratio: 0.3 },
+  // Analyse every frame and follow at once, or the picture hops between two analyses and
+  // is still easing in when a slow machine captures it.
+  warrensvisions: { visionsSlice: 1, visionsSlew: 0.02 },
   // moog921Vco: the sync input is gated by the 3-way `sync` switch (default 0
   // = off), and lin_fm by `linFmAmount` (default 0). Put sync in HARD (+1) and
   // open linear-FM depth so those inputs can actually perturb the sine output.
@@ -1879,7 +1882,7 @@ const HOLD_STILL: Record<string, readonly Held[]> = {
   'qbrt.resonance': ['strike', 'quiet'], 'qbrt.pingDecay': ['strike', 'quiet'], 'qbrt.L': ['undriven'],
   'cymbal.closed_in': ['undriven'], 'macrooscillator.trig': ['undriven'], 'phases.loop': ['undriven'],
   'snaredrum.bounce_cv': ['undriven'], 'snaredrum.humanize_cv': ['undriven'], 'snaredrum.spread_cv': ['undriven'],
-  destructor: ['still'], luma: ['still'], lushgarden: ['still'], sourcery: ['still'], tiler: ['still'],
+  destructor: ['still'], luma: ['still'], mapper: ['still'], lushgarden: ['still'], sourcery: ['still'], tiler: ['still'],
   vdelay: ['still'], videoMixer: ['still'], shapegen: ['still'], warrensvisions: ['still', 'ungated'],
   // A freeze shows only against a picture that moves.
   'warrensvisions.gate': ['ungated'],
