@@ -841,6 +841,7 @@
     margin: 0;
     font-weight: 500;
     font-size: 1.05rem;
+    white-space: nowrap;
   }
   .app-version {
     color: var(--text-dim);
@@ -1093,7 +1094,7 @@
   }
   /* No room for the line beside the controls: it folds into a menu. The chip
      then wraps to two short lines, which still fit the 26px control height. */
-  @media (max-width: 1180px) {
+  @media (max-width: 1240px) {
     .hotkey-hints {
       position: relative;
       flex-direction: row;
@@ -1152,7 +1153,10 @@
       box-shadow: inset 2px 0 0 var(--cable-gate, #f97316);
     }
   }
-  @media (max-width: 820px) {
+  /* What gives way next, widest first: the version and the [a] hint, then the
+     app's name. The saved chip and the buttons stay. The widths leave room for
+     Linux's wider fallback fonts and for the longer "Not saved" chip. */
+  @media (max-width: 940px) {
     .workflow-topbar {
       gap: 0.4rem;
       padding-inline: 0.5rem;
@@ -1160,6 +1164,16 @@
     .app-version,
     .add-module .key {
       display: none;
+    }
+  }
+  @media (max-width: 790px) {
+    /* Out of sight, still the page's heading for a screen reader. */
+    .workflow-topbar h1 {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
     }
   }
 </style>
