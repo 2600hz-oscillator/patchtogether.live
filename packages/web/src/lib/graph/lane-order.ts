@@ -7,7 +7,7 @@
 
 import { listClipPlayers } from './automation-assign';
 import { patch } from './store';
-import type { ModuleNode } from './types';
+import type { RackGraph } from './rack-graph';
 
 interface LaneOrders {
   columns?: Record<string, string[]>;
@@ -45,9 +45,9 @@ export function writeOrder(lists: Record<string, string[]>, key: string, next: r
  *  automation lane they were given. Call it in the SAME transaction as the
  *  delete, so that one undo brings back the module and both of those. Left to
  *  the reconcilers, which undo does not track, the module comes back at the end
- *  of its lane, and without its automation lane. */
-export function leaveLanes(nodeIds: readonly string[]): void {
-  const data = (patch.nodes[PINNED_MIXER_ID] as ModuleNode | undefined)?.data as LaneOrders | undefined;
+ *  of its lane, and without its automation lane. `rack` may be a plain copy, for a preview. */
+export function leaveLanes(nodeIds: readonly string[], rack: RackGraph = patch as unknown as RackGraph): void {
+  const data = rack.nodes[PINNED_MIXER_ID]?.data as LaneOrders | undefined;
   const gone = new Set(nodeIds);
   for (const lists of [data?.columns, data?.sends]) {
     if (!lists) continue;
@@ -55,8 +55,8 @@ export function leaveLanes(nodeIds: readonly string[]): void {
       if (order?.some((id) => gone.has(id))) writeOrder(lists, key, order.filter((id) => !gone.has(id)));
     }
   }
-  for (const player of listClipPlayers(patch.nodes)) {
-    const given = (patch.nodes[player]?.data as { autoAssign?: Record<string, number> } | undefined)?.autoAssign;
+  for (const player of listClipPlayers(rack.nodes)) {
+    const given = (rack.nodes[player]?.data as { autoAssign?: Record<string, number> } | undefined)?.autoAssign;
     if (!given) continue;
     for (const id of gone) if (id in given) delete given[id];
   }

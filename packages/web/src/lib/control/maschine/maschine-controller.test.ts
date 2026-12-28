@@ -151,7 +151,9 @@ function rig(world: MaschineWorld = rackWorld()) {
       delivered.push({ key: `${moduleId}:${paramId}`, value });
       if (!state.storeLags) store[`${moduleId}:${paramId}`] = value;
     },
-    act: (a) => acted.push(a),
+    act: (a) => {
+      acted.push(a);
+    },
     send: (frame) => device.receive(frame),
     now: () => state.clock,
     onStatus: (s) => statuses.push(s),

@@ -82,6 +82,9 @@ import {
 } from '$lib/ui/modules/clipplayer/clipplayer-face-actions';
 import { launchClipplayerVideoLook } from '$lib/ui/modules/clipplayer/clipplayer-video-actions';
 import { nudgeClipplayerNoteChance, nudgeClipplayerNoteEvery } from '$lib/ui/modules/clipplayer/clipplayer-face-actions';
+import type { MaschineEditResult } from '$lib/control/maschine/maschine-design';
+import { maschineDesignApply, maschineDesignWorld, maschineEditBlocked } from '$lib/ui/modules/maschine-design-live';
+import { latestEdit, latestRedo, redoLatestEdit, undoLatestEdit } from '$lib/control/edit-undo';
 import { MaschineRecorder } from '$lib/ui/modules/maschine-record';
 import { MASCHINE_PADS } from '$lib/control/maschine/maschine-protocol';
 import {
@@ -345,6 +348,7 @@ export function maschineWorld(stepSlots: ReadonlyArray<number | null> = []): Mas
     bpm: transportParam('bpm'),
     canUndo: clipNodeId ? clipCanUndo(clipNodeId) : false,
     canRedo: clipNodeId ? clipCanRedo(clipNodeId) : false,
+    design: maschineDesignWorld,
   };
 }
 
@@ -371,13 +375,25 @@ const UNDO_STEPS = new Set<MaschineRackAction['kind']>(['toggleStep', 'emptyClip
 
 /** Carry out one of the modes' rack actions. A rack with no clip player has
  *  nothing to launch or play, so those do nothing. */
-export function maschineAct(action: MaschineRackAction): void {
+export function maschineAct(action: MaschineRackAction): MaschineEditResult | void {
   if (action.kind === 'transport' || action.kind === 'tempo') {
     const t = transportNode();
     if (!t) return;
     if (action.kind === 'transport') setNodeParam(t.id, 'running', action.running ? 1 : 0, { origin: CONTROLLER_TRANSPORT_ORIGIN });
     else setNodeParam(t.id, 'bpm', action.bpm);
     return;
+  }
+  // The app's undo needs no clip player.
+  if (action.kind === 'rackEdit') return maschineDesignApply(action.plan);
+  if (action.kind === 'rackUndo' || action.kind === 'rackRedo') {
+    const why = maschineEditBlocked();
+    if (why) return { ok: false, why };
+    const undo = action.kind === 'rackUndo';
+    const { step } = action;
+    if (step && step !== (undo ? latestEdit() : latestRedo())) return { ok: false, why: 'Look, press again' };
+    if (undo ? undoLatestEdit(step) : redoLatestEdit(step)) return { ok: true };
+    // Named, and it changed nothing: somebody else took out what it was about.
+    return { ok: false, why: step ? 'It has gone' : `Nothing to ${undo ? 'undo' : 'redo'}` };
   }
   if (action.kind === 'muteLane') return toggleLaneMute(action.lane);
   if (action.kind === 'soloLane') return soloLaneOnly(action.lane);

@@ -24,7 +24,8 @@
 // turn, by which time the store has caught up.
 
 import { MASCHINE_PROTOCOL_VERSION, MaschineButton, decodeMaschineMessage, frameHello } from './maschine-protocol';
-import { MASCHINE_KNOBS, MaschineModes, type MaschineAction, type MaschineWorld } from './maschine-modes';
+import { MASCHINE_KNOBS, MaschineModes, type MaschineAction, type MaschineDesignAction, type MaschineOnScreen, type MaschineWorld } from './maschine-modes';
+import type { MaschineEditResult } from './maschine-design';
 import {
   MaschineFeedback,
   maschineSurfaceState,
@@ -50,8 +51,11 @@ export interface MaschineControllerSeams {
   resolveSlot(moduleId: string, paramId: string): ResolvedMaschineSlot | null;
   /** Write a value, in the param's own units, through the graph. */
   deliver(moduleId: string, paramId: string, value: number): void;
-  /** Launch, stop, play a note, run the transport, edit a step. */
-  act(action: MaschineRackAction): void;
+  /** Launch, stop, play a note, run the transport, edit a step. A Design edit
+   *  and the app's undo answer with what came of it. */
+  act(action: MaschineRackAction): MaschineEditResult | void;
+  /** Is the device showing exactly these Design screens now? */
+  onScreen?: MaschineOnScreen;
   /** Send one MIDI message to the device. */
   send(frame: Uint8Array): void;
   /** Milliseconds, monotonic. */
@@ -169,9 +173,21 @@ export class MaschineController {
     const world = this.seams.world();
     for (const a of this.modes.handle(ev, world, this.seams.now())) {
       if (a.kind === 'turn') this.turn(a.moduleId, a.paramId, a.delta, a.fine);
+      else if (a.kind === 'rackEdit' || a.kind === 'rackUndo' || a.kind === 'rackRedo') this.edit(a, world);
       else this.seams.act(a);
     }
     this.refresh();
+  }
+
+  /** An edit is made only from a screen the player can see: the one the device
+   *  says it is showing, and still the true one. A press that came too early is
+   *  dropped, never kept for later. */
+  private edit(a: MaschineDesignAction, world: MaschineWorld): void {
+    const now = this.seams.now();
+    const seen = a.kind !== 'rackEdit' || !this.seams.onScreen
+      || this.seams.onScreen(this.modes.view(world, now).screens.map((s) => s.design ?? null));
+    const r = seen ? (this.seams.act(a) ?? { ok: true as const }) : { ok: false as const, why: 'Wait for the screens', then: 'then press again' };
+    this.modes.answered(a, r, this.seams.world(), now);
   }
 
   /** Bring the device up to date with the rack. Returns frames sent. */
@@ -184,7 +200,7 @@ export class MaschineController {
         else this.seams.act(a);
       }
     }
-    const view = this.modes.view(this.seams.world(), this.seams.now());
+    const view = this.modes.view(this.seams.world(), this.seams.now(), this.seams.onScreen);
     const state = maschineSurfaceState(view, (t) => this.resolve(t.moduleId, t.paramId));
     this.screens = state.screens;
     this.slots = state.slots;
@@ -193,8 +209,10 @@ export class MaschineController {
   }
 
   /** The device can no longer say what was let go, so let go of everything held
-   *  down: notes, buttons, step pads and IDEAS. Where the player is stays. */
+   *  down: notes, buttons, step pads and IDEAS. Where the player is stays,
+   *  except that Design closes: an edit is not picked up half way. */
   private letGo(): void {
+    this.modes.dropDesign();
     for (const a of this.modes.releaseAll()) this.seams.act(a as MaschineRackAction);
     // What is still held now is step pads. Their let-go goes against an empty
     // rack: against the real one it would count as a tap and take the note out.

@@ -297,6 +297,153 @@ The screens' titles begin with SCENES, in green: `SCENES LANE 1 FILTER`. The
 knobs and the eight lane buttons stay as they were in play mode, so you can launch
 scenes and still play with the lane.
 
+## Design
+
+Design is for building the rack without going back to the computer. You can add a
+module, move it, take it out, and patch cables, all from the Maschine.
+
+The design it was built from is in
+`evidence/active/2026-12-26-maschine-design-mode/`.
+
+Press **PLUG-IN** to open it. It opens on the lane or the video module you were
+on, and PLUG-IN again takes you back there. CHANNEL leaves too, on to the next
+mode. The clock, the scenes, MUTE, SOLO, VOLUME, TEMPO and REC work as they always
+do, so you can build while the music plays.
+
+Looking around never changes anything. No pad, knob or turn of the encoder edits
+the rack. An edit is made by one button, and the word above that button says what
+it will do.
+
+### The screens
+
+**Rack** is where you start. The left screen lists what is in one place, with a
+lane's first module at the bottom. The right screen says where the signal goes,
+read from the cables that are there. Knob 1 or a pad picks the place, the encoder
+or knob 2 picks the module, and knob 8 shows more about it.
+
+| Pad | Place |
+| --- | --- |
+| 1 to 8 | the lanes |
+| 9 | the video area |
+| 10 (and MIXER) | the mixer |
+| 11 | Synesthesia |
+| 12 | Recorderbox |
+| 13, 14 | sends 1 and 2 |
+| 15 | the clip player |
+| 16 | Output 1 |
+
+**Add** is a list of what you can put in the place you were looking at. **Move**
+shows the lane with your module sliding up and down it. **Review** shows the rack
+as it is on the left and as it would be on the right. The **Matrix** is for
+cables: one module's outputs on the left, another's inputs on the right.
+**Cables** lists what a module is already connected to.
+
+### Adding
+
+Press button 5 or BROWSER. The encoder goes through the list, knobs 1 and 2 pick
+another family or group, and Recent has what you added lately. In a lane, the
+module goes on the end; knob 4 puts it between two others instead. Press button 8
+or push the encoder to add it.
+
+A lane patches a new module in for you. The video area does not: the module is
+placed, the screen says `Placed, not on air`, and Patch out is how you get it on
+screen.
+
+`Setup in app` beside a name means the module does nothing until you have been to
+the computer: to pick a file, or to let the browser use a camera, a microphone or
+MIDI. The left screen says which. You can still add it.
+
+### Moving
+
+Press button 6 and turn. The right screen shows the signal path as it would be.
+Button 8 puts the module there. You can move a module within its lane, not to
+another lane.
+
+### Taking a module out
+
+Press ERASE. It always asks first. Button 6 takes the module out and button 1
+keeps it. Pressing ERASE again does not answer the question.
+
+### Patching
+
+**Patch out** (button 8, or push the encoder) starts from the module's outputs and
+**Patch in** (button 7) from its inputs. The other side opens on a module it is
+already connected to, or the next one in the lane. If there is neither, you are
+asked to pick one.
+
+Each pad is where one output meets one input. The rows are outputs, the columns
+inputs. Press a pad to pick it, then press button 8.
+
+| The pad is | It means | Button 8 |
+| --- | --- | --- |
+| dark | these two don't go together, and the screen says why | does nothing |
+| dim white | nothing is connected here | Connect |
+| dim, in a cable's colour | free, and that output's other cables stay | Connect |
+| bright, in a cable's colour | connected; button 7 unplugs it | does nothing |
+| orange | the input has a cable already | Review, then button 6 to replace it |
+
+The encoder steps through the inputs, and pushing it up or down steps through the
+outputs. The arrow buttons turn a page of inputs, or of outputs with SHIFT.
+
+- Knobs 3 and 7 are **Group**. They leave only some of the jacks: the connected
+  ones, one kind of signal, or a named part of the module, like `Envelopes` on
+  Tidy VCO or `Aux Sends` on the mixer. The names are the ones on the back of the
+  module on screen.
+- **From** and **To** pick another module. BROWSER there adds a new one and brings
+  you back.
+- **Swap** turns the pair around.
+- **Cables** lists what is connected. **Show pair** takes you to that cable.
+- When one end is stereo and the other is not, button 8 says `Choose` and you pick
+  Left, Right or Both.
+- **Legs** shows left and right as separate jacks. Unplug still takes out both
+  sides.
+- A cable the lane made stays out once you unplug it, until you change the lane.
+
+### When it asks, and when it says no
+
+If an edit would cost you something, button 8 says `Review`. That is when it takes
+out a cable you made, stops something being heard, changes what is on an output,
+or may feed back. Read it, then press button 6.
+
+The Maschine says an edit is done only after it is done. If it can't be, it says
+why, and the rack stays as it was:
+
+| It says | Why |
+| --- | --- |
+| `Wait for the screens` | You pressed before the screens had caught up. The button is dark until they have. Press again. |
+| `It changed: look`, `The rack changed` | Somebody in the room changed the rack after your screen was drawn. Read it again. |
+| `The lane changed` | The same, for a move, or for a place you chose between two modules. |
+| `It has gone` | Somebody took that module or cable out. |
+| `Stop recording first` | This TWOTRACKS is recording, and taking it out would lose the take. |
+| `Someone is recording` | Somebody else in the room is recording on it. They have to stop. |
+| `You are watching` | You are in the room to watch, so you can't edit. |
+| `Video area full` | There is no free space there. |
+| `Limit reached`, `Already in the rack` | The rack can't have another of these. |
+| `Can't be removed` | It is one of the rack's own devices, like the mixer. |
+| `It runs the Maschine` | Take out this module and the Maschine stops working. |
+
+In a shared room everyone who can edit can use Design, not only the first person
+in. Only Clear, Load, Quickload and Import belong to the first person, and Design
+has none of those.
+
+A take has to end before Design opens (`Finish take first`). LOCK keeps it closed.
+Turning LOCK on, pulling the cable or opening another rack closes it, and an edit
+you had not confirmed is dropped.
+
+DOOM can't be added from here, or CADILLAC.
+
+### Undo
+
+SHIFT with pad 1 is undo, and with pad 2 redo. They are the same undo and redo as
+on the computer, one step for each edit. If you are in the middle of an edit, they
+just drop it.
+
+While SHIFT is down the screens say what each of them would do, like
+`Undo remove Filter`. If the last edit was not made in Design, the first press
+says `Press again to undo` and the second one does it. It might be a clip, or a
+knob you turned on the computer. Only your own edits are there, never somebody
+else's.
+
 ## Clips from the pads
 
 The owner asked for copy, paste, edit and new clip on 2026-12-24, and the
@@ -477,9 +624,10 @@ mode, and checks that the help lists exactly the ones that do something.
 
 ## Buttons that do nothing
 
-NOTES, SWING, EVENTS, VARIATION, PITCH, MOD, PERFORM, ERASE, FOLLOW,
-MACRO, SETTINGS, SAMPLING, MIXER, PLUGIN, BROWSER, FILE and AUTO, and SHIFT
-with pads 3 to 6. They stay dark, and the help says so if you press one.
+NOTES, SWING, EVENTS, VARIATION, PITCH, MOD, PERFORM, FOLLOW, MACRO, SETTINGS,
+SAMPLING, FILE and AUTO, and SHIFT with pads 3 to 6. They stay dark, and the
+help says so if you press one. MIXER, BROWSER and ERASE do something only in
+Design.
 
 ## What the Maschine Control module shows
 

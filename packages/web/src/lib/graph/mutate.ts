@@ -45,6 +45,7 @@ import { isDeviceSlotId } from '$lib/graph/device-slots';
 import { leaveLanes } from '$lib/graph/lane-order';
 import { recordingBlocksRemoval } from '$lib/graph/recording-lock';
 import type { Edge, ModuleNode } from '$lib/graph/types';
+import type { RackGraph } from '$lib/graph/rack-graph';
 import {
   planDeleteBridge,
   type BridgeResolveDef,
@@ -190,24 +191,30 @@ export function removePatchNode(
 ): boolean {
   let removed = false;
   ydoc.transact(() => {
-    const live = patch.nodes[nodeId] as ModuleNode | undefined;
-    if (!live) return; // node gone → safe no-op
-    if (live.data?.pinned === true) return; // pinned → refuse
-    if (isDeviceSlotId(nodeId)) return; // reserved device slot → refuse
-    if (recordingBlocksRemoval([nodeId])) return; // a take is being recorded → refuse
-    // Drop every edge touching the doomed node first so the engine sees a
-    // clean disconnect before disposal (mirrors Canvas.deleteNode).
-    for (const [eid, edge] of Object.entries(patch.edges)) {
-      if (!edge) continue;
-      if (edge.source.nodeId === nodeId || edge.target.nodeId === nodeId) {
-        delete patch.edges[eid];
-      }
-    }
-    leaveLanes([nodeId]);
-    delete patch.nodes[nodeId];
-    removed = true;
+    removed = removeNodeFrom(patch as unknown as RackGraph, nodeId);
   }, origin);
   return removed;
+}
+
+/** `removePatchNode`'s write, on any rack: the live one inside a transact, or a
+ *  plain copy for a preview. */
+function removeNodeFrom(rack: RackGraph, nodeId: string): boolean {
+  const live = rack.nodes[nodeId];
+  if (!live) return false; // node gone → safe no-op
+  if (live.data?.pinned === true) return false; // pinned → refuse
+  if (isDeviceSlotId(nodeId)) return false; // reserved device slot → refuse
+  if (recordingBlocksRemoval([nodeId])) return false; // a take is being recorded → refuse
+  // Drop every edge touching the doomed node first so the engine sees a
+  // clean disconnect before disposal (mirrors Canvas.deleteNode).
+  for (const [eid, edge] of Object.entries(rack.edges)) {
+    if (!edge) continue;
+    if (edge.source.nodeId === nodeId || edge.target.nodeId === nodeId) {
+      delete rack.edges[eid];
+    }
+  }
+  leaveLanes([nodeId], rack);
+  delete rack.nodes[nodeId];
+  return true;
 }
 
 /**
@@ -252,8 +259,8 @@ export interface BridgingDeleteOutcome {
  * ⚠ ONE UNDO ENTRY, and the mechanism is NESTING rather than a second policy.
  * `Y.UndoManager` opens a stack item per TRANSACTION, and `ydoc.transact(f, o)`
  * only creates a `Transaction` when none is open — an inner `transact` joins the
- * outer one. So calling `removePatchNode` from inside this transact merges its
- * writes here instead of stacking a second entry, and a single Cmd-Z restores
+ * outer one. So the delete and the bridge are written in this one transact, a
+ * caller already inside one adds no second entry, and a single Cmd-Z restores
  * the node AND removes the bridge. (Do NOT lean on the UndoManager's 500 ms
  * `captureTimeout` to merge two separate transacts — that is wall-clock
  * dependent and any `stopCapturing()` breaks it.)
@@ -278,33 +285,35 @@ export function removePatchNodeBridging(
 ): BridgingDeleteOutcome | null {
   let outcome: BridgingDeleteOutcome | null = null;
   ydoc.transact(() => {
-    const live = patch.nodes[nodeId] as ModuleNode | undefined;
-    if (!live) return; // node gone → safe no-op
-    if (live.data?.pinned === true) return; // pinned → refuse (removePatchNode's rule)
-    if (isDeviceSlotId(nodeId)) return; // reserved device slot → refuse (same rule)
-
-    const plan = planDeleteBridge(
-      nodeId,
-      Object.values(patch.nodes) as ModuleNode[],
-      Object.values(patch.edges) as (Edge | undefined)[],
-      resolveDef,
-    );
-
-    // The delete itself is ALWAYS the shared primitive — this never re-implements
-    // "drop the edges, then the node". The nested transact joins the one we are
-    // already inside, which is what keeps this ONE undo entry.
-    if (!removePatchNode(nodeId, { origin })) return;
-
-    // ⚠ THE BRIDGE IS WRITTEN AFTER THE DELETE. `removePatchNode` drops every
-    // cable touching the doomed node; the bridge touches neither endpoint, so it
-    // would survive either ordering — but the engine reconciler reads a clean
-    // disconnect before it sees the replacement, which is the ordering the rest
-    // of the delete path already promises.
-    for (const edge of plan?.bridgeEdges ?? []) patch.edges[edge.id] = edge;
-
-    outcome = { bridged: plan?.bridgeEdges ?? [], refused: plan?.refused ?? [] };
+    outcome = removeNodeBridgingFrom(patch as unknown as RackGraph, nodeId, resolveDef);
   }, origin);
   return outcome;
+}
+
+/** `removePatchNodeBridging`'s write, on any rack: the live one inside a
+ *  transact, or a plain copy for a preview. */
+export function removeNodeBridgingFrom(
+  rack: RackGraph,
+  nodeId: string,
+  resolveDef: BridgeResolveDef,
+): BridgingDeleteOutcome | null {
+  const plan = planDeleteBridge(
+    nodeId,
+    Object.values(rack.nodes) as ModuleNode[],
+    Object.values(rack.edges) as (Edge | undefined)[],
+    resolveDef,
+  );
+  // The delete itself is ALWAYS the shared primitive, with its refusals (absent,
+  // pinned, a reserved device slot) — this never re-implements "drop the edges,
+  // then the node".
+  if (!removeNodeFrom(rack, nodeId)) return null;
+  // ⚠ THE BRIDGE IS WRITTEN AFTER THE DELETE. `removeNodeFrom` drops every
+  // cable touching the doomed node; the bridge touches neither endpoint, so it
+  // would survive either ordering — but the engine reconciler reads a clean
+  // disconnect before it sees the replacement, which is the ordering the rest
+  // of the delete path already promises.
+  for (const edge of plan?.bridgeEdges ?? []) rack.edges[edge.id] = edge;
+  return { bridged: plan?.bridgeEdges ?? [], refused: plan?.refused ?? [] };
 }
 
 /**

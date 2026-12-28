@@ -52,6 +52,11 @@
 // stop say "Locked". Launching, playing, knobs, MUTE, SOLO and moving between
 // lanes and modes go on. LOCK locks; SHIFT+LOCK unlocks.
 //
+// DESIGN (owner's request, 2026-12-26): PLUG-IN opens the rack on both screens
+// over whichever mode this is, and PLUG-IN again goes back to it
+// (maschine-design.ts). The clock, the scenes, MUTE, SOLO, VOLUME, TEMPO and
+// REC go on working there; the pads, the knobs and the encoder are Design's.
+//
 // HELP (owner, 2026-12-24): hold IDEAS and both screens say what every control
 // does right now (maschine-help.ts); turning the encoder pages. A quick tap
 // keeps the help up until IDEAS again; while it is up a press shows what that
@@ -73,8 +78,20 @@ import {
   type MaschineHelpScreen,
 } from './maschine-help';
 import {
+  MaschineDesign,
+  MASCHINE_DESIGN_PADS,
+  emptyMaschineDesignWorld,
+  type MaschineDesignPlan,
+  type MaschineDesignReply,
+  type MaschineDesignScreen,
+  type MaschineDesignWorld,
+  type MaschineHistoryStep,
+  type MaschineEditResult,
+} from './maschine-design';
+import {
   MASCHINE_LED_COUNT,
   MASCHINE_LED_PAD,
+  MASCHINE_OVERLAY_MAX,
   MASCHINE_PADS,
   MASCHINE_PALETTE,
   MASCHINE_PALETTE_WHITE,
@@ -126,7 +143,11 @@ export const MASCHINE_REPEAT_RATES: ReadonlyArray<{ label: string; beats: number
 export const MASCHINE_REPEAT_DEFAULT = 3; // 1/16
 /** What the stage lock keeps from acting, whatever is held. PLAY joins them
  *  while the clock runs. */
-const LOCKED_BUTTONS: readonly number[] = [MaschineButton.REC, MaschineButton.TAP, MaschineButton.STOP, MaschineButton.RESTART];
+const LOCKED_BUTTONS: readonly number[] = [
+  MaschineButton.REC, MaschineButton.TAP, MaschineButton.STOP, MaschineButton.RESTART,
+  // Design cannot be opened during a show.
+  MaschineButton.PLUGIN, MaschineButton.BROWSER,
+];
 
 /** One of the sixteen SHIFT + pad functions. */
 export interface MaschineShiftPad {
@@ -332,6 +353,8 @@ export interface MaschineWorld {
   /** The clip player's undo has something to undo, or to redo. */
   canUndo?: boolean;
   canRedo?: boolean;
+  /** The rack for Design's screens; only read while Design is open. */
+  design?: () => MaschineDesignWorld;
 }
 
 /** The take being recorded, as the screens show it. */
@@ -387,6 +410,12 @@ export type MaschineAction =
   /** The clip player's undo and redo (SHIFT+pad 1 and 2). */
   | { kind: 'undo' }
   | { kind: 'redo' }
+  /** The app's own undo and redo, Cmd-Z's (Design's SHIFT+pad 1 and 2). */
+  | ({ kind: 'rackUndo' } & Partial<Pick<MaschineHistoryStep, 'step' | 'words'>>)
+  /** Make an edit Design has shown. The answer goes back to `answered`, and only
+   *  then does the panel say it is done. */
+  | { kind: 'rackEdit'; plan: MaschineDesignPlan }
+  | ({ kind: 'rackRedo' } & Partial<Pick<MaschineHistoryStep, 'step' | 'words'>>)
   /** Move every note in the clip a step earlier or later (SHIFT+pad 7, 8). */
   | { kind: 'nudgeNotes'; lane: number; slot: number; delta: number }
   /** Delete the clip's automation, keep its notes (SHIFT+pad 10). */
@@ -418,6 +447,8 @@ export interface MaschineScreenSpec {
   /** IDEAS is held: the help page this screen shows, drawn by the app as a
    *  picture (mode Picture). */
   help?: MaschineHelpScreen | null;
+  /** Design is open: what this screen shows, drawn by the app as a picture. */
+  design?: MaschineDesignScreen | null;
   /** A knob over this screen is touched: the overlay shows its label and
    *  value, which the surface fills in. */
   touched?: number | null;
@@ -556,6 +587,9 @@ interface HelpFocus {
 /** The colour of a take: the screens' accent and the overlays. */
 export const MASCHINE_RECORD_HEX = '#ff2020';
 /** Scene mode: its name and the screens' titles. */
+/** As much of a message as the device prints. */
+const short = (t: string) => t.replace(/[^\x20-\x7e]/g, '?').slice(0, MASCHINE_OVERLAY_MAX).trimEnd();
+
 const SCENE_HEX = '#20ff40';
 /** A chance knob detent: 5%. */
 export const MASCHINE_CHANCE_STEP = 0.05;
@@ -590,6 +624,12 @@ function firstEmpty(clips: readonly ClipPadState[] | undefined): number {
 
 // ──────────────────────────── the engine ────────────────────────────
 
+/** The actions the rack answers. */
+export type MaschineDesignAction = Extract<MaschineAction, { kind: 'rackEdit' | 'rackUndo' | 'rackRedo' }>;
+
+/** Is the device showing exactly this on its screens? Null is not a Design screen. */
+export type MaschineOnScreen = (screens: ReadonlyArray<MaschineDesignScreen | null>) => boolean;
+
 /** Is the lane heard in the master? By its mixer channel's mute and the
  *  mixer's solos, and by the clip player's own lane mute. */
 function heard(world: MaschineWorld, lane: number): boolean {
@@ -623,6 +663,8 @@ export class MaschineModes {
    *  so SHIFT+pad never works on a clip picked long ago. */
   private readonly editSlots: Array<number | null> = new Array(MASCHINE_LANES).fill(null);
   /** SHIFT+STOP once in STEP: the clip, until the second press must come. */
+  /** The step of the app's undo that Design has asked about. */
+  private undoAsked: { step: object; until: number } | null = null;
   private confirmDelete: { lane: number; slot: number; until: number } | null = null;
   /** The HOLD_BUTTONS held down now. */
   private readonly holding = new Set<number>();
@@ -651,6 +693,15 @@ export class MaschineModes {
   private readonly heldSteps = new Map<number, HeldStep>();
   /** Something else was pressed or turned while SHIFT was down: not a tap. */
   private shiftUsed = false;
+  /** Design, over the mode; the fields above stand still while it is open. */
+  readonly design = new MaschineDesign();
+  private onScreen: MaschineOnScreen | null = null;
+  /** The device showed the Design screens as they are, when last asked. */
+  private drawn = true;
+
+  private designWorld(world: MaschineWorld): MaschineDesignWorld {
+    return world.design?.() ?? emptyMaschineDesignWorld(Array.from({ length: MASCHINE_LANES }, (_, i) => world.lanes[i]?.colorHex ?? EMPTY_LANE.colorHex));
+  }
 
   private get shiftDown(): boolean {
     return this.holding.has(MaschineButton.SHIFT);
@@ -755,6 +806,16 @@ export class MaschineModes {
 
   /** Note offs for every pad still held: call before the session ends. */
   releaseAll(): MaschineAction[] {
+    const out = this.releaseNotes();
+    this.holding.clear();
+    this.dupSource = null;
+    this.touched = null;
+    return out;
+  }
+
+  /** Let go of every note the pads and STEP are sounding. The pads' own let-gos,
+   *  when they come, then do nothing. */
+  private releaseNotes(): MaschineAction[] {
     const out: MaschineAction[] = [];
     for (const h of this.held.values()) {
       if (!h.sounding) continue;
@@ -763,9 +824,6 @@ export class MaschineModes {
     if (this.audition) out.push({ kind: 'note', lane: this.audition.lane, midi: this.audition.midi, velocity: 0, on: false });
     this.audition = null;
     this.held.clear();
-    this.holding.clear();
-    this.dupSource = null;
-    this.touched = null;
     return out;
   }
 
@@ -778,6 +836,87 @@ export class MaschineModes {
    *  first), for the world to read that clip's steps. */
   stepSlots(): ReadonlyArray<number | null> {
     return this.editSlots;
+  }
+
+  // ── Design ──
+
+  /** PLUG-IN: open Design where the player is. A take keeps the pads until it
+   *  ends, so Design waits for it and never stops it. */
+  private openDesign(world: MaschineWorld, now: number): MaschineAction[] {
+    if (world.record) {
+      this.show(['Finish take first', null], MASCHINE_RECORD_HEX, now);
+      return [];
+    }
+    const out = this.releaseNotes();
+    this.heldSteps.clear();
+    this.dupSource = null;
+    this.confirmDelete = null;
+    this.lastTap = null;
+    this.overlay = null;
+    this.design.open(
+      this.mode === 'video'
+        ? { videoId: world.videoModules[this.video]?.id ?? null }
+        : { lane: this.lane, moduleId: this.screenModules(world)[0]?.id ?? null },
+      this.designWorld(world),
+    );
+    return out;
+  }
+
+  /** Close Design. `carry`: a lane picked there becomes the lane played, and a
+   *  video module picked there the one on the screens, in the modes that have
+   *  one. */
+  private closeDesign(world: MaschineWorld | null, carry: boolean): void {
+    if (!this.design.active) return;
+    if (carry && world) {
+      const at = this.design.at(this.designWorld(world));
+      if (this.mode !== 'video' && at.lane !== null) this.toLane(at.lane);
+      const v = this.mode === 'video' ? world.videoModules.findIndex((m) => m.id === at.moduleId) : -1;
+      if (v >= 0) this.setVideo(v, world);
+    }
+    this.design.close();
+  }
+
+  /** The device was lost, or another rack opened: Design goes, and the panel is
+   *  back in the view Design was opened from. */
+  dropDesign(): void {
+    this.closeDesign(null, false);
+  }
+
+  private reply(r: MaschineDesignReply, now: number): MaschineAction[] {
+    if (r.say) this.show(r.say, '#ffffff', now);
+    return r.edit ? [{ kind: 'rackEdit', plan: r.edit }] : [];
+  }
+
+  /** What came of a `rackEdit`, a `rackUndo` or a `rackRedo`. */
+  answered(a: MaschineDesignAction, r: MaschineEditResult, world: MaschineWorld, now: number): void {
+    if (a.kind === 'rackEdit') {
+      if (this.design.active) this.reply(this.design.answered(a.plan, r, this.designWorld(world)), now);
+      return;
+    }
+    const [name, done] = a.kind === 'rackUndo' ? ['Undo', 'Undone'] : ['Redo', 'Redone'];
+    if (!r.ok) this.show([name!, r.why], '#ffffff', now);
+    else this.show([done!, a.words ? short(a.words[0]!.toUpperCase() + a.words.slice(1)) : null], '#ffffff', now);
+  }
+
+  /** SHIFT + pad in Design: 1 and 2 are the app's undo and redo, of the step the
+   *  screens name. One that was not made in Design takes a second press. */
+  private designShiftPad(pad: number, world: MaschineWorld, now: number): MaschineAction[] {
+    const n = risingIndex(pad);
+    const f = MASCHINE_SHIFT_PADS[n]!;
+    const w = this.designWorld(world);
+    if (n > 1) return this.reply({ say: [f.name, 'Not used here'] }, now);
+    // An edit is open: this drops it, and the rack is left alone.
+    if (this.design.cancelDraft()) return this.reply({ say: ['Preview cancelled', null] }, now);
+    const next = n === 0 ? w.undo : w.redo;
+    const verb = f.name.toLowerCase();
+    if (!next) return this.reply({ say: [f.name, `Nothing to ${verb}`] }, now);
+    const asked = this.undoAsked?.step === next.step && now < this.undoAsked.until;
+    this.undoAsked = null;
+    if (!next.here && !asked) {
+      this.undoAsked = { step: next.step, until: now + MASCHINE_CONFIRM_MS };
+      return this.reply({ say: [short(`${f.name} ${next.words}`), `Press again to ${verb}`] }, now);
+    }
+    return [{ kind: n === 0 ? 'rackUndo' : 'rackRedo', step: next.step, words: next.words }];
   }
 
   // ── the stage lock ──
@@ -794,6 +933,7 @@ export class MaschineModes {
     this.heldSteps.clear();
     this.confirmDelete = null;
     this.dupSource = null;
+    this.dropDesign();
     return this.sayLocked(now);
   }
 
@@ -873,6 +1013,10 @@ export class MaschineModes {
       this.lookUp(HELP_PAD, world);
       // SHIFT held: that pad's own function, not only the line for all sixteen.
       if (this.shiftDown) this.helpFocus = { ...this.helpFocus, note: this.shiftPadName(ev.pad, world) };
+      else if (this.design.active) {
+        const n = risingIndex(ev.pad);
+        this.helpFocus = { ...this.helpFocus, note: `Pad ${n + 1}: ${this.design.padMeans(n)}` };
+      }
     } else if (ev.kind === 'button') this.lookUp(ev.id, world);
     return [];
   }
@@ -881,6 +1025,7 @@ export class MaschineModes {
   private shiftPadName(pad: number, world: MaschineWorld): string {
     const n = risingIndex(pad);
     const f = MASCHINE_SHIFT_PADS[n]!;
+    if (this.design.active) return `SHIFT + pad ${n + 1}: ${n < 2 ? f.name : 'Not used here'}`;
     // Pads 13-16 move keys, chords or STEP's note; chords move by octaves only.
     const chords = this.padView === 'chord' && !this.laneWorld(world).mono;
     const moves = this.mode === 'play' && this.padView !== 'pad' && !(chords && n < 14);
@@ -920,6 +1065,10 @@ export class MaschineModes {
   private knob(slot: number, delta: number, world: MaschineWorld): MaschineAction[] {
     if (!delta) return [];
     const volume = this.holding.has(MaschineButton.VOLUME);
+    if (this.design.active && !volume) {
+      this.design.knob(slot, delta, this.designWorld(world), this.shiftDown);
+      return [];
+    }
     const edit = volume ? null : this.stepEdit(world);
     if (edit && slot >= MASCHINE_KNOBS_PER_SCREEN) {
       const setting = (['chance', 'every', 'velocity', 'length'] as const)[slot - MASCHINE_KNOBS_PER_SCREEN]!;
@@ -946,6 +1095,10 @@ export class MaschineModes {
     if (this.holding.has(MaschineButton.VOLUME)) {
       const t = this.laneWorld(world).volume;
       return t ? [this.turn(t, delta)] : [];
+    }
+    if (this.design.active) {
+      this.design.turn(delta, this.designWorld(world));
+      return [];
     }
     if (this.holding.has(MaschineButton.NOTE_REPEAT) && this.repeatView()) {
       this.repeatRate = clamp(this.repeatRate + delta, 0, MASCHINE_REPEAT_RATES.length - 1);
@@ -1057,6 +1210,7 @@ export class MaschineModes {
       this.show(['Lane is full', null], MASCHINE_RECORD_HEX, now);
       return [];
     }
+    this.dropDesign();
     this.toLane(lane);
     this.goTo('play', this.padView === 'chord' ? 'chord' : 'keyboard');
     this.show([overdub ? 'Overdub: play a note' : 'Play a note', null], MASCHINE_RECORD_HEX, now);
@@ -1168,14 +1322,20 @@ export class MaschineModes {
       this.show([null, this.fixedVelocity ? 'Fixed velocity on' : 'Fixed velocity off'], this.laneWorld(world).colorHex, now);
       return [];
     }
+    if (id === MaschineButton.PLUGIN) {
+      if (!this.design.active) return this.openDesign(world, now);
+      this.closeDesign(world, true);
+      this.sayMode(world, now);
+      return [];
+    }
     if (id === MaschineButton.CHANNEL) {
+      this.dropDesign();
       // CHANNEL goes on a mode; SHIFT+CHANNEL goes back one.
       const order: MaschineMode[] = ['play', 'video', 'scene'];
       this.goTo(order[(order.indexOf(this.mode) + (this.shiftDown ? order.length - 1 : 1)) % order.length]!, this.padView);
       this.lastTap = null;
       if (this.mode === 'video') this.setVideo(this.video, world);
-      const name = this.mode === 'play' ? `Play - ${VIEW_NAMES[this.padView]}` : this.mode === 'video' ? 'Video' : 'Scenes';
-      this.show([name, name], this.modeColour(world), now);
+      this.sayMode(world, now);
       return [];
     }
     const viewOf: Record<number, MaschinePlayView> = {
@@ -1185,6 +1345,7 @@ export class MaschineModes {
       [MaschineButton.STEP]: 'step',
     };
     if (viewOf[id]) {
+      this.closeDesign(world, this.mode !== 'video');
       this.heldSteps.clear();
       this.goTo('play', viewOf[id]);
       this.stepPage = 0;
@@ -1198,6 +1359,7 @@ export class MaschineModes {
         return this.muteLane(laneButton, world, now);
       }
       if (this.holding.has(MaschineButton.SOLO)) return this.solo(laneButton, world, now);
+      if (this.design.active) return this.reply(this.design.button(id, this.designWorld(world), this.shiftDown), now);
       if (this.mode === 'video') {
         // In video mode the eight buttons pick a video module.
         if (laneButton < world.videoModules.length) this.setVideo(laneButton, world);
@@ -1207,6 +1369,7 @@ export class MaschineModes {
       this.toLane(laneButton);
       return [];
     }
+    if (this.design.active) return this.reply(this.design.button(id, this.designWorld(world), this.shiftDown), now);
     if (this.mode === 'video') return this.videoButton(id, world);
     const lane = this.laneWorld(world);
     switch (id) {
@@ -1239,6 +1402,12 @@ export class MaschineModes {
       default:
         return [];
     }
+  }
+
+  /** The mode's name over both screens. */
+  private sayMode(world: MaschineWorld, now: number): void {
+    const name = this.mode === 'play' ? `Play - ${VIEW_NAMES[this.padView]}` : this.mode === 'video' ? 'Video' : 'Scenes';
+    this.show([name, name], this.modeColour(world), now);
   }
 
   private videoButton(id: number, world: MaschineWorld): MaschineAction[] {
@@ -1280,7 +1449,7 @@ export class MaschineModes {
 
   /** PAD MODE and STEP: where SHIFT+pad edits a clip. */
   private clipEditView(): boolean {
-    return this.mode === 'play' && (this.padView === 'pad' || this.padView === 'step');
+    return !this.design.active && this.mode === 'play' && (this.padView === 'pad' || this.padView === 'step');
   }
 
   /** SHIFT+pad: what Maschine prints above the pad (MASCHINE_SHIFT_PADS). The
@@ -1415,6 +1584,11 @@ export class MaschineModes {
 
   private padDown(pad: number, velocity: number, world: MaschineWorld, now: number): MaschineAction[] {
     if (pad < 0 || pad >= MASCHINE_PADS) return [];
+    if (this.design.active) {
+      if (this.shiftDown) return this.designShiftPad(pad, world, now);
+      this.design.padDown(pad, this.designWorld(world));
+      return [];
+    }
     if (this.shiftDown) return this.shiftPad(pad, world, now);
     if (this.mode === 'play') {
       if (this.holding.has(MaschineButton.DUPLICATE)) return this.duplicatePad(pad, world, now);
@@ -1488,6 +1662,7 @@ export class MaschineModes {
   }
 
   private padUp(pad: number, world?: MaschineWorld): MaschineAction[] {
+    this.design.padUp(pad);
     const s = this.heldSteps.get(pad);
     if (s) {
       this.heldSteps.delete(pad);
@@ -1510,7 +1685,7 @@ export class MaschineModes {
 
   /** The pads play notes, so NOTE REPEAT can repeat them. */
   private repeatView(): boolean {
-    return this.mode === 'play' && (this.padView === 'keyboard' || this.padView === 'chord');
+    return !this.design.active && this.mode === 'play' && (this.padView === 'keyboard' || this.padView === 'chord');
   }
 
   /** NOTE REPEAT is held where the pads play notes. */
@@ -1526,7 +1701,7 @@ export class MaschineModes {
 
   /** In STEP with a clip to edit: SHIFT+STOP deletes it. */
   private editing(world: MaschineWorld): boolean {
-    return this.mode === 'play' && this.padView === 'step' && this.laneWorld(world).step !== null;
+    return !this.design.active && this.mode === 'play' && this.padView === 'step' && this.laneWorld(world).step !== null;
   }
 
   /** "Delete clip?" is waiting, and for this clip. */
@@ -1618,6 +1793,7 @@ export class MaschineModes {
         return t ? { ...t, label: `Lane ${i + 1}` } : null;
       });
     }
+    if (this.design.active) return new Array<MaschineKnobTarget | null>(MASCHINE_KNOBS).fill(null);
     const out = this.moduleKnobs(world);
     // Knobs 5-8 belong to the take's settings or the step editor.
     if (this.stepEdit(world) || this.recordScreen(world)) out.fill(null, MASCHINE_KNOBS_PER_SCREEN);
@@ -1648,19 +1824,17 @@ export class MaschineModes {
 
   // ── the picture ──
 
-  view(world: MaschineWorld, now: number): MaschineDeviceView {
+  /** `onScreen` says whether the device is showing exactly these two Design
+   *  screens; the button that changes the rack is dark until it does. */
+  view(world: MaschineWorld, now: number, onScreen?: MaschineOnScreen): MaschineDeviceView {
+    this.onScreen = onScreen ?? null;
     const lane = this.laneWorld(world);
     if (this.helpUp) return this.helpView(world, lane);
+    if (this.design.active) return this.designView(world, lane, now);
     const volume = this.holding.has(MaschineButton.VOLUME);
     const screens = volume ? this.volumeScreens(world) : this.mode === 'video' ? this.videoScreens(world) : this.laneScreens(world, lane);
     this.heldOverlays(world, lane, screens);
-    const o = this.overlay && now < this.overlay.until ? this.overlay : null;
-    if (!o) this.overlay = null;
-    if (o) {
-      o.text.forEach((text, i) => {
-        if (text) screens[i].overlay = { text, colorHex: o.colorHex };
-      });
-    }
+    this.putOverlay(screens, now);
     const fixed: Array<MaschineFixedSlot | null> = new Array(MASCHINE_KNOBS).fill(null);
     const edit = volume ? null : this.stepEdit(world);
     if (edit) {
@@ -1678,6 +1852,80 @@ export class MaschineModes {
     return { screens, knobs: this.knobTargets(world), fixed, leds: this.leds(world, lane), line: this.line(world) };
   }
 
+  /** The passing message, if its time is not up. */
+  private putOverlay(screens: [MaschineScreenSpec, MaschineScreenSpec], now: number): void {
+    const o = this.overlay && now < this.overlay.until ? this.overlay : null;
+    if (!o) this.overlay = null;
+    o?.text.forEach((text, i) => {
+      if (text) screens[i].overlay = { text, colorHex: o.colorHex };
+    });
+  }
+
+  private designView(world: MaschineWorld, lane: MaschineLaneWorld, now: number): MaschineDeviceView {
+    const w = this.designWorld(world);
+    const volume = this.holding.has(MaschineButton.VOLUME);
+    const byLane = this.holding.has(MaschineButton.MUTE) || this.holding.has(MaschineButton.SOLO);
+    const screens = volume
+      ? this.volumeScreens(world)
+      : (this.design.screens(w).map((d, i): MaschineScreenSpec => {
+          // MUTE or SOLO held: the eight buttons are the lanes, the heard ones on.
+          const keys = byLane
+            ? d.keys.map((_, k) => ({ label: `Lane ${i * 4 + k + 1}`, on: heard(world, i * 4 + k) }))
+            : d.keys;
+          return { mode: MaschineScreenMode.Picture, title: d.title, accentHex: d.accentHex, sourceId: null, overlay: null, design: { ...d, keys } };
+        }) as [MaschineScreenSpec, MaschineScreenSpec]);
+    this.drawn = !this.onScreen || this.onScreen(screens.map((s) => s.design ?? null));
+    this.heldOverlays(world, lane, screens);
+    if (this.shiftDown && this.design.draft) {
+      screens[0].overlay = { text: 'Pad 1: drop this', colorHex: '#ffffff' };
+    } else if (this.shiftDown) {
+      screens[0].overlay = { text: w.undo ? short(`Undo ${w.undo.words}`) : 'Nothing to undo', colorHex: '#ffffff' };
+      screens[1].overlay = { text: w.redo ? short(`Redo ${w.redo.words}`) : 'Nothing to redo', colorHex: '#ffffff' };
+    }
+    this.putOverlay(screens, now);
+    if (this.touched !== null) {
+      const screen = screens[this.touched < MASCHINE_KNOBS_PER_SCREEN ? 0 : 1];
+      const name = volume ? null : this.design.touched(this.touched, w);
+      if (volume) screen.touched = this.touched;
+      else if (name) screen.overlay = { text: short(name), colorHex: screen.accentHex };
+    }
+    return {
+      screens,
+      knobs: this.knobTargets(world),
+      fixed: new Array(MASCHINE_KNOBS).fill(null),
+      leds: this.leds(world, lane),
+      line: this.line(world),
+    };
+  }
+
+  /** Design's lights, over the ones every mode has. */
+  private designLeds(leds: Uint8Array, world: MaschineWorld): void {
+    const { Dim, Bright } = MaschineLedState;
+    const w = this.designWorld(world);
+    const white = (led: number, on: boolean, bright = false) => {
+      leds[led] = on ? maschineLedByte(MaschineColour.White, bright ? Bright : Dim) : 0;
+    };
+    white(MaschineLed.CHANNEL, true);
+    white(MaschineLed.PLUGIN, true, true);
+    white(MaschineLed.MIXER, true);
+    const can = this.design.helpFacts(w);
+    white(MaschineLed.BROWSER, can.add);
+    white(MaschineLed.ERASE, can.remove);
+    for (const b of ['SCENE', 'PATTERN', 'SELECT', 'DUPLICATE'] as const) white(MaschineLed[b], false);
+    for (const b of ['PAD_MODE', 'KEYBOARD', 'CHORDS', 'STEP'] as const) white(MaschineLed[b], true);
+    if (!this.holding.has(MaschineButton.MUTE) && !this.holding.has(MaschineButton.SOLO)) {
+      this.design.keys(w).forEach((k, i) => white(MaschineLed.BUTTON_1 + i, !!k?.on && (this.drawn || !k.commits), !!k?.picked));
+    }
+    const tilts = this.design.tilts(w, this.shiftDown);
+    white(MaschineLed.ENCODER_UP, tilts.up);
+    white(MaschineLed.ENCODER_DOWN, tilts.down);
+    white(MaschineLed.ENCODER_LEFT, tilts.left);
+    white(MaschineLed.ENCODER_RIGHT, tilts.right);
+    white(MaschineLed.LEFT, tilts.back);
+    white(MaschineLed.RIGHT, tilts.on);
+    for (let pad = 0; pad < MASCHINE_PADS; pad++) leds[MASCHINE_LED_PAD + pad] = this.design.padLed(pad, w);
+  }
+
   /** What a held button is waiting for, over the screens while it is held. */
   private heldOverlays(world: MaschineWorld, lane: MaschineLaneWorld, screens: [MaschineScreenSpec, MaschineScreenSpec]): void {
     const say = (i: 0 | 1, text: string, colorHex = lane.colorHex) => {
@@ -1691,7 +1939,7 @@ export class MaschineModes {
       say(0, this.locked ? 'Locked' : world.bpm === null || world.bpm === undefined ? 'No clock' : `Tempo ${bpmText(world.bpm)}`, this.modeColour(world));
     }
     if (this.repeating()) say(1, `Repeat ${MASCHINE_REPEAT_RATES[this.repeatRate]!.label}`);
-    if (this.mode !== 'play') return;
+    if (this.mode !== 'play' || this.design.active) return;
     if (this.locked && (this.holding.has(MaschineButton.DUPLICATE) || this.sceneDown || this.patternDown)) {
       say(1, 'Locked');
     } else if (this.holding.has(MaschineButton.DUPLICATE)) {
@@ -1747,6 +1995,7 @@ export class MaschineModes {
       fixedVelocity: this.fixedVelocity,
       locked: this.locked,
       scenes: world.scenes.slice(0, MASCHINE_SCENE_BUTTONS.length),
+      design: this.design.active ? this.design.helpFacts(this.designWorld(world)) : null,
       repeatRate: MASCHINE_REPEAT_RATES[this.repeatRate]!.label,
       clipboard: cb && cb.slot !== null && cb.lane !== null ? `clip ${cb.slot + 1}, lane ${cb.lane + 1}` : cb ? 'a clip' : null,
       recordMark: mark(recordColour(laneColour)),
@@ -1901,6 +2150,7 @@ export class MaschineModes {
 
   private line(world: MaschineWorld): string {
     const lock = this.locked ? ' · Locked' : '';
+    if (this.design.active) return `Design · ${this.design.where(this.designWorld(world))}`;
     const rec = world.record
       ? ` · ${world.record.phase === 'armed' ? 'Armed' : world.record.phase === 'overdubbing' ? 'Overdub' : 'Rec'}`
       : '';
@@ -1920,6 +2170,7 @@ export class MaschineModes {
     const held = (b: number) => (this.holding.has(b) ? Bright : Dim);
 
     white(MaschineLed.CHANNEL, Bright);
+    white(MaschineLed.PLUGIN, Dim);
     white(MaschineLed.SHIFT, held(MaschineButton.SHIFT));
     white(MaschineLed.IDEAS, this.helpUp ? Bright : Dim);
     if (this.mode === 'play') {
@@ -1977,6 +2228,7 @@ export class MaschineModes {
 
     for (let i = 0; i < SCENE_BUTTON_LEDS.length; i++) leds[SCENE_BUTTON_LEDS[i]!] = sceneLed(i, world);
     for (let pad = 0; pad < MASCHINE_PADS; pad++) leds[MASCHINE_LED_PAD + pad] = this.padLed(pad, world, lane);
+    if (this.design.active) this.designLeds(leds, world);
     return leds;
   }
 

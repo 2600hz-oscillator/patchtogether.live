@@ -8,7 +8,7 @@ import { removePatchNode } from '$lib/graph/mutate';
 import { getNodePosition, setNodePosition } from '$lib/multiplayer/layouts';
 import type { ModuleNode } from '$lib/graph/types';
 import { __test_resetClipUndo, clipCanRedo, clipUndo, clipUndoTransact } from './clip-undo';
-import { announceDeleted, latestEdit, onDeleted, onEditUndoChange, redoLatestEdit, undoLatestEdit } from './edit-undo';
+import { announceDeleted, editStep, latestEdit, latestRedo, nameLatestEdit, onDeleted, onEditUndoChange, redoLatestEdit, undoLatestEdit } from './edit-undo';
 
 const CP = 'cp-one-undo';
 const node = (id: string, type = 'clipplayer') =>
@@ -32,6 +32,67 @@ beforeEach(() => {
   store.patch.nodes[CP] = node(CP);
 });
 afterEach(() => vi.useRealTimers());
+
+describe('what a step did', () => {
+  const facts = (step = latestEdit()) => editStep(step!)!.facts;
+  const local = (fn: () => void) => {
+    store.undoManager.stopCapturing();
+    store.ydoc.transact(fn, store.LOCAL_ORIGIN);
+  };
+  const cable = (id: string) => ({ id, source: { nodeId: CP, portId: 'a' }, target: { nodeId: 'n', portId: 'b' }, sourceType: 'audio', targetType: 'audio' }) as never;
+
+  it('says which modules were added, turned, moved, edited and taken out, and what happened to the cables', () => {
+    local(() => void (store.patch.nodes.n = node('n', 'filter')));
+    expect([...facts().added]).toEqual(['n']);
+    local(() => void (store.patch.nodes.n!.params.cutoff = 3));
+    expect([[...facts().turned], [...facts().added]]).toEqual([['n'], []]);
+    local(() => void (store.patch.nodes.n!.position.x = 9));
+    expect([...facts().moved]).toEqual(['n']);
+    local(() => void ((store.patch.nodes.n!.data as Record<string, unknown>).columns = { 1: ['n'] }));
+    expect(facts()).toMatchObject({ lanes: true, edited: new Set() });
+    local(() => void (store.patch.edges.e = cable('e')));
+    expect(facts()).toMatchObject({ cablesIn: 1, cablesOut: 0 });
+    local(() => {
+      delete store.patch.edges.e;
+    });
+    expect(facts()).toMatchObject({ cablesIn: 0, cablesOut: 1 });
+    local(() => removePatchNode('n'));
+    expect([...facts().removed]).toEqual(['n']);
+    clip(1);
+    expect([...facts().edited]).toEqual([CP]);
+  });
+
+  it('a name follows its step through undo and redo, and goes when the step grows', () => {
+    canvas(1);
+    nameLatestEdit('turn it up');
+    undoLatestEdit();
+    expect(editStep(latestRedo()!)!.name).toBe('turn it up');
+    redoLatestEdit();
+    expect(editStep(latestEdit()!)!.name).toBe('turn it up');
+    canvas(2);
+    canvas(3);
+    expect(editStep(latestEdit()!)!.name).toBeUndefined();
+    expect([...facts().turned]).toEqual([CP]);
+  });
+
+  it('undoing one step by itself never goes on to the one below', () => {
+    canvas(1);
+    store.undoManager.stopCapturing();
+    const below = latestEdit()!;
+    local(() => void (store.patch.nodes.n = node('n', 'filter')));
+    const top = latestEdit()!;
+    expect(undoLatestEdit(below), 'not the next one').toBe(false);
+    // Somebody else takes that module out: nothing is left for its undo to do.
+    store.ydoc.transact(() => {
+      delete store.patch.nodes.n;
+    }, 'peer');
+    expect(undoLatestEdit(top)).toBe(false);
+    expect(readCanvasX()).toBe(1);
+    expect(latestEdit()).toBe(below);
+    expect(undoLatestEdit(below)).toBe(true);
+    expect(readCanvasX()).toBeUndefined();
+  });
+});
 
 describe('one undo for the screen', () => {
   it('undoes the most recent edit, clip or canvas, and redoes in the same order', () => {

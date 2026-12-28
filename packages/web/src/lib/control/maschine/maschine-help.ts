@@ -26,6 +26,8 @@
 // those presses really do (maschine-help.test.ts).
 
 import { MASCHINE_SCREEN_BUTTONS, MaschineButton } from './maschine-protocol';
+import type { MaschineDesignHelpFacts } from './maschine-design';
+import { MASCHINE_MATRIX_TAKEN_HEX } from './maschine-matrix';
 
 /** A press of any pad, in `press`. */
 export const HELP_PAD = -1;
@@ -114,6 +116,8 @@ export interface MaschineHelpContext {
   locked: boolean;
   /** Scenes 1-8: there is one to launch, so A-H does something. */
   scenes: readonly boolean[];
+  /** Design is open, over `mode`. */
+  design?: MaschineDesignHelpFacts | null;
   /** NOTE REPEAT's rate, "1/16". */
   repeatRate: string;
   /** What PATTERN would paste, "clip 3, lane 1" or "a clip", or null. */
@@ -175,9 +179,11 @@ function leftLines(c: MaschineHelpContext): MaschineHelpLine[] {
   const next = c.mode === 'play' ? 'Go to video mode' : c.mode === 'video' ? 'Go to scene mode' : 'Back to play mode';
   const back = c.mode === 'play' ? 'Go to scene mode' : c.mode === 'video' ? 'Back to play mode' : 'Go to video mode';
   if (c.locked) out.push(line('LOCK', 'Locked: SHIFT + LOCK unlocks', [B.LOCK], [B.SHIFT, B.LOCK]));
+  if (c.design) out.push(line('PLUG-IN', 'Back to where you were playing', [B.PLUGIN]));
   out.push(line('CHANNEL', next, [B.CHANNEL]));
   out.push(line('SHIFT + CHANNEL', back, [B.SHIFT, B.CHANNEL]));
   if (c.locked) return [...out, ...lockedTransport(c), ...laterLeftLines(c)];
+  if (!c.design) out.push(line('PLUG-IN', c.record ? 'Design: finish the take first' : 'Design: build the rack', [B.PLUGIN]));
   out.push(line('PLAY', 'Start the clock, or stop it', [B.PLAY]));
   out.push(line('STOP', 'Stop the clock, with this help up too', [B.STOP]));
   out.push(line('RESTART', 'Every clip from its start', [B.RESTART]));
@@ -189,10 +195,11 @@ function leftLines(c: MaschineHelpContext): MaschineHelpLine[] {
     out.push(line('REC', `Record a new clip on lane ${c.lane + 1}, once through`, [B.REC]));
     out.push(line('SHIFT + REC', 'Record a new clip as an overdub', [B.SHIFT, B.REC]));
   }
-  if (c.mode === 'play' && c.padView === 'step' && c.stepClip !== null && !c.confirmDelete) {
+  const step = c.mode === 'play' && c.padView === 'step' && !c.design;
+  if (step && c.stepClip !== null && !c.confirmDelete) {
     out.push(line('SHIFT + STOP', `Delete clip ${c.stepClip} (asks first)`, [B.SHIFT, B.STOP]));
   }
-  if (c.mode === 'play' && c.padView === 'step' && c.stepPages) {
+  if (step && c.stepPages) {
     out.push(line('LEFT / RIGHT', 'The next or last 16 steps', [B.LEFT], [B.RIGHT]));
   }
   out.push(line('TEMPO + turn', c.bpm ? `The tempo, now ${c.bpm} (SHIFT: finely)` : 'The tempo (there is no clock)', [B.TEMPO, HELP_TURN]));
@@ -209,6 +216,7 @@ function lockedTransport(c: MaschineHelpContext): MaschineHelpLine[] {
     line('STOP, RESTART', 'Locked', [B.STOP], [B.RESTART]),
     line('REC, TAP', 'Locked', [B.REC], [B.SHIFT, B.REC], [B.TAP]),
     line('TEMPO + turn', 'Locked', [B.TEMPO, HELP_TURN]),
+    line('PLUG-IN, BROWSER', 'Locked', [B.PLUGIN], [B.BROWSER]),
   ];
   if (c.mode === 'play' && c.padView === 'step' && c.stepPages) {
     out.push(line('LEFT / RIGHT', 'The next or last 16 steps', [B.LEFT], [B.RIGHT]));
@@ -266,13 +274,20 @@ function shiftPadLines(c: MaschineHelpContext): MaschineHelpLine[] {
   ];
 }
 
+/** The buttons that work the same everywhere, Design included. */
+function laneLines(c: MaschineHelpContext): MaschineHelpLine[] {
+  return [
+    line('MUTE + lane button', 'Mute that lane, or hear it again', ...laneChords(B.MUTE)),
+    line('SOLO + lane button', 'Hear only that lane; again: hear all', ...laneChords(B.SOLO)),
+    line('FIXED VEL', `Pads play at one level (now ${c.fixedVelocity ? 'on' : 'off'})`, [B.FIXED_VEL]),
+  ];
+}
+
 /** Every mode: SHIFT+pad, MUTE, SOLO, FIXED VEL and the knobs. */
 function everywhereLines(c: MaschineHelpContext): MaschineHelpLine[] {
   return [
     ...shiftPadLines(c),
-    line('MUTE + lane button', 'Mute that lane, or hear it again', ...laneChords(B.MUTE)),
-    line('SOLO + lane button', 'Hear only that lane; again: hear all', ...laneChords(B.SOLO)),
-    line('FIXED VEL', `Pads play at one level (now ${c.fixedVelocity ? 'on' : 'off'})`, [B.FIXED_VEL]),
+    ...laneLines(c),
     line('Touch a knob', 'See its name and value, big'),
     line('SHIFT + knob', 'Turn it finely'),
   ];
@@ -296,8 +311,92 @@ function repeatLines(c: MaschineHelpContext): MaschineHelpLine[] {
   ];
 }
 
+/** Design with an edit open: what is left to decide, and how to get out. */
+function draftLines(c: MaschineHelpContext, d: MaschineDesignHelpFacts): MaschineHelpLine[] {
+  if (d.draft === 'connect') {
+    return [
+      line('Buttons 2-4', 'The side to connect', [B.BUTTON_2], [B.BUTTON_3], [B.BUTTON_4]),
+      line('PUSH ENCODER', d.push, [B.PUSH_ENCODER]),
+      line('SHIFT + pad 1', 'Drop this; the rack stays as it is', [B.SHIFT, HELP_PAD]),
+      ...laneLines(c),
+      line('PAD MODE … STEP', 'Drop this and go back to play mode', ...VIEW_BUTTONS),
+    ];
+  }
+  const turn = d.draft === 'add' ? 'The next module in the list' : d.draft === 'move' ? 'Move it, a place a click' : 'The next page';
+  return [
+    ...(d.several ? [line('TURN or ^ v', turn, [HELP_TURN], [B.ENCODER_UP], [B.ENCODER_DOWN])] : []),
+    line('PUSH ENCODER', d.push, [B.PUSH_ENCODER]),
+    ...(d.draft === 'add' ? [line('SHIFT + knob 8', 'Ten modules at a time')] : []),
+    line('SHIFT + pad 1', 'Drop this; the rack stays as it is', [B.SHIFT, HELP_PAD]),
+    line('Pads', 'Nothing, until you are out of this'),
+    ...laneLines(c),
+    line('PAD MODE … STEP', 'Drop this and go back to play mode', ...VIEW_BUTTONS),
+  ];
+}
+
+/** Matrix: two modules, and the pads as the crossings of their jacks. */
+function matrixLines(c: MaschineHelpContext, d: MaschineDesignHelpFacts): MaschineHelpLine[] {
+  const rest = [
+    line('SHIFT + pad', '1: undo, 2: redo, anything in the app', [B.SHIFT, HELP_PAD]),
+    ...laneLines(c),
+    line('PAD MODE … STEP', 'Back to play mode, with those pads', ...VIEW_BUTTONS),
+  ];
+  if (d.matrix === 'cables') return [line('TURN or ^ v', 'The next cable', [HELP_TURN], [B.ENCODER_UP], [B.ENCODER_DOWN]), line('Pads', 'Nothing here'), line('PUSH ENCODER', d.push, [B.PUSH_ENCODER]), ...rest];
+  return [
+    line('Pad', 'Pick a crossing: row out, column in', [HELP_PAD]),
+    line('^ v', 'The output above or below', [B.ENCODER_UP], [B.ENCODER_DOWN]),
+    line('TURN or < >', 'The next input', [HELP_TURN], [B.ENCODER_LEFT], [B.ENCODER_RIGHT]),
+    line('PUSH ENCODER', d.push, [B.PUSH_ENCODER]),
+    line('< > buttons', 'Four inputs on or back', [B.LEFT], [B.RIGHT]),
+    line('SHIFT + < >', 'Four outputs on or back', [B.SHIFT, B.LEFT], [B.SHIFT, B.RIGHT]),
+    line('Knob 3, 7', 'Only some jacks: a kind, or a named part'),
+    line('SHIFT + knob 4, 8', 'Four jacks at a time'),
+    ...rest,
+    line('Touch a knob', 'See the whole name'),
+    light('Bright', 'Connected, in the cable’s colour', WHITE),
+    light('Orange', 'That input has a cable already', MASCHINE_MATRIX_TAKEN_HEX),
+    light('White, dim', 'Free', WHITE, { dim: true }),
+    light('Colour, dim', 'Free; that output has other cables', d.placeHex, { dim: true }),
+    light('Off', 'These two do not go together', '#000000'),
+  ];
+}
+
+/** Design: the pad map, then the rest of the pad side. */
+function designLines(c: MaschineHelpContext, d: MaschineDesignHelpFacts): MaschineHelpLine[] {
+  if (d.draft) return draftLines(c, d);
+  if (d.matrix) return matrixLines(c, d);
+  const pads = d.picker ? 'Look there for the other end' : 'Go there';
+  return [
+    line('Pads 1-8', `Lanes 1-8. ${pads}`, [HELP_PAD]),
+    line('Pad 9', 'The video area'),
+    line('Pad 10, MIXER', 'The mixer', [B.MIXER]),
+    line('Pad 11', 'Synesthesia'),
+    line('Pad 12', 'Recorderbox'),
+    line('Pads 13, 14', 'Sends 1 and 2'),
+    line('Pad 15', 'The clip player'),
+    line('Pad 16', 'Output 1, the main picture'),
+    ...(d.several ? [line('TURN or ^ v', `The next module in ${d.place}`, [HELP_TURN], [B.ENCODER_UP], [B.ENCODER_DOWN])] : []),
+    line('PUSH ENCODER', d.push, [B.PUSH_ENCODER]),
+    ...(d.details ? [line('Knob 8', 'More on the right screen')] : []),
+    ...(d.picker
+      ? [line('BROWSER', d.add ? 'Add a module here, and come back' : 'Nothing is added here', [B.BROWSER])]
+      : [
+          line('BROWSER', d.add ? 'Add a module here' : 'Nothing is added here', [B.BROWSER]),
+          line('ERASE', d.remove ? 'Remove the picked module; it asks first' : 'Remove a module: none is picked', [B.ERASE]),
+        ]),
+    line('SHIFT + pad', '1: undo, 2: redo, anything in the app', [B.SHIFT, HELP_PAD]),
+    ...laneLines(c),
+    line('Touch a knob', 'See the whole name'),
+    line('PAD MODE … STEP', 'Back to play mode, with those pads', ...VIEW_BUTTONS),
+    light('Bright', 'Where you are', d.placeHex),
+    light('Dim', 'There is something there', d.placeHex, { dim: true }),
+    light('White', 'You are holding it', WHITE),
+  ];
+}
+
 /** The right screen: the pads and what picks them, the encoder, the lights. */
 function rightLines(c: MaschineHelpContext): MaschineHelpLine[] {
+  if (c.design) return designLines(c, c.design);
   if (c.mode === 'video') {
     return [
       line('Pad', 'Bring on its video look at the loop end', [HELP_PAD]),
@@ -413,6 +512,7 @@ function rightLines(c: MaschineHelpContext): MaschineHelpLine[] {
 }
 
 function laneButtons(c: MaschineHelpContext, screen: 0 | 1): Array<string | null> {
+  if (c.design) return c.design.keys.slice(screen * 4, screen * 4 + 4);
   return Array.from({ length: 4 }, (_, i) => {
     const lane = screen * 4 + i;
     if (c.mode === 'video') {
@@ -425,6 +525,9 @@ function laneButtons(c: MaschineHelpContext, screen: 0 | 1): Array<string | null
 }
 
 function knobs(c: MaschineHelpContext, screen: 0 | 1): MaschineHelpScreen['below'] {
+  if (c.design) {
+    return { cells: c.design.knobs.slice(screen * 4, screen * 4 + 4) };
+  }
   if (screen === 1 && c.stepHeld) return { cells: ['Chance', 'How often', 'Velocity', 'Length'] };
   if (screen === 1 && c.record && c.mode !== 'video' && c.locked) return { span: 'Knobs 5-8: Locked' };
   if (screen === 1 && c.record && c.mode !== 'video') return { cells: ['Division', 'Length', 'Key', '< halve  double >'] };
@@ -435,6 +538,7 @@ function knobs(c: MaschineHelpContext, screen: 0 | 1): MaschineHelpScreen['below
 
 /** At most MASCHINE_TITLE_MAX (24) characters: "HELP STEP CLIP 16 LANE 8". */
 function headTitle(c: MaschineHelpContext): string {
+  if (c.design) return `HELP DESIGN ${c.design.draft ? c.design.draft.toUpperCase() : c.design.picker ? 'PICK' : c.design.matrix === 'cables' ? 'CABLES' : c.design.matrix ? 'MATRIX' : 'RACK'}`;
   if (c.mode === 'video') return 'HELP VIDEO';
   if (c.mode === 'scene') return `HELP SCENES LANE ${c.lane + 1}`;
   const clip = c.padView === 'step' && c.stepClip !== null ? ` CLIP ${c.stepClip}` : '';
@@ -446,8 +550,8 @@ export function maschineHelp(c: MaschineHelpContext): MaschineHelpPage[] {
   const left = leftLines(c);
   const right = rightLines(c);
   const pages = Math.max(1, Math.ceil(left.length / MASCHINE_HELP_LINES), Math.ceil(right.length / MASCHINE_HELP_LINES));
-  const accent = c.mode === 'video' ? PURPLE : c.mode === 'scene' ? GREEN : c.laneHex;
-  const picked = c.mode === 'video' ? c.videoIndex : c.record?.phase === 'armed' && !c.locked ? -1 : c.lane;
+  const accent = c.design ? c.design.placeHex : c.mode === 'video' ? PURPLE : c.mode === 'scene' ? GREEN : c.laneHex;
+  const picked = c.design ? c.design.picked : c.mode === 'video' ? c.videoIndex : c.record?.phase === 'armed' && !c.locked ? -1 : c.lane;
   return Array.from({ length: pages }, (_, page) => {
     const screen = (i: 0 | 1, lines: MaschineHelpLine[]): MaschineHelpScreen => ({
       title: i === 0 ? headTitle(c) : `HELP ${page + 1}/${pages}`,

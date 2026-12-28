@@ -85,6 +85,8 @@
           const up = (3 - (p >> 2)) * 4 + (p & 3) >= 8;
           return `${ROMAN[chordDegree(p)]}${up ? '7' : ''}`;
         }
+        case 'design': // the numbers printed on the panel
+          return String((3 - (p >> 2)) * 4 + (p & 3) + 1);
         default:
           return String(p + 1);
       }
@@ -285,6 +287,7 @@
       leds={snap.leds}
       screens={snap.screens}
       help={snap.help}
+      design={snap.design}
       holding={snap.holding}
       {padLabels}
       onbutton={(id) => act(() => rig.lookUpButton(id))}
@@ -410,6 +413,57 @@
         playing scene flashes until it happens. The screens’ titles begin with SCENES in green, and the knobs
         and lane buttons stay as they were, so you can keep playing the lane. CHANNEL goes on to play mode, and SHIFT with CHANNEL goes back one mode.
       </p>
+    {:else if view === 'design'}
+      <h3>Design: build the rack</h3>
+      <p>
+        Here you can add modules, move them, take them out and patch cables without going back to the
+        computer. PLUG-IN opens it from any mode, and PLUG-IN again goes back to where you were. The music
+        keeps playing.
+      </p>
+      <p>
+        Pads, knobs and the encoder only look around. The rack changes when you press the button whose word
+        says so, and the Maschine says it’s done only once it is.
+      </p>
+      <h4>Finding your way</h4>
+      <p>
+        The left screen lists what’s in one place, and in a lane the first module is at the bottom. The right screen
+        shows where its signal goes. Pads 1 to 8 are the lanes. Pad 9 is the video area, 10 the mixer,
+        11 Synesthesia, 12 Recorderbox, 13 and 14 the two sends, 15 the clip player and 16 Output 1. These are
+        the numbers printed on the panel. Turn the encoder to pick a module; in a lane, right is up. Knob 8
+        shows more about it, like each of its cables.
+      </p>
+      <h4>Add, move, take out</h4>
+      <ul>
+        <li><strong>Add</strong>, or BROWSER, lists what you can put here. Turn the encoder to go through it, and knobs 1 and 2 to look at another family or group. Knob 4 puts the module between two others. Press button 8 to add it.</li>
+        <li>A lane patches a new module in for you. The video area doesn’t, so press <strong>Patch out</strong> when you want to see it.</li>
+        <li><strong>Setup in app</strong> beside a name: that module does nothing until you pick a file, or allow the camera, microphone or MIDI, on the computer. The left screen says which.</li>
+        <li><strong>Move</strong> slides the module up or down its lane while you turn, and button 8 puts it there.</li>
+        <li>ERASE asks before it takes a module out. Button 6 takes it out, button 1 keeps it.</li>
+      </ul>
+      <h4>Patching</h4>
+      <ul>
+        <li><strong>Patch out</strong> and <strong>Patch in</strong> open the Matrix. Outputs are on the left, inputs on the right, and each pad is where one output meets one input. Press a pad to pick it, then button 8 to connect.</li>
+        <li>A bright pad is already connected. An orange one means the input has a cable: button 8 says Review, and button 6 swaps the cable. A dark one won’t go together, and the screen says why.</li>
+        <li>Too many jacks? Knobs 3 and 7 leave only one kind of signal, or one part of the module, like Aux Sends on the mixer. The names are the ones on the back of the module on screen.</li>
+        <li><strong>From</strong> and <strong>To</strong> find another module, <strong>Cables</strong> lists what’s connected, and <strong>Unplug</strong> asks first.</li>
+        <li>When one end is stereo and the other isn’t, you’re asked which side. <strong>Legs</strong> shows left and right as jacks of their own.</li>
+      </ul>
+      <h4>When it asks, and when it says no</h4>
+      <ul>
+        <li>If an edit would cost you something, like a cable you made yourself, button 8 says <strong>Review</strong>. The left screen is the rack now, the right one how it would be. Button 6 goes ahead.</li>
+        <li><strong>Wait for the screens</strong>: you were quicker than the pictures. The button is dark until they catch up, then press again.</li>
+        <li><strong>It changed: look</strong>: somebody else in the room changed the rack since you read the screen. Look again before you press.</li>
+        <li><strong>It has gone</strong>: somebody took that module or cable out.</li>
+        <li><strong>Stop recording first</strong>: that TWOTRACKS is recording and you’d lose the take. If it says <strong>Someone is recording</strong>, it’s another person’s take.</li>
+        <li><strong>You are watching</strong>: you’re in the room to watch, so you can’t edit.</li>
+        <li>The rack’s own devices, like the mixer, can’t be taken out.</li>
+      </ul>
+      <p>
+        SHIFT with pads 1 and 2 is undo and redo, the same ones as Cmd-Z on the computer. Hold SHIFT
+        and the screens say what each would do. If the last edit wasn’t made in Design, it takes a second press.
+        In the middle of an edit they just drop it. If the cable comes out, an edit you hadn’t confirmed is dropped too.
+      </p>
+      <p>The clock, the scenes, MUTE, SOLO, VOLUME, TEMPO and REC work here as they do everywhere. With LOCK on, Design doesn’t open.</p>
     {/if}
 
     <details class="every" open>
@@ -460,6 +514,8 @@
   <dl class="facts">
     <dt>Modes</dt>
     <dd>CHANNEL goes from play to video to scene and back to play. SHIFT and CHANNEL goes back one. The mode’s name shows big on both screens for a moment.</dd>
+    <dt>Design</dt>
+    <dd>PLUG-IN opens the rack on both screens, over the mode you’re in. PLUG-IN again closes it. CHANNEL doesn’t stop there.</dd>
     <dt>Knobs</dt>
     <dd>The knobs turn the controls on the screens. Touch one to see its name and value big. Hold SHIFT while you turn for small steps.</dd>
     <dt>Transport</dt>
@@ -619,6 +675,10 @@
     font-size: 1.02rem;
     margin: 1.4rem 0 0.4rem;
     scroll-margin-top: 85px;
+  }
+  h4 {
+    font-size: 0.92rem;
+    margin: 1.1rem 0 0.3rem;
   }
   .lede {
     font-size: 1.05rem;

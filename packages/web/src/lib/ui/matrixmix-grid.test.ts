@@ -114,6 +114,15 @@ describe('findDirectEdge', () => {
     expect(found).toBe(e);
   });
 
+  it('does not take the cable that runs the other way for this one, when both ports have one id', () => {
+    // FILTER and DELAY both call their input and their output `audio`.
+    const back = edge('back', [X, 'audio'], [Y, 'audio']);
+    const into = { portId: 'audio', direction: 'input', type: 'audio' } as const;
+    const out = { portId: 'audio', direction: 'output', type: 'audio' } as const;
+    expect(findDirectEdge(out, into, [back], X, Y)).toBeUndefined();
+    expect(findDirectEdge(into, out, [back], X, Y)).toBe(back);
+  });
+
   it('ignores a cable to a third module', () => {
     const e = edge('e3', [X, 'out'], [THIRD, 'in']);
     expect(findDirectEdge(audioIn, audioOut, [e], X, Y)).toBeUndefined();

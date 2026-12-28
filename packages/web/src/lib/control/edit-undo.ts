@@ -18,12 +18,20 @@
 
 import type * as Y from 'yjs';
 import * as store from '$lib/graph/store';
+import { noFacts, readFacts, type EditFacts } from './edit-facts';
 
 type StackItem = Y.UndoManager['undoStack'][number];
 interface StackEvent {
   stackItem: StackItem;
   origin: unknown;
   type: 'undo' | 'redo';
+  changedParentTypes: Map<unknown, Array<Y.YEvent<Y.AbstractType<unknown>>>>;
+}
+
+/** What a step did, and what its maker called it, if anything. */
+export interface EditStep {
+  facts: EditFacts;
+  name?: string;
 }
 
 let clock = 0;
@@ -31,6 +39,8 @@ let clock = 0;
 const madeAt = new WeakMap<StackItem, number>();
 /** The last NEW edit in any manager; an undo or a redo is not one. */
 let lastEditAt = 0;
+
+const steps = new WeakMap<object, EditStep>();
 
 const managers = new Set<Y.UndoManager>();
 const listeners = new Set<() => void>();
@@ -40,6 +50,16 @@ export function joinEditUndo(m: Y.UndoManager): () => void {
   const onStep = (e: StackEvent) => {
     const at = ++clock;
     madeAt.set(e.stackItem, at);
+    if (e.origin === m) {
+      // An undo makes the redo of the same thing, and the other way about.
+      const same = m.currStackItem && steps.get(m.currStackItem);
+      if (same) steps.set(e.stackItem, same);
+    } else {
+      // A step that grows is not what its maker called it any more.
+      const facts = steps.get(e.stackItem)?.facts ?? noFacts();
+      readFacts(facts, m.doc, e.changedParentTypes);
+      steps.set(e.stackItem, { facts });
+    }
     if (e.type === 'undo' && e.origin !== m) {
       lastEditAt = at;
       for (const other of managers) if (other !== m) other.stopCapturing();
@@ -79,8 +99,25 @@ function latest(stack: 'undoStack' | 'redoStack'): { m: Y.UndoManager; item: Sta
   return best;
 }
 
-/** Undo the most recent edit. False when there is nothing to undo. */
-export function undoLatestEdit(): boolean {
+/** Undo or redo `step` and nothing else. A manager goes on to the step below when
+ *  one turns out to change nothing, so the ones below are kept out of its reach. */
+function only(stack: 'undoStack' | 'redoStack', step: object): boolean {
+  const top = latest(stack);
+  if (top?.item !== step) return false;
+  const below = top.m[stack].splice(0, top.m[stack].length - 1);
+  try {
+    return !!(stack === 'undoStack' ? top.m.undo() : top.m.redo());
+  } finally {
+    top.m[stack].unshift(...below);
+    // Whoever looked while they were away saw too little.
+    for (const fn of listeners) fn();
+  }
+}
+
+/** Undo the most recent edit. False when there is nothing to undo. With `step`,
+ *  only that one, and only while it is the most recent. */
+export function undoLatestEdit(step?: object): boolean {
+  if (step) return only('undoStack', step);
   // A step can turn out to change nothing (its clip player was deleted by
   // somebody else). The manager drops it, and the next one is tried.
   for (let top = latest('undoStack'); top; top = latest('undoStack')) {
@@ -90,7 +127,8 @@ export function undoLatestEdit(): boolean {
 }
 
 /** Redo the edit undone last. False when there is nothing to redo. */
-export function redoLatestEdit(): boolean {
+export function redoLatestEdit(step?: object): boolean {
+  if (step) return only('redoStack', step);
   for (let top = latest('redoStack'); top; top = latest('redoStack')) {
     if (top.m.redo()) return true;
   }
@@ -101,6 +139,23 @@ export function redoLatestEdit(): boolean {
  *  nothing has been edited or undone since. */
 export function latestEdit(): object | null {
   return latest('undoStack')?.item ?? null;
+}
+
+/** The step redo would take now, or null. */
+export function latestRedo(): object | null {
+  return latest('redoStack')?.item ?? null;
+}
+
+/** What a step from `latestEdit` or `latestRedo` did. */
+export function editStep(step: object): EditStep | null {
+  return steps.get(step) ?? null;
+}
+
+/** Name the edit just made, for whoever offers to undo it. Undoing and redoing it
+ *  keep the name. */
+export function nameLatestEdit(name: string): void {
+  const top = latest('undoStack');
+  if (top) steps.set(top.item, { facts: steps.get(top.item)?.facts ?? noFacts(), name });
 }
 
 /** Called after every edit, undo and redo. Returns the way out. */

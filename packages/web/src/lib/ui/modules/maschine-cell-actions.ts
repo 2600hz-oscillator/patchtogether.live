@@ -32,7 +32,7 @@
 // rack it reads and the actions it takes are ./maschine-world.ts.
 
 import { createSubscriber } from 'svelte/reactivity';
-import { patch } from '$lib/graph/store';
+import { onBindRackspace, patch } from '$lib/graph/store';
 import type { ModuleNode } from '$lib/graph/types';
 import { queryMidiPermission, requestMidiAccess, webMidiSupported } from '$lib/audio/midi-access';
 import { createMidiInputClaim } from '$lib/midi/input-attach';
@@ -71,6 +71,8 @@ import {
   type MaschineScreenStats,
 } from '$lib/control/maschine/maschine-screen-pump';
 import type { MaschineHelpScreen } from '$lib/control/maschine/maschine-help';
+import type { MaschineDesignScreen } from '$lib/control/maschine/maschine-design';
+import { paintMaschineDesign } from '$lib/control/maschine/maschine-design-paint';
 import { paintMaschineHelp, type MaschineHelpCtx } from '$lib/control/maschine/maschine-help-paint';
 import {
   createSysexVideoLink,
@@ -268,6 +270,8 @@ export interface MaschineVideoSeam {
   encode(captured: unknown, quality?: number): Promise<Uint8Array | null>;
   /** Draw a help page onto screen `screen`'s own surface (IDEAS held). */
   paintHelp(screen: number, help: MaschineHelpScreen): unknown | null;
+  /** Draw a Design screen there (PLUG-IN). */
+  paintDesign(screen: number, design: MaschineDesignScreen): unknown | null;
   /** The WebSocket constructor, or null where there is none. */
   WebSocket(): WebSocketCtor | null;
   /** Run `fn` once per display frame until the returned stop is called. */
@@ -339,6 +343,15 @@ function screenSurface(screen: number): ScreenSurface | null {
   return c;
 }
 
+/** Draw a still on a screen's own surface, and hand that back. */
+function paintOn(screen: number, paint: (ctx: MaschineHelpCtx) => void): ScreenSurface | null {
+  const c = screenSurface(screen);
+  const ctx = c?.getContext('2d', { alpha: false }) as CanvasRenderingContext2D | null | undefined;
+  if (!c || !ctx) return null;
+  paint(ctx as unknown as MaschineHelpCtx);
+  return c;
+}
+
 const LIVE_VIDEO: MaschineVideoSeam = {
   engine: liveVideoEngine,
   capture(screen, source, fit) {
@@ -350,13 +363,8 @@ const LIVE_VIDEO: MaschineVideoSeam = {
     drawPreviewDownscaled(ctx, source as unknown as CanvasImageSource, fit.x, fit.y, fit.w, fit.h);
     return c;
   },
-  paintHelp(screen, help) {
-    const c = screenSurface(screen);
-    const ctx = c?.getContext('2d', { alpha: false }) as CanvasRenderingContext2D | null | undefined;
-    if (!c || !ctx) return null;
-    paintMaschineHelp(ctx as unknown as MaschineHelpCtx, help);
-    return c;
-  },
+  paintHelp: (screen, help) => paintOn(screen, (ctx) => paintMaschineHelp(ctx, help)),
+  paintDesign: (screen, design) => paintOn(screen, (ctx) => paintMaschineDesign(ctx, design)),
   async encode(captured, quality = MASCHINE_VIDEO.jpegQuality) {
     const c = captured as ScreenSurface;
     const type = 'image/jpeg';
@@ -393,6 +401,8 @@ let status: MaschineLinkStatus = 'idle';
 let controller: MaschineController | null = null;
 let link: MaschineLink | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
+/** Stops watching for another rack being opened. */
+let leaveRack: (() => void) | null = null;
 let pump: MaschineScreenPump | null = null;
 /** The picture edge of the session now running (the live one, or a test's). */
 let videoSeam: MaschineVideoSeam = LIVE_VIDEO;
@@ -546,7 +556,7 @@ export function maschineScreenView(screen: number): MaschineScreenView {
   const state = controller.screenStates[screen];
   if (!state) return dark;
   const common = { title: state.title, accentHex: state.accentHex, overlay: state.overlay?.text ?? null };
-  if (state.sourceId || state.help) {
+  if (state.sourceId || state.help || state.design) {
     const sent = lastSent[screen] ?? null;
     return { kind: 'frame', jpeg: sent?.jpeg ?? null, frameNo: sent?.n ?? 0, ...common, legends: [], rows: 1 };
   }
@@ -619,14 +629,17 @@ export function maschineScreenSources(): Array<string | null> {
   return (controller?.screenStates ?? []).map((s) => s.sourceId);
 }
 
-/** What the pump streams to each screen: the video module, or the help page
- *  the app draws while IDEAS is held. */
+const designKey = (design: MaschineDesignScreen): string => JSON.stringify(design);
+
+/** What the pump streams to each screen: the video module, or the help page or
+ *  Design screen the app draws. */
 function pumpSources(): MaschinePumpSource[] {
   const video = videoSeam;
   return (controller?.screenStates ?? []).map((s) => {
-    const help = s.help;
-    if (!help) return s.sourceId;
-    return { id: 'help', key: JSON.stringify(help), paint: (screen: number) => video.paintHelp(screen, help) };
+    const { help, design } = s;
+    if (help) return { id: 'help', key: JSON.stringify(help), paint: (screen: number) => video.paintHelp(screen, help) };
+    if (design) return { id: 'design', key: designKey(design), paint: (screen: number) => video.paintDesign(screen, design) };
+    return s.sourceId;
   });
 }
 
@@ -885,6 +898,7 @@ function startSession(ticking: boolean): void {
     resolveSlot: liveResolveSlot,
     deliver: liveDeliver,
     act: maschineAct,
+    onScreen: (screens) => screens.every((d, i) => d !== null && pump?.shownStill(i) === designKey(d)),
     send: (frame) => {
       link?.send(frame);
       controlSent();
@@ -901,6 +915,7 @@ function startSession(ticking: boolean): void {
     onFresh: () => pump?.setSources([]),
   });
   controller = session;
+  leaveRack = onBindRackspace(() => session.modes.design.forget());
   pump = new MaschineScreenPump(
     {
       engine: video.engine,
@@ -947,6 +962,8 @@ export function maschineDisconnect(): void {
   pump?.stop();
   pump = null;
   controller = null;
+  leaveRack?.();
+  leaveRack = null;
   // A take ends with the session (its held notes were let go just above).
   maschineRecordStop();
   lastSent.length = 0;
