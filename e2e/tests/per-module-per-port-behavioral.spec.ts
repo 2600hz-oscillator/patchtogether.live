@@ -4509,6 +4509,7 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
       // capture decides neither. See needsAnotherLook.
       const queue = drivableInputs.map((port) => ({ port, results: [] as RowResult[] }));
       for (const { port, results } of queue) {
+        const startedAt = Date.now();
         // OBSERVE THE OUTPUT THIS PORT ACTUALLY FEEDS. The module-level pick
         // above is the default and is right for the common single-output case;
         // a per-port entry overrides it where inputs route to different
@@ -4661,7 +4662,8 @@ test.describe('per-module per-port: BEHAVIORAL input coverage (output changes on
         // eslint-disable-next-line no-console
         console.log(`[behavioral][row] ${JSON.stringify({
           row, type: port.type, out: observed.outPort, verdict, decisive,
-          listed: row in UNRESOLVED_ROWS, z: Number(delta.nullZ.toFixed(2)), detail: delta.description,
+          listed: row in UNRESOLVED_ROWS, z: Number(delta.nullZ.toFixed(2)),
+          seconds: Math.round((Date.now() - startedAt) / 1000), detail: delta.description,
         })}`);
         if (identical && negativeControl) {
           // Expected here: this arm has no perturbation edge at all.
