@@ -5,7 +5,7 @@
 // hard to measure. Each reason names what a fix needs.
 //
 // Each reason says what the sweep cannot see and what would let it, so it can be
-// checked. There were 132 rows here. 99 left once the sweep held still whatever hid the
+// checked. There were 132 rows here. 104 left once the sweep held still whatever hid the
 // control: noise in place of a tone, a melody playing the voice, a moving test picture,
 // random voltage on the neighbouring inputs (HOLD_STILL in the sweep). Suspect the sweep
 // first, then the module.
@@ -24,8 +24,7 @@ const because = (reason: string, rows: string[]): Record<string, string> =>
 export const UNRESOLVED_ROWS: Readonly<Record<string, string>> = {
   ...because('The grains overlap at random, so the level of a steady tone already swings by half between captures. Needs a run that starts from the same random state in both arms.', [
     'beads.density_cv', 'beads.feedback_cv', 'beads.pitch_cv', 'beads.shape_cv',
-    'beads.size_cv', 'clouds.density_cv', 'clouds.freeze_gate', 'clouds.pitch_cv', 'clouds.size_cv',
-    'clouds.texture_cv',
+    'beads.size_cv', 'clouds.density_cv', 'clouds.freeze_gate', 'clouds.size_cv', 'clouds.texture_cv',
   ]),
   ...because('TIME picks where in the buffer a grain starts, and a steady tone sounds the same from every point of it. Needs an input that changes while it is recorded.', [
     'beads.time_cv',
@@ -39,7 +38,7 @@ export const UNRESOLVED_ROWS: Readonly<Record<string, string>> = {
   ...because('BLOOM is how fast the crash swells in, and the sweep never looks at the start of a hit. Needs a capture locked to the strike.', [
     'cymbal.bloom_cv',
   ]),
-  ...because('AIR lifts only the very top of a sound that is mostly top already, which sits right at the sweep\'s threshold: one miss in five passes. Needs the level of the top octave alone.', [
+  ...because('AIR lifts only the very top of a sound that is mostly top already, which sits right at the sweep\'s threshold: it passed on the first try in 3 of 5 passes. Needs the level of the top octave alone.', [
     'cymbal.air_cv',
   ]),
   ...because('WIDTH changes how much left and right differ, and the sweep hears one side. Needs a left-right comparison.', [
@@ -63,17 +62,9 @@ export const UNRESOLVED_ROWS: Readonly<Record<string, string>> = {
   ...because('WRAP matters only once the paint reaches the bottom of the picture, after about a hundred frames. The sweep looks at the first thirty-three.', [
     'rasterize.wrap',
   ]),
-  // Measured in CI run 52197941516, five passes. Each passed on every retry.
-  ...because('Needed its retry in 2 of 5 passes: the unpatched picture is still filling with repeats when it is captured. Needs captures after the repeats have built up.', [
-    'vdelay.time_cv',
-  ]),
-  ...because('Needed its retry in 2 of 5 passes: the level and the zero crossings do not move, and the brightness moves by less than its own spread. Needs a finer measure of the spectrum.', [
-    'swolevco.mod_pitch',
-  ]),
-  ...because('Needed its retry in 1 of 5 passes: one loop of the envelope is about as long as one capture, so each capture starts at a different point of it. Needs captures several loops long.', [
-    'phases.phase_trigger',
-  ]),
-  ...because('Needed its retry in 1 of 5 passes: gates are short and far apart, so some passes catch almost none in either arm. Needs a count of gates over a longer time.', [
-    'holidayCheer.clock',
+  // The rule for a row that passes only sometimes: it stays off this list only if it passed on
+  // the first try in all five passes of CI run 52214823957. The counts here are from that run.
+  ...because('Passed on the first try in 3 of 5 passes: DRIFT breaks the picture up slowly, and some captures seem to end before it shows. Needs captures after the picture has broken up.', [
+    'warrensvisions.coherence_cv',
   ]),
 };
