@@ -20,10 +20,10 @@ async function join(browser: Browser, room: string, name: string): Promise<Page>
   const page = await (await browser.newContext()).newPage();
   await installFakeMetaModule(page);
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
-  await page.waitForFunction(
-    () => typeof (window as unknown as { __attachProvider?: unknown }).__attachProvider === 'function',
-  );
+  await page.waitForFunction(() => {
+    const w = window as unknown as { __attachProvider?: unknown; __ensureEngine?: unknown };
+    return typeof w.__attachProvider === 'function' && typeof w.__ensureEngine === 'function';
+  });
   await page.evaluate(
     async ({ room, name }) => {
       const w = window as unknown as {

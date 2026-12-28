@@ -77,7 +77,6 @@ async function boot(
 ): Promise<void> {
   await installFakeMetaModule(page, mock);
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, nodes, edges);
   await openPlate(page);
 }
@@ -383,7 +382,6 @@ test.describe('what the face says', () => {
       Object.defineProperty(navigator, 'requestMIDIAccess', { value: undefined });
     });
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, [bridge()]);
     await openPlate(page);
     await pressConnect(page);
@@ -547,7 +545,10 @@ test('a saved rack opens with its settings, asks for nothing and sends nothing',
     (globalThis as unknown as { __persistence: { save(): unknown } }).__persistence.save(),
   );
   await page.reload();
-  await page.waitForLoadState('networkidle');
+  await page.waitForFunction(() => {
+    const w = globalThis as unknown as { __ensureEngine?: unknown; __persistence?: unknown };
+    return typeof w.__ensureEngine === 'function' && !!w.__persistence;
+  });
   await page.evaluate(async (file) => {
     const w = globalThis as unknown as {
       __ensureEngine(): Promise<unknown>;
