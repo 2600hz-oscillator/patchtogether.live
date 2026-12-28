@@ -103,6 +103,7 @@ function pulseBuffer(len = 2048): Float32Array {
 import { clipplayerDef } from './clipplayer';
 import { clipIndex, type NoteClipRecord } from './clip-types';
 import { pushAudition, clearAudition } from './clip-audition';
+import { POLY_CHANNEL_PAIRS } from '$lib/audio/poly';
 
 const NODE_ID = 'cp1';
 
@@ -993,6 +994,39 @@ describe('clipplayer: live audition (KEYS)', () => {
     pushAudition(NODE_ID, { lane: 0, midi: 67, velocity: 0, on: false });
     hoisted.tick!();
     expect(gate.events.at(-1)!.value, 'gate closes on release').toBe(0);
+  });
+
+  // The audio thread can render between two writes, and a voice takes a note's
+  // loudness as its gate rises, so the velocity has to be there first.
+  it.each(['a live key', 'a stolen voice', 'a playing clip'])('%s: the velocity is written before any gate goes up', async (from) => {
+    clearAudition(NODE_ID);
+    const clip = from === 'a playing clip';
+    seed(
+      { stepDiv: 2, quantize: 0, octave: 0 },
+      { clips: { [clipIndex(0, 0)]: noteClip(60) }, queued: lane8(0, clip ? 0 : null, null) },
+    );
+    seedTimelorde(clip ? 1 : 0);
+    const ctx = ctx0();
+    const handle = await build(ctx);
+    if (from === 'a stolen voice') {
+      // Every voice held, softly: the next key takes the first one's.
+      for (let i = 0; i < POLY_CHANNEL_PAIRS; i++) pushAudition(NODE_ID, { lane: 0, midi: 36 + i, velocity: 30, on: true });
+      hoisted.tick!();
+    }
+    const vel = velOf(handle as never, 0);
+    const ready: boolean[] = [];
+    for (const gate of [gateOf(handle as never, 0), polyGateOf(handle as never, 0)]) {
+      const write = gate.setValueAtTime.bind(gate);
+      gate.setValueAtTime = (value, time) => {
+        // This note's velocity is 127, so 1; it must be in force by `time`.
+        if (value === 1) ready.push(vel.events.filter((e) => e.time <= time).at(-1)?.value === 1);
+        return write(value, time) as FakeParam & typeof gate;
+      };
+    }
+    if (!clip) pushAudition(NODE_ID, { lane: 0, midi: 67, velocity: 127, on: true });
+    run(ctx, 0, 0.1);
+    expect(ready.length, 'both gates rose').toBeGreaterThanOrEqual(2);
+    expect(ready).not.toContain(false);
   });
 
   it('is a no-op when nothing is queued (held gates are not re-written)', async () => {
