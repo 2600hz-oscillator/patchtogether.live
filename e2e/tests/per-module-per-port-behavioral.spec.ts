@@ -510,6 +510,8 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   //  All three clear the universal floor with margin; verified 3× locally. Per-
   //  step/range/mode logic still pinned by moog960.test.ts + seq960-dsp.test.ts.)
 
+  // external_clock moves the reading by z 2.8 to 10 against a limit of 5: some runs pass, some do not.
+  buggles: 'a slow random walk, so one capture differs from the next by about as much as these inputs move it. buggles.test.ts "the SHIPPED path captures EVERY rising edge, at every clock rate". PART ONLY: external_clock. NO TEST: clock_cv, chaos_cv.',
   // Every row passes here, and proves nothing: three unpatched spawns read rms 0.257,
   // 0.293 and 0.324, each ±0.005. FREEZE TABLE from the start gives silence instead.
   foxy: 'builds its wavetable live from free-running oscillators, so two unpatched spawns already sound different and any input would pass. PART ONLY: morph_cv, spread_cv, fold_cv. NO TEST: pitch, fm.',
@@ -1095,8 +1097,6 @@ const BEHAVIORAL_SWEEP_EXEMPT: Record<string, string> = {
   'dx7.poly': 'poly note/gate retriggers the FM voice (zc/centroid wobble) but mean-RMS delta straddles the ~0.01 floor under the overlapping context-gate voice (jitter); covered by dx7.test.ts + dx7 ART/specs',
 
   // What is left of modules that used to be exempt whole. The rest of their inputs are measured now.
-  'buggles.clock_cv': 'the sweep also clocks this module, and an external clock overrides the rate this input sets. NO TEST: clock_cv.',
-  'buggles.chaos_cv': 'changes how random a random output is, which a few captures cannot tell apart. NO TEST: chaos_cv.',
   'shapedramps.mix1_cv': 'fades between mix1_a and mix1_b, which are unpatched here, so there is nothing to fade. The knob is tested in reshaper-shapedramps.spec.ts "onboard mix1 crossfades two LINES into RESHAPER.x and reacts to mix1 knob". PART ONLY: mix1_cv.',
   'shapedramps.mix2_cv': 'fades between mix2_a and mix2_b, which are unpatched here, so there is nothing to fade. NO TEST: mix2_cv.',
   'reshaper.x': 'the test picture moves, and differs more between frames than this input moves it. reshaper-shapedramps.spec.ts "shaped wiring renders a non-uniform deformed coordinate field".',
@@ -2183,8 +2183,13 @@ const BEHAVIORAL_PORT_PARAMS: Record<string, Record<string, number>> = {
   'analogVco.fine': { tune: 36 }, 'wavetableVco.fine': { tune: 36 },
   // In the FM model HARMONICS picks the ratio; in the default one it only detunes.
   'macrooscillator.harm_cv': { model: 2, harmonics: 0 },
-  // The default view is all inside the set, so it is one flat colour at any zoom.
-  'mandleblot.zoom_cv': { center_x: -0.75, center_y: 0.1 },
+  // The default view is all inside the set: one flat colour at any zoom, and the slowest to
+  // draw. This one zooms into a branch tip outside it: quick, and detailed at both ends.
+  'mandleblot.zoom_cv': { zoom: 0, center_x: 0, center_y: 1, iterations: 50 },
+  // Phase slides a ramp, and a whole ramp slid sideways has the same brightness statistics.
+  // Half a ramp does not: from the greys in the middle to the black and white at the ends.
+  'shapedramps.h_phase': { h_freq: 0.5, h_phase: 0.25 },
+  'shapedramps.v_phase': { v_freq: 0.5, v_phase: 0.25 },
   // Speed 0 stands still, so anything that moves or jumps came from the input.
   'acidwarp.speed_cv': { speed: 0 }, 'acidwarp.scene_cv': { speed: 0 },
   // Turn up the channel under test and mute channel 1, which carries the

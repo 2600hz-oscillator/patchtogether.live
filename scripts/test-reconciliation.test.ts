@@ -258,11 +258,11 @@ describe('behavioral exemptions are ALL reconciliation backlog (no permanent-exe
     // Whatever remains disabled is ALL backlog — fix or delete. A representative
     // slice that's still exempt this leg (each a backlog item with a re-enable
     // path or a delete rationale in its note). mandelbulb is exempt because each
-    // frame is ray-marched, foxy because no two spawns of it sound the same. buggles
-    // left this list when the sweep began measuring it.
+    // frame is ray-marched, foxy because no two spawns of it sound the same.
     // cellshade/chromakey/outlines/edges are the video-sink SwiftShader class
     // (see the dedicated test above) — all backlog with a real-GPU re-enable path.
     for (const m of [
+      'buggles',
       'mixmstrs',
       'foxy',
       'mandelbulb',
