@@ -2263,8 +2263,12 @@ const BEHAVIORAL_PORT_PARAMS: Record<string, Record<string, number>> = {
   'vdelay.feedback_cv': { delayTime: 1, colorShift: 0.5 }, 'vdelay.mix_cv': { delayTime: 1 },
   // A plain wave: a steady volt into FM raises its pitch by 200 Hz.
   'swolevco.fm': { timbre: 0, fold: 0, ratio: 0 },
-  // With DRIFT up, COHERENCE decides whether the picture holds together.
-  'warrensvisions.coherence_cv': { visionsDrift: 1 },
+  // Any COHERENCE above 0 pins the picture, so these start where the volt decides between pinned
+  // and free. Half the original is mixed in: a pinned copy lines up with it, and a free one that
+  // DRIFT has pulled apart does not. DRIFT stays low for the first row because a fast one shakes
+  // even the pinned copy when frames are slow.
+  'warrensvisions.coherence_cv': { visionsCoherence: 0.5, visionsDrift: 0.1, visionsMix: 0.5, visionsResidual: 0 },
+  'warrensvisions.drift_cv': { visionsCoherence: 0, visionsMix: 0.5, visionsResidual: 0 },
   // Start from a drum with no noise in it, a figure that barely turns, a sweep worth timing.
   'drummergirl.shape': { tone: 1 },
   'peakstate.speed_cv': { speed: 0.1 }, 'peakstate.complexity_cv': { speed: 0.1 },

@@ -5,12 +5,13 @@
 // hard to measure. Each reason names what a fix needs.
 //
 // Each reason says what the sweep cannot see and what would let it, so it can be
-// checked. There were 132 rows here. 104 left once the sweep held still whatever hid the
+// checked. There were 132 rows here. 102 left once the sweep held still whatever hid the
 // control: noise in place of a tone, a melody playing the voice, a moving test picture,
 // random voltage on the neighbouring inputs (HOLD_STILL in the sweep). Suspect the sweep
 // first, then the module.
 //
-// A row that passes on most nights but needs its retry belongs here too. The rules are
+// A row that needs its retry belongs here too: it stays off only if it passes on the first
+// try in all five passes of a behavioral-purge run. The other rules are
 // in _behavioral-verdict.ts and behavioral-unresolved.test.ts:
 //   * adding a row needs a reason, and never one of the six modules CI requires;
 //   * a listed row that resolves turns the nightly run red until it is deleted.
@@ -62,9 +63,17 @@ export const UNRESOLVED_ROWS: Readonly<Record<string, string>> = {
   ...because('WRAP matters only once the paint reaches the bottom of the picture, after about a hundred frames. The sweep looks at the first thirty-three.', [
     'rasterize.wrap',
   ]),
-  // The rule for a row that passes only sometimes: it stays off this list only if it passed on
-  // the first try in all five passes of CI run 52214823957. The counts here are from that run.
-  ...because('Passed on the first try in 3 of 5 passes: DRIFT breaks the picture up slowly, and some captures seem to end before it shows. Needs captures after the picture has broken up.', [
-    'warrensvisions.coherence_cv',
+  // These read clearly nearly every time. The counts are first tries in CI run 52224475116.
+  ...because('Passed on the first try in 4 of 5 passes: the grains overlap at random, and now and then a capture catches the level mid-swing. Needs a run that starts from the same random state in both arms.', [
+    'clouds.pitch_cv',
+  ]),
+  ...because('Passed on the first try in 4 of 5 passes: gates are short and far apart, so some passes catch almost none in either arm. Needs a count of gates over a longer time.', [
+    'holidayCheer.clock',
+  ]),
+  ...because('Passed on the first try in 4 of 5 passes: all four channels carry white noise, whose level wanders by nearly as much as one channel changes it. Needs steady tones.', [
+    'attenumix.cv3',
+  ]),
+  ...because('Passed on the first try in 4 of 5 passes: noise plays the resonator between strikes, so its brightness jumps from capture to capture. Needs a clean strike and nothing else playing.', [
+    'rings.pitch',
   ]),
 };
