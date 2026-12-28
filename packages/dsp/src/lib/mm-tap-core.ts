@@ -8,6 +8,9 @@
 //                happened, and a new note's pitch leaves together with its gate.
 //   cv           looked at 250 times a second, on a grid tied to the context's
 //                frame count.
+//   sync cable   the nine lanes after the jacks: how far a cable moves a sync
+//                patch control. Looked at 120 times a second, and silent until
+//                it leaves 0.
 //
 // THE CAP. No jack reports more than MM_MAX_UPDATES_PER_S times a second, gates
 // included, so audio patched into a gate jack cannot flood the port. A gate that
@@ -19,7 +22,10 @@ import {
   MM_CLASS,
   MM_JACK_COUNT,
   MM_MAX_UPDATES_PER_S,
+  MM_SYNC_CV_UPDATES_PER_S,
+  MM_TAP_LANES,
   gateIsHigh,
+  syncCvNumber,
   toMmClass,
   toMmRange,
   valueToNumber,
@@ -31,9 +37,9 @@ import {
 export interface MmTapReport {
   /** Context frame of each change (seconds = frame / sampleRate). */
   frames: number[];
-  /** Jack, 0-based. */
+  /** Jack, 0-based; from 8 up, a sync cable's lane (mm-wire syncCvAt). */
   jacks: number[];
-  /** Wire number. */
+  /** Wire number. For a sync cable, what it adds to the knob. */
   numbers: number[];
 }
 
@@ -47,16 +53,21 @@ export class MmTapCore {
   /** Samples between two looks at a cv jack, and the shortest wait between two
    *  reports from any jack. */
   readonly gap: number;
+  /** The same for a sync cable. */
+  readonly syncGap: number;
 
   private classes: MmClass[] = new Array(MM_JACK_COUNT).fill(MM_CLASS.cv);
   private ranges: MmRange[] = new Array(MM_JACK_COUNT).fill(toMmRange(0));
   private high: boolean[] = new Array(MM_JACK_COUNT).fill(false);
   private last: number[] = new Array(MM_JACK_COUNT).fill(-1);
+  /** No cable means 0, which is also where the sender starts. */
+  private lastSync: number[] = new Array(MM_TAP_LANES - MM_JACK_COUNT).fill(0);
   private nextAllowed: number[] = new Array(MM_JACK_COUNT).fill(-Infinity);
 
   constructor(sampleRate: number) {
     const rate = sampleRate > 0 ? sampleRate : 48000;
     this.gap = Math.max(1, Math.ceil(rate / MM_MAX_UPDATES_PER_S));
+    this.syncGap = Math.max(1, Math.ceil(rate / MM_SYNC_CV_UPDATES_PER_S));
   }
 
   setConfig(config: Partial<MmTapConfig>): void {
@@ -67,7 +78,7 @@ export class MmTapCore {
   }
 
   /**
-   * Read one block. `inputs[j]` is jack j's samples; undefined means no cable,
+   * Read one block. `inputs[j]` is lane j's samples; undefined means no cable,
    * which reads as 0. `startFrame` is the context frame of the first sample.
    * Returns null when nothing changed.
    */
@@ -97,6 +108,19 @@ export class MmTapCore {
         report ??= { frames: [], jacks: [], numbers: [] };
         report.frames.push(frame);
         report.jacks.push(j);
+        report.numbers.push(n);
+      }
+    }
+    for (let s = 0; s < this.lastSync.length; s++) {
+      const samples = inputs[MM_JACK_COUNT + s];
+      let i = (this.syncGap - (startFrame % this.syncGap)) % this.syncGap;
+      for (; i < frames; i += this.syncGap) {
+        const n = samples ? syncCvNumber(samples[i] ?? 0) : 0;
+        if (n === this.lastSync[s]) continue;
+        this.lastSync[s] = n;
+        report ??= { frames: [], jacks: [], numbers: [] };
+        report.frames.push(startFrame + i);
+        report.jacks.push(MM_JACK_COUNT + s);
         report.numbers.push(n);
       }
     }

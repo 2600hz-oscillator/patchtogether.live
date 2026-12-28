@@ -19,10 +19,12 @@ import {
   BENCH_PATCH_FILE,
   BRIDGE_PATCH_FILE,
   CC_SOURCE_BASE,
+  SYNC_JACKS_PATCH_FILE,
   SYNC_PATCH_FILE,
   SYNC_RAMP_PANEL_IN,
   benchPatch,
   bridgePatch,
+  syncJacksPatch,
   syncPatch,
 } from './patch-file';
 import { createMmSender } from './sender';
@@ -34,6 +36,7 @@ import {
   MM_PING_CC,
   MM_STEP_V,
   MM_SYNC_CONTROLS,
+  MM_SYNC_JACKS_CC,
   MM_SYNC_MARK_CC,
   MM_SYNC_OUTPUTS,
   MM_SYNC_RAMP_CC,
@@ -84,6 +87,7 @@ beforeAll(() => {
   writeFileSync(resolve(DIR, BRIDGE_PATCH_FILE), bridgePatch());
   writeFileSync(resolve(DIR, BENCH_PATCH_FILE), benchPatch());
   writeFileSync(resolve(DIR, SYNC_PATCH_FILE), syncPatch());
+  writeFileSync(resolve(DIR, SYNC_JACKS_PATCH_FILE), syncJacksPatch());
 });
 
 /** The parts of the firmware these patches touch. Settled values only: the Slew
@@ -205,6 +209,7 @@ describe('the committed files', () => {
     [BRIDGE_PATCH_FILE, bridgePatch],
     [BENCH_PATCH_FILE, benchPatch],
     [SYNC_PATCH_FILE, syncPatch],
+    [SYNC_JACKS_PATCH_FILE, syncJacksPatch],
   ])('%s is what the generator writes', (file, make) => {
     expect(read(file), 'run UPDATE_METAMODULE_PATCHES=1 task test:one -- patch-file').toBe(make());
   });
@@ -214,7 +219,7 @@ describe('the committed files', () => {
     expect(runPatch(read(BRIDGE_PATCH_FILE)).pd.patch_name).toBe(`PT Bridge ${MM_WIRE_VERSION}`);
   });
 
-  it.each([BRIDGE_PATCH_FILE, BENCH_PATCH_FILE, SYNC_PATCH_FILE])('%s asks only for what the firmware allows', (file) => {
+  it.each([BRIDGE_PATCH_FILE, BENCH_PATCH_FILE, SYNC_PATCH_FILE, SYNC_JACKS_PATCH_FILE])('%s asks only for what the firmware allows', (file) => {
     const { pd } = runPatch(read(file));
     // audio_settings.hh ValidSampleRates and ValidBlockSizes.
     expect([24000, 32000, 48000, 96000]).toContain(pd.suggested_samplerate);
@@ -262,6 +267,7 @@ describe('the bridge patch', () => {
       ...syncCcs.map((c) => c + MM_FINE_CC_OFFSET),
       MM_SYNC_RAMP_CC,
       MM_SYNC_MARK_CC,
+      MM_SYNC_JACKS_CC,
     ]) {
       expect(used.has(CC_SOURCE_BASE + cc)).toBe(false);
     }
@@ -390,5 +396,56 @@ describe('the sync patch (what it draws is in sync-patch.test.ts)', () => {
     expect(ids).toEqual([1, 526, 527, 528, 529, 530, 531, 541, 542, 543, 614, 619, 620, 621]);
     expect(pd.mapped_outs.map((m) => m.panel_jack_id)).toEqual([0, 1, 2]);
     expect([pd.suggested_samplerate, pd.suggested_blocksize]).toEqual([96000, 16]);
+  });
+});
+
+describe('the sync patch with jacks', () => {
+  it('is the sync patch, module for module and cable for cable, with more after it', () => {
+    const small = runPatch(read(SYNC_PATCH_FILE)).pd;
+    const big = runPatch(read(SYNC_JACKS_PATCH_FILE)).pd;
+    const count = Object.keys(small.module_slugs).length;
+    expect(Object.values(big.module_slugs).slice(0, count)).toEqual(Object.values(small.module_slugs));
+    expect(big.int_cables.slice(0, small.int_cables.length)).toEqual(small.int_cables);
+    expect(big.static_knobs.slice(0, small.static_knobs.length)).toEqual(small.static_knobs);
+    expect(big.mapped_outs.slice(0, 3)).toEqual(small.mapped_outs);
+    expect(big.midi_maps).toEqual(small.midi_maps);
+    // Nothing added reaches back into the part that draws.
+    const ping = 20;
+    for (const c of big.int_cables.slice(small.int_cables.length)) {
+      for (const i of c.ins) expect(i.module_id).toBeGreaterThanOrEqual(count);
+    }
+    for (const map of big.mapped_ins) {
+      const before = small.mapped_ins.find((m) => m.panel_jack_id === map.panel_jack_id)?.ins ?? [];
+      for (const i of map.ins) {
+        const known = before.some((b) => b.module_id === i.module_id && b.jack_id === i.jack_id);
+        expect(known || i.module_id >= count || i.module_id === ping).toBe(true);
+      }
+    }
+  });
+
+  it('also listens to jacks 4 to 8 and the zero line, and to no other jack', () => {
+    const ids = (file: string): number[] =>
+      runPatch(read(file)).pd.mapped_ins.map((m) => m.panel_jack_id);
+    const extra = ids(SYNC_JACKS_PATCH_FILE).filter((id) => !ids(SYNC_PATCH_FILE).includes(id));
+    // CCs 23 to 28. Written out on purpose.
+    expect(extra).toEqual([535, 536, 537, 538, 539, 540]);
+  });
+
+  it('puts the asked-for volts on Out 4 to 8, each on its own, and 0 V before that', () => {
+    const jacks = [3, 4, 5, 6, 7];
+    for (const jack of jacks) {
+      for (const v of [-5, -0.4, 0, 0.5, 1, 5]) {
+        const mm = runPatch(read(SYNC_JACKS_PATCH_FILE));
+        for (const j of jacks) expect(mm.volts(j)).toBeCloseTo(0, 9);
+        mm.receive(zeroLine());
+        for (let j = 0; j < MM_JACK_COUNT; j++) mm.receive(setVolts(j, j < 3 ? 5 : 0));
+        mm.receive(setVolts(jack, v));
+        for (const j of jacks) {
+          expect(Math.abs(mm.volts(j) - (j === jack ? v : 0))).toBeLessThanOrEqual(MM_STEP_V);
+        }
+        mm.unplugUsb();
+        for (const j of jacks) expect(mm.volts(j)).toBeCloseTo(0, 9);
+      }
+    }
   });
 });

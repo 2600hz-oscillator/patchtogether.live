@@ -31,7 +31,12 @@
     type SweepResult,
   } from '$lib/metamodule/bench';
   import { openRecorder, type BenchRecorder } from '$lib/metamodule/bench-recorder';
-  import { BENCH_PATCH_FILE, BRIDGE_PATCH_FILE } from '$lib/metamodule/patch-file';
+  import {
+    BENCH_PATCH_FILE,
+    BRIDGE_PATCH_FILE,
+    SYNC_JACKS_PATCH_FILE,
+    SYNC_PATCH_FILE,
+  } from '$lib/metamodule/patch-file';
   import { MM_JACK_COUNT, readCcs } from '$lib/metamodule/wire';
 
   interface PortChoice {
@@ -275,6 +280,8 @@
     <p>
       <a href="/metamodule/{BRIDGE_PATCH_FILE}" download>{BRIDGE_PATCH_FILE}</a>
       <a href="/metamodule/{BENCH_PATCH_FILE}" download>{BENCH_PATCH_FILE}</a>
+      <a href="/metamodule/{SYNC_PATCH_FILE}" download>{SYNC_PATCH_FILE}</a>
+      <a href="/metamodule/{SYNC_JACKS_PATCH_FILE}" download>{SYNC_JACKS_PATCH_FILE}</a>
     </p>
   </section>
 

@@ -108,8 +108,15 @@ test.describe('MetaModule bench page', () => {
     await expect(page.getByTestId('mm-dips')).toContainText('fine byte first');
   });
 
-  test('serves both patch files', async ({ page }) => {
-    for (const name of ['pt-bridge-1.yml', 'pt-bench-1.yml']) {
+  test('offers every patch file, and serves it', async ({ page }) => {
+    await page.goto('/metamodule/bench');
+    for (const name of [
+      'pt-bridge-1.yml',
+      'pt-bench-1.yml',
+      'pt-sync-1.yml',
+      'pt-sync-jacks-1.yml',
+    ]) {
+      await expect(page.getByRole('link', { name })).toHaveAttribute('href', `/metamodule/${name}`);
       const res = await page.request.get(`/metamodule/${name}`);
       expect(res.ok()).toBe(true);
       expect(await res.text()).toContain('PatchData:');

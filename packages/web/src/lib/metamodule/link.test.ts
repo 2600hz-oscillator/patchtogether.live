@@ -250,6 +250,22 @@ describe('the sync patch', () => {
     expect(r.link.snapshot().syncPatch).toBe(true);
   });
 
+  it('tells the two sync patches apart, and plays the jacks one of them has', async () => {
+    const r = syncRig();
+    await r.link.connect();
+    r.report(3, 1);
+    expect(r.link.snapshot()).toMatchObject({ syncPatch: true, syncJacks: false });
+    expect(r.mm.volts(3)).toBe(0);
+    for (const data of r.mm.open('sync-jacks')) r.input.onmidimessage?.({ data });
+    r.tick(2);
+    expect(r.link.snapshot()).toMatchObject({ syncPatch: true, syncJacks: true });
+    expect(r.mm.volts(3)).toBeCloseTo(1, 3);
+    expect(r.mm.volts(2)).toBe(0);
+    for (const data of r.mm.open('sync')) r.input.onmidimessage?.({ data });
+    r.tick(2);
+    expect(r.link.snapshot()).toMatchObject({ syncPatch: true, syncJacks: false });
+  });
+
   it('is left dark when the port is let go, and lit again when it is back', async () => {
     const r = syncRig();
     r.sender.setSync('level', 2, 1);
@@ -385,11 +401,13 @@ describe('the words', () => {
         roundTripMs: 6,
         late: 3,
         syncPatch: false,
+        syncJacks: false,
         ramp: null,
         ...more,
       });
     expect(at('connected')).toContain('MetaModule MIDI');
-    expect(at('connected')).not.toMatch(/\d/);
+    // The same sentence whatever the round trip or the late count.
+    expect(at('connected', { roundTripMs: 41, late: 977 })).toBe(at('connected'));
     expect(at('no-answer')).toContain('PT Bridge 1');
     expect(at('not-found')).toContain('USB');
     expect(at('lost')).toContain('drop to 0 V');
@@ -398,5 +416,15 @@ describe('the words', () => {
     expect(sync(true)).toContain('a ramp is reaching In 2');
     expect(sync(false)).toContain('no ramp is reaching In 2');
     expect(sync(null)).toContain('Looking for a ramp');
+    // Each patch says which cables are live.
+    expect(at('connected')).toContain('eight voltages');
+    expect(at('connected')).toContain('The sync inputs do nothing in this patch');
+    for (const ramp of [true, false, null]) {
+      expect(sync(ramp)).toContain('PT Sync 1 is playing');
+      expect(sync(ramp)).toContain('Cables into out1 to out8 do nothing');
+      const both = at('connected', { syncPatch: true, syncJacks: true, ramp });
+      expect(both).toContain('PT Sync Jacks 1 is playing');
+      expect(both).toContain('Cables into out4 to out8 are live; out1 to out3 do nothing');
+    }
   });
 });

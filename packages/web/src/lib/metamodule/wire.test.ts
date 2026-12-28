@@ -17,9 +17,12 @@ import {
   MM_RANGE_VOLTS,
   MM_STEP_V,
   MM_SYNC_CONTROLS,
+  MM_SYNC_CV_CONTROLS,
+  MM_SYNC_JACKS_CC,
   MM_SYNC_MARK_CC,
   MM_SYNC_OUTPUTS,
   MM_SYNC_RAMP_CC,
+  MM_TAP_LANES,
   MM_ZERO_CC,
   coarseByte,
   fineByte,
@@ -30,6 +33,10 @@ import {
   readCcs,
   slotMessages,
   syncCc,
+  syncCvAt,
+  syncCvLane,
+  syncCvNumber,
+  syncMixNumber,
   syncNumber,
   toMmClass,
   toMmRange,
@@ -154,6 +161,7 @@ describe('CC numbers', () => {
       ...outputs.map((o) => syncCc('bars', o)),
       MM_SYNC_RAMP_CC,
       MM_SYNC_MARK_CC,
+      MM_SYNC_JACKS_CC,
     ];
     expect(new Set(all).size).toBe(all.length);
     expect(coarse.every((c) => c < 32)).toBe(true);
@@ -270,5 +278,49 @@ describe('the sync patch’s controls', () => {
 
   it('refuses an output that does not exist', () => {
     expect(() => syncCc('bars', 3)).toThrow(RangeError);
+  });
+});
+
+describe('a cable into a sync control', () => {
+  it('has a tap lane of its own, after the eight jacks', () => {
+    const lanes = Array.from({ length: MM_SYNC_OUTPUTS }, (_, output) =>
+      MM_SYNC_CV_CONTROLS.map((control) => {
+        const lane = syncCvLane(control, output);
+        expect(syncCvAt(lane)).toEqual({ control, output });
+        return lane;
+      }),
+    ).flat();
+    expect(lanes).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16]);
+    expect(MM_TAP_LANES).toBe(17);
+  });
+
+  it('0 leaves the knob alone, and -1 to +1 spans the whole range', () => {
+    expect(syncCvNumber(0)).toBe(0);
+    expect(syncCvNumber(NaN)).toBe(0);
+    for (const control of MM_SYNC_CONTROLS) {
+      for (const knob of [0, 0.3, 1]) {
+        expect(syncMixNumber(control, knob, 0)).toBe(syncNumber(control, knob));
+      }
+    }
+    for (const control of ['shape', 'level'] as const) {
+      expect(syncMixNumber(control, 0.5, syncCvNumber(-1))).toBe(0);
+      expect(syncMixNumber(control, 0.5, syncCvNumber(1))).toBe(16256);
+      expect(syncMixNumber(control, 0, syncCvNumber(1))).toBe(8128);
+      // They stop at the ends, however big the cable's signal.
+      expect(syncMixNumber(control, 1, syncCvNumber(50))).toBe(16256);
+      expect(syncMixNumber(control, 0, syncCvNumber(-50))).toBe(0);
+    }
+  });
+
+  it('phase goes round at both ends', () => {
+    expect(syncMixNumber('phase', 0.75, syncCvNumber(1))).toBe(syncNumber('phase', 0.25));
+    expect(syncMixNumber('phase', 0.25, syncCvNumber(-1))).toBe(syncNumber('phase', 0.75));
+    // So a saw from -1 to +1 ends where it began: no jump.
+    const ends = [-1, 1].map((x) => syncMixNumber('phase', 0.2, syncCvNumber(x)));
+    expect(ends[0]).toBe(ends[1]);
+  });
+
+  it('bars takes no cable', () => {
+    expect(syncMixNumber('bars', 7, syncCvNumber(1))).toBe(syncNumber('bars', 7));
   });
 });

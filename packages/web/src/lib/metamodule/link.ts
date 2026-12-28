@@ -53,6 +53,8 @@ export interface MmLinkSnapshot {
   late: number;
   /** The patch that answers is the sync patch, not the bridge. */
   syncPatch: boolean;
+  /** That sync patch also plays jacks 4 to 8. */
+  syncJacks: boolean;
   /** The sync patch has a field ramp on In 2. Null until it has said. */
   ramp: boolean | null;
 }
@@ -88,6 +90,7 @@ export const MM_LINK_OFF: MmLinkSnapshot = {
   roundTripMs: null,
   late: 0,
   syncPatch: false,
+  syncJacks: false,
   ramp: null,
 };
 
@@ -121,7 +124,7 @@ export function createMmLink(deps: MmLinkDeps): MmLink {
   let lastPublished = '';
 
   function snapshot(): MmLinkSnapshot {
-    const { missedInARow, roundTripMs, late, syncPatch, ramp } = sender.stats();
+    const { missedInARow, roundTripMs, late, syncPatch, syncJacks, ramp } = sender.stats();
     let state = idle;
     if (bound) {
       if (missedInARow >= MISSES_BEFORE_NO_ANSWER) state = 'no-answer';
@@ -134,6 +137,7 @@ export function createMmLink(deps: MmLinkDeps): MmLink {
       roundTripMs,
       late,
       syncPatch,
+      syncJacks,
       ramp,
     };
   }

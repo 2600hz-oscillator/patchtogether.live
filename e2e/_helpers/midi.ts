@@ -949,11 +949,15 @@ export const METAMODULE_LOOP_IN: FakeMidiInPort = { id: 'mm-loop-in', name: 'Loo
  *  move, or no cable. */
 export type FieldRamp = 'running' | 'stuck' | 'unpatched';
 
+export type FakePatch = 'bridge' | 'sync' | 'sync-jacks';
+
 interface MetaModuleInPage {
   volts(): number[];
   history: number[][];
   answering: boolean;
-  patch: 'bridge' | 'sync';
+  patch: FakePatch;
+  /** Open a patch: its inputs start at 0 V and it says each number once. */
+  open(patch: FakePatch): void;
   /** The volts the MetaModule makes of one CC right now. */
   ccVolts(cc: number): number;
   /** Play this many samples on from the last ones. Out 1 to Out 3, each a list. */
@@ -984,13 +988,19 @@ function metaModuleInPage(ids: { out: FakeMidiOutPort; in: FakeMidiInPort; loop:
 
   const ccVolts = (c: number): number => Math.min(10, (cc[c]! * 10) / 16256);
   const volts = (): number[] =>
-    Array.from({ length: 8 }, (_, j) => ccVolts(20 + j) - ccVolts(28));
+    Array.from({ length: 8 }, (_, j) =>
+      me.patch === 'bridge' || (me.patch === 'sync-jacks' && j >= 3)
+        ? ccVolts(20 + j) - ccVolts(28)
+        : 0,
+    );
 
   /** The patch's reply module: each number is said only when it changes. */
   function reply(): void {
     if (!me.answering || ping === null) return;
     const says = [[103, ping]];
-    if (me.patch === 'sync') says.push([110, sync.hasRamp() ? ping : 0], [111, ping]);
+    if (me.patch !== 'bridge') says.push([110, sync.hasRamp() ? ping : 0]);
+    if (me.patch === 'sync-jacks') says.push([112, ping]);
+    if (me.patch !== 'bridge') says.push([111, ping]);
     for (const [c, v] of says as [number, number][]) {
       if (lastReply.get(c) === v) continue;
       lastReply.set(c, v);
@@ -1042,6 +1052,14 @@ function metaModuleInPage(ids: { out: FakeMidiOutPort; in: FakeMidiInPort; loop:
     history: Array.from({ length: 8 }, () => []),
     answering: true,
     patch: 'bridge',
+    open(patch) {
+      me.patch = patch;
+      cc.fill(0);
+      coarse.fill(0);
+      lastReply.clear();
+      ping = 0;
+      reply();
+    },
     ccVolts,
     play(samples, ramp) {
       const outs: number[][] = [[], [], []];
@@ -1079,7 +1097,7 @@ function metaModuleInPage(ids: { out: FakeMidiOutPort; in: FakeMidiInPort; loop:
 /** Install the device mock with a MetaModule on it. BEFORE `page.goto(...)`. */
 export async function installFakeMetaModule(
   page: Page,
-  opts: { grant?: MidiGrantMode; plugged?: boolean; patch?: 'bridge' | 'sync' } = {},
+  opts: { grant?: MidiGrantMode; plugged?: boolean; patch?: FakePatch } = {},
 ): Promise<void> {
   const plugged = opts.plugged ?? true;
   await installMidiDeviceMock(page, {
@@ -1093,11 +1111,19 @@ export async function installFakeMetaModule(
     in: METAMODULE_IN,
     loop: METAMODULE_LOOP_IN.id,
   });
-  if (opts.patch === 'sync') {
-    await page.addInitScript(() => {
-      (window as unknown as { __metaModule: MetaModuleInPage }).__metaModule.patch = 'sync';
-    });
+  if (opts.patch) {
+    await page.addInitScript((patch) => {
+      (window as unknown as { __metaModule: MetaModuleInPage }).__metaModule.patch = patch;
+    }, opts.patch);
   }
+}
+
+/** Open another of our patches on the pretend MetaModule. */
+export async function metaModuleOpen(page: Page, patch: FakePatch): Promise<void> {
+  await page.evaluate(
+    (patch) => (window as unknown as { __metaModule: MetaModuleInPage }).__metaModule.open(patch),
+    patch,
+  );
 }
 
 /** Play a field ramp into the sync patch. Returns what Out 1 to Out 3 drew. */

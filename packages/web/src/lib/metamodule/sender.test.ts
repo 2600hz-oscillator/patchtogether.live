@@ -7,7 +7,18 @@ import {
   createMmSender,
   type MmSender,
 } from './sender';
-import { MM_N_MAX, MM_N_ZERO, readCcs, voltsToNumber } from './wire';
+import {
+  MM_N_MAX,
+  MM_N_ZERO,
+  MM_ZERO_CC,
+  jackCc,
+  readCcs,
+  syncCc,
+  syncCvLane,
+  syncCvNumber,
+  syncNumber,
+  voltsToNumber,
+} from './wire';
 
 const SR = 48000;
 /** performance.now() and the audio clock did not start together. */
@@ -347,15 +358,122 @@ describe('the ping', () => {
     const r = rig();
     r.sender.ping();
     expect(r.sender.receive([0xb0, 103, 99])).toBe(false);
-    expect(r.sender.receive([0xb0, 102, 0])).toBe(false);
-    expect(r.sender.receive([0xb0, 103, 0])).toBe(true);
-    expect(r.sender.receive([0xb0, 103, 0])).toBe(false);
+    expect(r.sender.receive([0xb0, 102, 1])).toBe(false);
+    expect(r.sender.receive([0xb0, 103, 1])).toBe(true);
+    expect(r.sender.receive([0xb0, 103, 1])).toBe(false);
   });
 
   it('goes on past 127', () => {
     const r = rig();
     for (let i = 0; i < 300; i++) pingOnce(r);
     expect(r.sender.stats().pongs).toBe(300);
+  });
+});
+
+describe('a patch that has just been opened', () => {
+  /** Pass on what the patch says, and give the patch what comes back. */
+  const hear = (r: Rig, says: Uint8Array[]): void => {
+    r.sent.length = 0;
+    for (const bytes of says) r.sender.receive(bytes);
+    play(r);
+  };
+  const connected = (): Rig => {
+    const r = rig();
+    r.sender.pushAll();
+    r.sender.ping(); // and it is opened before this one is answered
+    r.advance(6);
+    play(r);
+    return r;
+  };
+
+  it.each(['bridge', 'sync', 'sync-jacks'] as const)('%s is told everything, the zero line first', (patch) => {
+    const r = connected();
+    r.report(4, voltsToNumber(1));
+    r.advance(10);
+    hear(r, r.mm.open(patch));
+    expect(readCcs(r.sent[0]!.bytes)[0]!.cc).toBe(MM_ZERO_CC);
+    expect(r.mm.volts(4)).toBeCloseTo(patch === 'sync' ? 0 : 1, 3);
+    // The next change is right too, not 5 V up.
+    r.sent.length = 0;
+    r.advance(10);
+    r.report(4, voltsToNumber(0.5));
+    play(r);
+    expect(r.mm.volts(4)).toBeCloseTo(patch === 'sync' ? 0 : 0.5, 3);
+    expect(r.sender.stats()).toMatchObject({
+      syncPatch: patch !== 'bridge',
+      syncJacks: patch === 'sync-jacks',
+    });
+  });
+
+  it('an ordinary answer sends nothing, not even past 127', () => {
+    const r = rig();
+    for (let i = 0; i < 260; i++) {
+      r.sent.length = 0;
+      r.sender.ping();
+      const says = r.mm.receive(r.sent[0]!.bytes);
+      r.advance(6);
+      for (const bytes of says) r.sender.receive(bytes);
+      expect(r.sent, `ping ${i}`).toHaveLength(1);
+    }
+  });
+});
+
+describe('a cable into a sync control', () => {
+  const onSync = (): Rig => {
+    const r = rig();
+    r.sender.setSync('level', 0, 0.5);
+    r.sender.setSync('phase', 0, 0.75);
+    for (const bytes of r.mm.open('sync')) r.sender.receive(bytes);
+    r.advance(10);
+    r.sent.length = 0;
+    return r;
+  };
+  const number = (r: Rig, control: 'phase' | 'shape' | 'level' | 'bars', output = 0): number => {
+    const cc = syncCc(control, output);
+    const seen = [...r.sent].flatMap((m) => readCcs(m.bytes));
+    const last = (c: number): number | undefined => seen.filter((x) => x.cc === c).at(-1)?.value;
+    return ((last(cc) ?? NaN) << 7) | (last(cc + 32) ?? 0);
+  };
+
+  it('adds to the knob, whichever of the two moves', () => {
+    const r = onSync();
+    r.report(syncCvLane('level', 0), syncCvNumber(0.5));
+    expect(number(r, 'level')).toBe(syncNumber('level', 0.75));
+    r.advance(40);
+    r.sender.setSync('level', 0, 0.25);
+    expect(number(r, 'level')).toBe(syncNumber('level', 0.5));
+    r.advance(40);
+    r.report(syncCvLane('level', 0), 0);
+    expect(number(r, 'level')).toBe(syncNumber('level', 0.25));
+  });
+
+  it('sends its own control and no other', () => {
+    for (const output of [0, 1, 2]) {
+      for (const control of ['phase', 'shape', 'level'] as const) {
+        const r = onSync();
+        r.report(syncCvLane(control, output), syncCvNumber(-0.3));
+        const cc = syncCc(control, output);
+        const seen = r.sent.flatMap((m) => readCcs(m.bytes)).map((x) => x.cc);
+        // Down from 0 there is nowhere to go, except for phase, which goes round.
+        const stays = control === 'shape' || (control === 'level' && output > 0);
+        expect([...new Set(seen)], `${control} ${output}`).toEqual(stays ? [] : [cc, cc + 32]);
+      }
+    }
+  });
+
+  it('is timed like a jack, by when its sample is heard', () => {
+    const r = onSync();
+    r.report(syncCvLane('level', 0), 100, 5);
+    expect(r.sent[0]!.atMs - r.env.now).toBeCloseTo(15, 1);
+  });
+
+  it('is remembered for a patch that is opened later, and never sent to the bridge', () => {
+    const r = rig();
+    r.sender.setSync('level', 1, 0.5);
+    r.report(syncCvLane('level', 1), syncCvNumber(1));
+    expect(r.sent).toEqual([]);
+    for (const bytes of r.mm.open('sync-jacks')) r.sender.receive(bytes);
+    expect(number(r, 'level', 1)).toBe(MM_N_MAX);
   });
 });
 

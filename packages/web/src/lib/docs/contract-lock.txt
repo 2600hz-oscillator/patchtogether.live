@@ -2298,6 +2298,15 @@ mmbridge in out5 cv
 mmbridge in out6 cv
 mmbridge in out7 cv
 mmbridge in out8 cv
+mmbridge in sync1_level_cv cv
+mmbridge in sync1_phase_cv cv
+mmbridge in sync1_shape_cv cv
+mmbridge in sync2_level_cv cv
+mmbridge in sync2_phase_cv cv
+mmbridge in sync2_shape_cv cv
+mmbridge in sync3_level_cv cv
+mmbridge in sync3_phase_cv cv
+mmbridge in sync3_shape_cv cv
 mmbridge param delayMs -50..50 linear default=0 unit=ms
 mmbridge param out1_class 0..2 discrete default=0
 mmbridge param out1_range 0..1 discrete default=0

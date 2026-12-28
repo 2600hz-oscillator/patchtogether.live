@@ -1,5 +1,5 @@
-// MM-TAP: the MetaModule bridge's ears on the audio thread. Eight inputs, no
-// outputs. All the meaning is in lib/mm-tap-core.ts; this only moves buffers.
+// MM-TAP: the MetaModule bridge's ears on the audio thread. One input for each
+// lane (eight jacks, then nine sync cables), no outputs. All the meaning is in lib/mm-tap-core.ts; this only moves buffers.
 //
 // Messages IN:  { type: 'config', classes?: number[], ranges?: number[] }
 //               { type: 'dispose' }  stop, so the node can be collected.

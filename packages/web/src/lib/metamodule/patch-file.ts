@@ -2,6 +2,7 @@
 //
 //   pt-bridge-1.yml  the bridge: nine CCs in, eight voltages out, and a ping.
 //   pt-sync-1.yml    three voltages drawn from a once-a-field ramp on In 2.
+//   pt-sync-jacks-1.yml  the same, and five of the bridge's jacks on Out 4 to 8.
 //   pt-bench-1.yml   for one bench step: knob A and In 1 sent back as CCs.
 //
 // The committed files live in packages/web/static/metamodule, where the app
@@ -32,6 +33,8 @@ import {
   MM_JACK_COUNT,
   MM_PING_CC,
   MM_PONG_CC,
+  MM_SYNC_FIRST_JACK,
+  MM_SYNC_JACKS_CC,
   MM_SYNC_MARK_CC,
   MM_SYNC_OUTPUTS,
   MM_SYNC_RAMP_CC,
@@ -44,6 +47,7 @@ import {
 
 export const BRIDGE_PATCH_FILE = `pt-bridge-${MM_WIRE_VERSION}.yml`;
 export const SYNC_PATCH_FILE = `pt-sync-${MM_WIRE_VERSION}.yml`;
+export const SYNC_JACKS_PATCH_FILE = `pt-sync-jacks-${MM_WIRE_VERSION}.yml`;
 export const BENCH_PATCH_FILE = `pt-bench-${MM_WIRE_VERSION}.yml`;
 
 /** A CC as a jack or knob source: 512 plus its number, on any channel and port. */
@@ -111,6 +115,12 @@ function sismKnobs(
   ]);
 }
 
+/** A jack's number at +1 and the zero line at -1. */
+function bridgeSismKnobs(module: number): Patch['knobs'] {
+  const zero = shiftKnob(0);
+  return sismKnobs(module, [1, 0, 1, 1], [zero, zero, zero, zero]);
+}
+
 /** The saved state of a "CV to MIDI CC" module: one CC per cell. An unused cell
  *  must say -1, or it goes on sending its default, CC 1 to 16. */
 function cvToCcState(ccs: number[]): string {
@@ -121,7 +131,6 @@ function cvToCcState(ccs: number[]): string {
 export function bridgePatch(): string {
   const jacks = Array.from({ length: MM_JACK_COUNT }, (_, j) => j);
   const { sism, slew, ping } = BRIDGE_MODULES;
-  const [plus, minus, zeroVolts] = [1, 0, shiftKnob(0)];
   return toYaml({
     name: `PT Bridge ${MM_WIRE_VERSION}`,
     description:
@@ -149,9 +158,7 @@ export function bridgePatch(): string {
     ],
     outs: jacks.map((j) => ({ panel: j, from: { module: slew(j), jack: 0 } })),
     knobs: [
-      ...jacks.flatMap((j) =>
-        sismKnobs(sism(j), [plus, minus, plus, plus], [zeroVolts, zeroVolts, zeroVolts, zeroVolts]),
-      ),
+      ...jacks.flatMap((j) => bridgeSismKnobs(sism(j))),
       // Both at their shortest, 1 ms.
       ...jacks.flatMap((j) => [
         { module: slew(j), param: 0, value: 0 },
@@ -205,6 +212,11 @@ const VCA = {
 } as const;
 
 const SYNC_OUTS = Array.from({ length: MM_SYNC_OUTPUTS }, (_, i) => i);
+/** The jacks the second sync patch plays: Out 4 to Out 8. */
+const SYNC_JACKS = Array.from(
+  { length: MM_JACK_COUNT - MM_SYNC_FIRST_JACK },
+  (_, i) => MM_SYNC_FIRST_JACK + i,
+);
 
 /** Module numbers in the sync patch. */
 export const SYNC_MODULES = {
@@ -219,6 +231,9 @@ export const SYNC_MODULES = {
   shaper: (output: number): number => 16 + output,
   level: 19,
   ping: 20,
+  // Only in the patch that also plays jacks.
+  jackSism: (i: number): number => 21 + i,
+  jackSlew: (i: number): number => 21 + SYNC_JACKS.length + i,
 } as const;
 
 /** Which half of which hold each control sits in. */
@@ -242,8 +257,20 @@ const slewKnob = (ms: number): number => knobAt(ms, 1, 1 + 1999 / 5);
  *  a quarter of a step for each step of a plain CC. */
 const BARS_CV_DEPTH = 0.25 / (12.8 * (10 / 127));
 
-export function syncPatch(): string {
+export const syncPatch = (): string => syncPatchWith(false);
+
+/**
+ * THE SYNC PATCH WITH JACKS. The sync patch, module for module, and after it the
+ * bridge's own two modules for each of Out 4 to Out 8. It is a file of its own
+ * because it costs more CPU: if the MetaModule cannot keep up, the smaller one is
+ * there. (Three Blinds could do the work of the five SISMs. Timed in 4ms's code
+ * on a computer the two came out the same, so this keeps the bridge's own sum.)
+ */
+export const syncJacksPatch = (): string => syncPatchWith(true);
+
+function syncPatchWith(withJacks: boolean): string {
   const m = SYNC_MODULES;
+  const jacks = withJacks ? SYNC_JACKS : [];
   const zeroVolts = shiftKnob(0);
   const heldAt = (output: number, control: MmSyncControl): Jack => {
     const { pair, side } = HOLD_PLACE[control];
@@ -254,9 +281,10 @@ export function syncPatch(): string {
   const rampSize = { module: m.rampIn, param: 6 };
 
   return toYaml({
-    name: `PT Sync ${MM_WIRE_VERSION}`,
-    description:
-      'Three still shapes for video. Patch a 0 to 1 V vertical ramp into In 2. Shapes on Out 1 to 3, 0 to 1 V. Knob A sets the ramp size. Use 96 kHz, block 16, and 14-bit CC on.',
+    name: `PT Sync ${withJacks ? 'Jacks ' : ''}${MM_WIRE_VERSION}`,
+    description: withJacks
+      ? 'PT Sync 1, and voltages from patchtogether.live on Out 4 to 8. Ramp into In 2, shapes on Out 1 to 3. Knob A sets the ramp size. Use 96 kHz, block 16, and 14-bit CC on. If it overloads, use PT Sync 1.'
+      : 'Three still shapes for video. Patch a 0 to 1 V vertical ramp into In 2. Shapes on Out 1 to 3, 0 to 1 V. Knob A sets the ramp size. Use 96 kHz, block 16, and 14-bit CC on.',
     modules: [
       'HubMedium',
       SISM.slug,
@@ -270,6 +298,8 @@ export function syncPatch(): string {
       ...SYNC_OUTS.map(() => SHAPER.slug),
       VCA.slug,
       CV_TO_CC.slug,
+      ...jacks.map(() => SISM.slug),
+      ...jacks.map(() => SLEW.slug),
     ],
     cables: [
       {
@@ -308,6 +338,10 @@ export function syncPatch(): string {
         { from: { module: m.shaper(o), jack: SHAPER.out }, to: [{ module: m.level, jack: VCA.in + o }] },
       ]),
       { from: { module: m.open, jack: 3 }, to: [{ module: m.ping, jack: 1 }] },
+      ...jacks.map((_, i) => ({
+        from: { module: m.jackSism(i), jack: SISM.mix },
+        to: [{ module: m.jackSlew(i), jack: 0 }],
+      })),
     ],
     ins: [
       {
@@ -328,11 +362,25 @@ export function syncPatch(): string {
         to: [
           { module: m.ping, jack: 0 },
           { module: m.ping, jack: 2 },
+          ...(withJacks ? [{ module: m.ping, jack: 3 }] : []),
           { module: m.open, jack: VCA.in + 3 },
         ],
       },
+      ...jacks.map((jack, i) => ({
+        source: CC_SOURCE_BASE + jackCc(jack),
+        to: [{ module: m.jackSism(i), jack: SISM.in1 }],
+      })),
+      ...(withJacks
+        ? [{
+            source: CC_SOURCE_BASE + MM_ZERO_CC,
+            to: jacks.map((_, i) => ({ module: m.jackSism(i), jack: SISM.in2 })),
+          }]
+        : []),
     ],
-    outs: SYNC_OUTS.map((o) => ({ panel: o, from: { module: m.level, jack: o } })),
+    outs: [
+      ...SYNC_OUTS.map((o) => ({ panel: o, from: { module: m.level, jack: o } })),
+      ...jacks.map((jack, i) => ({ panel: jack, from: { module: m.jackSlew(i), jack: 0 } })),
+    ],
     knobs: [
       ...sismKnobs(m.rampIn, [1, 1, 1, knobAt(1 / 3, -1, 1)], [zeroVolts, zeroVolts, zeroVolts, zeroVolts]),
       ...sismKnobs(m.phasor, [1, 1, 1, 0], [zeroVolts, zeroVolts, zeroVolts, shiftKnob(0.8333)]),
@@ -363,11 +411,25 @@ export function syncPatch(): string {
         ].map((value, param) => ({ module: m.shaper(o), param, value })),
       ),
       ...vcaKnobs(m.level, 0.05), // 10 V on the CV turns 10 V into 1 V
+      ...jacks.flatMap((_, i) => [
+        ...bridgeSismKnobs(m.jackSism(i)),
+        { module: m.jackSlew(i), param: 0, value: 0 },
+        { module: m.jackSlew(i), param: 1, value: 0 },
+      ]),
     ],
     panelKnobs: [{ source: 0, ...rampSize, min: knobAt(-0.2, -1, 1), max: 1 }],
     midiKnobs: [],
     states: [
-      { module: m.ping, json: cvToCcState([MM_PONG_CC, MM_SYNC_RAMP_CC, MM_SYNC_MARK_CC]) },
+      {
+        module: m.ping,
+        // The mark comes last: the app reads what came before it.
+        json: cvToCcState([
+          MM_PONG_CC,
+          MM_SYNC_RAMP_CC,
+          ...(withJacks ? [MM_SYNC_JACKS_CC] : []),
+          MM_SYNC_MARK_CC,
+        ]),
+      },
     ],
     audio: { sampleRate: 96000, blockSize: 16 },
   });

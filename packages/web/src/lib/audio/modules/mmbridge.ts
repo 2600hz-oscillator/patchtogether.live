@@ -6,8 +6,9 @@
 //
 //   cable -> mm-tap (audio thread) -> sender (timed MIDI) -> port -> the patch
 //
-// The `sync{n}_*` params are for the other patch, pt-sync-1.yml, which draws
-// shapes locked to the video rack's field ramp. They go to that patch only.
+// The `sync{n}_*` params and inputs are for the two sync patches, which draw
+// shapes locked to the video rack's field ramp. They go to those patches only.
+// pt-sync-1.yml plays none of the jacks; pt-sync-jacks-1.yml plays out4 to out8.
 //
 // The type id is `mmbridge` because "meta module" already means something else in
 // this codebase (meta/module-registry.ts). The label is the hardware's name.
@@ -34,7 +35,10 @@ import {
   MM_SYNC_BARS_MAX,
   MM_SYNC_BARS_MIN,
   MM_SYNC_CONTROLS,
+  MM_SYNC_CV_CONTROLS,
   MM_SYNC_OUTPUTS,
+  MM_TAP_LANES,
+  syncCvLane,
 } from '$lib/metamodule/wire';
 import workletUrl from '@patchtogether.live/dsp/dist/mm-tap.js?url';
 
@@ -79,13 +83,33 @@ export function mmTapConfig(params: Record<string, number> | undefined): {
   };
 }
 
+/** What a cable into each sync control does. The knob is where 0 leaves it. */
+const SYNC_CV_DOCS: Record<(typeof MM_SYNC_CV_CONTROLS)[number], (n: number) => string> = {
+  phase: (n) =>
+    `Slides Out ${n}'s bars. It adds to Out ${n} phase: 0 leaves the knob's place alone, and a full LFO, -1 to +1, slides them half a bar each way. Past one whole bar it starts again, so a rising ramp scrolls without a jump.`,
+  shape: (n) =>
+    `Moves Out ${n}'s edge between soft and hard. It adds to Out ${n} shape: 0 leaves the knob alone, and with the knob in the middle a full LFO, -1 to +1, goes from one end to the other.`,
+  level: (n) =>
+    `Moves how bright Out ${n}'s bars are. It adds to Out ${n} level: 0 leaves the knob alone, and +1 is half a volt brighter. The jack never leaves 0 to 1 V, so turn the knob down from the top to leave room.`,
+};
+
 function inputDocs(): Record<string, string> {
-  return Object.fromEntries(
-    JACKS.map((n) => [
+  return Object.fromEntries([
+    ...JACKS.map((n) => [
       `out${n}`,
-      `Goes to Out ${n} on the MetaModule. Takes cv, pitch or gate cables, not sound. Out ${n} class says what the signal means and Out ${n} range says how big it is at the jack.`,
+      `Goes to Out ${n} on the MetaModule. Takes cv, pitch or gate cables, not sound. Out ${n} class says what the signal means and Out ${n} range says how big it is at the jack. ${
+        n <= MM_SYNC_OUTPUTS
+          ? 'Works with PT Bridge 1 only.'
+          : 'Works with PT Bridge 1 and PT Sync Jacks 1.'
+      }`,
     ]),
-  );
+    ...SYNC_OUTS.flatMap((n) =>
+      MM_SYNC_CV_CONTROLS.map((control) => [
+        `sync${n}_${control}_cv`,
+        `${SYNC_CV_DOCS[control](n)} The picture changes at the next field. Works with the two sync patches.`,
+      ]),
+    ),
+  ]);
 }
 
 function controlDocs(): Record<string, string> {
@@ -148,7 +172,8 @@ export const MMBRIDGE_FACE: ModuleFace = {
       label: 'to the rack',
       hint:
         'One row for each Out jack on the MetaModule. Class says what the signal means; range '
-        + 'says how big it is at the jack.',
+        + 'says how big it is at the jack. PT Bridge 1 plays all eight, PT Sync Jacks 1 plays 4 to 8, '
+        + 'and PT Sync 1 plays none.',
       controls: [
         'out1_class', 'out1_range',
         'out2_class', 'out2_range',
@@ -174,7 +199,7 @@ export const MMBRIDGE_FACE: ModuleFace = {
       id: 'sync',
       label: 'still shapes',
       hint:
-        'For the PT Sync 1 patch, with a vertical ramp from the video rack in In 2. Each output '
+        'For the two PT Sync patches, with a vertical ramp from the video rack in In 2. Each output '
         + 'draws bars across the picture that stand still. The bridge patch ignores these.',
       controls: [
         'sync1_bars', 'sync1_phase', 'sync1_shape', 'sync1_level',
@@ -214,6 +239,16 @@ export const mmbridgeDef: AudioModuleDef = {
     { id: 'out6', type: 'cv' },
     { id: 'out7', type: 'cv' },
     { id: 'out8', type: 'cv' },
+    // Each adds to the knob of the same name, in the tap's lane order.
+    { id: 'sync1_phase_cv', type: 'cv' },
+    { id: 'sync1_shape_cv', type: 'cv' },
+    { id: 'sync1_level_cv', type: 'cv' },
+    { id: 'sync2_phase_cv', type: 'cv' },
+    { id: 'sync2_shape_cv', type: 'cv' },
+    { id: 'sync2_level_cv', type: 'cv' },
+    { id: 'sync3_phase_cv', type: 'cv' },
+    { id: 'sync3_shape_cv', type: 'cv' },
+    { id: 'sync3_level_cv', type: 'cv' },
   ],
   outputs: [],
   params: [
@@ -261,7 +296,7 @@ export const mmbridgeDef: AudioModuleDef = {
   docs: {
     blurb: 'Sends eight voltages to a 4ms MetaModule over USB',
     explanation:
-      "Patch something into one of the eight jacks and it comes out of the same Out jack on a real 4ms MetaModule. It carries slow voltages, pitch and gates, not sound: use the es-9 module for sound and for anything that must be exactly in time. Load the PT Bridge 1 patch on the MetaModule, set its USB mode to Device and MIDI, and turn on 14-bit CC in its settings. Then press Connect. Without 14-bit CC it still works, but in coarse steps. A new jack starts at 0 to 1 V, the range LZX video modules use. If the USB cable is pulled, all eight jacks drop to 0 V, and they come back when it is plugged in again. Removing the module also puts them at 0 V. There is a second patch for video, PT Sync 1. Give it a vertical ramp from the video rack in In 2 and it draws bars on Out 1 to 3 that stand still on the screen. It can only draw shapes that change from the top of the picture to the bottom, never from left to right: the MetaModule is far too slow to draw inside a line. The full guide is linked from this page.",
+      "Patch something into one of the eight jacks and it comes out of the same Out jack on a real 4ms MetaModule. It carries slow voltages, pitch and gates, not sound: use the es-9 module for sound and for anything that must be exactly in time. Load the PT Bridge 1 patch on the MetaModule, set its USB mode to Device and MIDI, and turn on 14-bit CC in its settings. Then press Connect. Without 14-bit CC it still works, but in coarse steps. A new jack starts at 0 to 1 V, the range LZX video modules use. If the USB cable is pulled, all eight jacks drop to 0 V, and they come back when it is plugged in again. Removing the module also puts them at 0 V. There are two patches for video. Give either one a vertical ramp from the video rack in In 2 and it draws bars on Out 1 to 3 that stand still on the screen. Cables into the sync inputs move the bars. PT Sync Jacks 1 also plays the cables in out4 to out8. PT Sync 1 plays none of the eight, and is there in case the bigger one is too much for the MetaModule. They can only draw shapes that change from the top of the picture to the bottom, never from left to right: the MetaModule is far too slow to draw inside a line. The full guide is linked from this page.",
     inputs: inputDocs(),
     outputs: {},
     controls: controlDocs(),
@@ -277,7 +312,7 @@ export const mmbridgeDef: AudioModuleDef = {
     // The tap has nothing to say on its output; it exists so that a silent path
     // to the destination keeps the node running.
     const tap = createWorkletNode(node, ctx, 'mm-tap', {
-      numberOfInputs: MM_JACK_COUNT,
+      numberOfInputs: MM_TAP_LANES,
       numberOfOutputs: 1,
       outputChannelCount: [1],
       channelCount: 1,
@@ -325,7 +360,15 @@ export const mmbridgeDef: AudioModuleDef = {
 
     return {
       domain: 'audio',
-      inputs: new Map(JACKS.map((n) => [`out${n}`, { node: tap, input: n - 1 }])),
+      inputs: new Map([
+        ...JACKS.map((n) => [`out${n}`, { node: tap, input: n - 1 }] as const),
+        ...SYNC_OUTS.flatMap((n) =>
+          MM_SYNC_CV_CONTROLS.map(
+            (control) =>
+              [`sync${n}_${control}_cv`, { node: tap, input: syncCvLane(control, n - 1) }] as const,
+          ),
+        ),
+      ]),
       outputs: new Map(),
       setParam(paramId, value) {
         params[paramId] = value;

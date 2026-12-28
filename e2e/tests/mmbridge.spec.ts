@@ -20,6 +20,7 @@ import {
   metaModuleCcVolts,
   metaModuleDo,
   metaModuleHistory,
+  metaModuleOpen,
   metaModulePlayRamp,
   metaModuleVolts,
   midiAccessCallCount,
@@ -480,6 +481,99 @@ test.describe('the sync patch, fed a pretend field ramp', () => {
     expect(await field(page)).toEqual(next);
   });
 
+  /** A steady voltage to patch: a joystick held still at `x`. */
+  const stick = (x: number): SpawnNode => ({
+    id: 'stick', type: 'joystick', position: { x: 40, y: 60 }, params: { pos_x: x, pos_y: 0 },
+  });
+  /** Each control's first CC, and a knob place with room on both sides. */
+  const CV_CONTROLS = [
+    ['phase', 14, 0.25],
+    ['shape', 17, 0.5],
+    ['level', 29, 0.5],
+  ] as const;
+  const KNOBS = Object.fromEntries(
+    [1, 2, 3].flatMap((n) => CV_CONTROLS.map(([c, , knob]) => [`sync${n}_${c}`, knob])),
+  );
+  const addEdge = (page: Page, edge: SpawnEdge) =>
+    page.evaluate((edge) => {
+      const w = globalThis as unknown as {
+        __patch: { edges: Record<string, unknown> };
+        __ydoc: { transact(fn: () => void): void };
+      };
+      const { from, to, ...rest } = edge;
+      w.__ydoc.transact(() => { w.__patch.edges[edge.id] = { ...rest, source: from, target: to }; });
+    }, edge);
+
+  test('a cable into each sync input moves its own output and no other, at the next field', async ({
+    page, errorWatch,
+  }) => {
+    void errorWatch;
+    test.setTimeout(90_000);
+    await boot(page, [stick(0.5), bridge(KNOBS)], [], { patch: 'sync' });
+    await pressConnect(page);
+    await expect.poll(() => metaModuleCcVolts(page, LEVEL_CC), SETTLE).toBeCloseTo(5, 2);
+    await metaModulePlayRamp(page, 3 * FIELD - 1, 'running');
+    const rest = await field(page);
+
+    for (const n of [1, 2, 3]) {
+      for (const [control, firstCc, knob] of CV_CONTROLS) {
+        const name = `sync${n}_${control}_cv`;
+        const cc = firstCc + n - 1;
+        const wire = cable('stick.x', `mm.${name}`, 'cv');
+        const top = await metaModulePlayRamp(page, FIELD / 2, 'running');
+        await addEdge(page, wire);
+        // Half of the cable's +1 is a quarter of the range, on top of the knob.
+        await expect.poll(() => metaModuleCcVolts(page, cc), SETTLE).toBeCloseTo(10 * (knob + 0.25), 1);
+        const bottom = await metaModulePlayRamp(page, FIELD / 2, 'running');
+        expect([0, 1, 2].map((o) => [...top[o]!, ...bottom[o]!]), `${name}: this field is left alone`).toEqual(rest);
+        const next = await field(page);
+        for (const o of [0, 1, 2]) {
+          const moved = next[o]!.some((v, i) => Math.abs(v - rest[o]![i]!) > 0.02);
+          expect(moved, `${name} on Out ${o + 1}`).toBe(o === n - 1);
+        }
+        await removeEdge(page, wire.id);
+        await expect.poll(() => metaModuleCcVolts(page, cc), SETTLE).toBeCloseTo(10 * knob, 2);
+        // One field for the change to land, and then it is as it was.
+        await field(page);
+        expect(await field(page), `${name}: back where the knob is`).toEqual(rest);
+      }
+    }
+  });
+
+  test('each patch plays its own jacks, says which, and is told everything when it is opened', async ({
+    page, errorWatch,
+  }) => {
+    void errorWatch;
+    await boot(
+      page,
+      [stick(0.5), bridge({ out1_range: EURORACK, out5_range: EURORACK, sync1_level: 0.5 })],
+      [cable('stick.x', 'mm.out1', 'cv'), cable('stick.x', 'mm.out5', 'cv')],
+      { patch: 'sync-jacks' },
+    );
+    const only = (v: Record<number, number>): number[] =>
+      Array.from({ length: 8 }, (_, j) => v[j + 1] ?? 0);
+    const jacks = async (): Promise<number[]> =>
+      (await metaModuleVolts(page)).map((v) => Math.round(v * 100) / 100);
+    await pressConnect(page);
+    await expect(status(page)).toContainText('PT Sync Jacks 1 is playing', SETTLE);
+    await expect(status(page)).toContainText('out4 to out8 are live');
+    await expect.poll(jacks, SETTLE).toEqual(only({ 5: 2.5 }));
+    await metaModulePlayRamp(page, 3 * FIELD - 1, 'running');
+    expect(Math.max(...(await field(page))[0]!)).toBeCloseTo(0.5, 2);
+
+    // Opening a patch wipes what it was told. The volts come back by themselves,
+    // and not 5 V too high.
+    await metaModuleOpen(page, 'bridge');
+    await expect(status(page)).toContainText('Sending eight voltages', SETTLE);
+    await expect.poll(jacks, SETTLE).toEqual(only({ 1: 2.5, 5: 2.5 }));
+
+    await metaModuleOpen(page, 'sync');
+    await expect(status(page)).toContainText('PT Sync 1 is playing', SETTLE);
+    await expect(status(page)).toContainText('Cables into out1 to out8 do nothing');
+    expect(await jacks()).toEqual(only({}));
+    await expect.poll(() => metaModuleCcVolts(page, LEVEL_CC), SETTLE).toBeCloseTo(5, 2);
+  });
+
   test('outputs stay inside 0 to 1 V, even for a saved rack with wild numbers', async ({ page, errorWatch }) => {
     void errorWatch;
     await start(page, {
@@ -499,7 +593,6 @@ test.describe('the sync patch, fed a pretend field ramp', () => {
     void errorWatch;
     await start(page, {});
     const lamp = plate(page).getByTestId(`mmbridge-led-ramp-${MM}`);
-    // The first ping counts as 0, which cannot say whether there is a ramp.
     await expect(status(page)).toContainText('a ramp is reaching In 2', SETTLE);
     await expect(lamp).toBeVisible();
 

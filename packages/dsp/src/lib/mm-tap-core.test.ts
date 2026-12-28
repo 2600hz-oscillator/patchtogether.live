@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { MmTapCore, type MmTapReport } from './mm-tap-core';
-import { MM_CLASS, MM_JACK_COUNT, MM_N_ZERO, MM_RANGE, valueToNumber } from './mm-wire';
+import {
+  MM_CLASS,
+  MM_JACK_COUNT,
+  MM_N_ZERO,
+  MM_RANGE,
+  MM_SYNC_CV_UPDATES_PER_S,
+  MM_TAP_LANES,
+  valueToNumber,
+} from './mm-wire';
 
 const SR = 48000;
 const BLOCK = 128;
@@ -125,5 +133,49 @@ describe('the MetaModule tap', () => {
   it('a jack fed something that is not a number asks for 0 V', () => {
     const { changes } = run(new MmTapCore(SR), () => NaN, 4800);
     expect(only0(changes)).toEqual([{ frame: 0, jack: 0, n: MM_N_ZERO }]);
+  });
+});
+
+describe('the sync cables', () => {
+  const only = (lane: number, fn: (frame: number) => number, core = new MmTapCore(SR)): Change[] => {
+    const changes: Change[] = [];
+    for (let f = 0; f < SR; f += BLOCK) {
+      const inputs: (Float32Array | undefined)[] = [];
+      inputs[lane] = Float32Array.from({ length: BLOCK }, (_, i) => fn(f + i));
+      const report = core.process(inputs, BLOCK, f);
+      report?.frames.forEach((frame, i) =>
+        changes.push({ frame, jack: report.jacks[i]!, n: report.numbers[i]! }),
+      );
+    }
+    return changes.filter((c) => c.jack >= MM_JACK_COUNT);
+  };
+
+  it('say nothing while there is no cable, or a cable at 0', () => {
+    expect(only(8, () => 0)).toEqual([]);
+  });
+
+  it('report their own lane, as a distance from the knob', () => {
+    for (let lane = MM_JACK_COUNT; lane < MM_TAP_LANES; lane++) {
+      expect(only(lane, () => -0.5)).toEqual([{ frame: 0, jack: lane, n: -4064 }]);
+    }
+  });
+
+  it('go back to nothing when the cable is pulled', () => {
+    const core = new MmTapCore(SR);
+    const inputs: (Float32Array | undefined)[] = [];
+    inputs[9] = new Float32Array(BLOCK).fill(1);
+    core.process(inputs, BLOCK, 0);
+    const later: Change[] = [];
+    for (let f = BLOCK; f < 4800; f += BLOCK) {
+      const report = core.process([], BLOCK, f);
+      report?.jacks.forEach((jack, i) => later.push({ frame: 0, jack, n: report.numbers[i]! }));
+    }
+    expect(later.filter((c) => c.jack >= MM_JACK_COUNT)).toEqual([{ frame: 0, jack: 9, n: 0 }]);
+  });
+
+  it('move at most 120 times a second', () => {
+    const count = only(8, (f) => Math.sin(f / 50)).length;
+    expect(count).toBeGreaterThan(110);
+    expect(count).toBeLessThanOrEqual(MM_SYNC_CV_UPDATES_PER_S);
   });
 });

@@ -71,8 +71,21 @@ export const MM_SYNC_CC_BASE: Readonly<Record<MmSyncControl, number>> = {
 export const MM_SYNC_RAMP_CC = 110;
 /** The ping's value again, always: "I am the sync patch". */
 export const MM_SYNC_MARK_CC = 111;
+/** The ping's value again, from a sync patch that also plays jacks: "my Out 4 to
+ *  Out 8 follow the bridge's numbers". It is sent just before MM_SYNC_MARK_CC. */
+export const MM_SYNC_JACKS_CC = 112;
+/** The first jack (0-based) such a patch plays. Out 1 to 3 draw the shapes. */
+export const MM_SYNC_FIRST_JACK = MM_SYNC_OUTPUTS;
 export const MM_SYNC_BARS_MIN = 1;
 export const MM_SYNC_BARS_MAX = 32;
+
+/** The sync controls a cable can move. Bars stays a knob. */
+export const MM_SYNC_CV_CONTROLS = ['phase', 'shape', 'level'] as const;
+/** The tap's lanes: the eight jacks, then these nine, output by output. */
+export const MM_TAP_LANES = MM_JACK_COUNT + MM_SYNC_OUTPUTS * MM_SYNC_CV_CONTROLS.length;
+/** A cable moves a sync control at most this often. The patch looks once a field,
+ *  and there are at most 60 of those a second. */
+export const MM_SYNC_CV_UPDATES_PER_S = 120;
 
 /** Largest number that still moves the jack: 127 << 7, exactly 10 V. */
 export const MM_N_MAX = 16256;
@@ -222,4 +235,35 @@ export function syncNumber(control: MmSyncControl, x: number): number {
     return 4 * (clamp(bars, MM_SYNC_BARS_MIN, MM_SYNC_BARS_MAX) - 1) + 2;
   }
   return Number.isNaN(x) ? 0 : Math.round(clamp(x, 0, 1) * MM_N_MAX);
+}
+
+/** The tap lane of a cable into one sync control. */
+export function syncCvLane(control: (typeof MM_SYNC_CV_CONTROLS)[number], output: number): number {
+  return MM_JACK_COUNT + output * MM_SYNC_CV_CONTROLS.length + MM_SYNC_CV_CONTROLS.indexOf(control);
+}
+
+/** What a tap lane from 8 up belongs to. */
+export function syncCvAt(lane: number): { control: MmSyncControl; output: number } {
+  const i = lane - MM_JACK_COUNT;
+  return {
+    control: MM_SYNC_CV_CONTROLS[i % MM_SYNC_CV_CONTROLS.length]!,
+    output: Math.floor(i / MM_SYNC_CV_CONTROLS.length),
+  };
+}
+
+/** A cable's -1 to +1 to the number it adds to a knob. The app's rule for cv
+ *  (ADR-004): 0 leaves the knob alone, and -1 to +1 spans the control's whole
+ *  range, so half of it each way. */
+export function syncCvNumber(x: number): number {
+  return Number.isNaN(x) ? 0 : Math.round((clamp(x, -1, 1) * MM_N_MAX) / 2) || 0;
+}
+
+/** Knob and cable together, as a wire number. Phase goes round: past one whole
+ *  bar it starts again, so a cable never gets stuck at the end. The others stop. */
+export function syncMixNumber(control: MmSyncControl, knob: number, cableNumber: number): number {
+  const base = syncNumber(control, knob);
+  if (control === 'bars' || cableNumber === 0) return base;
+  const sum = base + cableNumber;
+  if (control !== 'phase') return clamp(sum, 0, MM_N_MAX);
+  return sum < 0 ? sum + MM_N_MAX : sum > MM_N_MAX ? sum - MM_N_MAX : sum;
 }

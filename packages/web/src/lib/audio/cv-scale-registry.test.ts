@@ -17,7 +17,16 @@ const PASSTHROUGH_BY_DESIGN: Record<string, string[]> = {
   // mmbridge: each input is the VOLTAGE being sent to one MetaModule jack, read
   // sample by sample in the mm-tap worklet. No knob is modulated, so there is
   // no param to scale onto; the jack's class and range decide the volts.
-  mmbridge: ['out1', 'out2', 'out3', 'out4', 'out5', 'out6', 'out7', 'out8'],
+  // The nine sync inputs do move a knob, by the usual rule (-1 to +1 spans the
+  // whole range around it), but there is no AudioParam to land on: the tap reads
+  // the cable and the sender adds it to the knob (mm-wire syncMixNumber), because
+  // the sum leaves as MIDI.
+  mmbridge: [
+    'out1', 'out2', 'out3', 'out4', 'out5', 'out6', 'out7', 'out8',
+    'sync1_phase_cv', 'sync1_shape_cv', 'sync1_level_cv',
+    'sync2_phase_cv', 'sync2_shape_cv', 'sync2_level_cv',
+    'sync3_phase_cv', 'sync3_shape_cv', 'sync3_level_cv',
+  ],
   // Phases reads raw normalized CV at worklet input 4 and maps 0..1 to
   // 0.05..30 seconds per sample. Presence OVERRIDES (never sums with) the
   // manual knob, including patched zero; AudioParam scaling would defeat

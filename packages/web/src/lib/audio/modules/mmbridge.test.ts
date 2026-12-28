@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canConnectToPort } from '$lib/graph/types';
 import { createFakeMetaModule } from '$lib/metamodule/fake-metamodule';
 import { mmLinkFor } from '$lib/metamodule/link';
-import { voltsToNumber } from '$lib/metamodule/wire';
+import { syncCvNumber, voltsToNumber } from '$lib/metamodule/wire';
 import {
   MM_CLASS_OPTIONS,
   MM_RANGE_OPTIONS,
@@ -17,7 +17,14 @@ describe('the saved-rack contract', () => {
     expect(mmbridgeDef.type).toBe('mmbridge');
     expect(mmbridgeDef.maxInstances).toBe(1);
     expect(mmbridgeDef.inputs.map((p) => `${p.id}:${p.type}`)).toEqual(
-      [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `out${n}:cv`),
+      [
+        ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `out${n}:cv`),
+        ...[1, 2, 3].flatMap((n) => [
+          `sync${n}_phase_cv:cv`,
+          `sync${n}_shape_cv:cv`,
+          `sync${n}_level_cv:cv`,
+        ]),
+      ],
     );
     expect(mmbridgeDef.outputs).toEqual([]);
     expect(mmbridgeDef.params.map((p) => [p.id, p.min, p.max, p.defaultValue])).toEqual([
@@ -135,7 +142,7 @@ describe('the factory', () => {
   it('maps each jack to its own tap input and starts with the saved classes', async () => {
     const h = await make(fakeCtx(), { out1_class: 1 });
     expect([...h.inputs].map(([id, t]) => [id, t.input])).toEqual(
-      [1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`out${n}`, n - 1]),
+      mmbridgeDef.inputs.map((p, i) => [p.id, i]),
     );
     expect(tap.options.processorOptions).toEqual(mmTapConfig({ out1_class: 1 }));
     h.setParam('out1_range', 1);
@@ -179,6 +186,12 @@ describe('the factory', () => {
     h.setParam('sync1_level', 0.5);
     // Two messages for one control are kept a few milliseconds apart.
     await vi.waitFor(() => expect(brightest(0)).toBeCloseTo(0.5, 2));
+    // A cable adds to the knob: half way down from 0.5.
+    const lane = mmbridgeDef.inputs.findIndex((p) => p.id === 'sync1_level_cv');
+    tap.port.onmessage!({
+      data: { type: 'changes', frames: [48000], jacks: [lane], numbers: [syncCvNumber(-0.5)] },
+    });
+    await vi.waitFor(() => expect(brightest(0)).toBeCloseTo(0.25, 2));
     h.dispose();
     expect(brightest(0)).toBe(0);
   });

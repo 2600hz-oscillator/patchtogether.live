@@ -18,14 +18,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { createFakeSyncPatch } from './fake-sync-patch';
-import { SYNC_PATCH_FILE } from './patch-file';
+import { SYNC_JACKS_PATCH_FILE, SYNC_PATCH_FILE } from './patch-file';
 import { MM_SYNC_CONTROLS, syncCc, syncNumber, type MmSyncControl } from './wire';
 
-const FILE = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  '../../../static/metamodule',
-  SYNC_PATCH_FILE,
-);
+const DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../../static/metamodule');
 const SR = 96000;
 const FIELD = 1600; // 60 fields a second
 
@@ -231,8 +227,8 @@ function playPatch(text: string) {
 }
 
 type Player = ReturnType<typeof playPatch>;
-const load = (edit: (text: string) => string = (t) => t): Player =>
-  playPatch(edit(readFileSync(FILE, 'utf8')));
+const load = (edit: (text: string) => string = (t) => t, file = SYNC_PATCH_FILE): Player =>
+  playPatch(edit(readFileSync(resolve(DIR, file), 'utf8')));
 
 function set(p: Player, output: number, values: Partial<Record<MmSyncControl, number>>): void {
   for (const [control, x] of Object.entries(values) as [MmSyncControl, number][]) {
@@ -438,6 +434,38 @@ describe('no ramp', () => {
     fields(p, 30, () => 0.5);
     expect(p.takeSent()).toEqual([[110, 0]]);
   });
+});
+
+it('the patch with jacks draws exactly what the smaller one draws', () => {
+  const both = [load(), load(undefined, SYNC_JACKS_PATCH_FILE)];
+  let seed = 5;
+  const random = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let lit = 0;
+  for (let t = 0; t < 60 * FIELD; t++) {
+    if (t % 1130 === 0) {
+      const control = MM_SYNC_CONTROLS[Math.floor(random() * 4)]!;
+      const output = Math.floor(random() * 3);
+      const x = control === 'bars' ? 1 + Math.floor(random() * 32) : random();
+      for (const p of both) set(p, output, { [control]: x });
+      // Jacks that move all the while.
+      for (let cc = 20; cc < 28; cc++) both[1]!.setCc(cc, Math.floor(random() * 16256));
+      both[1]!.setCc(28, 8128);
+    }
+    const ramp = t > 30 * FIELD && t < 45 * FIELD ? 0.4 : rampAt(t);
+    const [a, b] = both.map((p) => p.step(ramp));
+    if (a!.some((v, o) => v !== b![o])) throw new Error(`apart at sample ${t}`);
+    if (a!.some((v) => v > 0.1)) lit += 1;
+  }
+  expect(lit).toBeGreaterThan(20_000);
+});
+
+it('the patch with jacks says so just before it signs the ping', () => {
+  const p = load(undefined, SYNC_JACKS_PATCH_FILE);
+  fields(p, 30, () => 0);
+  p.takeSent();
+  p.setCc(102, 5 * 128);
+  fields(p, 2, () => 0);
+  expect(p.takeSent()).toEqual([[103, 5], [112, 5], [111, 5]]);
 });
 
 it('the pretend sync patch draws the same picture', () => {

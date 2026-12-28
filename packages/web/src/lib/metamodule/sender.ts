@@ -25,6 +25,7 @@ import {
   MM_PING_CC,
   MM_PONG_CC,
   MM_SYNC_CONTROLS,
+  MM_SYNC_JACKS_CC,
   MM_SYNC_MARK_CC,
   MM_SYNC_OUTPUTS,
   MM_SYNC_RAMP_CC,
@@ -32,6 +33,8 @@ import {
   plainCc,
   readCcs,
   slotMessages,
+  syncCvAt,
+  syncMixNumber,
   syncNumber,
   type MmSlot,
   type MmSyncControl,
@@ -98,6 +101,8 @@ export interface MmSenderStats {
   roundTripMs: number | null;
   /** The patch that answers is the sync patch. */
   syncPatch: boolean;
+  /** That sync patch also plays the bridge's jacks, on Out 4 to Out 8. */
+  syncJacks: boolean;
   /** It has a field ramp on In 2. Null until it has said. */
   ramp: boolean | null;
 }
@@ -108,8 +113,8 @@ export interface MmSender {
   setPort(port: CcOutputPort | null): void;
   /** Take one message from the tap. */
   changes(report: MmChanges): void;
-  /** Set one control of one sync output. Sent only while the sync patch answers;
-   *  otherwise remembered until it does. */
+  /** Set the knob of one sync control. A cable (from `changes`) adds to it. Sent
+   *  only while a sync patch answers; otherwise remembered until one does. */
   setSync(control: MmSyncControl, output: number, x: number): void;
   /** Send all nine numbers again (and the sync controls, to the sync patch): on
    *  connect, on reconnect, after the audio engine resumes, and when the player
@@ -155,9 +160,14 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
     MM_SYNC_CONTROLS.map((control) => lane({ control, output }, syncNumber(control, 0))),
   );
   const allSync = syncLanes.flat();
+  /** Each sync control's two halves: its knob, and what a cable adds. */
+  const mixes = syncLanes.map((row) => row.map(() => ({ knob: 0, cable: 0 })));
   const lanes = [...jacks, ...allSync];
 
   let syncPatch = false;
+  let syncJacks = false;
+  /** MM_SYNC_JACKS_CC was heard since the last mark. */
+  let heardJacks = false;
   let ramp: boolean | null = null;
   /** Answers since the mark was last seen, and since the ramp was. */
   let withoutMark = 0;
@@ -168,7 +178,8 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
   const counts = { sent: 0, late: 0, worstLateMs: 0, merged: 0, failed: 0, pingsSent: 0, pongs: 0 };
   let missedInARow = 0;
   let roundTripMs: number | null = null;
-  let pingCount = 0;
+  /** 1 to 127, round and round. 0 is what a patch says when it is opened. */
+  let pingCount = 1;
   let waiting: { value: number; atMs: number } | null = null;
 
   // `currentTime` only moves once a block, so one reading is up to a block low
@@ -271,8 +282,32 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
     return ok;
   }
 
+  /** One half of a sync control moved: work out the sum and send it. */
+  function mixSync(
+    control: MmSyncControl,
+    output: number,
+    part: { knob?: number; cable?: number },
+    targetMs: number,
+    now: number,
+  ): void {
+    const at = MM_SYNC_CONTROLS.indexOf(control);
+    const one = syncLanes[output]?.[at];
+    if (!one) return;
+    const mix = Object.assign(mixes[output]![at]!, part);
+    const n = syncMixNumber(control, mix.knob, mix.cable);
+    if (syncPatch) change(one, n, targetMs, now);
+    else one.want = n;
+  }
+
+  function pushEverything(): boolean {
+    forgetClock();
+    return resend(syncPatch ? lanes : jacks, (one) => one.want, true);
+  }
+
   function forgetSyncPatch(): void {
     syncPatch = false;
+    syncJacks = false;
+    heardJacks = false;
     ramp = null;
     withoutMark = 0;
     withoutRamp = 0;
@@ -282,8 +317,8 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
     }
   }
 
-  /** The sync patch's two extra answers. Both repeat the ping's value; the ramp's
-   *  one is 0 while no ramp runs, so a ping of 0 says nothing about it. */
+  /** A sync patch's extra answers. They repeat the ping's value, except the ramp's
+   *  one, which is 0 while no ramp runs. */
   function hearSync(cc: number, value: number): void {
     if (cc === MM_SYNC_RAMP_CC) {
       if (value !== 0) {
@@ -292,8 +327,12 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
       } else if (pinged !== 0) {
         ramp = false;
       }
+    } else if (cc === MM_SYNC_JACKS_CC) {
+      heardJacks = true;
     } else if (cc === MM_SYNC_MARK_CC) {
       withoutMark = 0;
+      syncJacks = heardJacks;
+      heardJacks = false;
       if (value !== 0) {
         withoutRamp += 1;
         if (ramp === null || withoutRamp > SYNC_SILENCE) ramp = false;
@@ -333,34 +372,24 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
       const trimMs = deps.delayMs();
       for (let i = 0; i < report.jacks.length; i++) {
         const heardAtS = report.frames[i]! / deps.sampleRate + delayS;
-        const jack = jacks[report.jacks[i]!];
-        if (!jack) continue;
-        change(
-          jack,
-          report.numbers[i]!,
-          audioTimeToPerformanceNow(heardAtS, offsetS) + trimMs,
-          now,
-        );
+        const targetMs = audioTimeToPerformanceNow(heardAtS, offsetS) + trimMs;
+        const at = report.jacks[i]!;
+        const jack = jacks[at];
+        if (jack) change(jack, report.numbers[i]!, targetMs, now);
+        else {
+          const { control, output } = syncCvAt(at);
+          mixSync(control, output, { cable: report.numbers[i]! }, targetMs, now);
+        }
       }
     },
 
     setSync(control, output, x) {
-      const one = syncLanes[output]?.[MM_SYNC_CONTROLS.indexOf(control)];
-      if (!one) return;
-      const n = syncNumber(control, x);
-      if (!syncPatch) {
-        one.want = n;
-        return;
-      }
       // No audio clock behind this one: it is a knob, so it goes now.
       const now = deps.nowMs();
-      change(one, n, now, now);
+      mixSync(control, output, { knob: x }, now, now);
     },
 
-    pushAll() {
-      forgetClock();
-      return resend(syncPatch ? lanes : jacks, (one) => one.want, true);
-    },
+    pushAll: pushEverything,
 
     toZero(which) {
       const levels = syncPatch
@@ -384,13 +413,20 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
         waiting = null;
         return;
       }
-      pingCount = (pingCount + 1) % 128;
+      pingCount = (pingCount % 127) + 1;
       counts.pingsSent += 1;
     },
 
     receive(bytes) {
       let answered = false;
       for (const { cc, value } of readCcs(bytes)) {
+        // A patch that has just been opened knows nothing, not even the zero line,
+        // and says 0 once. We never ping with 0, so it can mean nothing else.
+        // Without this its jacks would sit 5 V too high from the next change on.
+        if (cc === MM_PONG_CC && value === 0) {
+          forgetSyncPatch();
+          pushEverything();
+        }
         hearSync(cc, value);
         if (cc !== MM_PONG_CC || !waiting || value !== waiting.value) continue;
         roundTripMs = deps.nowMs() - waiting.atMs;
@@ -407,7 +443,7 @@ export function createMmSender(deps: MmSenderDeps): MmSender {
 
     stats() {
       checkPingTimeout(deps.nowMs());
-      return { ...counts, missedInARow, roundTripMs, syncPatch, ramp };
+      return { ...counts, missedInARow, roundTripMs, syncPatch, syncJacks, ramp };
     },
 
     dispose() {

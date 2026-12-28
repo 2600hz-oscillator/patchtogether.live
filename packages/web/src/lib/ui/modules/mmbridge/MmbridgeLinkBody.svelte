@@ -4,7 +4,7 @@
   // it ($lib/metamodule/link does). Numbers stay in the lamps' labels.
   import { StatusLed } from '$lib/ui/controls';
   import { MM_LINK_OFF, mmLinkFor, subscribeMmLink, type MmLinkSnapshot } from '$lib/metamodule/link';
-  import { BRIDGE_PATCH_FILE, SYNC_PATCH_FILE } from '$lib/metamodule/patch-file';
+  import { BRIDGE_PATCH_FILE, SYNC_JACKS_PATCH_FILE, SYNC_PATCH_FILE } from '$lib/metamodule/patch-file';
   import {
     mmIsSending,
     mmLinkDetail,
@@ -31,6 +31,7 @@
     <span class="files">
       <a href="/metamodule/{BRIDGE_PATCH_FILE}" download>Download PT Bridge 1</a>
       <a href="/metamodule/{SYNC_PATCH_FILE}" download>Download PT Sync 1 (video)</a>
+      <a href="/metamodule/{SYNC_JACKS_PATCH_FILE}" download>Download PT Sync Jacks 1 (video and voltages)</a>
     </span>
   {/if}
   <div class="row">

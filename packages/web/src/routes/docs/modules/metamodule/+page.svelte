@@ -1,7 +1,7 @@
 <script lang="ts">
   // METAMODULE BRIDGE — the player's guide. The module's own reference page
   // (/docs/modules/mmbridge) links here.
-  import { BRIDGE_PATCH_FILE, SYNC_PATCH_FILE } from '$lib/metamodule/patch-file';
+  import { BRIDGE_PATCH_FILE, SYNC_JACKS_PATCH_FILE, SYNC_PATCH_FILE } from '$lib/metamodule/patch-file';
 </script>
 
 <svelte:head>
@@ -47,7 +47,8 @@
 <ol>
   <li>
     Download <a href="/metamodule/{BRIDGE_PATCH_FILE}" download>PT Bridge 1</a>. For still shapes on
-    video, download <a href="/metamodule/{SYNC_PATCH_FILE}" download>PT Sync 1</a> as well.
+    video, download <a href="/metamodule/{SYNC_PATCH_FILE}" download>PT Sync 1</a> and
+    <a href="/metamodule/{SYNC_JACKS_PATCH_FILE}" download>PT Sync Jacks 1</a> as well.
   </li>
   <li>
     Copy the file onto the MetaModule's microSD card. Put it at the top of the card, or one folder
@@ -55,7 +56,22 @@
   </li>
   <li>Put the card back. On the MetaModule, find the patch in the list, open it and press play.</li>
 </ol>
-<p>Only one patch plays at a time, so you choose the bridge or the shapes.</p>
+<p>Only one patch plays at a time. Each one makes a different set of jacks work:</p>
+<table>
+  <thead>
+    <tr><th>Patch</th><th>Out 1 to 3</th><th>Out 4 to 8</th><th>Sync inputs</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>PT Bridge 1</td><td>your cables</td><td>your cables</td><td>do nothing</td></tr>
+    <tr><td>PT Sync Jacks 1</td><td>still shapes</td><td>your cables</td><td>work</td></tr>
+    <tr><td>PT Sync 1</td><td>still shapes</td><td>nothing, 0 V</td><td>work</td></tr>
+  </tbody>
+</table>
+<p>
+  The module's face says which patch is playing and which jacks are live. <strong>Unplug the Out
+  jacks before you open a different patch.</strong> For a moment, until the app has spoken to the new
+  patch, a jack can be 5 volts too high.
+</p>
 
 <h2 id="bridge">Send a voltage</h2>
 <ol>
@@ -84,12 +100,12 @@
 <ul>
   <li><strong>SENDING</strong> is lit while voltages are going out.</li>
   <li><strong>PATCH</strong> is lit while one of our patches is answering. Hover over it to see how long a trip there and back takes.</li>
-  <li><strong>RAMP</strong> shows up only with PT Sync 1. It is lit while a ramp is running on In 2.</li>
+  <li><strong>RAMP</strong> shows up only with the two PT Sync patches. It is lit while a ramp is running on In 2.</li>
 </ul>
 
 <h2 id="sync">Shapes that stand still on the screen</h2>
 <p>
-  PT Sync 1 turns the MetaModule into a small video generator. The MetaModule cannot read video
+  The PT Sync patches turn the MetaModule into a small video generator. The MetaModule cannot read video
   sync, so you give it a voltage that climbs from 0 to 1 V once down every field. The patch works
   out its shapes from that voltage, so they stay put.
 </p>
@@ -101,6 +117,10 @@
     <strong>In 2</strong> on the MetaModule. A vertical ramp from a TBC2 works too.
   </li>
   <li>Play PT Sync 1. In the app, press Connect. The RAMP lamp lights.</li>
+  <li>
+    To use Out 4 to 8 for your own cables at the same time, play PT Sync Jacks 1 instead. It gives the
+    MetaModule more to do, so if it says it is overloaded, go back to PT Sync 1.
+  </li>
   <li>Patch <strong>Out 1</strong>, <strong>Out 2</strong> or <strong>Out 3</strong> into the video rack. Each one is 0 to 1 V.</li>
   <li>
     Use the <strong>still shapes</strong> page of the module. <em>Bars</em> is how many, <em>phase</em>
@@ -111,6 +131,19 @@
   A change waits for the next field to start, so turning a knob never tears the picture. If the ramp
   stops, the outputs go to 0 V about a fifth of a second later.
 </p>
+
+<h3>Move the shapes with a cable</h3>
+<p>
+  On the back of the module, phase, shape and level each have an input for each of the three outputs,
+  such as <code>sync1_phase_cv</code>. The cable adds to the knob. At 0 the knob is where you left it.
+  A full LFO, −1 to +1, moves it half its range each way.
+</p>
+<ul>
+  <li><strong>Phase</strong> goes round and round, so a rising ramp scrolls the bars without a jump.</li>
+  <li><strong>Shape</strong> and <strong>level</strong> stop at their ends. Put the knob in the middle to use a whole LFO.</li>
+  <li>Level starts at the top. Turn it down first, or a cable can only make the bars darker.</li>
+</ul>
+<p>These wait for the next field too. Bars has no input.</p>
 
 <h3>What it cannot draw</h3>
 <p>
@@ -141,7 +174,7 @@
   </li>
   <li>
     <strong>"The bridge patch is not answering."</strong> The MetaModule is there, but our patch is
-    not playing. Open PT Bridge 1 or PT Sync 1 on it and press play.
+    not playing. Open one of our patches on it and press play.
   </li>
   <li>
     <strong>The browser never asked about MIDI.</strong> Look for a MIDI icon in the address bar,
@@ -161,6 +194,10 @@
     line up.
   </li>
   <li>
+    <strong>The bars stand still but my cables do nothing.</strong> PT Sync 1 is playing. Open PT Sync
+    Jacks 1 and use Out 4 to 8.
+  </li>
+  <li>
     <strong>RAMP is dark.</strong> Nothing useful is reaching In 2. Check that the oscillator is in a
     locked vertical range, and that you used the sawtooth.
   </li>
@@ -169,7 +206,8 @@
     or it is a horizontal one. Check the sync cable behind the DWO3.
   </li>
   <li>
-    <strong>The MetaModule says it is overloaded.</strong> Set it to 48 kHz. The shapes will then sit
-    lower on the screen.
+    <strong>The MetaModule says it is overloaded.</strong> If PT Sync Jacks 1 is
+    playing, open PT Sync 1. If it still says so, set it to 48 kHz. The shapes will then sit lower on
+    the screen.
   </li>
 </ul>

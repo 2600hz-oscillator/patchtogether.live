@@ -35,11 +35,11 @@ Everything goes out on channel 1. The patch listens on every channel.
 |---|---|---|---|
 | 20 to 27 | 52 to 59 | app to MetaModule | OUT 1 to OUT 8 |
 | 28 | 60 | app to MetaModule | the zero line |
-| 102 | | app to MetaModule | ping: a count from 0 to 127 |
+| 102 | | app to MetaModule | ping: a count from 1 to 127 |
 | 103 | | MetaModule to app | the same value back |
 | 104 | | both | a second kind of ping, for the bench: MIDI Feedback answers it |
 | 105, 106 | | MetaModule to app | knob A and In 1, bench patch only |
-| 14 to 19, 29 to 31, 107 to 111 | 46 to 51, 61 to 63 | | the sync patch only, see below |
+| 14 to 19, 29 to 31, 107 to 112 | 46 to 51, 61 to 63 | | the sync patches only, see below |
 
 No SysEx, notes, Program Change or clock. (The bench page has a Program Change
 button; the bridge itself never sends one.)
@@ -110,11 +110,29 @@ second and speaks only when its value changes, so an answer can take 5 ms longer
 than the wire, and a ping that repeats the last value gets none. Count up, and do
 not read one missed answer as a missing patch.
 
-## The sync patch
+The count goes from 1 to 127 and round again. **It is never 0**, because 0 is what a
+patch says once when it is opened. A patch that has just been opened has every
+input at 0, the zero line too, so the next jack to change would sit 5 V too high.
+In 4ms's code a jack asked for 1 V gave 6. So when the app hears 0 on CC 103 it
+sends everything again, the zero line first. A jack that changes in the moment
+between can still jump, so unplug the Out jacks before opening another patch.
 
-`pt-sync-1.yml` ("PT Sync 1") is a second patch. It takes a once-a-field ramp and
-draws bars that stand still on the screen, on Out 1 to Out 3. It does not listen
-to the jack numbers above, and the bridge patch does not listen to these.
+## The sync patches
+
+`pt-sync-1.yml` ("PT Sync 1") takes a once-a-field ramp and draws bars that stand
+still on the screen, on Out 1 to Out 3. It does not listen to the jack numbers
+above, and the bridge patch does not listen to these.
+
+`pt-sync-jacks-1.yml` ("PT Sync Jacks 1") is the same patch with more after it: Out 4
+to Out 8 follow CCs 23 to 27 and the zero line, through the same two modules as in
+the bridge patch. They do not wait for a field and do not need a ramp. It is a file
+of its own because it costs more CPU, and nobody knows yet how much there is.
+
+| Patch | Out 1 to 3 | Out 4 to 8 |
+|---|---|---|
+| PT Bridge 1 | jacks | jacks |
+| PT Sync Jacks 1 | shapes | jacks |
+| PT Sync 1 | shapes | nothing, 0 V |
 
 ### The ramp
 
@@ -141,6 +159,23 @@ as level 0.
 Bars takes one plain CC. The patch gives four CC steps to each whole number and
 the app aims at the middle of the four, so a small error cannot give a part bar.
 
+### A cable on top of the knob
+
+Phase, shape and level each have an input on the module, `sync1_phase_cv` and so
+on. Bars has none. The patch knows nothing of this: the app adds the two and sends
+one number.
+
+    number = knob x 16256 + cable x 8128        cable held to -1 to +1
+
+That is the app's usual rule for cv: 0 leaves the knob alone and -1 to +1 spans the
+whole range. Shape and level stop at their ends. Phase goes round, because one end
+of a bar is the other end of the next, so a saw scrolls without a jump. A 0 to 1
+envelope moves a control by half its range.
+
+The audio thread looks at these cables 120 times a second, about twice a field.
+The change is stamped with its sample and then waits for the next field like any
+other.
+
 ### The frame latch
 
 Every control goes through a sample and hold in the patch, clocked by the ramp
@@ -148,7 +183,8 @@ falling back to the top: under about 0.19 V counts as a new field, and the ramp
 must pass 0.22 V before the next one can. A control that arrives mid-field waits.
 One case is left open: if the top of a field falls between the coarse byte and the
 fine byte of one change, that field is drawn with the coarse value, up to 1/127
-off. The next field is right.
+off. The next field is right. A control that a cable keeps moving meets this more
+often than a knob does.
 
 ### No ramp
 
@@ -160,12 +196,12 @@ nothing is plugged in or the ramp is stuck. They come back by themselves.
 | CC | What it is |
 |---|---|
 | 103 | the ping's value, as from the bridge |
-| 111 | the ping's value again: "I am the sync patch" |
+| 112 | the ping's value again, from PT Sync Jacks 1 only: "I play Out 4 to Out 8 too" |
+| 111 | the ping's value again: "I am a sync patch". Always last |
 | 110 | the ping's value while a ramp is running, 0 while none is |
 
 The app sends the sync controls only after it has heard 111, and stops when the
-patch answers pings without it. A ping of 0 says nothing about the ramp. CC 110
-also speaks between pings, the moment the ramp stops or starts.
+patch answers pings without it. CC 110 also speaks between pings, the moment the ramp stops or starts.
 
 ### Which modules it uses
 
@@ -198,5 +234,6 @@ shows even then. Not yet measured with this patch.
 
 ## Free numbers
 
-None are left of the CCs first held back. GateIn 1 is still unused. Module numbers
+None are left of the CCs first held back; 112 is one more, and like 102 to 111 it
+has no meaning in MIDI. GateIn 1 is still unused. Module numbers
 in each patch file only ever grow at the end.

@@ -10,6 +10,8 @@ import {
   MM_JACK_COUNT,
   MM_PING_CC,
   MM_PONG_CC,
+  MM_SYNC_FIRST_JACK,
+  MM_SYNC_JACKS_CC,
   MM_SYNC_MARK_CC,
   MM_SYNC_RAMP_CC,
   MM_ZERO_CC,
@@ -18,6 +20,8 @@ import {
   plainCc,
   readCcs,
 } from './wire';
+
+export type FakePatch = 'bridge' | 'sync' | 'sync-jacks';
 
 export interface FakeMetaModule {
   /** Take the bytes of one send. Returns what the patch sends back. */
@@ -31,8 +35,11 @@ export interface FakeMetaModule {
   pings(): number;
   /** False makes it behave as if some other patch were loaded. */
   answering: boolean;
-  /** Which of our patches is playing. */
-  patch: 'bridge' | 'sync';
+  /** Which of our patches is playing. Only `open` tells the app it changed. */
+  patch: FakePatch;
+  /** Open a patch: every CC-driven input starts at 0 V, and its reply module says
+   *  each of its numbers once. */
+  open(patch: FakePatch): Uint8Array[];
   /** The sync patch only: play `samples` of this voltage into In 2. `outs` is
    *  Out 1 to Out 3, sample by sample; `replies` is what the patch sends back. */
   play(samples: number, ramp: (t: number) => number): { outs: number[][]; replies: Uint8Array[] };
@@ -47,16 +54,22 @@ export function createFakeMetaModule(opts: { fourteenBit?: boolean } = {}): Fake
   const lastReply = new Map<number, number>();
   let pings = 0;
 
-  const volts = (jack: number): number =>
-    numberToVolts(value[jackCc(jack)]!, value[MM_ZERO_CC]!);
+  /** Volts from the jack numbers. What a sync patch draws comes out of `play`. */
+  const volts = (jack: number): number => {
+    const plays =
+      fake.patch === 'bridge' || (fake.patch === 'sync-jacks' && jack >= MM_SYNC_FIRST_JACK);
+    return plays ? numberToVolts(value[jackCc(jack)]!, value[MM_ZERO_CC]!) : 0;
+  };
 
   /** The patch's reply module: a cell speaks only when its value changes. */
   function replies(): Uint8Array[] {
     if (!fake.answering || pings === 0) return [];
     const ping = value[MM_PING_CC]! >> 7;
     const cells: [number, number][] = [[MM_PONG_CC, ping]];
-    if (fake.patch === 'sync') {
-      cells.push([MM_SYNC_RAMP_CC, sync.hasRamp() ? ping : 0], [MM_SYNC_MARK_CC, ping]);
+    if (fake.patch !== 'bridge') {
+      cells.push([MM_SYNC_RAMP_CC, sync.hasRamp() ? ping : 0]);
+      if (fake.patch === 'sync-jacks') cells.push([MM_SYNC_JACKS_CC, ping]);
+      cells.push([MM_SYNC_MARK_CC, ping]);
     }
     return cells
       .filter(([cc, v]) => lastReply.get(cc) !== v)
@@ -69,6 +82,14 @@ export function createFakeMetaModule(opts: { fourteenBit?: boolean } = {}): Fake
   const fake: FakeMetaModule = {
     answering: true,
     patch: 'bridge',
+    open(patch) {
+      fake.patch = patch;
+      value.fill(0);
+      coarse.fill(0);
+      lastReply.clear();
+      pings += 1;
+      return replies();
+    },
     receive(bytes) {
       const out: Uint8Array[] = [];
       for (const { cc, value: v } of readCcs(bytes)) {
