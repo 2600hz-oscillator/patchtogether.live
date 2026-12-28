@@ -767,13 +767,9 @@ describe('module-face lint — MOMENTARY pads (face.momentary)', () => {
     // (`0..1 discrete default 0`) is byte-identical to a press-pad's, which is
     // exactly why `face.momentary` exists.
     //
-    // ⚠ THE MECHANISM IS NOT "THE WORKLET READS A LEVEL" — it is stranger than
-    // that, and the conclusion survives the correction. `CloudsProcessor` ORs
-    // the a-rate `freeze` param with the FRZ gate input and TOGGLES an internal
-    // flag on each RISING EDGE, so the host sends one PULSE per intended state
-    // change and the state lives in the worklet. A momentary render would pulse
-    // on the press AND on the release — toggle on, toggle off — so the latch
-    // would be un-holdable and the buffer could never actually freeze.
+    // The module sends the worklet where the switch stands. A momentary render
+    // would freeze on the press and thaw on the release, so the buffer could
+    // never be held.
     'clouds:freeze',
     // COFEFVE, 2026-08-10. The tempo REFERENCE picker (System = the rack's
     // TIMELORDE bpm, MIDI = incoming 0xF8). `0..1 discrete resting at 0` is the
