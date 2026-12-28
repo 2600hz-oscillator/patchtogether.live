@@ -51,6 +51,35 @@ export async function installRenderSmokeHooks(page: Page, frozenTimeSec = 2.0): 
   }, frozenTimeSec);
 }
 
+/** Keep `nodeId` (and everything feeding it) drawing on every step, wherever its
+ *  card is. Call after spawning, before the first step.
+ *
+ *  The engine skips a node whose card was last reported off screen. A new rack
+ *  opens looking at another part of the canvas and then jumps to the spawned
+ *  cards; the browser reports the change a frame or more later. Steps driven by
+ *  hand in that gap draw nothing at all, and a module that is then frozen stays
+ *  black for good. A render lease takes the card's position out of it, so there
+ *  is nothing to wait for. */
+export async function holdRender(page: Page, nodeId: string): Promise<void> {
+  await page.evaluate((id) => {
+    const w = globalThis as unknown as {
+      __engine: () => { getDomain: (d: string) => { acquireRenderLease: (id: string) => () => void } };
+    };
+    w.__engine().getDomain('video').acquireRenderLease(id);
+  }, nodeId);
+}
+
+/** How many frames `nodeId` has really drawn: a skipped node does not count,
+ *  though the engine's own frame counter still moves. */
+export async function framesDrawn(page: Page, nodeId: string): Promise<number> {
+  return page.evaluate((id) => {
+    const w = globalThis as unknown as {
+      __engine: () => { getDomain: (d: string) => { framesDrawnFor: (id: string) => number } };
+    };
+    return w.__engine().getDomain('video').framesDrawnFor(id);
+  }, nodeId);
+}
+
 /** Drive the video engine `steps` frames SYNCHRONOUSLY (one evaluate, no yield),
  *  then read `nodeId`'s output texture (optionally a named output `portId`) once
  *  and return luma stats + the exact engine frame-count delta + GL errors.
