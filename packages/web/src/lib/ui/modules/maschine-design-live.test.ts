@@ -24,9 +24,10 @@ import { SHELL_TILE_H_SLOT, SHELL_TILE_W } from '$lib/ui/workflow/module-shell-m
 import { MASCHINE_OVERLAY_MAX } from '$lib/control/maschine/maschine-protocol';
 import { MASCHINE_DESIGN_STARTS, type MaschineDesignEdit, type MaschineDesignPlan } from '$lib/control/maschine/maschine-design';
 import { readFileSync } from 'node:fs';
+import { rearFieldPlan } from '$lib/ui/workflow/rear-card-model';
 import { patchRefusalText } from '$lib/graph/patch-refusal';
 import { isVideoCableType } from '$lib/graph/types';
-import { MASCHINE_CABLE_HEX } from './maschine-matrix-world';
+import { MASCHINE_CABLE_HEX, maschineSections } from './maschine-matrix-world';
 import { maschineAct } from './maschine-world';
 import { NOT_ADDABLE, maschineDesignCatalogue, maschineDesignWorld } from './maschine-design-live';
 
@@ -381,6 +382,44 @@ describe('the Matrix', () => {
       const found = new RegExp(`--cable-(?:${type}|${name}):\\s*(#[0-9a-f]{6})`, 'i').exec(css)?.[1];
       expect(found?.toLowerCase(), type).toBe(hex);
     }
+  });
+
+  it('Group has the named sections of a module’s back panel', () => {
+    add('tidyVco');
+    const sections = (id: string, side: 'from' | 'to', legs = false) => [...new Set(matrix().jacks(id, side, legs).flatMap((j) => j.section ?? []))];
+    expect(sections(order()[0]!, 'to')).toEqual(expect.arrayContaining(['Oscillator', 'Wavefolder', 'Envelopes']));
+    // One plain list of outputs has no sections to name.
+    expect(sections(order()[0]!, 'from')).toEqual([]);
+    const mixer = sections(PINNED_MIXER_ID, 'to');
+    expect(mixer).toEqual(expect.arrayContaining(['Channels', 'Aux Sends', 'Returns']));
+    expect(sections(PINNED_MIXER_ID, 'to', true).sort()).toEqual([...mixer].sort());
+    // It is a shorter way to a jack than all of them.
+    const all = matrix().jacks(PINNED_MIXER_ID, 'to', false);
+    expect(all.filter((j) => j.section === 'Returns').length).toBeLessThan(all.length / 4);
+  });
+
+  it('a section is what the back panel has, for every module, in words the device can print', () => {
+    // DOOM is left out by name: its own files and tests are the owner's to open.
+    const all = [...listModuleDefs(), ...listVideoModuleDefs(), ...listMetaModuleDefs()].filter((d) => d.type !== 'doom');
+    const kinds = ['Audio', 'CV', 'Pitch', 'Gate', 'Trigger', 'Poly', 'Mod', 'Video', 'Other', 'Connected'];
+    let named = 0;
+    for (const d of all) {
+      for (const [side, rail, parts] of [['to', d.inputs, rearFieldPlan(d as never).inputs], ['from', d.outputs, rearFieldPlan(d as never).outputs]] as const) {
+        const got = maschineSections(d as never, side);
+        const names = new Set(got.values());
+        named += names.size;
+        expect(names.size, d.type).toBeLessThanOrEqual(parts.length);
+        for (const id of got.keys()) expect(rail.some((p) => p.id === id), `${d.type} ${id}`).toBe(true);
+        for (const n of names) {
+          expect(n, d.type).toMatch(/^[\x20-\x7e]+$/);
+          expect(kinds, d.type).not.toContain(n);
+        }
+        // A jack may be without one only where its section says what a kind says.
+        const parted = parts.length > 1 ? rail.filter((p) => !got.has(p.id)) : [];
+        expect(new Set(parted.map((p) => p.type)).size, d.type).toBeLessThanOrEqual(parts.length);
+      }
+    }
+    expect(named).toBeGreaterThan(100);
   });
 
   it('every crossing says what connecting it would do, over a rack with sound, control and picture', () => {

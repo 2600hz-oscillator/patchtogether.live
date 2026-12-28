@@ -25,9 +25,11 @@ import type {
   MaschineMatrixSide,
   MaschineMatrixWorld,
 } from '$lib/control/maschine/maschine-matrix';
+import { MASCHINE_OVERLAY_MAX } from '$lib/control/maschine/maschine-protocol';
 import { classifyCell, jacksForDef, resolvePatchRoles, type CellClassification, type Jack } from '$lib/ui/matrixmix-grid';
 import { resolveVerboseLabel } from '$lib/ui/patch-panel-labels';
 import { collapseStereoPorts, collapsedPortIds } from '$lib/ui/stereo-jack-collapse';
+import { rearFieldPlan, rearSectionHoles } from '$lib/ui/workflow/rear-card-model';
 import { NOT_LISTED, linksOf, moduleNames, words, type Def, type Defs } from './maschine-design-world';
 
 /** The cable colours of the app (lib/styles/tokens.css; a test holds the two
@@ -46,6 +48,44 @@ export const MASCHINE_CABLE_HEX: Readonly<Record<string, string>> = {
 const hexOf = (type: string) => MASCHINE_CABLE_HEX[type] ?? '#c4c4cc';
 
 const KINDS: Readonly<Record<string, string>> = { audio: 'Audio', cv: 'CV', pitch: 'Pitch', gate: 'Gate', polyPitchGate: 'Poly', modsignal: 'Mod' };
+
+const kindOfPort = (type: string, edge: string | undefined) =>
+  isVideoCableType(type as CableType) ? 'Video' : edge === 'trigger' ? 'Trigger' : (KINDS[type] ?? 'Other');
+
+/** As much of a section's heading as the device has room for: "3 · click — the
+ *  edge" is "Click". */
+function sectionWords(label: string): string {
+  const [first, ...rest] = label.split(' — ')[0]!.split(' · ').filter((p, i, all) => i > 0 || all.length === 1 || !/^\d+$/.test(p));
+  let out = first!;
+  for (const p of rest) {
+    if (`${out}, ${p}`.length > MASCHINE_OVERLAY_MAX) break;
+    out += `, ${p}`;
+  }
+  return words(/^\d+$/.test(out) ? `part ${out}` : out);
+}
+
+/** The named sections of one side of a module, by port, as its back panel has
+ *  them. One that has every jack, or the same ones as a kind of its name, says
+ *  nothing the group list does not have already. */
+export function maschineSections(def: Def, side: MaschineMatrixSide): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  const [rail, plan] = side === 'from' ? [def.outputs, rearFieldPlan(def as never).outputs] : [def.inputs, rearFieldPlan(def as never).inputs];
+  if (plan.length < 2) return out;
+  const kind = new Map(rail.map((p) => [p.id, kindOfPort(p.type, p.edge)]));
+  const used = new Set(['Connected', 'Other', 'Video', 'Trigger', ...Object.values(KINDS)]);
+  for (const s of plan) {
+    const ids = rearSectionHoles([s]).flatMap((h) => [h.portId, ...(h.stereoSiblingPortId ? [h.stereoSiblingPortId] : [])]);
+    // A long list of outputs is parted by kind: "cv out".
+    const name = sectionWords(side === 'from' ? s.label.replace(/ out$/, '') : s.label);
+    const same = [...kind].filter(([, k]) => k === name).map(([id]) => id);
+    if (same.length === ids.length && same.every((id) => ids.includes(id))) continue;
+    let one = used.has(name) ? `Other ${name}` : name;
+    for (let i = 2; used.has(one); i++) one = `${name} (${i})`;
+    used.add(one);
+    for (const id of ids) out.set(id, one);
+  }
+  return out;
+}
 
 type Leg = { from: string; to: string };
 const SIDE_WORDS = { left: 'Left', right: 'Right', both: 'Both' } as const;
@@ -129,6 +169,14 @@ export function closesLoop(rack: RackGraph, edit: ConnectEdit): boolean {
   return false;
 }
 
+/** A module type's sections never change, and the rack does all the time. */
+const sectionCache = new WeakMap<Def, Partial<Record<MaschineMatrixSide, ReadonlyMap<string, string>>>>();
+function sectionsOf(def: Def, side: MaschineMatrixSide): ReadonlyMap<string, string> {
+  const got = sectionCache.get(def) ?? {};
+  sectionCache.set(def, got);
+  return (got[side] ??= maschineSections(def, side));
+}
+
 export function maschineMatrixWorldOf(rack: RackGraph, defs: Defs): MaschineMatrixWorld {
   const editDefs = defs as unknown as RackEditDefs;
   const nodes = Object.fromEntries(Object.entries(rack.nodes).filter((e): e is [string, ModuleNode] => !!e[1]));
@@ -147,6 +195,7 @@ export function maschineMatrixWorldOf(rack: RackGraph, defs: Defs): MaschineMatr
     if (!def) return [];
     const [direction, rail, end] = side === 'from' ? (['output', def.outputs, 'source'] as const) : (['input', def.inputs, 'target'] as const);
     const ports = rail.map((p) => ({ id: p.id, label: p.label, cable: p.type as string }));
+    const sections = sectionsOf(def, side);
     const rows = legs ? ports : collapseStereoPorts(ports, def as never, direction);
     return rows.map((r) => {
       const ids = collapsedPortIds(r);
@@ -155,9 +204,11 @@ export function maschineMatrixWorldOf(rack: RackGraph, defs: Defs): MaschineMatr
       const type = side === 'from' ? effectiveOutputType(id, port, adoption) : port.type;
       // A pair's id is its left port, whichever the module lists first.
       const left = 'side' in r && r.side === 'right' && ids[1] ? ids[1] : ids[0]!;
+      const section = sections.get(left);
       return {
         id: left, ports: ids, label: words(resolveVerboseLabel(r)),
-        kind: isVideoCableType(type) ? 'Video' : port.edge === 'trigger' ? 'Trigger' : (KINDS[type] ?? 'Other'),
+        kind: kindOfPort(type, port.edge),
+        ...(section ? { section } : {}),
         hex: hexOf(type),
         // A stereo cable counts once.
         links: new Set(near(id).filter((e) => e[end].nodeId === id && pair.has(e[end].portId)).map((e) => {

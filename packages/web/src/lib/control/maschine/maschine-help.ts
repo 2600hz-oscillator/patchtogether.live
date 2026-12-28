@@ -349,6 +349,7 @@ function matrixLines(c: MaschineHelpContext, d: MaschineDesignHelpFacts): Maschi
     line('PUSH ENCODER', d.push, [B.PUSH_ENCODER]),
     line('< > buttons', 'Four inputs on or back', [B.LEFT], [B.RIGHT]),
     line('SHIFT + < >', 'Four outputs on or back', [B.SHIFT, B.LEFT], [B.SHIFT, B.RIGHT]),
+    line('Knob 3, 7', 'Only some jacks: a kind, or a named part'),
     line('SHIFT + knob 4, 8', 'Four jacks at a time'),
     ...rest,
     line('Touch a knob', 'See the whole name'),

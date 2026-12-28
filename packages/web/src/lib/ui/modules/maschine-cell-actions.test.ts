@@ -885,6 +885,36 @@ describe('Design (PLUG-IN) on the live rack', () => {
     expect(Object.keys(inRack().nodes)).not.toContain(SRC);
   });
 
+  it('Group goes to a named part of the mixer, and a pad there patches that jack', async () => {
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    sim.press(PLUGIN);
+    sim.press(BUTTON_8); // Patch out
+    for (let n = 0; n < 20 && sim.screens.get(1)?.title !== 'TO / MIXER'; n++) sim.turn(4, 1);
+    expect(sim.screens.get(1)?.title).toBe('TO / MIXER');
+    const group = () => (painted[1] as { detail: { left: string } }).detail.left;
+    const met: string[] = [];
+    for (let n = 0; n < 20 && met.at(-1) !== 'Mixer · Aux Sends'; n++) {
+      sim.turn(6, 1);
+      await shown(video);
+      met.push(group());
+    }
+    // The kinds of signal come first.
+    expect(met).toEqual(expect.arrayContaining(['Mixer · CV inputs', 'Mixer · Channels', 'Mixer · Aux Sends']));
+    expect(met.indexOf('Mixer · CV inputs')).toBeLessThan(met.indexOf('Mixer · Channels'));
+    const before = JSON.stringify(inRack());
+    sim.hit(0, 100);
+    sim.release(0);
+    await shown(video);
+    expect(JSON.stringify(inRack())).toBe(before);
+    expect(lit(sim, 8)).toBe(true);
+    sim.press(BUTTON_8);
+    expect(says(sim)[0]).toBe('Connected');
+    const [edge] = Object.values(inRack().edges) as Array<{ target: { nodeId: string; portId: string } }>;
+    expect(edge!.target.nodeId).toBe(PINNED_MIXER_ID);
+    expect(edge!.target.portId).toMatch(/send/);
+  });
+
   it('an edit asked about on the old rack is refused after another person changes it', async () => {
     const sim = createSimulatedMaschine();
     const video = await connect(sim);

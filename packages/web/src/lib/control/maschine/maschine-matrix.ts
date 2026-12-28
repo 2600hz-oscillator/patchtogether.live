@@ -49,6 +49,9 @@ export interface MaschineDesignJack {
   label: string;
   /** What it carries, in a word: "Audio", "Gate", "Video". */
   kind: string;
+  /** The part of the module's back panel it is in, where that has a name of its
+   *  own: "Envelopes", "Aux Sends". Never a word a kind uses. */
+  section?: string;
   /** The cable's colour. */
   hex: string;
   /** How many cables are on it. */
@@ -139,7 +142,7 @@ export interface MaschineDesignGrid {
 interface Side {
   place: MaschineDesignPlaceKey;
   id: string;
-  /** null is every jack. */
+  /** null is every jack; else "Connected", a kind or a named section. */
   group: string | null;
   jack: string | null;
 }
@@ -156,6 +159,8 @@ export interface MaschineMatrixReply extends MaschineDesignReply {
 const WINDOW = 4;
 const CONNECTED = 'Connected';
 const NONE: MaschineMatrixReply = {};
+/** Is this jack in that group, other than Connected? */
+const within = (j: MaschineDesignJack, group: string) => j.kind === group || j.section === group;
 const other = (s: MaschineMatrixSide): MaschineMatrixSide => (s === 'from' ? 'to' : 'from');
 const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
 const two = (n: number) => String(n).padStart(2, '0');
@@ -209,12 +214,13 @@ export class MaschineMatrix {
     const all = this.jacks(side, w);
     const { group, jack } = this[side];
     if (group === null) return all;
-    return all.filter((j) => (group === CONNECTED ? j.links > 0 || j.id === jack : j.kind === group));
+    return all.filter((j) => (group === CONNECTED ? j.links > 0 || j.id === jack : within(j, group)));
   }
 
   private groups(side: MaschineMatrixSide, w: MaschineDesignWorld): Array<string | null> {
     const all = this.jacks(side, w);
-    return [null, ...(all.some((j) => j.links) ? [CONNECTED] : []), ...new Set(all.map((j) => j.kind))];
+    const sections = all.flatMap((j) => j.section ?? []);
+    return [null, ...(all.some((j) => j.links) ? [CONNECTED] : []), ...new Set([...all.map((j) => j.kind), ...sections])];
   }
 
   private index(side: MaschineMatrixSide, w: MaschineDesignWorld): number {
@@ -302,7 +308,7 @@ export class MaschineMatrix {
     const was = this.jack(side, w);
     this[side].group = next;
     // The jack stays picked when the new group has it.
-    const fits = was && (next === null || (next === CONNECTED ? was.links > 0 : was.kind === next));
+    const fits = was && (next === null || (next === CONNECTED ? was.links > 0 : within(was, next)));
     if (!fits) {
       this[side].jack = null;
       this[side].jack = this.shown(side, w)[0]?.id ?? null;
@@ -525,7 +531,8 @@ export class MaschineMatrix {
     const groupWords = (side: MaschineMatrixSide) => {
       const g = this[side].group;
       const what = side === 'from' ? 'outputs' : 'inputs';
-      return g === null ? `All ${what}` : `${g} ${what}`;
+      if (g === null) return `All ${what}`;
+      return this.jacks(side, w).some((j) => j.section === g) ? g : `${g} ${what}`;
     };
     return [
       {

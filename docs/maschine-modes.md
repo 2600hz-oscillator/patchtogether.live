@@ -381,6 +381,10 @@ inputs. Press a pad to pick it, then press button 8.
 The encoder steps through the inputs, and pushing it up or down steps through the
 outputs. The arrow buttons turn a page of inputs, or of outputs with SHIFT.
 
+- Knobs 3 and 7 are **Group**. They leave only some of the jacks: the connected
+  ones, one kind of signal, or a named part of the module, like `Envelopes` on
+  Tidy VCO or `Aux Sends` on the mixer. The names are the ones on the back of the
+  module on screen.
 - **From** and **To** pick another module. BROWSER there adds a new one and brings
   you back.
 - **Swap** turns the pair around.

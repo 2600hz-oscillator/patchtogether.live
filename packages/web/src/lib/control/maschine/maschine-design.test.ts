@@ -677,6 +677,28 @@ describe('Design: the Matrix', () => {
     expect(edits(p.key(8))).toMatchObject([{ from: { jack: 'outR' }, legs: true }]);
   });
 
+  it('Group goes on to the named sections, after the kinds, and keeps the jack when it can', () => {
+    const named = INS.map((j, i) => (i ? { ...j, section: i < 3 ? 'Filter' : 'Voice' } : j));
+    const world = matrixWorld();
+    const p = matrix({ matrix: { ...world.matrix!, jacks: (id, side, legs) => (side === 'to' ? named : world.matrix!.jacks(id, side, legs)) } });
+    const cols = () => p.screen(1).grid!.cols.flatMap((c) => c?.label ?? []);
+    const at = () => p.screen(1).detail.left;
+    p.knob(7, 4); // All, Connected, Audio, CV, Filter, Voice
+    expect(cols()).toEqual(['CUTOFF', 'RES']);
+    expect(at()).toContain('Filter');
+    expect(at()).not.toContain('Filter inputs');
+    p.knob(8, 1);
+    expect(p.m.design.matrix!.to.jack).toBe('res');
+    p.knob(7, -1); // CV has it too
+    expect(cols()).toEqual(['CUTOFF', 'RES', 'FM']);
+    expect(p.m.design.matrix!.to.jack).toBe('res');
+    p.knob(7, 9);
+    expect(cols()).toEqual(['MONO', 'FM']);
+    expect(p.m.design.matrix!.to.jack).toBe('mono');
+    // A new group is a new aim.
+    expect(p.screen(1).keys[3]).toMatchObject({ on: false, why: 'Pick a crossing' });
+  });
+
   it('Swap turns the two about and changes nothing', () => {
     const p = matrix();
     expect(p.key(4)).toEqual([]);

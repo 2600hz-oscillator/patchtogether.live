@@ -443,6 +443,7 @@
       <ul>
         <li><strong>Patch out</strong> and <strong>Patch in</strong> open the Matrix. Outputs are on the left, inputs on the right, and each pad is where one output meets one input. Press a pad to pick it, then button 8 to connect.</li>
         <li>A bright pad is already connected. An orange one means the input has a cable: button 8 says Review, and button 6 swaps the cable. A dark one won’t go together, and the screen says why.</li>
+        <li>Too many jacks? Knobs 3 and 7 leave only one kind of signal, or one part of the module, like Aux Sends on the mixer. The names are the ones on the back of the module on screen.</li>
         <li><strong>From</strong> and <strong>To</strong> find another module, <strong>Cables</strong> lists what’s connected, and <strong>Unplug</strong> asks first.</li>
         <li>When one end is stereo and the other isn’t, you’re asked which side. <strong>Legs</strong> shows left and right as jacks of their own.</li>
       </ul>
