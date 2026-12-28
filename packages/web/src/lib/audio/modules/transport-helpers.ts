@@ -164,7 +164,13 @@ export interface RisingEdgeDetector {
   /** Scan a window of samples. Returns how many rising edges crossed
    *  the threshold. Updates internal state to remember the last sample
    *  so the next call's first comparison uses it. */
-  scan(samples: ArrayLike<number>, fromIdx: number, endIdx: number): number;
+  scan(
+    samples: ArrayLike<number>,
+    fromIdx: number,
+    endIdx: number,
+    /** Told the index of each rising edge, for a caller that needs its time. */
+    onEdge?: (idx: number) => void,
+  ): number;
 }
 
 export function createRisingEdgeDetector(threshold = 0.5): RisingEdgeDetector {
@@ -173,7 +179,7 @@ export function createRisingEdgeDetector(threshold = 0.5): RisingEdgeDetector {
     reset() {
       last = 0;
     },
-    scan(samples, fromIdx, endIdx) {
+    scan(samples, fromIdx, endIdx, onEdge) {
       let count = 0;
       const start = Math.max(0, fromIdx);
       const end = Math.min(samples.length, endIdx);
@@ -181,6 +187,7 @@ export function createRisingEdgeDetector(threshold = 0.5): RisingEdgeDetector {
         const cur = samples[i] ?? 0;
         if (last < threshold && cur >= threshold) {
           count++;
+          onEdge?.(i);
         }
         last = cur;
       }

@@ -52,7 +52,7 @@ import { watchLiveNodeData } from '$lib/audio/live-node-data';
 import { vOctToMidi, MIN_MIDI, MAX_MIDI } from '$lib/audio/note-entry';
 import { getSchedulerClock } from '$lib/audio/scheduler-clock';
 import { createPolyReceiver, POLY_CHANNEL_PAIRS } from '$lib/audio/poly';
-import { createRisingEdgeDetector } from './transport-helpers';
+import { createEdgeCounter } from '$lib/audio/edge-detect';
 import { requestMidiAccess, midiOutcomeMessage } from '$lib/audio/midi-access';
 import { bindMidiPort, type ConnectedDevice } from '$lib/graph/device-rebind';
 
@@ -517,7 +517,7 @@ export const midiOutBuddyDef: AudioModuleDef = {
     const gateTap = makeTap();
     const pitchTap = makeTap();
     const velTap = makeTap();
-    const gateEdge = createRisingEdgeDetector(GATE_THRESHOLD);
+    const gateEdge = createEdgeCounter({ ctx, analyser: gateTap.analyser, threshold: GATE_THRESHOLD });
 
     // ---------------- POLY note bus (polyPitchGate) ----------------
     //
@@ -538,8 +538,7 @@ export const midiOutBuddyDef: AudioModuleDef = {
         gate,
         pitch,
         tracker: createMidiNoteTracker(),
-        edge: createRisingEdgeDetector(GATE_THRESHOLD),
-        lastLevel: 0,
+        edge: createEdgeCounter({ ctx, analyser: gate.analyser, threshold: GATE_THRESHOLD }),
       };
     });
 
@@ -568,10 +567,9 @@ export const midiOutBuddyDef: AudioModuleDef = {
     /** Pure tracker holding the currently-sounding note + the byte sequences
      *  to emit on gate transitions (shared with the unit tests). */
     const tracker = createMidiNoteTracker();
-    /** Cross-tick last gate level so we also catch a falling edge (the rising
-     *  detector only counts rises). */
-    let lastGateLevel = 0;
-    let lastPollTime = ctx.currentTime;
+    // The mono gate rose under a chord and is still held: its note starts when the
+    // chord lets go.
+    let monoWaiting = false;
 
     function out(): MidiOutputLike | null {
       if (!access || selectedDeviceId === null) return null;
@@ -634,15 +632,10 @@ export const midiOutBuddyDef: AudioModuleDef = {
     function tick(): void {
       try {
         const now = ctx.currentTime;
-        const elapsed = now - lastPollTime;
-        lastPollTime = now;
-
-        gateTap.analyser.getFloatTimeDomainData(gateTap.buf as Float32Array<ArrayBuffer>);
-        const newSamples = Math.min(
-          gateTap.buf.length,
-          Math.max(1, Math.ceil(elapsed * ctx.sampleRate)),
-        );
-        const start = gateTap.buf.length - newSamples;
+        // Every tick, chord or not, so the count never includes old pulses.
+        const monoWasHigh = gateEdge.high;
+        const monoRises = gateEdge.poll(now);
+        const monoHigh = gateEdge.high;
 
         // ---- POLY lanes first: each is its own voice, and any gated lane
         // SUPPRESSES the mono path below (the documented poly/mono precedence
@@ -651,16 +644,10 @@ export const midiOutBuddyDef: AudioModuleDef = {
         let polyActive = false;
         for (const ln of polyLanes) {
           ln.gate.analyser.getFloatTimeDomainData(ln.gate.buf as Float32Array<ArrayBuffer>);
-          const rises = ln.edge.scan(ln.gate.buf, start, ln.gate.buf.length);
-          let fell = false;
-          let prev = ln.lastLevel;
-          for (let i = start; i < ln.gate.buf.length; i++) {
-            const cur = ln.gate.buf[i] ?? 0;
-            if (prev >= GATE_THRESHOLD && cur < GATE_THRESHOLD) fell = true;
-            prev = cur;
-          }
-          ln.lastLevel = prev;
-          const high = ln.lastLevel >= GATE_THRESHOLD;
+          const wasHigh = ln.edge.high;
+          const rises = ln.edge.poll(now);
+          const high = ln.edge.high;
+          const fell = wasHigh && !high;
           // ANY activity on the cable this tick — a level, a rise, or a fall —
           // means the poly bus owns the output, so the mono path below is
           // skipped. Keyed on the pulse, not just the end level: a trigger that
@@ -686,49 +673,28 @@ export const midiOutBuddyDef: AudioModuleDef = {
           // path is still holding so it can't hang under the chord, and skip
           // the mono edge logic entirely.
           if (tracker.soundingNote !== null) safeSendAll(tracker.onGateFall(channel));
-          // Keep the mono level tracker in step so the first tick after the
-          // chord ends doesn't read a stale edge.
-          gateTap.analyser.getFloatTimeDomainData(gateTap.buf as Float32Array<ArrayBuffer>);
-          lastGateLevel = gateTap.buf[gateTap.buf.length - 1] ?? 0;
+          monoWaiting = monoHigh && (monoWaiting || monoRises > 0);
           notify();
           return;
         }
 
-        // Rising edges → NoteOn. Use the detector for accurate cross-tick rise
-        // counting; for each rise, snapshot pitch + velocity at that instant.
-        const rises = gateEdge.scan(gateTap.buf, start, gateTap.buf.length);
-
-        // Falling-edge detection (the rising detector doesn't report these):
-        // scan the same new-sample window for a high→low crossing.
-        let fell = false;
-        let prev = lastGateLevel;
-        for (let i = start; i < gateTap.buf.length; i++) {
-          const cur = gateTap.buf[i] ?? 0;
-          if (prev >= GATE_THRESHOLD && cur < GATE_THRESHOLD) fell = true;
-          prev = cur;
-        }
-        lastGateLevel = prev;
-
-        // Order matters within a tick: if both a rise and a fall happened in
-        // this window (a full pulse shorter than TICK_MS), the END state of the
-        // gate is what `prev` reports. Resolve to the final state:
-        //   - net rise (ends high): ensure a note is on for the latest pitch.
-        //   - net fall (ends low): ensure the sounding note is off.
-        if (rises > 0 && lastGateLevel >= GATE_THRESHOLD) {
-          // New note-on. The tracker closes any still-sounding note first
-          // (retrigger without an observed fall) so it's never stranded.
+        // The gate is LEVEL-sensitive: high holds the note, low ends it. The
+        // rise count is there so a pulse shorter than a tick, or a fall and
+        // rise inside one, is not lost.
+        if (monoRises > 0 || monoWaiting) {
+          // The tracker closes any still-sounding note first, so a retrigger
+          // never strands one.
           const note = pitchCvToMidiNote(latestSample(pitchTap));
           const vel = velocityCvToMidi(latestSample(velTap));
           safeSendAll(tracker.onGateRise(channel, note, vel));
+          // Already low again: no later tick will see the fall.
+          if (!monoHigh) safeSendAll(tracker.onGateFall(channel));
           notify();
-        } else if ((fell || rises > 0) && lastGateLevel < GATE_THRESHOLD) {
-          // Net fall (or a complete pulse that ended low) → NoteOff of the
-          // note that was actually turned on (matched even if pitch drifted).
-          if (tracker.soundingNote !== null) {
-            safeSendAll(tracker.onGateFall(channel));
-            notify();
-          }
+        } else if (monoWasHigh && !monoHigh && tracker.soundingNote !== null) {
+          safeSendAll(tracker.onGateFall(channel));
+          notify();
         }
+        monoWaiting = false;
       } catch (err) {
         console.error('[midi-out-buddy] tick error', err);
       }

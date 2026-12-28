@@ -52,6 +52,7 @@ import {
   lfoMorph,
 } from '$lib/audio/lfo-divisions';
 import { getSchedulerClock, SCHEDULER_TICK_MS } from '$lib/audio/scheduler-clock';
+import { createTriggerTap } from '$lib/audio/trigger-tap';
 import { createPlayheadTracker } from './playhead-tracker';
 
 // Re-export for downstream consumers that already imported from here.
@@ -256,10 +257,10 @@ export const cartesianDef: AudioModuleDef = {
       return { gain, an, buf, sil };
     }
 
-    const clockIn = makeAnalyserPort();
+    const clockTap = createTriggerTap(ctx);
     const xIn     = makeAnalyserPort();
     const yIn     = makeAnalyserPort();
-    const lfoClockIn = makeAnalyserPort();
+    const lfoClockTap = createTriggerTap(ctx);
 
     // LFO outputs: two phase-quadrature ConstantSources we drive at high
     // resolution from the JS tick. Quadrature so X→x_cv + Y→y_cv draws a
@@ -272,9 +273,7 @@ export const cartesianDef: AudioModuleDef = {
     lfoYSrc.start();
 
     const nodeId = node.id;
-    let lastClockSample = 0;
-    let lastClockSampleTime = ctx.currentTime;
-    const CLOCK_THRESHOLD = 0.5;
+    let lastTickTime = ctx.currentTime;
 
     let stepIndex = 0;
     // X/Y advance counters used when clock is patched but the corresponding
@@ -292,7 +291,6 @@ export const cartesianDef: AudioModuleDef = {
     // Phase: 0..1 (one cycle = 0 -> 1). Updated each tick from the measured
     // clock rate * division. Falls back to LFO_DEFAULT_RATE_HZ when no clock.
     let lfoPhase = 0;
-    let lfoLastClockSample = 0;
     /** Inferred rate of the lfo_clock input: Hz between rising edges. */
     let lfoMeasuredHz = LFO_DEFAULT_RATE_HZ;
     /** Time of most recent lfo_clock rising edge (audio-time seconds). */
@@ -338,29 +336,13 @@ export const cartesianDef: AudioModuleDef = {
     // holds (latched to the gate edge). -Infinity = no gate scheduled yet.
     let lastGateOffTime = -Infinity;
 
-    /** Sample the lfo_clock analyser buffer for rising edges and update the
-     *  measured Hz from the time between consecutive edges. */
-    function updateLfoClock(nowAt: number, elapsed: number) {
-      lfoClockIn.an.getFloatTimeDomainData(lfoClockIn.buf);
-      const newSamples = Math.min(
-        lfoClockIn.buf.length,
-        Math.max(1, Math.ceil(elapsed * ctx.sampleRate)),
-      );
-      const start = lfoClockIn.buf.length - newSamples;
-      const sr = ctx.sampleRate;
-      for (let i = start; i < lfoClockIn.buf.length; i++) {
-        const cur = lfoClockIn.buf[i] ?? 0;
-        if (lfoLastClockSample < CLOCK_THRESHOLD && cur >= CLOCK_THRESHOLD) {
-          // Approximate audio-time of this sample: nowAt minus the offset of
-          // sample i back from the end of the analyser buffer.
-          const tHere = nowAt - (lfoClockIn.buf.length - 1 - i) / sr;
-          if (lfoLastEdgeTime > 0) {
-            const dt = Math.max(1e-6, tHere - lfoLastEdgeTime);
-            lfoMeasuredHz = 1 / dt;
-          }
-          lfoLastEdgeTime = tHere;
+    /** Update the measured Hz from the time between lfo_clock rising edges. */
+    function updateLfoClock() {
+      for (const at of lfoClockTap.pollTimes()) {
+        if (lfoLastEdgeTime > 0) {
+          lfoMeasuredHz = 1 / Math.max(1e-6, at - lfoLastEdgeTime);
         }
-        lfoLastClockSample = cur;
+        lfoLastEdgeTime = at;
       }
     }
 
@@ -455,12 +437,14 @@ export const cartesianDef: AudioModuleDef = {
     function tick() {
       if (!alive) return;
       try {
-        clockIn.an.getFloatTimeDomainData(clockIn.buf);
         xIn.an.getFloatTimeDomainData(xIn.buf);
         yIn.an.getFloatTimeDomainData(yIn.buf);
 
         const nowAt = ctx.currentTime;
-        const elapsed = nowAt - lastClockSampleTime;
+        const elapsed = nowAt - lastTickTime;
+        lastTickTime = nowAt;
+        // Read every tick, patched or not, so a cable landing later starts from now.
+        const clockEdges = clockTap.poll();
 
         // ⚠ THE LFO ONLY WRITES WHEN SOMETHING IS LISTENING.
         //
@@ -483,7 +467,7 @@ export const cartesianDef: AudioModuleDef = {
           liveOutputConnected(nodeId, 'lfo_x') || liveOutputConnected(nodeId, 'lfo_y');
 
         // LFO: detect rising edges on lfo_clock + roll out lookahead samples.
-        updateLfoClock(nowAt, elapsed);
+        updateLfoClock();
         if (lfoHeard) scheduleLfo(nowAt);
 
         const clockPatched = liveInputConnected(nodeId, 'clock');
@@ -492,25 +476,16 @@ export const cartesianDef: AudioModuleDef = {
         const gateDur = Math.max(0.01, elapsed);
 
         if (clockPatched) {
-          const newSamples = Math.min(
-            clockIn.buf.length,
-            Math.max(1, Math.ceil(elapsed * ctx.sampleRate)),
-          );
-          const start = clockIn.buf.length - newSamples;
-          for (let i = start; i < clockIn.buf.length; i++) {
-            const cur = clockIn.buf[i] ?? 0;
-            if (lastClockSample < CLOCK_THRESHOLD && cur >= CLOCK_THRESHOLD) {
-              const col = xPatched ? cvToCell(xIn.buf) : xStep;
-              const row = yPatched ? cvToCell(yIn.buf) : yStep;
-              if (!xPatched) xStep = (xStep + 1) % GRID_DIM;
-              if (!yPatched) yStep = (yStep + 1) % GRID_DIM;
-              const idx = row * GRID_DIM + col;
-              playhead.schedule(idx, nowAt + 0.005);
-              emitStep(idx, nowAt + 0.005, gateDur);
-              lastSelectedIdx = idx;
-              totalAdvances++;
-            }
-            lastClockSample = cur;
+          for (let i = 0; i < clockEdges; i++) {
+            const col = xPatched ? cvToCell(xIn.buf) : xStep;
+            const row = yPatched ? cvToCell(yIn.buf) : yStep;
+            if (!xPatched) xStep = (xStep + 1) % GRID_DIM;
+            if (!yPatched) yStep = (yStep + 1) % GRID_DIM;
+            const idx = row * GRID_DIM + col;
+            playhead.schedule(idx, nowAt + 0.005);
+            emitStep(idx, nowAt + 0.005, gateDur);
+            lastSelectedIdx = idx;
+            totalAdvances++;
           }
         } else if (xPatched || yPatched) {
           // Clock unpatched: pad tracks X/Y CV continuously. Fire when the
@@ -535,13 +510,7 @@ export const cartesianDef: AudioModuleDef = {
             }
             lastSelectedIdx = idx;
           }
-          // Keep lastClockSample synced so a later patched-clock doesn't see
-          // a stale prev value and mis-detect the first edge.
-          lastClockSample = readMostRecent(clockIn.buf);
-        } else {
-          lastClockSample = readMostRecent(clockIn.buf);
         }
-        lastClockSampleTime = nowAt;
       } catch (err) {
         console.error('[cartesian] tick error', err);
       }
@@ -555,10 +524,10 @@ export const cartesianDef: AudioModuleDef = {
     return {
       domain: 'audio',
       inputs: new Map([
-        ['clock',     { node: clockIn.gain,    input: 0 }],
+        ['clock',     { node: clockTap.node,    input: 0 }],
         ['x_cv',      { node: xIn.gain,        input: 0 }],
         ['y_cv',      { node: yIn.gain,        input: 0 }],
-        ['lfo_clock', { node: lfoClockIn.gain, input: 0 }],
+        ['lfo_clock', { node: lfoClockTap.node, input: 0 }],
       ]),
       outputs: new Map([
         ['pitch', { node: polyPitch.output, output: 0 }],
@@ -609,19 +578,17 @@ export const cartesianDef: AudioModuleDef = {
         try { clockOutSrc.stop(); } catch { /* */ }
         try { lfoXSrc.stop(); } catch { /* */ }
         try { lfoYSrc.stop(); } catch { /* */ }
-        try { clockIn.sil.stop(); } catch { /* */ }
         try { xIn.sil.stop(); } catch { /* */ }
         try { yIn.sil.stop(); } catch { /* */ }
-        try { lfoClockIn.sil.stop(); } catch { /* */ }
         polyPitch.dispose();
         gateSrc.disconnect();
         clockOutSrc.disconnect();
         lfoXSrc.disconnect();
         lfoYSrc.disconnect();
-        clockIn.sil.disconnect();    clockIn.gain.disconnect();    clockIn.an.disconnect();
+        clockTap.dispose();
         xIn.sil.disconnect();        xIn.gain.disconnect();        xIn.an.disconnect();
         yIn.sil.disconnect();        yIn.gain.disconnect();        yIn.an.disconnect();
-        lfoClockIn.sil.disconnect(); lfoClockIn.gain.disconnect(); lfoClockIn.an.disconnect();
+        lfoClockTap.dispose();
       },
     };
   },

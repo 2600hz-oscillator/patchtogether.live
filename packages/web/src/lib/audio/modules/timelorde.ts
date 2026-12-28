@@ -55,7 +55,7 @@ import { patch as livePatch } from '$lib/graph/store';
 import { liveInputConnected } from '$lib/graph/live-graph-index';
 import workletUrl from '@patchtogether.live/dsp/dist/timelorde.js?url';
 import { getSchedulerClock } from '$lib/audio/scheduler-clock';
-import { createRisingEdgeDetector } from './transport-helpers';
+import { createTriggerTap } from '$lib/audio/trigger-tap';
 import { gateLevelToWizardOn } from './timelorde-wizard';
 import { timelordeTransportState } from './timelorde-transport-state';
 
@@ -703,50 +703,15 @@ export const timelordeDef: AudioModuleDef = {
 
     // -------- start_in / stop_in: transport gate inputs --------
     //
-    // Each input is a Gain → Analyser tap (same shape transport-cv uses
-    // for play_cv / reset_cv on sequencer-style modules). A silence
-    // ConstantSource keeps the node graph-alive even when no cable is
-    // patched, so the analyser doesn't see ghost edges from a torn-down
-    // connection. A scheduler-clock subscription drains them every tick
+    // Each is a createTriggerTap. A scheduler-clock subscription polls them every tick
     // and routes rising-edge counts through transportEventsToRunState(),
     // mirroring the result back to BOTH the engine-side `running`
     // AudioParam (so the worklet sees the change immediately) AND the
     // patch store (so any UI + remote rack-mates pick up the new state
     // via Y.Doc sync). Note: these gates HALT the clock, distinct from
     // the card's MUTE button which only silences output gates.
-    // Edge-detector ring buffers: at fftSize=2048 the analyser ring only
-    // holds ~42 ms, so a main-thread stall longer than that (a canvas
-    // pan/drag event-storm can block 80–150 ms) OVERWRITES start/stop
-    // rising edges before this poll reads them ⇒ a dropped/late transport
-    // edge (a missed start or stop). Widen to 16384 samples (~341 ms @
-    // 48 kHz) so the ring outlasts any plausible UI stall — matching the
-    // headroom the sequencer's external-clock detector already got in #229.
-    // fftSize must be a power of two ≤ 32768; the scan buffer is sized off
-    // it so the two never drift apart.
-    const EDGE_DETECTOR_FFT_SIZE = 16384;
-    const startGain = ctx.createGain();
-    const startAna = ctx.createAnalyser();
-    startAna.fftSize = EDGE_DETECTOR_FFT_SIZE;
-    startAna.smoothingTimeConstant = 0;
-    startGain.connect(startAna);
-    const startSilence = ctx.createConstantSource();
-    startSilence.offset.value = 0;
-    startSilence.start();
-    startSilence.connect(startGain);
-    const startBuf = new Float32Array(startAna.fftSize);
-    const startDet = createRisingEdgeDetector(0.5);
-
-    const stopGain = ctx.createGain();
-    const stopAna = ctx.createAnalyser();
-    stopAna.fftSize = EDGE_DETECTOR_FFT_SIZE;
-    stopAna.smoothingTimeConstant = 0;
-    stopGain.connect(stopAna);
-    const stopSilence = ctx.createConstantSource();
-    stopSilence.offset.value = 0;
-    stopSilence.start();
-    stopSilence.connect(stopGain);
-    const stopBuf = new Float32Array(stopAna.fftSize);
-    const stopDet = createRisingEdgeDetector(0.5);
+    const startTap = createTriggerTap(ctx);
+    const stopTap = createTriggerTap(ctx);
 
     // -------- gate: LEVEL-SENSITIVE wizard show/hide input --------
     //
@@ -822,20 +787,9 @@ export const timelordeDef: AudioModuleDef = {
     videoTapAna.smoothingTimeConstant = 0;
     try { workletNode.connect(videoTapAna, 0); } catch { /* offline/test ctx */ }
 
-    let lastTransportPollTime = ctx.currentTime;
     function pollTransportGates(): void {
-      const nowAt = ctx.currentTime;
-      const elapsed = Math.max(0, nowAt - lastTransportPollTime);
-      lastTransportPollTime = nowAt;
-      startAna.getFloatTimeDomainData(startBuf);
-      stopAna.getFloatTimeDomainData(stopBuf);
-      const newSamples = Math.min(
-        startBuf.length,
-        Math.max(1, Math.ceil(elapsed * ctx.sampleRate)),
-      );
-      const start = startBuf.length - newSamples;
-      const startEdges = startDet.scan(startBuf, start, startBuf.length);
-      const stopEdges  = stopDet.scan(stopBuf,  start, stopBuf.length);
+      const startEdges = startTap.poll();
+      const stopEdges = stopTap.poll();
       if (startEdges === 0 && stopEdges === 0) return;
 
       const live = livePatch.nodes[nodeId];
@@ -900,8 +854,8 @@ export const timelordeDef: AudioModuleDef = {
       domain: 'audio',
       inputs: new Map<string, { node: AudioNode; input: number }>([
         ['clock',    { node: workletNode,    input: 0 }],
-        ['start_in', { node: startGain,      input: 0 }],
-        ['stop_in',  { node: stopGain,       input: 0 }],
+        ['start_in', { node: startTap.node, input: 0 }],
+        ['stop_in',  { node: stopTap.node,  input: 0 }],
         ['gate',     { node: wizardGateGain, input: 0 }],
       ]),
       outputs: new Map([
@@ -1013,18 +967,12 @@ export const timelordeDef: AudioModuleDef = {
         try { wizardGateUnsub(); } catch { /* */ }
         try { legacyMigrationUnsub(); } catch { /* */ }
         try { silence.stop(); } catch { /* */ }
-        try { startSilence.stop(); } catch { /* */ }
-        try { stopSilence.stop(); } catch { /* */ }
         try { wizardGateSilence.stop(); } catch { /* */ }
         silence.disconnect();
-        startSilence.disconnect();
-        stopSilence.disconnect();
         wizardGateSilence.disconnect();
-        startGain.disconnect();
-        stopGain.disconnect();
+        startTap.dispose();
+        stopTap.dispose();
         wizardGateGain.disconnect();
-        startAna.disconnect();
-        stopAna.disconnect();
         wizardGateAna.disconnect();
         try { videoTapAna.disconnect(); } catch { /* */ }
         if (lastDisplayFrame) {

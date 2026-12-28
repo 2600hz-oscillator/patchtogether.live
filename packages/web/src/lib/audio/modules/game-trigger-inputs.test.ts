@@ -10,7 +10,7 @@
 // samples, "now" is a number, and the scheduler is a function this file calls.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { TRIGGER_PULSE_S } from '$lib/audio/gate-trigger';
+import { FakeCtx, FakeNode, TICK_S, pulses, tailSampleCount, walkingStarts } from '$lib/audio/fake-ring-context';
 
 const hoisted = vi.hoisted(() => ({ tick: null as null | (() => void) }));
 vi.mock('$lib/audio/scheduler-clock', () => ({
@@ -29,56 +29,6 @@ import { modtrisDef } from './modtris';
 import { froggerDef } from './frogger';
 import type { ModtrisState } from './modtris-state';
 import type { FroggerState } from './frogger-state';
-
-const SR = 48000;
-const TICK_S = 0.025;
-
-/** An input node (gain or analyser) that may carry a test signal. */
-class FakeNode {
-  signal: Float32Array | null = null;
-  upstream: FakeNode[] = [];
-  gain = { value: 1 };
-  connect(dst: unknown) { if (dst instanceof FakeNode) dst.upstream.push(this); }
-  disconnect() {}
-  sampleAt(i: number): number {
-    const own = this.signal && i >= 0 && i < this.signal.length ? this.signal[i]! : 0;
-    return this.upstream.reduce((sum, n) => sum + n.sampleAt(i), own);
-  }
-}
-class FakeConstant extends FakeNode {
-  offset = { value: 0, setValueAtTime() {}, cancelScheduledValues() {} };
-  start() {}
-  stop() {}
-}
-/** getFloatTimeDomainData hands back the newest `fftSize` samples as of `now`,
- *  exactly as the real ring does. */
-class FakeAnalyser extends FakeNode {
-  fftSize = 2048;
-  smoothingTimeConstant = 0;
-  constructor(private ctx: FakeCtx) { super(); }
-  getFloatTimeDomainData(out: Float32Array) {
-    const end = Math.round(this.ctx.currentTime * SR);
-    for (let i = 0; i < out.length; i++) out[i] = this.sampleAt(end - out.length + i);
-  }
-}
-class FakeCtx {
-  currentTime = 0;
-  sampleRate = SR;
-  createGain() { return new FakeNode(); }
-  createConstantSource() { return new FakeConstant(); }
-  createAnalyser() { return new FakeAnalyser(this); }
-}
-
-function pulses(startsS: number[], widthS = TRIGGER_PULSE_S): Float32Array {
-  const wave = new Float32Array(Math.ceil((Math.max(...startsS) + widthS + 0.2) * SR));
-  for (const s of startsS) {
-    wave.fill(1, Math.round(s * SR), Math.round((s + widthS) * SR));
-  }
-  return wave;
-}
-/** N starts whose phase against the 25 ms tick walks, so some land wholly
- *  between two ticks (where the old detector was blind) and some do not. */
-const walkingStarts = (n: number): number[] => Array.from({ length: n }, (_, i) => 0.06 + i * 0.087);
 
 async function rig<S>(def: typeof modtrisDef, params: Record<string, number> = {}) {
   const ctx = new FakeCtx();
@@ -99,19 +49,6 @@ async function rig<S>(def: typeof modtrisDef, params: Record<string, number> = {
     },
     dispose: () => handle.dispose(),
   };
-}
-
-/** How many of these pulses the SHIPPED-BEFORE detector would have seen: the
- *  newest sample at each tick, compared with the newest one at the last tick. */
-function tailSampleCount(wave: Float32Array): number {
-  let last = 0;
-  let n = 0;
-  for (let k = 1; k * TICK_S * SR < wave.length; k++) {
-    const cur = wave[Math.round(k * TICK_S * SR) - 1]!;
-    if (last < 0.5 && cur >= 0.5) n++;
-    last = cur;
-  }
-  return n;
 }
 
 const cellsLocked = (s: ModtrisState) => Array.from(s.well).filter((c) => c !== 0).length;
