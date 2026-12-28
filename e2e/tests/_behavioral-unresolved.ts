@@ -51,9 +51,8 @@ export const UNRESOLVED_ROWS: Readonly<Record<string, string>> = {
   ...because('It changes only colour, and the sweep measures only brightness. Needs a colour measure.', [
     'peakstate.color_speed_cv',
   ]),
-  ...because('The picture is still being drawn while it is measured (the garden loads and fills, the figure grows, the paint covers it), so the unpatched arm swings as much as the control moves it. Needs captures after the picture is complete.', [
-    'lushgarden.background', 'lushgarden.reset', 'peakstate.complexity_cv',
-    'rasterize.samplesPerFrame',
+  ...because('The picture is still being drawn while it is measured (the garden fills, the figure grows), so the unpatched arm swings as much as the control moves it. Needs captures after the picture is complete.', [
+    'lushgarden.reset', 'peakstate.complexity_cv',
   ]),
   ...because('CURSOR moves where the next samples are painted, not how much is painted. Needs a measure of position.', [
     'rasterize.cursor',

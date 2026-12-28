@@ -647,8 +647,11 @@ export async function createLinnstrumentRuntime(
     const slot = r.sender.voices[lane];
     if (!slot) return;
     if (pitch !== null) slot.pitchSrc.offset.setValueAtTime(pitch, at);
+    // A note's velocity BEFORE its gate: audio can be rendered between the two
+    // writes, and a voice takes a note's loudness as its gate rises.
+    if (expr && gate === 1) writeExpr(r, lane, expr, at);
     if (gate !== null) slot.gateSrc.offset.setValueAtTime(gate, at);
-    if (expr) writeExpr(r, lane, expr, at);
+    if (expr && gate !== 1) writeExpr(r, lane, expr, at);
   }
   /** The lane's expression jacks, at the same `at` as its pitch / gate. A
    *  lane ≥ LINN_EXPRESSION_LANES has no jack and this is a no-op for it. */

@@ -59,9 +59,9 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
     font-weight: 600;
-    letter-spacing: 0.6px;
+    letter-spacing: 0;
     color: var(--muted, #888);
     text-transform: uppercase;
   }

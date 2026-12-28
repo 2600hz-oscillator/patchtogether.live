@@ -1764,6 +1764,7 @@ export const clipplayerDef: AudioModuleDef = {
       // chords at different beats), so the positional re-pack would collapse it
       // the same way. See `assignPolyLanes`.
       const durations = chord.slice(0, POLY_CHANNEL_PAIRS).map((n) => Math.max(0.001, (n.lengthBeats ?? 0) * secPerBeat));
+      ln.velSrc.offset.setValueAtTime(vel, at); // before any gate: see serviceAudition
       for (const wv of assignPolyLanes(ln.playBook, chord, at, durations)) {
         const v = ln.poly.voices[wv.lane]!;
         v.gateSrc.offset.cancelScheduledValues(wv.onAt);
@@ -1773,7 +1774,6 @@ export const clipplayerDef: AudioModuleDef = {
       }
       ln.gateSrc.offset.setValueAtTime(1, at);
       ln.gateSrc.offset.setValueAtTime(0, at + gateOff);
-      ln.velSrc.offset.setValueAtTime(vel, at);
       ln.lastVOct = voiced[0]?.pitch ?? ln.lastVOct;
       ln.lastGate = 1;
       ln.lastVel = vel;
@@ -2133,6 +2133,7 @@ export const clipplayerDef: AudioModuleDef = {
       // whole life and returns ONLY the lanes to touch. See its header for the
       // measurement.
       const writes = assignPolyLanes(ln.playBook, firing, atTime, gateDurations);
+      if (r.any) ln.velSrc.offset.setValueAtTime(r.velocity, atTime); // before any gate: see serviceAudition
       for (const wv of writes) {
         const v = ln.poly.voices[wv.lane]!;
         v.gateSrc.offset.cancelScheduledValues(wv.onAt);
@@ -2153,7 +2154,6 @@ export const clipplayerDef: AudioModuleDef = {
       if (r.any) {
         ln.gateSrc.offset.setValueAtTime(1, atTime);
         ln.gateSrc.offset.setValueAtTime(0, atTime + gateOff);
-        ln.velSrc.offset.setValueAtTime(r.velocity, atTime);
         ln.lastVOct = voiced[0]?.pitch ?? 0;
         ln.lastGate = 1;
         ln.lastVel = r.velocity;
@@ -2219,6 +2219,12 @@ export const clipplayerDef: AudioModuleDef = {
           ln.gateSrc.offset.cancelScheduledValues(now);
           ln.velSrc.offset.cancelScheduledValues(now);
         }
+        const anyOn = ln.alloc.activeCount() > 0;
+        // Velocity BEFORE any gate. The audio thread can render between two of
+        // these writes, and a voice takes a note's loudness as its gate rises:
+        // gate first, and it can read the 0 left by the last release and hold
+        // the whole note silent.
+        if (anyOn) ln.velSrc.offset.setValueAtTime(ln.audVel, now);
         // Reconcile per-voice ownership → minimal clean 0/1 edges. A voice whose
         // owner is UNCHANGED is skipped entirely (held voices are never touched).
         for (let i = 0; i < POLY_CHANNEL_PAIRS; i++) {
@@ -2243,12 +2249,11 @@ export const clipplayerDef: AudioModuleDef = {
           }
           ln.laneKey[i] = desired;
         }
-        // Mono gate + velocity (single CV outs; poly→mono is an OR-sum so the mono
+        // Mono gate (single CV out; poly→mono is an OR-sum so the mono
         // gate is high while ANY voice is held). Re-affirming gate=1 while already
         // high adds no falling edge, so a downstream envelope does not re-attack.
-        const anyOn = ln.alloc.activeCount() > 0;
         ln.gateSrc.offset.setValueAtTime(anyOn ? 1 : 0, now);
-        ln.velSrc.offset.setValueAtTime(anyOn ? ln.audVel : 0, now);
+        if (!anyOn) ln.velSrc.offset.setValueAtTime(0, now);
         ln.lastGate = anyOn ? 1 : 0;
         if (anyOn) {
           ln.lastVel = ln.audVel;

@@ -252,7 +252,7 @@
   .rec-refusal {
     margin: 4px 0 0;
     max-width: 512px;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     line-height: 1.35;
     font-family: ui-monospace, monospace;
     color: #ff6b6b;
@@ -264,7 +264,7 @@
   .transform-status {
     margin: 4px 0 0;
     max-width: 512px;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     line-height: 1.35;
     font-family: ui-monospace, monospace;
     color: #9aa3b2;

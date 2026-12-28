@@ -268,9 +268,9 @@
     padding: 4px 0;
   }
   .ctx-header {
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0;
     color: var(--text-dim);
     padding: 6px 12px 4px;
     pointer-events: none;
@@ -324,7 +324,7 @@
     color: var(--text-dim);
     cursor: pointer;
     font-family: inherit;
-    font-size: 0.68rem;
+    font-size: max(0.68rem, var(--text-floor));
     padding: 2px 6px;
   }
   .chan-btn:hover,

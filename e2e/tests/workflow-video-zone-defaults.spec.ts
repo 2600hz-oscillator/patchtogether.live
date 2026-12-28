@@ -18,6 +18,8 @@
 // channel-columns.test.ts; this spec is the end-to-end WIRING proof.
 
 import { test, expect, type Page } from '@playwright/test';
+import { BOOT_MS } from '../_helpers/boot-budget';
+import { waitFrames } from '../_helpers/frames';
 
 // ---- Deterministic ids (mirrored from graph/channel-columns.ts) ----
 const VIDEO_OUT = 'workflow-videoOut';
@@ -112,7 +114,6 @@ test.describe('workflow video zone defaults (recorderbox + synesthesia auto-wire
     page,
   }) => {
     await page.goto('/rack');
-    await page.waitForLoadState('networkidle');
     await waitForPatch(page);
     await waitForVideoZoneTrio(page);
 
@@ -163,7 +164,6 @@ test.describe('workflow video zone defaults (recorderbox + synesthesia auto-wire
 
   test('deleting recorderbox does NOT respawn it on reload (one-shot latch)', async ({ page }) => {
     await page.goto('/rack');
-    await page.waitForLoadState('networkidle');
 
     const idbOk = await page.evaluate(() => typeof indexedDB !== 'undefined' && indexedDB !== null);
     test.skip(!idbOk, 'IndexedDB unavailable — scratch replica cannot persist the latch');
@@ -200,7 +200,6 @@ test.describe('workflow video zone defaults (recorderbox + synesthesia auto-wire
       .toBeGreaterThan(before);
 
     await page.reload();
-    await page.waitForLoadState('networkidle');
     await waitForPatch(page);
 
     // The ensure ran again (videoOut + synesthesia rehydrated), and the pinned
@@ -219,6 +218,12 @@ test.describe('workflow video zone defaults (recorderbox + synesthesia auto-wire
       undefined,
       { timeout: 20_000 },
     );
+
+    // Only now can the rack put its defaults back: it holds off until this
+    // browser's copy has loaded, which is when the chip appears. A few frames
+    // let it do so, or the check below would pass before it had its chance.
+    await expect(page.getByTestId('workflow-save-chip')).toBeVisible({ timeout: BOOT_MS });
+    await waitFrames(page, 10);
 
     // Recorderbox is gone and STAYS gone across several ensure passes.
     await expect

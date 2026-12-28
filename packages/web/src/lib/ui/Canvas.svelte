@@ -104,7 +104,7 @@
   // STRATA semantic-zoom (P0.2): the shared workflow zoom store + the LOD tier
   // context. `setWorkflowZoom` is fed from the onmove handlers below;
   // `provideLodTier` publishes the derived tier on context for P0.3 cards.
-  import { setWorkflowZoom, provideLodTier } from '$lib/ui/canvas/workflow-zoom';
+  import { laneNameStore, setWorkflowZoom, provideLodTier } from '$lib/ui/canvas/workflow-zoom';
   import {
     makeEnvelope,
     makePortableEnvelope,
@@ -3515,7 +3515,7 @@
    *  and neither competes with the cable's own hue, which still means CABLE
    *  TYPE and nothing else. */
   const CABLE_SOLO_LABEL_STYLE =
-    'font: 700 9px ui-monospace, monospace; color: var(--text-dim, #9aa2ad);' +
+    'font: 700 var(--text-floor) ui-monospace, monospace; color: var(--text-dim, #9aa2ad);' +
     'background: var(--bg, #0a0c0f); opacity: 0.85; padding: 0 2px; border-radius: 2px;';
 
   interface PrevFlowEdgeEntry {
@@ -9865,7 +9865,7 @@
       onUndock={undockNode}
       {rearView}
     />
-  <div class="flow" class:rear-view={rearView} class:flip-back={flipBack} data-rear-view={rearView ? 'true' : undefined} bind:this={flowEl}>
+  <div class="flow" class:rear-view={rearView} class:flip-back={flipBack} data-rear-view={rearView ? 'true' : undefined} data-big-names={$laneNameStore === null ? undefined : 'true'} style:--lane-name-px={$laneNameStore === null ? undefined : `${$laneNameStore}px`} bind:this={flowEl}>
     <!-- STRATA (P0.2): the zoom floor is 0.2 (not xyflow's 0.5) so fit-all can
          frame all 8 lanes + both sends (§3.4: ~0.22 at 1080p). fitViewOptions
          only lowers the FIT floor to match; padding + maxZoom stay at xyflow
@@ -10535,9 +10535,9 @@
     border: 1px solid var(--border);
     border-radius: 2px;
     padding: 2px 8px;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     font-family: ui-monospace, monospace;
-    letter-spacing: 0.04em;
+    letter-spacing: 0;
     cursor: pointer;
     transition: color 80ms ease-out, border-color 80ms ease-out, bottom 120ms ease-out;
   }
@@ -10697,7 +10697,7 @@
   }
   .audio-buffer-reload {
     color: var(--accent);
-    font-size: 0.68rem;
+    font-size: max(0.68rem, var(--text-floor));
     white-space: nowrap;
   }
   .cable-legend {
@@ -10742,7 +10742,7 @@
     padding: 0.4rem 1.25rem 0.6rem;
     border-top: 1px solid #1f242c;
     font-family: ui-monospace, monospace;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     color: var(--text-dim);
   }
   .trace-panel summary {

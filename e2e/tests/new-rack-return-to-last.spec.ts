@@ -173,7 +173,6 @@ test.describe('landing: Return to last rack', () => {
     });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     const idbOk = await page.evaluate(
       () => typeof indexedDB !== 'undefined' && indexedDB !== null,
     );

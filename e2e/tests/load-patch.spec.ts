@@ -48,7 +48,6 @@ async function generateFixtureIfMissing(page: Page): Promise<void> {
     // fall through to generation
   }
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await page.waitForFunction(() => {
     const w = globalThis as unknown as { __ensureEngine?: () => Promise<unknown> };
     return typeof w.__ensureEngine === 'function';
@@ -159,7 +158,6 @@ test('@load cold-load: clicking Load as the first user action produces audio', a
     });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // Wait for the dev globals to be installed (so ensureEngine inside the
     // zip-load handler can resolve when the click handler runs). We do NOT call

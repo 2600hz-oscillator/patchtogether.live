@@ -247,8 +247,8 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 0.6rem;
-    letter-spacing: 0.14em;
+    font-size: max(0.6rem, var(--text-floor));
+    letter-spacing: 0;
     text-transform: uppercase;
     color: var(--text-dim);
     border: 1px solid #1a1f2a;
@@ -269,8 +269,8 @@
     position: absolute;
     right: 4px;
     bottom: 4px;
-    font-size: 0.55rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.55rem, var(--text-floor));
+    letter-spacing: 0;
     padding: 2px 8px;
     border: 1px solid var(--border);
     border-radius: 2px;

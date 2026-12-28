@@ -364,9 +364,9 @@
   .row .cap {
     color: var(--muted, #aaa);
     font-weight: 600;
-    letter-spacing: 0.5px;
+    letter-spacing: 0;
     text-transform: uppercase;
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
   }
   .row select {
     font-size: 10px;
@@ -384,7 +384,7 @@
     align-self: flex-end;
   }
   .tail-toggle {
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
   }
   .tail {
     display: flex;
@@ -413,7 +413,7 @@
     background: #0c0e12;
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 3px;
-    font-size: 8px;
+    font-size: max(8px, var(--text-floor));
     line-height: 1.35;
     /* Selectable, wrap-free rows: a tail row is a fixed-width triplet
        (time / hex / name) and wrapping would shear the columns — the block

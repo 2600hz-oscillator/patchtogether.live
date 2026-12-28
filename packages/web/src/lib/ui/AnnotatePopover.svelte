@@ -143,9 +143,9 @@
     pointer-events: none; /* never steals hover from the card underneath */
   }
   .ap-eyebrow {
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     text-transform: uppercase;
-    letter-spacing: 0.08em;
+    letter-spacing: 0;
     color: var(--text-dim, #6e7a82);
     margin-bottom: 0.2rem;
   }

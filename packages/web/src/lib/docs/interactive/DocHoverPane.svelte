@@ -121,7 +121,7 @@
     min-height: 8rem;
   }
   .pane-eyebrow {
-    font-size: 0.62rem;
+    font-size: max(0.62rem, var(--text-floor));
     text-transform: uppercase;
     letter-spacing: 0.08em;
     color: var(--doc-fg-dim, #6e7a82);

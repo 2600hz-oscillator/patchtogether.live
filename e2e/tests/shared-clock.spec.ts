@@ -19,6 +19,7 @@
 
 import { test, expect } from '@playwright/test';
 import { captureLfoAlignment } from './_shared-clock-output';
+import { waitForRackUp } from '../_helpers/rack-up';
 
 interface ClockSession {
   pageA: import('@playwright/test').Page;
@@ -40,7 +41,7 @@ async function openTwoContextsWithClock(
 
   for (const p of [pageA, pageB]) {
     await p.goto('/rack?seed=none');
-    await p.waitForLoadState('networkidle');
+    await waitForRackUp(p);
     await p.waitForFunction(
       () => typeof (window as unknown as { __attachProvider?: unknown }).__attachProvider === 'function',
     );

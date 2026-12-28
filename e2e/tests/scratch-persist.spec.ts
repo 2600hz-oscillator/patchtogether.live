@@ -137,7 +137,6 @@ test.describe('scratch canvas persistence', () => {
 
   test('a node added on /rack survives a browser refresh', async ({ page }) => {
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     const idbOk = await page.evaluate(
       () => typeof indexedDB !== 'undefined' && indexedDB !== null,
@@ -277,7 +276,6 @@ test.describe('scratch canvas persistence', () => {
     // The refresh: full document reload = new JS context = fresh empty doc that
     // must be rehydrated from the IndexedDB replica.
     await page.reload();
-    await page.waitForLoadState('networkidle');
 
     // The owner's assertion: the user-added node is STILL in the live graph.
     await page.waitForFunction(
@@ -296,7 +294,6 @@ test.describe('scratch canvas persistence', () => {
     // node. Asserting that here rather than deleting the leg keeps a positive
     // control on the id being stable across a navigation (not just a reload).
     await page.goto('/rack');
-    await page.waitForLoadState('networkidle');
     expect(await waitForScratchId(page)).toBe(workflowId);
     await page.waitForFunction(
       (id) => {
