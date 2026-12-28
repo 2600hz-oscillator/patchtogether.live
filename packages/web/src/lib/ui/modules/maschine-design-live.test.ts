@@ -23,12 +23,14 @@ import { latestEdit, redoLatestEdit, undoLatestEdit } from '$lib/control/edit-un
 import { SHELL_TILE_H_SLOT, SHELL_TILE_W } from '$lib/ui/workflow/module-shell-model';
 import { MASCHINE_OVERLAY_MAX } from '$lib/control/maschine/maschine-protocol';
 import { MASCHINE_DESIGN_STARTS, type MaschineDesignEdit, type MaschineDesignPlan } from '$lib/control/maschine/maschine-design';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { rearFieldPlan } from '$lib/ui/workflow/rear-card-model';
 import { patchRefusalText } from '$lib/graph/patch-refusal';
 import { isVideoCableType } from '$lib/graph/types';
 import { MASCHINE_CABLE_HEX, maschineSections } from './maschine-matrix-world';
 import { maschineAct } from './maschine-world';
+import { shellCellKeys, shellCellKindsFor } from '$lib/ui/workflow/shell-cells';
+import { MASCHINE_SETUP_IN_APP } from './maschine-design-setup';
 import { NOT_ADDABLE, maschineDesignCatalogue, maschineDesignWorld } from './maschine-design-live';
 
 const defs = (t: string) => (getModuleDef(t) ?? getVideoModuleDef(t) ?? getMetaModuleDef(t as never)) as never;
@@ -288,6 +290,28 @@ describe('the catalogue', () => {
     for (const place of ['lane:1', 'video', 'send:1'] as const) {
       expect(plan({ kind: 'add', type: 'doom', place })).toMatchObject({ why: 'Not available here', edit: null });
     }
+  });
+
+  it('knows every module that needs a file or a permission', () => {
+    const items = new Map(maschineDesignCatalogue(rack()).flatMap((t) => t.groups.flatMap((g) => g.items)).map((i) => [i.type, i]));
+    expect(Object.keys(MASCHINE_SETUP_IN_APP).filter((t) => !items.get(t)?.setup)).toEqual([]);
+    // These have a file or a Connect button too, and work without either.
+    const worksWithout = new Set(['maschineControl', 'toybox', 'gamepad', 'frametable', 'videocube', 'dx7', 'milkdrop', 'samsloop', 'wavecel', 'wavesculpt', 'cube', 'mappy']);
+    // A sign of it in the module's own buttons, or in the code of its own panel.
+    const panel = (dir: string | undefined) => {
+      const at = new URL(`./${dir}/`, import.meta.url);
+      if (!dir || !existsSync(at)) return '';
+      return readdirSync(at).filter((f) => f.endsWith('.svelte')).map((f) => readFileSync(new URL(f, at), 'utf8')).join('');
+    };
+    const signs = [...items.keys()].filter((type) => {
+      const face = (defs(type) as { face?: { extension?: string } }).face;
+      return shellCellKindsFor(type).includes('file') || shellCellKeys(type).some((k) => /connect|pair/.test(k))
+        || /type="file"|getUserMedia|getDisplayMedia|onclick=\{[^}]*connect/i.test(panel(face?.extension));
+    });
+    expect(Object.keys(MASCHINE_SETUP_IN_APP).filter((t) => !signs.includes(t))).toEqual([]);
+    expect(signs.filter((t) => !MASCHINE_SETUP_IN_APP[t] && !worksWithout.has(t))).toEqual([]);
+    expect([...worksWithout].filter((t) => MASCHINE_SETUP_IN_APP[t] || !items.has(t))).toEqual([]);
+    for (const needs of Object.values(MASCHINE_SETUP_IN_APP)) expect(`Needs ${needs}`).toMatch(/^[\x20-\x7e]{1,48}$/);
   });
 
   it('has the groups the browser starts in', () => {

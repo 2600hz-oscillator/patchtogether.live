@@ -819,6 +819,26 @@ describe('Design: Add', () => {
     expect(p.overlays[0]).toBe('Nothing to add');
   });
 
+  it('a module that needs a file or a permission says so before Add, and again after', () => {
+    const camera = { ...item('Camera', 'Video'), about: 'Your webcam', setup: 'a camera, and permission' };
+    const full = { ...item('Tape', 'Video', 'Limit reached'), setup: 'a tape' };
+    const catalogue = () => [{ name: 'Video modules', groups: [{ name: 'Sources', items: [camera, full, item('Shapes', 'Video')] }] }];
+    const p = add(9, rack(() => designWorld({}, { catalogue })));
+    expect(p.picked(1)).toBe('Camera');
+    expect(p.screen(1).rows.map((r) => r.right)).toEqual(['Setup in app', 'Video', 'Limit reached']);
+    expect(p.screen(1).detail.left).toBe('Your webcam');
+    expect(p.screen(0).detail.left).toBe('Needs a camera, and permission');
+    p.key(8);
+    expect(p.overlays).toEqual(['Done', 'Setup in app']);
+    // One that needs nothing says nothing.
+    p.key(5);
+    p.knob(8, 1);
+    expect(p.picked(1)).toBe('Shapes');
+    expect(p.screen(0).detail.left).not.toContain('Needs');
+    p.key(8);
+    expect(p.overlays[1]).not.toBe('Setup in app');
+  });
+
   it('the gap: on top unless one is chosen, named by its neighbours', () => {
     const p = add(3);
     const where = () => p.screen(0).rows[2]!.right;

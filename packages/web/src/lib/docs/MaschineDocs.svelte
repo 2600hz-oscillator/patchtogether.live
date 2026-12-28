@@ -436,6 +436,7 @@
       <ul>
         <li><strong>Add</strong>, or BROWSER, lists what you can put here. Turn the encoder to go through it, and knobs 1 and 2 to look at another family or group. Knob 4 puts the module between two others. Press button 8 to add it.</li>
         <li>A lane patches a new module in for you. The video area doesn’t, so press <strong>Patch out</strong> when you want to see it.</li>
+        <li><strong>Setup in app</strong> beside a name: that module does nothing until you pick a file, or allow the camera, microphone or MIDI, on the computer. The left screen says which.</li>
         <li><strong>Move</strong> slides the module up or down its lane while you turn, and button 8 puts it there.</li>
         <li>ERASE asks before it takes a module out. Button 6 takes it out, button 1 keeps it.</li>
       </ul>

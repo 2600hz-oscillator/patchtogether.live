@@ -119,6 +119,9 @@ export interface MaschineDesignItem {
   about?: string;
   /** Why it cannot be added now. At most 20 plain characters. */
   why?: string;
+  /** What it needs from the computer before it does anything: a file to pick, a
+   *  permission to give. Read after the word "Needs". */
+  setup?: string;
 }
 
 /** The app's own Add menu: families, and the groups in each. */
@@ -395,6 +398,8 @@ export const MASCHINE_DESIGN_STARTS = {
   video: [VIDEO, 'Sources'],
 } as const;
 const RECENT_MAX = 12;
+/** This one needs something done at the computer first. */
+const SETUP_IN_APP = 'Setup in app';
 const CONFIRM: Record<MaschineDesignDraft['kind'], string> = { add: 'Add', move: 'Place', remove: 'Remove', connect: 'Connect', unplug: 'Unplug' };
 
 const clampTo = (n: number, max: number) => Math.max(0, Math.min(max, n));
@@ -1037,9 +1042,11 @@ export class MaschineDesign {
       }
       return { say: plan.done };
     }
+    let setup = false;
     if (d.kind === 'add') {
       const type = plan.ask?.kind === 'add' ? plan.ask.type : this.item(d, w).item?.type;
       if (type) this.recent = [type, ...this.recent.filter((t) => t !== type)].slice(0, RECENT_MAX);
+      setup = this.item(d, w).items.some((i) => i.type === type && i.setup);
     }
     this.draft = null;
     this.detail = 0;
@@ -1051,7 +1058,7 @@ export class MaschineDesign {
       this.go(this.rack, plan.focus.place);
       this.rack.focus.set(plan.focus.place, { id: plan.focus.id, index: 0 });
     } else this.rack.focus.delete(d.place);
-    return { say: plan.done };
+    return { say: setup ? [plan.done[0], SETUP_IN_APP] : plan.done };
   }
 
   /** Browse something else. The chosen module stays chosen if it is still there. */
@@ -1231,13 +1238,13 @@ export class MaschineDesign {
           { left: 'Where', right: this.gapWords(d, w) },
           place.stack ? { left: 'Path', right: plan && !plan.why ? plan.nextPath : '' } : { left: 'Outputs', right: 'Stay as they are' },
         ],
-        detail: { left: why ?? (plan!.review.length ? 'Something to check: Review' : place.stack ? 'Nothing is added until Add' : 'Placed, not connected') },
+        detail: { left: why ?? (plan!.review.length ? 'Something to check: Review' : item?.setup ? `Needs ${item.setup}` : place.stack ? 'Nothing is added until Add' : 'Placed, not connected') },
         knobs: ['Family', f.recent ? null : 'Group', 'A-Z', place.stack && n > 0 ? 'Gap' : null],
       },
       {
         ...base, title: title('RESULTS', f.recent ? 'RECENT' : (f.group ?? f.family ?? 'ALL')), page: items.length ? `${two(index + 1)} / ${two(items.length)}` : '',
         keys: k1, heading: item?.name ?? 'Nothing here',
-        rows: items.slice(first, first + MASCHINE_DESIGN_ROWS).map((i) => ({ left: i.name, right: i.why ?? i.tag, picked: i.type === item?.type, dim: !!i.why })),
+        rows: items.slice(first, first + MASCHINE_DESIGN_ROWS).map((i) => ({ left: i.name, right: i.why ?? (i.setup ? SETUP_IN_APP : i.tag), picked: i.type === item?.type, dim: !!i.why })),
         empty: f.recent ? 'Nothing added yet' : 'Press All', detail: { left: item?.about ?? '' }, knobs: [null, null, null, items.length > 1 ? 'Result' : null],
       },
     ];

@@ -349,6 +349,10 @@ A lane patches a new module in for you. The video area does not: the module is
 placed, the screen says `Placed, not on air`, and Patch out is how you get it on
 screen.
 
+`Setup in app` beside a name means the module does nothing until you have been to
+the computer: to pick a file, or to let the browser use a camera, a microphone or
+MIDI. The left screen says which. You can still add it.
+
 ### Moving
 
 Press button 6 and turn. The right screen shows the signal path as it would be.

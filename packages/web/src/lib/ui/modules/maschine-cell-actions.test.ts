@@ -915,6 +915,29 @@ describe('Design (PLUG-IN) on the live rack', () => {
     expect(edge!.target.portId).toMatch(/send/);
   });
 
+  it('a module that needs a file says Setup in app before Add and after it, and opens nothing', async () => {
+    const sim = createSimulatedMaschine();
+    const video = await connect(sim);
+    sim.press(PLUGIN);
+    sim.press(BUTTON_2); // the video area
+    sim.press(BUTTON_5);
+    const screen = (i: number) => painted[i] as { heading: string; rows: Array<{ left: string; right: string; picked?: boolean }>; detail: { left: string } };
+    const at = () => screen(1).rows.find((r) => r.picked);
+    await shown(video);
+    for (let n = 0; n < 60 && at()?.left !== 'Videobox'; n++) {
+      sim.nav(1);
+      await shown(video);
+    }
+    expect(at()).toMatchObject({ left: 'Videobox', right: 'Setup in app' });
+    expect(screen(0).detail.left).toBe('Needs a video file from your computer');
+    const before = Object.keys(inRack().nodes);
+    sim.press(BUTTON_8);
+    expect(says(sim)).toEqual(['Placed, not on air', 'Setup in app']);
+    const added = Object.keys(inRack().nodes).filter((id) => !before.includes(id));
+    expect(added).toHaveLength(1);
+    delete patch.nodes[added[0]!];
+  });
+
   it('an edit asked about on the old rack is refused after another person changes it', async () => {
     const sim = createSimulatedMaschine();
     const video = await connect(sim);

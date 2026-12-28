@@ -61,6 +61,7 @@ import {
 } from '$lib/control/maschine/maschine-design';
 import type { MaschineMatrixWorld } from '$lib/control/maschine/maschine-matrix';
 import { closesLoop, maschineConnectEdit, maschineMatrixWorldOf } from './maschine-matrix-world';
+import { MASCHINE_SETUP_IN_APP } from './maschine-design-setup';
 import { NOT_LISTED, kindOf, linksOf, maschineDesignWorldOf, moduleNames, words, type Def, type Defs, type Link } from './maschine-design-world';
 
 /** Modules the device does not offer, by name.
@@ -89,9 +90,10 @@ export function maschineDesignCatalogue(rack: RackGraph): MaschineDesignFamily[]
     groups: top.subs.map((g) => ({
       name: g.name,
       items: g.defs.map((d) => {
+        const setup = MASCHINE_SETUP_IN_APP[d.type];
         const no = addRefusal(rack, d.type, d, who);
         const why = !no ? undefined : no.reason === 'cap' && d.maxInstances === 1 ? 'Already in the rack' : no.reason === 'owner-only' ? 'Not available here' : 'Limit reached';
-        return { type: d.type, name: words(d.label ?? d.type), tag: kindOf(d), about: d.docs?.blurb, ...(why ? { why } : {}) };
+        return { type: d.type, name: words(d.label ?? d.type), tag: kindOf(d), about: d.docs?.blurb, ...(why ? { why } : {}), ...(setup ? { setup } : {}) };
       }),
     })),
   }));
