@@ -53,7 +53,7 @@
 //     grains read from the actually-filled portion rather than reading
 //     pre-warmup zeros.
 
-import { onDisposeMessage, dropFields } from './lib/worklet-dispose';
+import { isDisposeMessage, dropFields } from './lib/worklet-dispose';
 
 const BUFFER_SECONDS = 2.0;
 const MAX_GRAINS = 24;
@@ -257,7 +257,6 @@ class CloudsProcessor extends AudioWorkletProcessor {
       { name: 'density',  defaultValue: 0.5, minValue: 0, maxValue: 1, automationRate: 'k-rate' as const },
       { name: 'texture',  defaultValue: 0.5, minValue: 0, maxValue: 1, automationRate: 'k-rate' as const },
       { name: 'blend',    defaultValue: 0.5, minValue: 0, maxValue: 1, automationRate: 'k-rate' as const },
-      { name: 'freeze',   defaultValue: 0,   minValue: 0, maxValue: 1, automationRate: 'a-rate' as const },
     ];
   }
 
@@ -272,10 +271,18 @@ class CloudsProcessor extends AudioWorkletProcessor {
   constructor(options?: { processorOptions?: unknown }) {
     super(options);
     this.engine = new GranularEngine(sampleRate);
-    onDisposeMessage(this.port, () => {
-      this.disposed = true;
-      dropFields(this, ['engine']);
-    });
+    // An offline render has no port.
+    const port = this.port as MessagePort | undefined;
+    if (port) port.onmessage = (e: MessageEvent) => {
+      if (this.disposed) return;
+      if (isDisposeMessage(e.data)) {
+        this.disposed = true;
+        dropFields(this, ['engine']);
+      } else if (e.data?.type === 'freeze') {
+        // Where the FREEZE switch stands: the setting itself, not a flip of it.
+        this.latchedFreeze = e.data.on === true;
+      }
+    };
   }
 
   process(
@@ -299,7 +306,6 @@ class CloudsProcessor extends AudioWorkletProcessor {
     const densityArr = parameters.density;
     const textureArr = parameters.texture;
     const blendArr = parameters.blend;
-    const freezeArr = parameters.freeze;
 
     const position = positionArr[0]!;
     const size = sizeArr[0]!;
@@ -314,13 +320,11 @@ class CloudsProcessor extends AudioWorkletProcessor {
       const inR = inRBlock ? inRBlock[i]! : 0;
       const pitchV = pitchBlock ? pitchBlock[i]! : 0;
       const freezeCv = freezeBlock ? freezeBlock[i]! : 0;
-      const freezeParam = freezeArr.length > 1 ? freezeArr[i]! : freezeArr[0]!;
-
-      const gateCombined = Math.max(freezeCv, freezeParam);
-      if (gateCombined >= 0.5 && this.lastFreezeGate < 0.5) {
+      // The FRZ jack flips it, once per rise.
+      if (freezeCv >= 0.5 && this.lastFreezeGate < 0.5) {
         this.latchedFreeze = !this.latchedFreeze;
       }
-      this.lastFreezeGate = gateCombined;
+      this.lastFreezeGate = freezeCv;
       const freeze = this.latchedFreeze;
 
       const pitchSemis = pitchV * 12 + pitchKnob;

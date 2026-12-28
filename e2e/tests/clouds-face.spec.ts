@@ -10,12 +10,11 @@
 //      measured here in rendered CSS px instead of argued.
 //
 //   2. THE FREEZE LATCH IS A HOST-SIDE PROTOCOL, and its failure mode is
-//      silent. `CloudsProcessor` ORs the a-rate `freeze` param with the FRZ
-//      gate and TOGGLES on the rising edge, so the host must send exactly one
-//      pulse per intended STATE CHANGE. The shipped `setParam` pulsed on EVERY
-//      write whatever the value, which makes re-stating the current value —
-//      a preset recall, an automation lane resending 0, a duplicate sync write
-//      — INVERT the latch while the card keeps painting the old state. No unit
+//      silent. `CloudsProcessor` keeps the state, and `setParam` once sent it
+//      a pulse to flip on EVERY write whatever the value, which made re-stating
+//      the current value — a preset recall, an automation lane resending 0, a
+//      duplicate sync write — INVERT the latch while the card kept painting the
+//      old state. (It is now sent as the setting: clouds-freeze-switch.) No unit
 //      gate can see it (the latch lives in the worklet) and no def-reading gate
 //      can either. The only honest observable is AUDIO.
 

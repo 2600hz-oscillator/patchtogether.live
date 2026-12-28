@@ -359,7 +359,7 @@ export const cloudsDef: AudioModuleDef = {
       density: 'How densely grains are triggered (0..1). Low density leaves audible gaps (sparse, pointillist); high density packs grains into a continuous wash.',
       texture: 'Grain-window shape macro (0..1): morphs the envelope each grain fades in/out with, from a soft rounded window (gentle, smooth) to a harder edge (grittier, more pronounced grain attacks).',
       blend: 'Dry / wet balance (0..1): 0 passes the input through, 1 is the granular cloud only, between crossfades the two.',
-      freeze: 'Freeze toggle (0/1): when 1, the module stops writing new audio into the buffer and loops the captured snapshot, so the texture sustains indefinitely with no fresh input. A LATCH — it stays engaged where you leave it, and clicking again releases it. Mirrored by the FREEZE button on the faceplate and by the FRZ gate input, which toggles the same latch on each rising edge. Freezing before anything has been recorded holds the buffer at digital silence.',
+      freeze: 'Freeze toggle (0/1): when 1, the module stops writing new audio into the buffer and loops the captured snapshot, so the texture sustains indefinitely with no fresh input. A LATCH — it stays engaged where you leave it, and clicking again releases it. The sound always follows a change of this switch; the FRZ gate input flips the sound on each rising edge without moving the switch. Freezing before anything has been recorded holds the buffer at digital silence.',
       'clouds-buffer-{n}': 'The RING BUFFER picture: two seconds of tape drawn newest-first, with the read window POSITION selects, one bar per concurrent grain, and the near band no grain can start inside (a grain always begins at least one grain-length behind the write head). It is the only surface that shows what POSITION does, because POSITION changes the output waveform completely while moving its level by 0.17 dB — every level-based reading of this control says it is dead. Drawn from the live macros through the grain scheduler’s own laws, so it says what the cloud IS reading rather than tracing what came out.',
     },
   },
@@ -547,39 +547,24 @@ export const cloudsDef: AudioModuleDef = {
       params.get(def.id)?.setValueAtTime(v, ctx.currentTime);
     }
 
-    // ── THE FREEZE LATCH, AND THE HOST MIRROR IT NEEDS ──────────────────────
+    // FREEZE lives in the worklet, where the FRZ jack flips it too. The switch
+    // sends the setting itself, over the port, never a pulse for the worklet to
+    // flip: a short pulse timed from `currentTime` can be behind the audio thread
+    // and lost (gate-trigger.ts), which left the switch and the sound the wrong
+    // way round. The worklet starts thawed.
     //
-    // `freeze` is NOT a level the worklet reads. The processor ORs the param
-    // with the FRZ gate input and TOGGLES an internal flag on each RISING EDGE
-    // (packages/dsp/src/clouds.ts) — so the host's job is to send one pulse per
-    // intended STATE CHANGE, and the state lives in the worklet.
-    //
-    // ⚠ THE OLD `setParam` PULSED ON EVERY WRITE, WHATEVER THE VALUE, which
-    // makes `freeze` the one param on this module where writing the value it
-    // already has is not a no-op — it INVERTS it. Any route that re-states the
-    // current value (a preset recall, an automation lane resending 0, a
-    // duplicate sync write, a MIDI-learned CC bouncing) silently freezes a
-    // running buffer or thaws a held one, with the card still painting the old
-    // state. Fixed here rather than in the DSP: the seam is a host-side
-    // protocol, so the mirror belongs host-side.
-    //
-    // ⚠ WHAT THE MIRROR STILL CANNOT SEE, stated rather than hidden: a cable
-    // patched into `freeze_gate` toggles the SAME worklet flag as a node input,
-    // and no host-side reader reaches a worklet node input. So after a gate
-    // edge the mirror is inverted relative to the engine until the next host
-    // write re-syncs it. That is irreducible without a worklet-side report and
-    // it is not new — `readParam('freeze')` previously answered `undefined`,
-    // which is the same blindness with no value at all.
-    let freezeLatched = ((node.params ?? {})['freeze'] ?? 0) >= 0.5;
-    /** ONE rising edge. `holdS` is 50 ms at spawn (the worklet may not have
-     *  pulled a block yet, and an a-rate ramp shorter than one render quantum
-     *  can be stepped over) and 5 ms thereafter, which is the original code's
-     *  split preserved rather than an inconsistency. */
-    const pulseFreeze = (holdS: number): void => {
-      params.get('freeze')?.setValueAtTime(1, ctx.currentTime);
-      params.get('freeze')?.setValueAtTime(0, ctx.currentTime + holdS);
+    // Sent on a CHANGE only, so that re-stating the value it already has (a preset
+    // recall, an automation lane) does not undo a flip from the jack. The host
+    // cannot see such a flip: until the next change of the switch, `freezeSent`
+    // and the sound differ.
+    let freezeSent = false;
+    const sendFreeze = (value: number): void => {
+      const on = value >= 0.5;
+      if (on === freezeSent) return;
+      freezeSent = on;
+      workletNode.port.postMessage({ type: 'freeze', on });
     };
-    if (freezeLatched) pulseFreeze(0.05);
+    sendFreeze((node.params ?? {})['freeze'] ?? 0);
 
     return {
       domain: 'audio',
@@ -601,22 +586,13 @@ export const cloudsDef: AudioModuleDef = {
       ]),
       setParam(paramId, value) {
         if (paramId === 'freeze') {
-          // ONE PULSE PER STATE CHANGE — see the mirror note above. Re-writing
-          // the value it already holds must be a no-op, or a preset recall
-          // inverts the latch.
-          const want = value >= 0.5;
-          if (want === freezeLatched) return;
-          freezeLatched = want;
-          pulseFreeze(0.005);
+          sendFreeze(value);
           return;
         }
         params.get(paramId)?.setValueAtTime(value, ctx.currentTime);
       },
       readParam(paramId) {
-        // The host MIRROR, not the AudioParam: the a-rate `freeze` param is a
-        // 5 ms pulse that rests at 0, so reading it back answered 0 while the
-        // buffer was held (it used to answer `undefined` for that reason).
-        if (paramId === 'freeze') return freezeLatched ? 1 : 0;
+        if (paramId === 'freeze') return freezeSent ? 1 : 0;
         return params.get(paramId)?.value;
       },
       dispose() {
