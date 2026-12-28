@@ -118,7 +118,7 @@
   }
   /* Four letters in a 28 px lane column. */
   .voices {
-    font-size: 8px;
+    font: 600 var(--text-floor) var(--mono);
     letter-spacing: 0;
   }
 </style>

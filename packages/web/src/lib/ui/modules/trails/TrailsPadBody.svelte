@@ -309,7 +309,7 @@
     flex-direction: column;
     gap: 3px;
     align-self: stretch;
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
   }
   .input-picker select {
     width: 100%;
@@ -318,7 +318,7 @@
   }
   .bar-note {
     margin: 0;
-    font-size: 8px;
+    font-size: max(8px, var(--text-floor));
     line-height: 1.3;
     opacity: 0.45;
     text-align: center;
@@ -335,7 +335,7 @@
     margin-left: auto;
   }
   .mon-toggle {
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
   }
   .hint,
   .err {
@@ -353,7 +353,7 @@
   .mon-counters {
     margin: 0;
     align-self: stretch;
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
     opacity: 0.8;
     font-variant-numeric: tabular-nums;
   }
@@ -367,7 +367,7 @@
     background: #0c0e12;
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 3px;
-    font-size: 8px;
+    font-size: max(8px, var(--text-floor));
     line-height: 1.35;
     /* Pre-wrapped rather than scrolling sideways: the summary exists to be
        SELECTED AND PASTED into a message, and a horizontally-clipped block

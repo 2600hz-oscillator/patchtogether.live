@@ -223,7 +223,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 6px;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     color: var(--text-muted, #999);
   }
   .cap {
@@ -234,7 +234,7 @@
     background: var(--bg-elevated, #1a1a1a);
     color: var(--text, #eee);
     font-family: inherit;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     padding: 1px 6px;
     cursor: pointer;
     white-space: nowrap;
@@ -244,7 +244,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    font-size: 0.58rem;
+    font-size: max(0.58rem, var(--text-floor));
     color: var(--text-muted, #999);
   }
   .k-odd { color: var(--cable-audio, #6cf); }

@@ -184,9 +184,9 @@
     margin-bottom: 0;
   }
   .route {
-    font: 600 9.5px var(--mono);
-    letter-spacing: 0.04em;
-    color: var(--ink-faint, #646c77);
+    font: 600 max(9.5px, var(--text-floor)) var(--mono);
+    letter-spacing: 0;
+    color: var(--ink-faint);
     white-space: nowrap;
   }
   .waveform {

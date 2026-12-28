@@ -21,8 +21,7 @@
   interface Props {
     /** Algorithm number 1..32. Out-of-range renders nothing, never throws. */
     num: number;
-    /** Draw the operator numbers. Off for the smallest picker cells, where a
-     *  2px digit is noise rather than information. */
+    /** Draw the operator numbers, where they come out at a readable size. */
     numbers?: boolean;
     testid?: string;
   }
@@ -32,6 +31,17 @@
   let geom = $derived.by(() => {
     const layout = dx7AlgorithmLayout(num);
     return layout ? dx7GlyphGeometry(layout) : undefined;
+  });
+
+  /** The digits are 5 units of the DIAGRAM, so their size on screen is the
+   *  diagram's. Under the 10px text floor they are left out. */
+  const DIGIT_UNITS = 5;
+  const TEXT_FLOOR_PX = 10;
+  let w = $state(0);
+  let h = $state(0);
+  let readable = $derived.by(() => {
+    const [, , vw, vh] = (geom?.viewBox ?? '').split(' ').map(Number);
+    return !!vw && !!vh && Math.min(w / vw, h / vh) * DIGIT_UNITS >= TEXT_FLOOR_PX;
   });
 </script>
 
@@ -44,6 +54,8 @@
     aria-label="algorithm {geom.num}"
     data-testid={testid}
     data-algorithm={geom.num}
+    bind:clientWidth={w}
+    bind:clientHeight={h}
   >
     <!-- Edges first so the blocks paint over their endpoints. -->
     <g class="edges">
@@ -69,7 +81,7 @@
           height={b.h}
           rx="1.5"
         />
-        {#if numbers}
+        {#if numbers && readable}
           <text class="op-num" class:carrier={b.carrier} x={b.x + b.w / 2} y={b.y + b.h / 2}>
             {b.op + 1}
           </text>
@@ -112,7 +124,7 @@
 
   .op-num {
     fill: currentColor;
-    font-size: 5px;
+    font-size: 5px; /* diagram units — see DIGIT_UNITS */
     font-weight: 600;
     text-anchor: middle;
     dominant-baseline: central;

@@ -144,18 +144,18 @@
     min-width: 0;
   }
   .stub-name {
-    font-size: 0.68rem;
+    font-size: max(0.68rem, var(--text-floor));
     font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .stub-tag {
-    font-size: 0.58rem;
+    font-size: max(0.58rem, var(--text-floor));
     color: var(--text-dim);
-    letter-spacing: 0.04em;
+    letter-spacing: 0;
   }
   /* Handle stack: identical mechanics to PatchPanel's — stacked, hidden,
      inert; cables anchor at the stub's top-left corner. */

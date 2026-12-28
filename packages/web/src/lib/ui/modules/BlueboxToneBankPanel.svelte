@@ -293,7 +293,7 @@
     right: 0;
     bottom: calc(var(--h) * 100%);
     text-align: center;
-    font-size: 8px;
+    font-size: max(8px, var(--text-floor));
     line-height: 1.4;
     color: var(--band-hue);
     font-variant-numeric: tabular-nums;
@@ -318,7 +318,7 @@
     grid-template-columns: repeat(10, 1fr);
     gap: 3px;
     padding: 0 4px;
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
     color: rgb(255 255 255 / 0.42);
     font-variant-numeric: tabular-nums;
   }
@@ -353,8 +353,8 @@
     min-width: 0;
   }
   .nums dt {
-    font-size: 9px;
-    letter-spacing: 0.06em;
+    font-size: max(9px, var(--text-floor));
+    letter-spacing: 0;
     text-transform: uppercase;
     color: rgb(255 255 255 / 0.42);
   }
@@ -371,8 +371,8 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    font-size: 9px;
-    letter-spacing: 0.06em;
+    font-size: max(9px, var(--text-floor));
+    letter-spacing: 0;
     text-transform: uppercase;
   }
   .k-row {

@@ -368,10 +368,9 @@
       >{hole.label}{#if hole.audioRate}<span class="ar" title="audio-rate">~</span>{/if}{#if hole.edge}<span
           class="edge"
           aria-hidden="true">{hole.edge === 'trigger' ? '▲' : '▬'}</span
-        >{/if}{#if hole.pitch}<span class="voct">1v/oct</span>{/if}{#if remotes.length > 1}<span
-          class="fan">+{remotes.length - 1}</span
-        >{/if}</span
+        >{/if}{#if hole.pitch}<span class="voct">1v/oct</span>{/if}</span
     >
+    {#if remotes.length > 1}<span class="fan">+{remotes.length - 1}</span>{/if}
     {#if patched}<span class="ep">{hole.direction === 'input' ? '←' : '→'} {remoteName(remotes[0])}</span>{/if}
   </button>
 {/snippet}
@@ -473,7 +472,7 @@
     --rc-poly: var(--cable-polyPitchGate, #ff7bc2);
     --rc-ink: #eef1f5;
     --rc-dim: #9aa2ad;
-    --rc-faint: #646c77;
+    --rc-faint: var(--ink-faint);
     --rc-line: #2c3037;
     --rc-inset: #0a0c0f;
     --rc-mono: var(--f-mono, ui-monospace, 'SF Mono', Menlo, Consolas, monospace);
@@ -488,16 +487,17 @@
        WORD cannot shrink as fast as the space around it.
 
          --rc-s  SPACE — hole diameter, padding, gaps, row height, chrome.
-         --rc-t  TYPE  — every font-size, PLUS the widths whose job is to
-                 contain text (--rc-col-min/max). LEGIBILITY floors this at
-                 0.9: 10px x 0.6 = 6px is not a readable uppercase mono label.
+         --rc-t  TYPE  — every font-size. Type never goes under --text-floor
+                 (10px) whatever this says, so the widths that contain text
+                 (--rc-col-min/max) do not scale: the labels in them are at
+                 the floor.
                  Measured over all 1242 rear labels in the registry, intrinsic
                  width at 9px: median 35.8px, p95 71.5px, max 95.3px — so a
                  column must keep ~80px of label room to truncate no more often
                  than it does today.
 
-       Sub-glyph marks (~, the trigger/gate ticks, the fan-out badge) are
-       ALREADY at the 8px legibility floor and deliberately do NOT scale. */
+       Marks (~, the trigger/gate ticks, the fan-out badge) sit at the text
+       floor and do NOT scale. */
     --rc-s: 0.6;
     --rc-t: 0.9;
 
@@ -505,8 +505,8 @@
     /* A SECTION COLUMN, floored by the label + jack it must hold and capped so
        one wide label cannot stretch the whole card (#1800: "we do not want
        useless gray horizontal space on cards, ever"). */
-    --rc-col-min: calc(140px * var(--rc-t));
-    --rc-col-max: calc(200px * var(--rc-t));
+    --rc-col-min: 140px;
+    --rc-col-max: 200px;
     --rc-gap: calc(14px * var(--rc-s));
     color: var(--rc-ink);
     /* The field is exactly as wide as its columns need. `.faceplate-body`
@@ -644,7 +644,7 @@
     margin-bottom: calc(5px * var(--rc-s));
     padding-bottom: calc(4px * var(--rc-s));
     border-bottom: 1px solid var(--rc-line);
-    font-size: calc(11px * var(--rc-t));
+    font-size: max(calc(11px * var(--rc-t)), var(--text-floor));
     letter-spacing: 0.12em;
     text-transform: uppercase;
     color: var(--rc-dim);
@@ -662,7 +662,7 @@
   .rsec-dir {
     color: var(--rc-faint);
     font-family: var(--rc-mono);
-    font-size: calc(11px * var(--rc-t));
+    font-size: max(calc(11px * var(--rc-t)), var(--text-floor));
     flex: none;
   }
   .rsec[data-direction='output'] .rsec-name {
@@ -683,8 +683,8 @@
     align-items: center;
     gap: calc(8px * var(--rc-s));
     font-family: var(--rc-mono);
-    font-size: calc(9px * var(--rc-t));
-    letter-spacing: 0.14em;
+    font-size: max(calc(9px * var(--rc-t)), var(--text-floor));
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--rc-faint);
   }
@@ -744,7 +744,7 @@
   .rj .lab {
     flex: 1 1 auto;
     font-family: var(--rc-mono);
-    font-size: calc(10px * var(--rc-t));
+    font-size: max(calc(10px * var(--rc-t)), var(--text-floor));
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--rc-dim);
@@ -758,18 +758,17 @@
     font-weight: 700;
     margin-left: calc(3px * var(--rc-s));
   }
-  /* The ▲/▬ ticks and the 1v/oct tag are ALREADY at the 8px legibility floor;
-     they do not take --rc-t. (10px x 0.9 = 9px for the label they sit beside,
-     so the size relationship still reads as "mark, not word".) */
+  /* The ▲/▬ ticks and the 1v/oct tag sit at the text floor and do not take
+     --rc-t. */
   .rj .lab .edge {
     color: var(--rcd);
-    font-size: 8px;
+    font-size: max(8px, var(--text-floor));
     margin-left: calc(3px * var(--rc-s));
   }
   .rj .lab .voct {
     color: var(--rcd);
-    font-size: 8px;
-    letter-spacing: 0.02em;
+    font-size: max(8px, var(--text-floor));
+    letter-spacing: 0;
     text-transform: none;
     margin-left: calc(3px * var(--rc-s));
   }
@@ -828,8 +827,8 @@
     min-width: 0;
     max-width: 40%;
     font-family: var(--rc-mono);
-    font-size: calc(9px * var(--rc-t));
-    letter-spacing: 0.03em;
+    font-size: max(calc(9px * var(--rc-t)), var(--text-floor));
+    letter-spacing: 0;
     color: var(--rcd);
     background: var(--rcd-soft);
     border: 1px solid var(--rcd-d);
@@ -893,13 +892,13 @@
   }
   .rj .fan {
     font-family: var(--rc-mono);
-    font-size: 8.5px; /* already at the legibility floor — does not scale */
+    font-size: max(8.5px, var(--text-floor)); /* already at the legibility floor — does not scale */
+    flex: none; /* outside the label, so a long name cannot cut the count */
     color: var(--rcd-on);
     font-weight: 800;
     background: var(--rcd);
     border-radius: 999px;
     padding: 0 calc(5px * var(--rc-s));
-    margin-left: calc(4px * var(--rc-s));
   }
 
   /* ---- THE HIGH-PORT-COUNT STEP (plan.dense) ------------------------------
@@ -954,7 +953,7 @@
     display: flex;
     align-items: center;
     gap: calc(6px * var(--rc-s));
-    font-size: calc(10px * var(--rc-t));
+    font-size: max(calc(10px * var(--rc-t)), var(--text-floor));
     color: var(--rc-dim);
     font-family: var(--rc-mono);
     letter-spacing: 0.04em;
@@ -970,7 +969,7 @@
   .hint {
     margin-left: auto;
     font-family: var(--rc-mono);
-    font-size: calc(10px * var(--rc-t));
+    font-size: max(calc(10px * var(--rc-t)), var(--text-floor));
     color: var(--rc-faint);
     letter-spacing: 0.04em;
   }

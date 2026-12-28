@@ -461,8 +461,8 @@
   .bd-out-btn {
     flex: 0 0 auto;
     padding: 3px 8px;
-    font-size: 0.62rem;
-    letter-spacing: 0.04em;
+    font-size: max(0.62rem, var(--text-floor));
+    letter-spacing: 0;
     color: var(--vp-text, #c8cede);
     background: var(--vp-surface, #171b24);
     border: 1px solid var(--vp-border, #2a2f3a);

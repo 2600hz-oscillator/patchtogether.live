@@ -215,8 +215,8 @@
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 3px;
-    font-size: 0.6rem;
-    letter-spacing: 0.08em;
+    font-size: max(0.6rem, var(--text-floor));
+    letter-spacing: 0;
     padding: 3px 10px;
     cursor: pointer;
     font-family: ui-monospace, monospace;
@@ -225,8 +225,8 @@
   .btn:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
   .wad-lamp {
     font-family: ui-monospace, monospace;
-    font-size: 0.55rem;
-    letter-spacing: 0.08em;
+    font-size: max(0.55rem, var(--text-floor));
+    letter-spacing: 0;
     color: #f2c14e;
     border: 1px solid color-mix(in oklab, #f2c14e 50%, transparent);
     border-radius: 2px;

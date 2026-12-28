@@ -330,8 +330,8 @@
   .screen-btn {
     align-self: flex-start;
     font: inherit;
-    font-size: 0.62rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.62rem, var(--text-floor));
+    letter-spacing: 0;
     padding: 2px 8px;
     background: transparent;
     color: var(--text-dim);

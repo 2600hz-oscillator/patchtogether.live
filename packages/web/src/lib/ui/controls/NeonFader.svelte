@@ -357,6 +357,8 @@
     return best;
   }
   let activeGlyphIdx = $derived(nearestIdx(glyphs, displayFrac));
+  /** The tick labels are positioned, so the rail reserves the longest one. */
+  let tickChars = $derived(Math.max(0, ...(ticks ?? []).map((t) => t.label.length)));
   let activeTickIdx = $derived(nearestIdx(ticks, displayFrac));
 
   /** A rail entry's centre, in px from the rail top. Mirrors the thumb's own
@@ -431,7 +433,7 @@
       </div>
     {/if}
     {#if ticks && ticks.length > 0}
-      <div class="tick-rail" style:height="{TRACK_HEIGHT}px" aria-hidden="true">
+      <div class="tick-rail" style:height="{TRACK_HEIGHT}px" style:width="{tickChars}ch" aria-hidden="true">
         {#each ticks as t, i (i)}
           <div
             class="tick-anchor"
@@ -523,8 +525,10 @@
     pointer-events: none;
   }
   .tick-rail {
-    width: auto;
     min-width: 20px;
+    /* The labels' own font, so `ch` above measures them. */
+    font-family: var(--mono, ui-monospace, monospace);
+    font-size: max(9px, var(--text-floor));
   }
   .glyph-anchor,
   .tick-anchor {
@@ -535,8 +539,8 @@
   }
   .tick-anchor {
     font-family: var(--mono, ui-monospace, monospace);
-    font-size: 9px;
-    letter-spacing: 0.04em;
+    font-size: max(9px, var(--text-floor));
+    letter-spacing: 0;
     color: var(--text-dim, #8a9099);
     white-space: nowrap;
     transition: color 0.08s ease-out;
@@ -627,11 +631,11 @@
     white-space: nowrap;
     text-align: center;
     font-family: var(--mono, ui-monospace, monospace);
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
     line-height: 1;
     text-transform: uppercase;
     font-weight: 700;
-    letter-spacing: 0.07em;
+    letter-spacing: 0;
     color: var(--text-dim, #8a9099);
   }
 
@@ -649,7 +653,7 @@
     border: 1px solid var(--border-strong, #404652);
     color: var(--text, #eef1f5);
     font-family: var(--mono, ui-monospace, monospace);
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     white-space: nowrap;
     pointer-events: none;
   }
@@ -670,7 +674,7 @@
     bottom: -2px;
     right: -2px;
     font-family: var(--mono, ui-monospace, monospace);
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     line-height: 1;
     padding: 1px 3px;
     border-radius: 3px;

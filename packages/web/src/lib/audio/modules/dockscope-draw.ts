@@ -92,7 +92,7 @@ export function drawDockscope(
 
   // Corner range label (SCOPE's convention: '±1.0' audio, '±5V' CV).
   ctx2d.save();
-  ctx2d.font = `${9 * k}px ui-monospace, monospace`;
+  ctx2d.font = `${10 * k}px ui-monospace, monospace`;
   ctx2d.fillStyle = color;
   ctx2d.globalAlpha = 0.65;
   ctx2d.fillText(isCv ? '±5V' : '±1.0', 4 * k, 10 * k);

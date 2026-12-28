@@ -29,9 +29,9 @@
      * patch-panel port row or a control region). */
     margin-top: 8px;
     padding: 6px 14px 0;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     line-height: 1.1;
-    letter-spacing: 0.02em;
+    letter-spacing: 0;
     color: var(--text-dim, #888);
     font-family: ui-monospace, monospace;
     text-align: center;

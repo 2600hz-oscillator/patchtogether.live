@@ -225,9 +225,9 @@
   .row .cap {
     color: var(--muted, #aaa);
     font-weight: 600;
-    letter-spacing: 0.5px;
+    letter-spacing: 0;
     text-transform: uppercase;
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
   }
   /* ⚠ THE CAP IS LOAD-BEARING, NOT COSMETIC. A Windows WinMM roster duplicates
      its device names and can carry very long ones, so an uncapped <select>

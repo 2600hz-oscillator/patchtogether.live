@@ -718,9 +718,9 @@
     gap: 2px;
   }
   .swing-val {
-    font: 700 9.5px var(--font);
-    letter-spacing: 0.06em;
-    color: var(--ink-faint, #646c77);
+    font: 700 max(9.5px, var(--text-floor)) var(--font);
+    letter-spacing: 0;
+    color: var(--ink-faint);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
@@ -731,7 +731,7 @@
   .noterow-legend {
     display: inline-flex;
     gap: 7px;
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
     color: rgb(255 255 255 / 0.42);
   }
   .lg-row {
@@ -832,7 +832,7 @@
     gap: 2px;
     width: 44px;
     flex: 0 0 auto;
-    font-size: 8px;
+    font-size: max(8px, var(--text-floor));
     color: rgb(255 255 255 / 0.42);
   }
   .scale-pick input {

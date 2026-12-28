@@ -3641,8 +3641,8 @@
     border-radius: 3px 3px 0 0;
     color: var(--text-dim);
     font: inherit;
-    font-size: 0.62rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.62rem, var(--text-floor));
+    letter-spacing: 0;
     padding: 4px 10px 3px;
     cursor: pointer;
   }
@@ -3688,9 +3688,9 @@
   }
   .content-label {
     font-family: ui-monospace, monospace;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     color: var(--text-dim);
-    letter-spacing: 0.05em;
+    letter-spacing: 0;
   }
   .content-select {
     flex: 1;
@@ -3699,7 +3699,7 @@
     border: 1px solid var(--border);
     border-radius: 3px;
     font-family: ui-monospace, monospace;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     padding: 3px 4px;
   }
   .content-select:hover { border-color: var(--accent-dim); }
@@ -3719,7 +3719,7 @@
     color: var(--text-dim);
     border: 1px solid var(--border);
     border-radius: 3px;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     line-height: 1;
     padding: 3px 4px;
     opacity: 0.45;
@@ -3738,8 +3738,8 @@
     border: 1px solid var(--border);
     border-radius: 3px;
     font-family: ui-monospace, monospace;
-    font-size: 0.6rem;
-    letter-spacing: 0.04em;
+    font-size: max(0.6rem, var(--text-floor));
+    letter-spacing: 0;
     padding: 3px 0;
     cursor: pointer;
   }
@@ -3765,7 +3765,7 @@
     border: 1px dashed var(--border);
     border-radius: 3px;
     font-family: ui-monospace, monospace;
-    font-size: 0.58rem;
+    font-size: max(0.58rem, var(--text-floor));
     color: var(--text-dim);
     text-align: center;
   }
@@ -3790,7 +3790,7 @@
     background: var(--cable-video);
     color: #000;
     border-radius: 2px;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     cursor: pointer;
     user-select: none;
@@ -3802,7 +3802,7 @@
   .cam-btn { border: none; margin-top: 6px; }
   .input-picker .filename {
     margin-top: 6px;
-    font-size: 0.58rem;
+    font-size: max(0.58rem, var(--text-floor));
     color: var(--text-dim);
     font-family: ui-monospace, monospace;
     overflow: hidden;
@@ -3811,21 +3811,21 @@
   }
   .input-picker .sync-hint {
     margin-top: 2px;
-    font-size: 0.52rem;
+    font-size: max(0.52rem, var(--text-floor));
     color: var(--cable-video);
     font-family: ui-monospace, monospace;
     opacity: 0.6;
   }
   .frag-hint {
     margin-top: 2px;
-    font-size: 0.52rem;
+    font-size: max(0.52rem, var(--text-floor));
     color: var(--cable-cv);
     font-family: ui-monospace, monospace;
     opacity: 0.6;
   }
   .input-picker .input-error {
     margin-top: 6px;
-    font-size: 0.58rem;
+    font-size: max(0.58rem, var(--text-floor));
     color: #f87171;
     font-family: ui-monospace, monospace;
   }
@@ -3845,7 +3845,7 @@
     color: var(--text-dim);
     border: 1px solid var(--text-dim);
     border-radius: 2px;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     cursor: pointer;
     user-select: none;
@@ -3861,18 +3861,18 @@
     color: var(--text);
     border: 1px solid var(--text-dim);
     border-radius: 2px;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     font-family: ui-monospace, monospace;
   }
   .preset-section .input-error {
     margin-top: 4px;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     color: #f87171;
     font-family: ui-monospace, monospace;
   }
   .preset-section .sync-hint {
     margin-top: 4px;
-    font-size: 0.52rem;
+    font-size: max(0.52rem, var(--text-floor));
     color: var(--cable-video);
     font-family: ui-monospace, monospace;
     opacity: 0.7;
@@ -3893,7 +3893,7 @@
   .preset-saved-name {
     flex: 1 1 auto;
     min-width: 0;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     color: var(--text-dim);
     font-family: ui-monospace, monospace;
     overflow: hidden;
@@ -3922,7 +3922,7 @@
     color: var(--text-dim);
     border: 1px solid var(--text-dim);
     border-radius: 2px;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     cursor: pointer;
   }
@@ -3933,7 +3933,7 @@
     align-items: center;
     gap: 6px;
     font-family: ui-monospace, monospace;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     color: var(--text-dim);
     cursor: pointer;
   }
@@ -3955,7 +3955,7 @@
   }
   .add-label {
     font-family: ui-monospace, monospace;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     color: var(--text-dim);
   }
   .add-btn {
@@ -3964,7 +3964,7 @@
     border: 1px solid var(--border);
     border-radius: 3px;
     font-family: ui-monospace, monospace;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     text-transform: uppercase;
     padding: 2px 5px;
     cursor: pointer;
@@ -3972,7 +3972,7 @@
   .add-btn:hover { border-color: var(--accent-dim); color: var(--accent); }
   .connect-msg {
     font-family: ui-monospace, monospace;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     color: var(--text-dim);
     margin: 2px 0;
   }
@@ -4012,14 +4012,14 @@
   .gnode-label {
     fill: var(--text);
     font-family: ui-monospace, monospace;
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
     text-anchor: middle;
     pointer-events: none;
     user-select: none;
   }
   /* LOCK badge on a randomize-immune node (#1576 ws3). */
   .gnode-lock {
-    font-size: 8px;
+    font-size: max(8px, var(--text-floor));
     text-anchor: end;
     pointer-events: none;
     user-select: none;
@@ -4065,10 +4065,10 @@
   }
   .combine-params-title {
     font-family: ui-monospace, monospace;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     color: var(--text-dim);
     margin-bottom: 4px;
-    letter-spacing: 0.05em;
+    letter-spacing: 0;
   }
   .combine-params .knob-grid { padding: 0; }
 
@@ -4081,9 +4081,9 @@
   }
   .fb-mode-label {
     font-family: ui-monospace, monospace;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     color: var(--text-dim);
-    letter-spacing: 0.05em;
+    letter-spacing: 0;
   }
   .fb-mode-select {
     flex: 1 1 auto;
@@ -4093,7 +4093,7 @@
     border: 1px solid var(--border);
     border-radius: 4px;
     font-family: ui-monospace, monospace;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     padding: 2px 4px;
   }
 
@@ -4123,14 +4123,14 @@
   }
   .cv-port {
     font-family: ui-monospace, monospace;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     color: var(--cable-cv, var(--text-dim));
     font-weight: 600;
   }
   .cv-badge {
     font-family: ui-monospace, monospace;
-    font-size: 0.5rem;
-    letter-spacing: 0.04em;
+    font-size: max(0.5rem, var(--text-floor));
+    letter-spacing: 0;
     padding: 1px 4px;
     border-radius: 2px;
     border: 1px solid var(--border);
@@ -4149,7 +4149,7 @@
     align-items: center;
     gap: 4px;
   }
-  .cv-knob { flex: 0 0 auto; transform: scale(0.82); transform-origin: left center; }
+  .cv-knob { flex: 0 0 auto; }
   .cv-scope {
     flex: 1 1 auto;
     min-width: 0;
@@ -4167,7 +4167,7 @@
     border: 1px solid var(--border);
     border-radius: 3px;
     font-family: ui-monospace, monospace;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     padding: 2px 3px;
   }
   .cv-select:hover { border-color: var(--accent-dim); }

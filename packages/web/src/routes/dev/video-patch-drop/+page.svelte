@@ -763,7 +763,7 @@
     border-radius: 2px;
     background: #1c2028;
     color: #a8c8e8;
-    font-size: 0.94em;
+    font-size: max(0.94em, var(--text-floor));
   }
   kbd {
     display: inline-block;
@@ -772,7 +772,7 @@
     border-bottom-width: 2px;
     border-radius: 3px;
     background: #1c2028;
-    font-size: 0.85em;
+    font-size: max(0.85em, var(--text-floor));
   }
   em {
     font-style: normal;

@@ -576,7 +576,7 @@
   .tool.active { border-color: var(--accent); background: var(--accent-glow, #2a2a40); }
 
   .opt { display: inline-flex; align-items: center; gap: 4px; }
-  .opt .lbl { font-size: 0.5rem; color: var(--text-dim); letter-spacing: 0.06em; }
+  .opt .lbl { font-size: max(0.5rem, var(--text-floor)); color: var(--text-dim); letter-spacing: 0; }
   .opt input[type='range'] { width: 96px; }
   .opt.chk { gap: 3px; }
 
@@ -596,8 +596,8 @@
   .act {
     height: 22px;
     padding: 0 8px;
-    font-size: 0.62rem;
-    letter-spacing: 0.04em;
+    font-size: max(0.62rem, var(--text-floor));
+    letter-spacing: 0;
     color: var(--text);
     background: var(--control-bg, #1c1c22);
     border: 1px solid var(--border);
@@ -659,8 +659,8 @@
   .screen-row { display: flex; }
   .screen-btn {
     padding: 3px 8px;
-    font-size: 0.62rem;
-    letter-spacing: 0.04em;
+    font-size: max(0.62rem, var(--text-floor));
+    letter-spacing: 0;
     color: var(--vp-text, #c8cede);
     background: var(--vp-surface, #171b24);
     border: 1px solid var(--vp-border, #2a2f3a);

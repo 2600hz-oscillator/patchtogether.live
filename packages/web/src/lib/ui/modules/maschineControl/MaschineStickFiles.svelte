@@ -23,7 +23,7 @@
     align-items: center;
     gap: 8px;
     min-height: 24px;
-    font-size: 0.66rem;
+    font-size: max(0.66rem, var(--text-floor));
     color: #9aa3b2;
   }
   .mc-get {

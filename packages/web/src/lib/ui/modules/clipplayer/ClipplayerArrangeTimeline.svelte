@@ -329,7 +329,7 @@
     position: relative;
     height: 11px;
     margin-left: 14px;
-    font: 600 7.5px var(--mono);
+    font: 600 var(--text-floor)/1 var(--mono);
     color: var(--ink-faint);
   }
   .ruler span {
@@ -351,7 +351,7 @@
     border-radius: 2px;
     background: var(--lane-color);
     color: rgb(0 0 0 / 0.72);
-    font: 700 8px var(--mono);
+    font: 700 max(8px, var(--text-floor)) var(--mono);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -378,7 +378,7 @@
     border-radius: 2px;
     border: 1px solid rgb(0 0 0 / 0.4);
     background: var(--lane-color);
-    font: 700 8px var(--mono);
+    font: 700 max(8px, var(--text-floor)) var(--mono);
     color: rgb(0 0 0 / 0.78);
     display: flex;
     align-items: center;
@@ -415,8 +415,8 @@
   }
   .which,
   .slot {
-    font: 600 9.5px var(--mono);
-    letter-spacing: 0.05em;
+    font: 600 max(9.5px, var(--text-floor)) var(--mono);
+    letter-spacing: 0;
     color: #c9cfd8;
     white-space: nowrap;
   }

@@ -439,8 +439,11 @@
   }
   .label {
     font-family: var(--mono, ui-monospace, monospace);
-    font-size: 9px;
-    letter-spacing: 0.07em;
+    font-size: max(9px, var(--text-floor));
+    /* 11px: the label height the lane's plate rows are planned on
+       (PLATE_ROW_H, LANE_KNOB_READOUT_H), whatever font is installed. */
+    line-height: 1.1;
+    letter-spacing: 0;
     text-transform: uppercase;
     color: var(--text-dim);
     pointer-events: none;
@@ -454,9 +457,9 @@
      number: a declared `format` reaches `aria-valuetext` and stops there. */
   .readout {
     font-family: var(--mono, ui-monospace, monospace);
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
     line-height: 1;
-    letter-spacing: 0.06em;
+    letter-spacing: 0;
     text-transform: uppercase;
     font-weight: 700;
     color: var(--_ka);
@@ -482,14 +485,14 @@
     bottom: -2px;
     right: -2px;
     font-family: ui-monospace, monospace;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     line-height: 1;
     padding: 2px 4px;
     background: rgba(96, 165, 250, 0.18);
     color: #a8d3ff;
     border-radius: 2px;
     pointer-events: none;
-    letter-spacing: 0.02em;
+    letter-spacing: 0;
   }
   .value {
     position: absolute;
@@ -497,7 +500,7 @@
     border: 1px solid var(--border-strong, #404652);
     color: var(--text);
     padding: 2px 6px;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     border-radius: 3px;
     white-space: nowrap;
