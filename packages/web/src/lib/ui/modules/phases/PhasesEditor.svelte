@@ -277,7 +277,7 @@
   .compact .trigger-actions button { width: 20px; height: 18px; font-size: 10px; padding: 0; }
   .compact .shape-control :global(.knob-wrap) { flex-direction: row; gap: 4px; }
   .compact .shape-control :global(.knob) { width: 23px; height: 23px; }
-  .compact .shape-control :global(.label) { font-size: 7px; max-width: 32px; }
+  .compact .shape-control :global(.label) { font-size: max(7px, var(--text-floor)); max-width: 32px; }
   .vertex-menu { position: fixed; z-index: 100000; min-width: 142px; padding: 4px; border: 1px solid #4f5a63; border-radius: 5px; background: #20262c; box-shadow: 0 6px 20px #0009; }
   .vertex-menu button { display: block; width: 100%; border: 0; background: transparent; padding: 8px 12px; text-align: left; color: #f3e6e8; font-size: 12px; cursor: pointer; }
   .vertex-menu button:hover, .vertex-menu button:focus-visible { background: #493039; outline: none; }

@@ -27,7 +27,7 @@ export const UNRESOLVED_ROWS: Readonly<Record<string, string>> = {
     'beads.blend_cv', 'cymbal.choke_in', 'cymbal.level_cv', 'drummergirl.shape',
     'drummergirl.tone', 'karplus.burst_cv', 'karplus.level_cv', 'karplus.pitch',
     'luma.contrast', 'meowbox.morph', 'moog904b.cutoff_cv', 'moog960.clock', 'moog960.start',
-    'ninelives.reset', 'peakstate.speed_cv', 'qbrt.L', 'rasterize.samplesPerFrame',
+    'ninelives.reset', 'peakstate.speed_cv', 'qbrt.L',
     'shapegen.raster_b', 'snaredrum.accent_in', 'rings.pitch', 'snaredrum.drive_cv',
     'swolevco.fm',
   ]),
@@ -56,7 +56,7 @@ export const UNRESOLVED_ROWS: Readonly<Record<string, string>> = {
   ]),
   ...because('Three frames of a moving test picture differ more from each other than this control moves them. Needs a still picture or more frames.', [
     'destructor.mangle', 'inwards.speed', 'luma.gamma', 'luma.posterizeLevels',
-    'lushgarden.background', 'lushgarden.reset', 'peakstate.color_speed_cv',
+    'lushgarden.reset', 'peakstate.color_speed_cv',
     'peakstate.complexity_cv', 'rasterize.cursor', 'rasterize.gain', 'rasterize.wrap',
     'sourcery.b', 'sourcery.colorSkew', 'sourcery.rotate', 'sourcery.thresholdA',
     'sourcery.thresholdB', 'tiler.tile_cv', 'vdelay.feedback_cv', 'vdelay.mix_cv',

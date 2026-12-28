@@ -242,11 +242,11 @@
   .gate-rows { flex-direction: row; flex-wrap: wrap; gap: 10px; }
   .cv-row { display: flex; align-items: center; gap: 8px; }
   .role {
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     color: var(--text-dim);
     min-width: 44px;
-    letter-spacing: 0.04em;
+    letter-spacing: 0;
   }
   .trace {
     width: 64px;
@@ -261,7 +261,7 @@
   }
   .lamp.on { background: #5fd35f; box-shadow: 0 0 4px #5fd35f; }
   .empty {
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     color: var(--text-dim);
   }

@@ -214,17 +214,17 @@
   .clip-guide { line-height:1.65; }
   .intro { font-size:1.12em; }
   .contents { display:flex; flex-wrap:wrap; gap:.45rem .7rem; padding:1rem; border:1px solid var(--doc-border-dim,#29434a); border-radius:8px; }
-  .contents a { padding:.2rem .5rem; font-size:.9em; }
+  .contents a { padding:.2rem .5rem; font-size:max(.9em, var(--text-floor)); }
   section { margin-top:2.8rem; }
   h2,h3,[id] { scroll-margin-top:85px; }
   .concepts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
   .concepts>div,.concepts>a { display:flex; flex-direction:column; gap:.4rem; border:1px solid var(--doc-border-dim,#29434a); padding:1rem; border-radius:8px; }
-  .concepts span { font-size:.93em; }
+  .concepts span { font-size:max(.93em, var(--text-floor)); }
   .callout { border-left:3px solid var(--doc-accent,#5ed5dd); padding:.5rem 1rem; background:rgb(100 180 200 / .06); }
   .flow { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin:1.5rem 0; }
   .flow>div { border:1px solid #9367b5; border-top:3px solid #b58bd9; padding:14px 12px; border-radius:5px; }
   .flow b,.flow span { display:block; }
-  .flow span { margin-top:.6rem; font-size:.9em; }
+  .flow span { margin-top:.6rem; font-size:max(.9em, var(--text-floor)); }
   .automation-flow>div { border-color:#388f83; border-top-color:#6bd5be; }
   .legend { display:flex; flex-wrap:wrap; gap:1rem; }
   .legend span { display:flex; align-items:center; gap:.5rem; }

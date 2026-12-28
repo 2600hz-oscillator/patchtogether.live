@@ -125,14 +125,80 @@
 }
 .rl-tile .tile-badge {
   display: block;
-  font-size: var(--t-badge, 8.5px);
+  font-size: var(--t-badge);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   font-weight: 700;
-  color: var(--ink-faint, #646c77);
+  color: var(--ink-faint);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ---- NAMES AT LOW ZOOM ----
+ * Zoomed out, the name grows inside its own tile so it stays 10 px on screen
+ * (`canvas/lane-name.ts` has the rule and the size; Canvas stamps both on the
+ * flow box). It may use two lines, three at the smallest tier, and then ends in
+ * an ellipsis. The rule and the type line give up their room: at these zooms
+ * the type line would be drawn under 6 px.
+ *
+ * The tile box does not change and clips its content, so a name cannot reach
+ * another tile; the jack row does not shrink, so a name cannot cover it. The
+ * dock's tiles are inside the flow box but are not zoomed with it. */
+[data-big-names] .rl-tile:not(.dock-full) .tile-top {
+  flex: 0 0 auto;
+  padding: 6px 6px 0 10px;
+}
+[data-big-names] .rl-tile:not(.dock-full) .tile-rule {
+  display: none;
+}
+[data-big-names] .rl-tile:not(.dock-full) .tile-name {
+  --_lines: 2;
+  font-size: var(--lane-name-px);
+  letter-spacing: 0;
+  max-height: calc(var(--_lines) * 1em);
+}
+[data-big-names] .rl-tile[data-shell-tier='mini'] .tile-name {
+  --_lines: 3;
+}
+[data-big-names] .rl-tile:not(.dock-full) .tile-name .name-label {
+  line-height: 1;
+}
+[data-big-names] .rl-tile:not(.dock-full) .tile-name .name-button {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--_lines);
+  line-clamp: var(--_lines);
+  border-width: 0;
+  line-height: 1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* Kept as a strip, not removed: it is the tile's menu and drag grip. */
+[data-big-names] .rl-tile:not(.dock-full) .tile-kind {
+  flex: 0 0 auto;
+  height: 5px;
+  padding: 0;
+}
+[data-big-names] .rl-tile:not(.dock-full) .tile-badge {
+  display: none;
+}
+/* What is left goes to the controls and the picture. A picture scales into it;
+ * a control that would be cut in half steps aside for the name instead. */
+[data-big-names] .rl-tile:not(.dock-full) .tile-body {
+  overflow: hidden;
+}
+[data-big-names] .rl-tile:not(.dock-full) .tile-glyph .video-tile-thumb,
+[data-big-names] .rl-tile:not(.dock-full) .tile-scope {
+  max-height: 100%;
+}
+[data-big-names] .rl-tile[data-shell-tier='mini'] .tile-body {
+  container-type: size;
+}
+@container (max-height: 66px) {
+  [data-big-names] .rl-tile[data-shell-tier='mini'] .tile-body > .kcol {
+    visibility: hidden;
+  }
 }
 
 /* ---- body: one inline row, knob columns LEFT + scope/meter filling RIGHT
@@ -354,7 +420,7 @@
   line-height: 1;
   letter-spacing: 0.5px;
   text-align: center;
-  color: var(--ink-faint, #646c77);
+  color: var(--ink-faint);
 }
 /* expand → dock full-view (mock .more, promoted to a CLEAR, LABELLED pill so the
  * "open the full module in the dock" affordance is discoverable — the tiny faint
@@ -379,9 +445,9 @@
   line-height: 1;
 }
 .rl-tile .jacks .more .more-label {
-  font-size: 8.5px;
+  font-size: max(8.5px, var(--text-floor));
   font-weight: 700;
-  letter-spacing: 0.12em;
+  letter-spacing: 0;
   text-transform: uppercase;
 }
 .rl-tile .jacks .more:hover {
@@ -400,8 +466,8 @@
  * ellipsis below stay as a graceful backstop for an unusually long label. */
 .rl-tile .jacks .flow {
   margin-left: auto;
-  font-size: 9px;
-  color: var(--ink-faint, #646c77);
+  font-size: max(9px, var(--text-floor));
+  color: var(--ink-faint);
   font-family: var(--mono, ui-monospace, monospace);
   white-space: nowrap;
   overflow: hidden;

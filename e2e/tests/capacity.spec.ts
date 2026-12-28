@@ -10,6 +10,7 @@
 // Run only @capacity:  flox activate -- task e2e -- --grep @capacity
 
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { waitForRackUp } from '../_helpers/rack-up';
 
 interface CapacitySession {
   contexts: BrowserContext[];
@@ -24,7 +25,7 @@ async function openContexts(browser: Browser, n: number): Promise<CapacitySessio
     const ctx = await browser.newContext();
     const p = await ctx.newPage();
     await p.goto('/rack?seed=none');
-    await p.waitForLoadState('networkidle');
+    await waitForRackUp(p);
     await p.waitForFunction(
       () =>
         typeof (window as unknown as { __attachProvider?: unknown }).__attachProvider === 'function',
@@ -96,7 +97,7 @@ async function fresh(browser: Browser, s: CapacitySession): Promise<Page> {
   const ctx = await browser.newContext();
   const p = await ctx.newPage();
   await p.goto('/rack?seed=none');
-  await p.waitForLoadState('networkidle');
+  await waitForRackUp(p);
   await p.waitForFunction(
     () => typeof (window as unknown as { __attachProvider?: unknown }).__attachProvider === 'function',
   );

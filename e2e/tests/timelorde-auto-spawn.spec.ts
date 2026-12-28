@@ -32,7 +32,6 @@ async function attachFreshRackspace(page: import('@playwright/test').Page, id: s
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
       await page.goto('/rack?seed=none');
-      await page.waitForLoadState('networkidle');
       await page.waitForFunction(
         () =>
           typeof (window as unknown as { __attachProvider?: unknown }).__attachProvider === 'function'

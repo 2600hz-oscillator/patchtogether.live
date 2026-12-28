@@ -136,6 +136,7 @@
 // spec.ts` (the PF-21 row sweep + the annotation/sidebar sweeps) and the pure
 // `dock-row-plan` / `module-face-lint` units, which read the whole faceplate.
 
+import { expectReadableText } from './_text-size';
 import { test, expect, type Page } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -527,6 +528,7 @@ test.describe('VRT: P1 curated faces (?shell=1) — compact lane tile + dock ful
       await expect(tile).toHaveScreenshot(`face-${type}-compact.png`, {
         maxDiffPixels: COMPACT_MAX_DIFF,
       });
+      await expectReadableText(tile, `face-${type}-compact`);
 
       expect(
         errors.filter((e) => !/getUserMedia|audio/i.test(e)),
@@ -698,6 +700,7 @@ test.describe('VRT: P1 curated faces (?shell=1) — compact lane tile + dock ful
       await expect(faceplate).toHaveScreenshot(`face-${type}-dock.png`, {
         maxDiffPixels: DOCK_MAX_DIFF,
       });
+      await expectReadableText(faceplate, `face-${type}-dock`);
 
       if (type === 'recorderbox') {
         // Idle pixels cannot prove that a failed Record is visible or readable.

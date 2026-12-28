@@ -187,35 +187,35 @@
   }
   .slot { display: flex; flex-direction: column; gap: 2px; }
   .head { display: flex; gap: 6px; align-items: baseline; }
-  .name { font-size: 0.55rem; letter-spacing: 0.06em; color: var(--text-dim, #9fb6c9); width: 54px; flex: none; }
-  .loaded { font-size: 0.55rem; color: var(--text-faint, #7f93a6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name { font-size: max(0.55rem, var(--text-floor)); letter-spacing: 0; color: var(--text-dim, #9fb6c9); width: 54px; flex: none; }
+  .loaded { font-size: max(0.55rem, var(--text-floor)); color: var(--text-faint, #7f93a6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .body { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .strip { flex: none; background: #0a0c12; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 3px; }
   .mid { stroke: rgba(255, 255, 255, 0.09); stroke-width: 1; }
   .trace { fill: none; stroke: #5ad1ff; stroke-width: 1.2; }
   .picks { display: flex; gap: 3px; flex-wrap: wrap; }
   .pick {
-    font-family: inherit; font-size: 0.52rem; letter-spacing: 0.02em;
+    font-family: inherit; font-size: max(0.52rem, var(--text-floor)); letter-spacing: 0;
     padding: 2px 5px; border-radius: 3px; cursor: pointer;
     background: #1b1f29; color: #9fb6c9; border: 1px solid rgba(255, 255, 255, 0.14);
   }
   .pick.on { background: #1f5e74; color: #d9f4ff; border-color: #3a9cc0; }
   .preset {
-    font-family: inherit; font-size: 0.55rem; min-width: 84px; max-width: 110px;
+    font-family: inherit; font-size: max(0.55rem, var(--text-floor)); min-width: 84px; max-width: 110px;
     background: #1b1f29; color: #ece8e2;
     border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 3px; padding: 1px 3px;
   }
   .load {
     display: inline-flex; align-items: center; cursor: pointer;
-    font-size: 0.52rem; color: #9fb6c9;
+    font-size: max(0.52rem, var(--text-floor)); color: #9fb6c9;
     background: #1b1f29; border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: 3px; padding: 2px 5px;
   }
   .load input[type='file'] { display: none; }
   .load:hover { background: #232838; color: #d9f4ff; }
-  .status { font-size: 0.5rem; color: #7fd6a0; }
+  .status { font-size: max(0.5rem, var(--text-floor)); color: #7fd6a0; }
   .verdict {
-    font-size: 0.53rem; color: var(--text-faint, #7f93a6);
+    font-size: max(0.53rem, var(--text-floor)); color: var(--text-faint, #7f93a6);
     border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 4px;
   }
   .verdict.bad { color: #e0a13c; }

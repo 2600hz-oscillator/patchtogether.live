@@ -177,7 +177,7 @@
     padding: 1px 6px;
     cursor: pointer;
     font-family: inherit;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     white-space: nowrap;
   }
   .dock-btn:hover:not(:disabled) {

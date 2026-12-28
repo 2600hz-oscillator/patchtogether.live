@@ -303,7 +303,7 @@
     font-family: ui-monospace, monospace;
     pointer-events: none;
   }
-  .overlay .sub { color: var(--text-dim); font-size: 0.6rem; }
+  .overlay .sub { color: var(--text-dim); font-size: max(0.6rem, var(--text-floor)); }
   .audio-art .audio-art-icon { font-size: 2.4rem; color: var(--cable-audio); }
   .audio-art .sub {
     max-width: 90%; overflow: hidden; text-overflow: ellipsis;
@@ -323,8 +323,8 @@
     border: 1px solid var(--border);
     border-radius: 2px;
     padding: 1px 6px;
-    font-size: 0.5rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.5rem, var(--text-floor));
+    letter-spacing: 0;
     font-family: ui-monospace, monospace;
     cursor: pointer;
     z-index: 2;

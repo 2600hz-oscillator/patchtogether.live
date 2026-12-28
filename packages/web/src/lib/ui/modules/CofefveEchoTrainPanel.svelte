@@ -221,7 +221,7 @@
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
     font-family: var(--font-mono, monospace);
-    font-size: 0.5rem;
+    font-size: max(0.5rem, var(--text-floor));
     color: var(--text-muted, #8fa8a0);
     padding: 0 6px;
   }
@@ -234,7 +234,7 @@
     align-items: center;
     gap: 6px;
     font-family: var(--font-mono, monospace);
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     color: var(--text-muted, #8fa8a0);
   }
   .cap.warn {

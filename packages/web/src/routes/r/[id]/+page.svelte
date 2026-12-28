@@ -865,7 +865,7 @@
   .member-count {
     color: var(--text-dim);
     font-family: ui-monospace, monospace;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .presence-dots {
     display: inline-flex;
@@ -893,7 +893,7 @@
     border: 1px solid #404652;
     color: var(--text);
     font-family: ui-monospace, monospace;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .carl-dot {
     display: inline-block;
@@ -947,7 +947,7 @@
     border: 1px solid #404652;
     color: var(--text);
     font-family: ui-monospace, monospace;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .mike-dot {
     display: inline-block;
@@ -1021,9 +1021,9 @@
     border: 1px solid #404652;
     color: var(--text-dim);
     font-family: ui-monospace, monospace;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0;
   }
 
   .join-page {

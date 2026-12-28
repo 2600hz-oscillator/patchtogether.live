@@ -129,7 +129,7 @@
     gap: 6px;
     padding: 3px 8px;
     border-bottom: 1px solid #2a2f3a;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     font-family: ui-monospace, monospace;
   }
   .dock-card-title {
@@ -151,7 +151,7 @@
     padding: 1px 6px;
     cursor: pointer;
     font-family: inherit;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     white-space: nowrap;
   }
   .dock-btn:hover:not(:disabled) {

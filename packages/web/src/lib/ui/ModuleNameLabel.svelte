@@ -228,8 +228,8 @@
     color: inherit;
     font: inherit;
     font-family: ui-monospace, monospace;
-    font-size: 0.7rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.7rem, var(--text-floor));
+    letter-spacing: 0;
     padding: 1px 6px;
     border-radius: 2px;
     cursor: default;
@@ -259,15 +259,15 @@
     padding: 1px 6px;
     font: inherit;
     font-family: ui-monospace, monospace;
-    font-size: 0.7rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.7rem, var(--text-floor));
+    letter-spacing: 0;
     text-align: center;
     /* Wide enough to comfortably show 12+ chars at this font size. */
     width: 8.5rem;
     outline: none;
   }
   .name-error {
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     color: #fca5a5;
     background: rgba(248, 113, 113, 0.08);
     padding: 1px 6px;

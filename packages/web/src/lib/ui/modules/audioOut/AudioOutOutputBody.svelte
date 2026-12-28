@@ -368,9 +368,9 @@
     min-width: 0;
   }
   .band-cap {
-    font-size: 0.62rem;
+    font-size: max(0.62rem, var(--text-floor));
     font-weight: 800;
-    letter-spacing: 0.08em;
+    letter-spacing: 0;
     text-transform: uppercase;
     color: var(--text-dim, #9aa3ad);
   }
@@ -409,7 +409,7 @@
     white-space: nowrap;
   }
   .sink-err {
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     color: #fca5a5;
     line-height: 1.2;
     width: 100%;

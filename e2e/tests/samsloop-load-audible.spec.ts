@@ -61,7 +61,7 @@ async function saveEnvelope(page: Page): Promise<unknown> {
 /** Reload to a FRESH page, boot the engine (the product's load runs behind a
  *  user gesture that does this), and apply the envelope. */
 async function freshLoad(page: Page, envelope: unknown): Promise<void> {
-  await page.reload({ waitUntil: 'networkidle' });
+  await page.reload();
   await page.waitForFunction(() => {
     const w = window as unknown as {
       __persistence?: { load?: (env: unknown) => unknown };

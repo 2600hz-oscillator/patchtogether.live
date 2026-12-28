@@ -69,7 +69,6 @@ test.fixme(`landing "${TILE}" gives a genuinely FRESH rack, not the cached one`,
   // just mean persistence never worked, and the test would "pass" while
   // proving nothing about the tile.
   await page.goto(URL_);
-  await page.waitForLoadState('networkidle');
   await expect
     .poll(() => userNodeIds(page), { timeout: 10_000 })
     .toContain('stale-marker');
@@ -106,7 +105,6 @@ test.fixme(`landing "${TILE}" gives a genuinely FRESH rack, not the cached one`,
   ]);
   await expect.poll(() => userNodeIds(page)).toContain('fresh-marker');
   await page.goto(URL_);
-  await page.waitForLoadState('networkidle');
   await expect
     .poll(() => userNodeIds(page), { timeout: 10_000 })
     .toContain('fresh-marker');

@@ -123,7 +123,7 @@
     border: 1px dashed #3a4150;
     border-radius: 4px;
     color: var(--text-dim, #8a93a6);
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     line-height: 1.25;
     text-align: center;
     padding: 4px 5px;

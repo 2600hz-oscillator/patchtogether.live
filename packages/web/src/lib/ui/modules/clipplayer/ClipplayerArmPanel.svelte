@@ -363,7 +363,7 @@
      shared dashed ghost when there is not. */
   .target {
     position: relative;
-    font: 600 9px var(--mono);
+    font: 600 max(9px, var(--text-floor)) var(--mono);
     font-variant-numeric: tabular-nums;
   }
   .target.has {
@@ -373,7 +373,7 @@
   /* The clip already holds a take: the same purple the pad's border uses. */
   .target .take {
     margin-left: 1px;
-    font-size: 6.5px;
+    font-size: max(6.5px, var(--text-floor));
     font-weight: 800;
     line-height: 1;
     align-self: flex-start;

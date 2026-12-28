@@ -1065,36 +1065,44 @@ async function connectFromDock(page: Page) {
   await board.locator('[data-cell-key="maschine-connect-button-{n}"] button').click();
 }
 
-for (const voice of [
+const VELOCITY_VOICES = [
   { type: 'tidyVco', vel: 'vel', out: 'out_l' },
   { type: 'treeohvox', vel: 'vel_in', out: 'audio_out' },
-] as const) {
+] as const;
+
+/** A voice dropped into lane 1, a SCOPE `scp-v` on it, and the Maschine on its
+ *  keyboard. */
+async function laneVoiceOnKeyboard(page: Page, voice: (typeof VELOCITY_VOICES)[number]) {
+  await installSimulatedMaschine(page, 'open');
+  await page.goto('/rack');
+  await waitForPinnedTrio(page);
+
+  // A player drops the voice into lane 1; the lane patches its velocity in.
+  await dropFromPalette(page, voice.type, LANE1_DROP);
+  await expect.poll(async () => (await laneMembers(page, 1)).length).toBe(1);
+  const id = (await laneMembers(page, 1))[0]!;
+  await expect
+    .poll(async () => await laneCables(page), { message: "lane 1's velocity cable" })
+    .toContain(`pinned-clipplayer.vel1->${id}.${voice.vel}`);
+
+  // Test scaffolding only: the Maschine, and a SCOPE on the voice's output.
+  await addToRack(
+    page,
+    [
+      { ...MC, position: { x: 700, y: 60 } },
+      { id: 'scp-v', type: 'scope', position: { x: 1400, y: 60 }, domain: 'audio', params: { timeMs: 200 } },
+    ],
+    [{ id: 'e-scope', from: { nodeId: id, portId: voice.out }, to: { nodeId: 'scp-v', portId: 'ch1' } }],
+  );
+  await connectFromDock(page);
+  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Pad · Lane 1');
+  await panel(page, { press: MaschineButton.KEYBOARD });
+  await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 1');
+}
+
+for (const voice of VELOCITY_VOICES) {
   test(`simulated device: a hard pad hit plays ${voice.type} louder than a soft one, through the lane's own velocity cable`, async ({ page }) => {
-    await installSimulatedMaschine(page, 'open');
-    await page.goto('/rack');
-    await waitForPinnedTrio(page);
-
-    // A player drops the voice into lane 1; the lane patches its velocity in.
-    await dropFromPalette(page, voice.type, LANE1_DROP);
-    await expect.poll(async () => (await laneMembers(page, 1)).length).toBe(1);
-    const id = (await laneMembers(page, 1))[0]!;
-    await expect
-      .poll(async () => await laneCables(page), { message: "lane 1's velocity cable" })
-      .toContain(`pinned-clipplayer.vel1->${id}.${voice.vel}`);
-
-    // Test scaffolding only: the Maschine, and a SCOPE on the voice's output.
-    await addToRack(
-      page,
-      [
-        { ...MC, position: { x: 700, y: 60 } },
-        { id: 'scp-v', type: 'scope', position: { x: 1400, y: 60 }, domain: 'audio', params: { timeMs: 200 } },
-      ],
-      [{ id: 'e-scope', from: { nodeId: id, portId: voice.out }, to: { nodeId: 'scp-v', portId: 'ch1' } }],
-    );
-    await connectFromDock(page);
-    await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Pad · Lane 1');
-    await panel(page, { press: MaschineButton.KEYBOARD });
-    await expect(page.getByTestId('maschine-control-mode-line')).toHaveText('Play · Keyboard · Lane 1');
+    await laneVoiceOnKeyboard(page, voice);
 
     // Negative control for the meter: nothing is playing yet.
     const quiet = await readScopePeakOverWindow(page, 'scp-v', 400);
@@ -1119,6 +1127,31 @@ for (const voice of [
     // own soft clipping, and fail if velocity does nothing.
     expect(soft.peak / hard.peak, `the soft hit is quieter: ${what}`).toBeLessThan(0.5);
     expect((await readSim(page)).errors).toEqual([]);
+  });
+
+  test(`simulated device: a held pad on ${voice.type} is heard when audio is rendered in the middle of the note-on`, async ({ page }) => {
+    await laneVoiceOnKeyboard(page, voice);
+
+    // The audio thread does not wait for the page: it can render between any
+    // two of a note-on's writes. Hold the page after each write so that it does,
+    // every time, for this one hit. The voice takes its loudness as the gate
+    // rises, so a velocity written after the gate leaves the note silent.
+    await page.evaluate(() => {
+      const w = globalThis as unknown as { __heldWrites: number };
+      w.__heldWrites = 0;
+      const real = AudioParam.prototype.setValueAtTime;
+      AudioParam.prototype.setValueAtTime = function (value, time) {
+        const out = real.call(this, value, time);
+        w.__heldWrites++;
+        const until = performance.now() + 30; // several output buffers
+        while (performance.now() < until) { /* the page is busy */ }
+        return out;
+      };
+    });
+    await panel(page, { hit: [12, 127] });
+    const held = await readScopePeakOverWindow(page, 'scp-v', 3000, { untilPeak: 0.05, minMs: 400 });
+    expect(await page.evaluate(() => (globalThis as unknown as { __heldWrites: number }).__heldWrites)).toBeGreaterThan(0);
+    expect(held.peak, 'the held note is heard').toBeGreaterThan(0.05);
   });
 }
 

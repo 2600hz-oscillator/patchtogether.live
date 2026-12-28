@@ -479,7 +479,7 @@
     cursor: pointer;
     color: var(--text);
     font-family: ui-monospace, monospace;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .cam-row:hover,
   .cam-row.expanded {
@@ -507,7 +507,7 @@
     color: var(--text-dim);
     cursor: pointer;
     font-family: inherit;
-    font-size: 0.62rem;
+    font-size: max(0.62rem, var(--text-floor));
     padding: 2px 6px;
   }
   .cam-row:hover .source,
@@ -529,7 +529,7 @@
     border-radius: 3px;
     color: var(--text-dim);
     cursor: pointer;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
   }
   .cam-row:hover .unmap {
     color: var(--text);
