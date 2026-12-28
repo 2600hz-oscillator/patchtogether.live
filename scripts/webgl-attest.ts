@@ -40,6 +40,7 @@ import {
   formatCoTenants,
   parseListeners,
   leakedServers,
+  type CheckoutListeners,
 } from './webgl-cotenancy';
 import { bootOwnAppServer, assertServerIsThisWorktree, type OwnAppServer } from './worktree-identity';
 import {
@@ -426,8 +427,9 @@ function attestActor(): string {
  *  Returns [] if ps is unavailable — the caller then has no evidence either way
  *  and must not invent any. */
 
-/** Dev servers left listening by a DIFFERENT checkout of this repo. */
-function findLeakedServers() {
+/** Listeners in a DIFFERENT checkout of this repo: leaked dev servers, and
+ *  agent sessions told apart from them by executable name. */
+function findCheckoutListeners(): CheckoutListeners {
   try {
     const listeners = parseListeners(
       execSync('lsof -nP -iTCP -sTCP:LISTEN -Fpn 2>/dev/null || true', { encoding: 'utf8' }),
@@ -440,9 +442,17 @@ function findLeakedServers() {
       } catch {
         return null;
       }
+    }, (pid) => {
+      try {
+        // `ucomm` is the kernel's name for the executable. `comm` is argv[0],
+        // which a process can set to anything.
+        return execSync(`ps -o ucomm= -p ${pid} 2>/dev/null || true`, { encoding: 'utf8' }).trim() || null;
+      } catch {
+        return null;
+      }
     });
   } catch {
-    return [];
+    return { leaked: [], agentSessions: [] };
   }
 }
 
@@ -488,7 +498,7 @@ async function main() {
       label: 'webgl:attest',
       allowBusyEnv: 'WEBGL_ATTEST_ALLOW_BUSY',
       busyCpuEnv: 'WEBGL_ATTEST_BUSY_CPU',
-      leaked: findLeakedServers(),
+      ...findCheckoutListeners(),
     });
   }
   // Force the real hardware GPU for the probe AND all three Playwright passes.

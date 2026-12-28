@@ -156,7 +156,7 @@ describe('leaked dev servers from other checkouts', () => {
       222: `${root}/packages/web`,
       333: '/somewhere/unrelated-project',
     };
-    const leaked = leakedServers(parseListeners(LSOF), root, (pid) => cwds[pid] ?? null);
+    const leaked = leakedServers(parseListeners(LSOF), root, (pid) => cwds[pid] ?? null, () => 'node').leaked;
     expect(leaked.map((l) => l.pid), 'only the sibling worktree is leaked').toEqual([111]);
     expect(leaked[0].port).toBe(5173);
   });
@@ -179,7 +179,47 @@ describe('leaked dev servers from other checkouts', () => {
   });
 
   it('tolerates a pid whose cwd cannot be read', () => {
-    const leaked = leakedServers(parseListeners(LSOF), '/repo/x', () => null);
-    expect(leaked).toEqual([]);
+    const found = leakedServers(parseListeners(LSOF), '/repo/x', () => null, () => 'node');
+    expect(found).toEqual({ leaked: [], agentSessions: [] });
+  });
+
+  describe('an agent session in another checkout is not a dev server', () => {
+    const root = '/repo/inet.modular/.claude/worktrees/agent-mine';
+    const one = [{ pid: 111, port: 64434 }];
+    const found = (executable: string | null, cwd = '/repo/inet.modular') =>
+      leakedServers(one, root, () => cwd, () => executable);
+
+    it.each(['claude', 'codex', '/opt/bin/claude'])('%s is set apart, with its pid, port and folder', (name) => {
+      expect(found(name)).toEqual({
+        leaked: [],
+        agentSessions: [{ pid: 111, port: 64434, cwd: '/repo/inet.modular' }],
+      });
+    });
+
+    it.each([
+      'node', 'workerd', 'vite', 'something-else',
+      '/repo/patchtogether.live/.claude/worktrees/agent-x/node_modules/.bin/node',
+      '/opt/claude/bin/node',
+      'claude-helper', 'my-claude', 'Claude', 'claude node', 'claude/',
+      '', null,
+    ])('%j in the same folder is still a leak', (name) => {
+      const got = found(name);
+      expect(got.leaked.map((l) => l.pid)).toEqual([111]);
+      expect(got.agentSessions).toEqual([]);
+    });
+
+    it.each(['claude', 'node'])("%s in the attest's own checkout is neither, as before", (name) => {
+      expect(found(name, root)).toEqual({ leaked: [], agentSessions: [] });
+      expect(found(name, `${root}/packages/web`)).toEqual({ leaked: [], agentSessions: [] });
+    });
+
+    it('a leak beside a session is still a leak', () => {
+      const got = leakedServers(
+        [...one, { pid: 222, port: 5173 }], root, () => '/repo/inet.modular',
+        (pid) => (pid === 111 ? 'claude' : 'node'),
+      );
+      expect(got.leaked.map((l) => l.pid)).toEqual([222]);
+      expect(got.agentSessions.map((l) => l.pid)).toEqual([111]);
+    });
   });
 });
