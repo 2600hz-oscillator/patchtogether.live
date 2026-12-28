@@ -308,7 +308,7 @@
   }
   .guide-blurb {
     color: var(--doc-fg-dim, #6e7a82);
-    font-size: 0.86em;
+    font-size: max(0.86em, var(--text-floor));
   }
   .guide-arrow {
     font-size: 1.2rem;
@@ -337,7 +337,7 @@
   }
   .io-explain {
     color: var(--doc-fg-dim, #6e7a82);
-    font-size: 0.82em;
+    font-size: max(0.82em, var(--text-floor));
     margin-top: 2px;
   }
   .diagram-wrap {
@@ -374,7 +374,7 @@
   }
   .port-counts {
     color: var(--doc-fg-dim, #6e7a82);
-    font-size: 0.82em;
+    font-size: max(0.82em, var(--text-floor));
     text-align: center;
     margin-top: -4px;
   }
@@ -386,7 +386,7 @@
     margin: 3rem 0 0;
     padding-top: 1rem;
     border-top: 1px solid var(--doc-border-dim, #062b32);
-    font-size: 0.86em;
+    font-size: max(0.86em, var(--text-floor));
   }
   .prev-next .all {
     color: var(--doc-fg-dim, #6e7a82);

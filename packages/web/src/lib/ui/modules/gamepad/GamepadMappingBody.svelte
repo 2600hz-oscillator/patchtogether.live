@@ -837,9 +837,9 @@
     fill: var(--cable-cv, #6cf);
   }
   .stick-cap {
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
     font-weight: 600;
-    letter-spacing: 0.6px;
+    letter-spacing: 0;
     color: var(--muted, #888);
   }
 
@@ -849,16 +849,16 @@
     gap: 3px;
   }
   .cap {
-    font-size: 9px;
-    letter-spacing: 0.5px;
+    font-size: max(9px, var(--text-floor));
+    letter-spacing: 0;
     color: var(--muted, #777);
   }
 
   button,
   .file {
     font: inherit;
-    font-size: 9px;
-    letter-spacing: 0.4px;
+    font-size: max(9px, var(--text-floor));
+    letter-spacing: 0;
     color: var(--fg, #ddd);
     background: var(--module-bg, #141414);
     border: 1px solid var(--border, #3a3a3a);
@@ -918,7 +918,7 @@
     gap: 4px;
   }
   .preset {
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
     padding: 1px 3px;
     background: var(--module-bg, #141414);
     color: var(--fg, #ddd);

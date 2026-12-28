@@ -167,5 +167,5 @@
   .tiny { font-size:10px; }
   .number { fill:#91daeb; font-weight:800; }
   .leader { fill:none; stroke:#607586; }
-  figcaption { color:var(--doc-fg-dim,#aab9be); font-size:.85em; margin-top:.5rem; }
+  figcaption { color:var(--doc-fg-dim,#aab9be); font-size:max(.85em, var(--text-floor)); margin-top:.5rem; }
 </style>

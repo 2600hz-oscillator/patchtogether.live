@@ -392,7 +392,7 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    font: 600 9.5px var(--mono);
+    font: 600 max(9.5px, var(--text-floor)) var(--mono);
     color: #9aa2ad;
   }
   .it.cur {
@@ -426,8 +426,8 @@
     padding: 5px 8px;
   }
   .print summary {
-    font: 700 8.5px var(--mono);
-    letter-spacing: 0.12em;
+    font: 700 max(8.5px, var(--text-floor)) var(--mono);
+    letter-spacing: 0;
     color: var(--ink-faint);
     cursor: pointer;
     text-transform: uppercase;

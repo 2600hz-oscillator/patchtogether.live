@@ -158,7 +158,7 @@
   }
   .chevron {
     color: var(--text-dim);
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
 
   .visually-hidden {
@@ -236,7 +236,7 @@
     color: var(--text);
   }
   .option-desc {
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     color: var(--text-dim);
   }
   .check {

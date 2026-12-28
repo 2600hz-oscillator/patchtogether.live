@@ -219,7 +219,7 @@
     border: 1px solid #262c34;
     color: var(--text-dim, #4d545e);
     font-family: ui-monospace, monospace;
-    font-size: 8.6px;
+    font-size: max(8.6px, var(--text-floor));
     letter-spacing: -0.01em;
     cursor: ns-resize;
     touch-action: none;

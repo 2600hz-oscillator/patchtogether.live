@@ -159,7 +159,7 @@
   }
   .top-lbl,
   .pad-lbl {
-    font: 600 9px/1 ui-monospace, 'SF Mono', Menlo, monospace;
+    font: 600 max(9px, var(--text-floor))/1 ui-monospace, 'SF Mono', Menlo, monospace;
     fill: #cdd2de;
     letter-spacing: 0.02em;
   }

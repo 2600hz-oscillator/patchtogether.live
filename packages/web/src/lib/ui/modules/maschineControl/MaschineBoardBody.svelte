@@ -73,9 +73,9 @@
     display: flex;
     align-items: baseline;
     gap: 8px;
-    font-size: 0.66rem;
+    font-size: max(0.66rem, var(--text-floor));
     color: var(--text, #e8eaed);
-    letter-spacing: 0.02em;
+    letter-spacing: 0;
   }
   .mc-fps {
     color: #9aa3b2;

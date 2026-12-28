@@ -140,7 +140,7 @@ export function drawFloorplan(
   }
 
   // ── tiles ──
-  ctx.font = '8px ui-monospace, monospace';
+  ctx.font = '10px ui-monospace, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (const t of fp.tiles) {
@@ -165,9 +165,9 @@ export function drawFloorplan(
   }
 }
 
-/** Truncate a label to fit `maxW` px (rough; 8px monospace ≈ 4.8px/char). */
+/** Truncate a label to fit `maxW` px (rough; 10px monospace ≈ 6px/char). */
 function clip(label: string, maxW: number): string {
-  const maxChars = Math.max(2, Math.floor(maxW / 4.8) - 1);
+  const maxChars = Math.max(2, Math.floor(maxW / 6) - 1);
   return label.length > maxChars ? label.slice(0, maxChars - 1) + '…' : label;
 }
 

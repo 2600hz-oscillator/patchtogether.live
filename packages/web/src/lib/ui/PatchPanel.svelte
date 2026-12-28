@@ -1648,10 +1648,10 @@
     z-index: 1;
   }
   .chrome-title {
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.08em;
+    letter-spacing: 0;
     color: var(--text);
     flex: 1;
   }
@@ -1663,9 +1663,9 @@
     color: var(--text);
     cursor: pointer;
     font: inherit;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0;
     padding: 2px 6px;
   }
   .chrome-back:hover,
@@ -1722,11 +1722,11 @@
 
   /* ---------------- Port rows (drill views) ---------------- */
   .row-group-label {
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     font-weight: 500;
     color: var(--text-dim);
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0;
     margin: 6px 0 2px;
   }
   .row-list {
@@ -1752,7 +1752,7 @@
     height: 24px;
     padding: 0 8px;
     border-radius: 2px;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .port-row:hover,
   .port-row:focus-visible {
@@ -1797,7 +1797,7 @@
   .panel-row.gate-assignable[data-gate-midi-bound='true'] .row-label::after {
     content: '●';
     margin-left: 4px;
-    font-size: 0.5rem;
+    font-size: max(0.5rem, var(--text-floor));
     color: #a8d3ff;
     vertical-align: middle;
   }

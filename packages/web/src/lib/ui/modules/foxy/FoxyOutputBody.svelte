@@ -381,14 +381,14 @@
      labels, control captions, option names). No value, no measurement, no state
      word — those live in aria-valuetext on the controls themselves. */
   .cap {
-    font-size: 0.5rem;
-    letter-spacing: 0.08em;
+    font-size: max(0.5rem, var(--text-floor));
+    letter-spacing: 0;
     font-family: ui-monospace, monospace;
     color: var(--text-dim);
   }
   .pill {
-    font-size: 0.55rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.55rem, var(--text-floor));
+    letter-spacing: 0;
     padding: 2px 8px;
     border: 1px solid var(--border);
     border-radius: 2px;

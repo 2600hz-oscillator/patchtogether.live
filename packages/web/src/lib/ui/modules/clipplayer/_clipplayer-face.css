@@ -21,8 +21,8 @@
   width: max-content;
 }
 .cpf-lab {
-  font: 700 8.5px var(--mono);
-  letter-spacing: 0.06em;
+  font: 700 max(8.5px, var(--text-floor)) var(--mono);
+  letter-spacing: 0;
   color: var(--ink-faint);
   text-align: left;
   text-transform: uppercase;
@@ -36,7 +36,7 @@
 .cpf-chip {
   height: 14px;
   border-radius: 3px;
-  font: 700 9px var(--mono);
+  font: 700 max(9px, var(--text-floor)) var(--mono);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -53,7 +53,7 @@
   border-radius: 4px;
   background: #23272d;
   color: #c9cfd8;
-  font: 600 9.5px var(--font);
+  font: 600 max(9.5px, var(--text-floor)) var(--font);
   cursor: pointer;
   padding: 0;
   display: flex;
@@ -149,8 +149,8 @@
 
 /* A caption beside a control. */
 .cpf-cap {
-  font: 700 9.5px var(--font);
-  letter-spacing: 0.09em;
+  font: 700 max(9.5px, var(--text-floor)) var(--font);
+  letter-spacing: 0;
   color: #c9cfd8;
   white-space: nowrap;
   text-transform: uppercase;
@@ -172,8 +172,8 @@
   border: 0;
   background: #23272d;
   color: #9aa2ad;
-  font: 600 9.5px var(--font);
-  letter-spacing: 0.05em;
+  font: 600 max(9.5px, var(--text-floor)) var(--font);
+  letter-spacing: 0;
   padding: 0 8px;
   cursor: pointer;
   text-transform: uppercase;
@@ -221,8 +221,8 @@
 }
 .cpf-card > h4 {
   margin: 0 0 6px;
-  font: 700 8.5px var(--mono);
-  letter-spacing: 0.14em;
+  font: 700 max(8.5px, var(--text-floor)) var(--mono);
+  letter-spacing: 0;
   color: var(--ink-faint);
   text-transform: uppercase;
 }

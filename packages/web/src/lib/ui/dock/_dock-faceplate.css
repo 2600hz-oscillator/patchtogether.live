@@ -27,7 +27,6 @@
   --fp-bg: #0e1013;
   --ink: #eef1f5;
   --ink-dim: #9aa2ad;
-  --ink-faint: #646c77;
   --line: #2c3037;
   --line2: #333b48;
   --inset: #0a0c0f;
@@ -397,10 +396,10 @@
   font-weight: 600;
 }
 .dock-faceplate .tab .t2 {
-  font-size: 9px;
+  font-size: max(9px, var(--text-floor));
   color: var(--faint);
   font-family: var(--f-mono);
-  letter-spacing: 0.05em;
+  letter-spacing: 0;
 }
 .dock-faceplate .tab.on {
   color: var(--text);

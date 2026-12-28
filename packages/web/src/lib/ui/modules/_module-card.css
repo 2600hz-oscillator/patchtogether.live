@@ -327,10 +327,10 @@
   gap: 3px;
 }
 .card-back-panel .back-col-head {
-  font-size: 0.5rem;
+  font-size: max(0.5rem, var(--text-floor));
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0;
   color: var(--text-dim);
   margin-bottom: 2px;
 }
@@ -352,7 +352,7 @@
   align-items: center;
   gap: 5px;
   font-family: ui-monospace, monospace;
-  font-size: 0.52rem;
+  font-size: max(0.52rem, var(--text-floor));
   color: var(--text);
   line-height: 1.1;
   white-space: nowrap;
@@ -390,7 +390,7 @@
   text-overflow: ellipsis;
 }
 .card-back-panel .back-empty {
-  font-size: 0.5rem;
+  font-size: max(0.5rem, var(--text-floor));
   color: var(--text-dim);
   font-style: italic;
 }

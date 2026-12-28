@@ -13,6 +13,7 @@
 import { writable, derived, type Readable } from 'svelte/store';
 import { getContext, setContext } from 'svelte';
 import { lodTier, type Tier } from './lod';
+import { laneNamePx } from './lane-name';
 
 /** The live workflow viewport zoom. Seeded to 1 (xyflow's default zoom); the
  *  first pan/zoom overwrites it with the real `flowApi.getViewport().zoom`. */
@@ -51,6 +52,10 @@ function makeLodTierStore(zoom: Readable<number>): Readable<Tier> {
  *  dock), with boundary hysteresis. This is what the canvas provides on context
  *  and what P0.3 module cards will read. */
 export const lodTierStore: Readable<Tier> = makeLodTierStore(workflowZoom);
+
+/** The size lane-tile names need at the live zoom, or `null` for their normal
+ *  size. Steps with the zoom (`lane-name.ts`), so it changes rarely. */
+export const laneNameStore: Readable<number | null> = derived(workflowZoom, ($zoom) => laneNamePx($zoom));
 
 // Context key for the LOD tier store. A Symbol so it can't collide with any
 // string-keyed context.

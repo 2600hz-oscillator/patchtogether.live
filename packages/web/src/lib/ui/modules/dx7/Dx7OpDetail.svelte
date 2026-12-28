@@ -213,7 +213,7 @@
     letter-spacing: 0.06em;
   }
   .role {
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
     text-transform: uppercase;
     padding: 1px 5px;
     border-radius: 8px;
@@ -249,13 +249,13 @@
   .row { display: flex; flex-direction: column; gap: 4px; }
   h4 {
     margin: 0;
-    font-size: 9px;
-    letter-spacing: 0.08em;
+    font-size: max(9px, var(--text-floor));
+    letter-spacing: 0;
     color: var(--text-dim, #8a9099);
     text-transform: uppercase;
   }
   .fields { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  label { display: inline-flex; align-items: center; gap: 4px; font-size: 9px; letter-spacing: 0.06em; }
+  label { display: inline-flex; align-items: center; gap: 4px; font-size: max(9px, var(--text-floor)); letter-spacing: 0; }
   input[type='number'] {
     width: 48px;
     font: inherit;
@@ -277,7 +277,7 @@
   .pair { display: inline-flex; gap: 3px; align-items: baseline; }
   .pair em {
     font-style: normal;
-    font-size: 8px;
+    font-size: max(8px, var(--text-floor));
     color: var(--text-dim, #8a9099);
   }
   .pair b {
@@ -285,5 +285,5 @@
     font-size: 10px;
     font-weight: 500;
   }
-  .copy { margin-left: auto; font-size: 9px; }
+  .copy { margin-left: auto; font-size: max(9px, var(--text-floor)); }
 </style>

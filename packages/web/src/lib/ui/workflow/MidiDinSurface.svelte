@@ -232,7 +232,7 @@
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
   }
   .hint {
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     color: var(--text-dim);
     line-height: 1.35;
     padding: 2px 4px;
@@ -255,9 +255,9 @@
     filter: brightness(1.15);
   }
   .list-header {
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     text-transform: uppercase;
-    letter-spacing: 0.08em;
+    letter-spacing: 0;
     color: var(--text-dim);
     padding: 2px 4px;
   }
@@ -295,7 +295,7 @@
   .assigned-name {
     flex: 1;
     font-family: ui-monospace, monospace;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .unassign {
     background: transparent;
@@ -305,7 +305,7 @@
     padding: 1px 7px;
     cursor: pointer;
     font-family: inherit;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .unassign:hover {
     background: #2a2f3a;

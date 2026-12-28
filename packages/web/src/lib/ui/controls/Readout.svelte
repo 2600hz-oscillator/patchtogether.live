@@ -74,8 +74,8 @@
     white-space: nowrap;
   }
   .rd-lab {
-    font-size: 9px;
-    letter-spacing: 0.1em;
+    font-size: max(9px, var(--text-floor));
+    letter-spacing: 0;
     text-transform: uppercase;
     color: var(--text-dim);
   }
