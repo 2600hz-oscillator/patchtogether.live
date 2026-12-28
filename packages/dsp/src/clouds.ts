@@ -271,7 +271,9 @@ class CloudsProcessor extends AudioWorkletProcessor {
   constructor(options?: { processorOptions?: unknown }) {
     super(options);
     this.engine = new GranularEngine(sampleRate);
-    this.port.onmessage = (e: MessageEvent) => {
+    // An offline render has no port.
+    const port = this.port as MessagePort | undefined;
+    if (port) port.onmessage = (e: MessageEvent) => {
       if (this.disposed) return;
       if (isDisposeMessage(e.data)) {
         this.disposed = true;
