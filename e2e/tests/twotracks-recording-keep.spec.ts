@@ -26,6 +26,10 @@ type W = {
 };
 
 const tile = (page: Page, id: string) => page.locator(`.svelte-flow__node[data-id="${id}"]`);
+/** The part of a module to click. The open dock view covers the rest of `tt`:
+ *  Playwright reaches a covered part by scrolling the page, which snaps back, so
+ *  the click can miss (CI job 161479140865). */
+const name = (page: Page, id: string) => tile(page, id).locator('.tile-name');
 const toast = (page: Page) => page.getByTestId('dock-toast');
 
 /** The reel as this page has it, or null when the module is gone. */
@@ -77,14 +81,28 @@ async function refuses(page: Page, remove: () => Promise<void>): Promise<void> {
 }
 
 async function contextDelete(page: Page, id: string): Promise<void> {
-  await tile(page, id).locator('.tile-kind').click({ button: 'right' });
+  await name(page, id).click({ button: 'right' });
   await page.locator('[role="menu"][aria-label="Module actions"]').getByRole('menuitem', { name: /^Delete/ }).click();
+}
+
+/** Shift-drag a box from the empty canvas above one module onto another. */
+async function boxSelect(page: Page, from: string, to: string): Promise<void> {
+  const a = (await tile(page, from).boundingBox())!;
+  const b = (await tile(page, to).boundingBox())!;
+  await page.keyboard.down('Shift');
+  await page.mouse.move(a.x + a.width / 2, a.y - 50);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2, b.y + 30, { steps: 5 });
+  for (const id of [from, to]) await expect(tile(page, id), `${id} is in the box`).toHaveClass(/selected/);
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect(page.locator('.svelte-flow__node.selected')).toHaveCount(2);
 }
 
 test('Backspace is refused; once stopped, the take is kept and the module can go', async ({ page }) => {
   const pane = await boot(page);
   await record(page, pane);
-  await tile(page, 'tt').locator('.tile-kind').click();
+  await name(page, 'tt').click();
   await expect(tile(page, 'tt')).toHaveClass(/selected/);
   await refuses(page, () => tile(page, 'tt').press('Backspace'));
 
@@ -98,9 +116,7 @@ test('Backspace is refused; once stopped, the take is kept and the module can go
 
 test('Delete is refused for a selection it is in', async ({ page }) => {
   await record(page, await boot(page));
-  await tile(page, 'tt').locator('.tile-kind').click();
-  await tile(page, 'vca').press('Control+Enter');
-  await expect(page.locator('.svelte-flow__node.selected')).toHaveCount(2);
+  await boxSelect(page, 'tt', 'vca');
   await refuses(page, () => page.keyboard.press('Delete'));
   await expect(tile(page, 'vca'), 'the rest of the selection stays too').toBeVisible();
 });
