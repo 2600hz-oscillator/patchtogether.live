@@ -229,18 +229,20 @@ test.describe('is it saved?', () => {
   test('says so when this browser keeps a copy, and the bar is no taller for it', async ({ page }) => {
     await boot(page);
     await expect(chip(page)).toHaveText('Saved in this browser');
-    for (const width of [1280, 1024, 860]) {
+    for (const width of [1280, 1200, 1024, 860, 830, 740]) {
       await page.setViewportSize({ width, height: 720 });
-      const [withChip, without] = await page.evaluate(() => {
+      const [withChip, without, over] = await page.evaluate(() => {
         const bar = document.querySelector('[data-testid="workflow-topbar"]') as HTMLElement;
         const el = document.querySelector('[data-testid="workflow-save-chip"]') as HTMLElement;
         const a = bar.getBoundingClientRect().height;
         el.style.display = 'none';
         const b = bar.getBoundingClientRect().height;
         el.style.display = '';
-        return [a, b];
+        return [a, b, bar.scrollWidth - bar.clientWidth];
       });
       expect(withChip, `${width}px wide`).toBe(without);
+      expect(withChip, `one row at ${width}px wide`).toBe(41);
+      expect(over, `nothing past the edge at ${width}px wide`).toBeLessThanOrEqual(0);
     }
   });
 
