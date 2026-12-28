@@ -6,10 +6,9 @@
 // of its own, so that a refusal seen is that try's. The room half, where the other
 // person tries, is in rack-share.spec.ts.
 //
-// THE TAPE IS 20 SECONDS and a plain recording stops at its end, whatever the
-// test is doing (CI run 52174860002). An overdub goes round until it is stopped,
-// and counts as recording just the same, so the slower ways use that. The plain
-// recording gets one key press, with everything else done before it starts.
+// THE TAPE IS 20 SECONDS and a recording stops at its end, whatever the test is
+// doing (CI run 52174860002). So the tape runs at a twentieth of its speed: it
+// then lasts 400 seconds, longer than a test may take.
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { applyCpuThrottle } from '../_helpers/cpu-throttle';
@@ -47,7 +46,7 @@ const state = async (page: Page) => (await reel(page))?.state;
 async function boot(page: Page): Promise<Locator> {
   await page.goto('/rack?seed=none');
   await spawnPatch(page, [
-    { id: 'tt', type: 'twotracks', position: { x: 200, y: 160 } },
+    { id: 'tt', type: 'twotracks', position: { x: 200, y: 160 }, params: { rate_a: 0.05 } },
     { id: 'vca', type: 'vca', position: { x: 620, y: 160 } },
   ]);
   await expect(tile(page, 'tt').getByTestId('module-shell')).toBeVisible();
@@ -59,30 +58,22 @@ async function boot(page: Page): Promise<Locator> {
   return pane;
 }
 
-async function arm(page: Page, pane: Locator): Promise<void> {
+async function record(page: Page, pane: Locator): Promise<void> {
   await pane.getByTestId('shell-cell-twotracks-rec-a').click();
   await expect.poll(() => state(page)).toBe('armed');
-}
-
-/** Recording, and it stays so until something stops it. */
-async function overdub(page: Page, pane: Locator): Promise<void> {
-  await arm(page, pane);
   await pane.getByTestId('shell-cell-twotracks-play-a').click();
   await expect.poll(() => state(page)).toBe('rec');
-  await pane.getByTestId('control-overdub_flag_a').click();
-  await expect.poll(() => state(page)).toBe('overdub');
 }
 
 /** `remove` is refused, in words, and the recording runs on. */
-async function refuses(page: Page, recording: 'rec' | 'overdub', remove: () => Promise<void>): Promise<void> {
+async function refuses(page: Page, remove: () => Promise<void>): Promise<void> {
   await expect(toast(page), 'no message yet, so the next one is about this').toHaveCount(0);
-  expect(await state(page)).toBe(recording);
+  expect(await state(page)).toBe('rec');
   await remove();
   await expect(toast(page)).toHaveText(WHY);
   const after = await reel(page);
-  expect(after).toMatchObject({ state: recording });
-  // Not "further on": an overdub goes round.
-  await expect.poll(async () => (await reel(page))?.head).not.toBe(after!.head);
+  expect(after).toMatchObject({ state: 'rec' });
+  await expect.poll(async () => (await reel(page))?.head ?? -1).toBeGreaterThan(after!.head);
 }
 
 async function contextDelete(page: Page, id: string): Promise<void> {
@@ -90,14 +81,12 @@ async function contextDelete(page: Page, id: string): Promise<void> {
   await page.locator('[role="menu"][aria-label="Module actions"]').getByRole('menuitem', { name: /^Delete/ }).click();
 }
 
-test('Backspace is refused on a plain recording; once stopped, the take is kept and the module can go', async ({ page }) => {
+test('Backspace is refused; once stopped, the take is kept and the module can go', async ({ page }) => {
   const pane = await boot(page);
-  await arm(page, pane);
+  await record(page, pane);
   await tile(page, 'tt').locator('.tile-kind').click();
   await expect(tile(page, 'tt')).toHaveClass(/selected/);
-  await pane.getByTestId('shell-cell-twotracks-play-a').click();
-  await expect.poll(() => state(page)).toBe('rec');
-  await refuses(page, 'rec', () => tile(page, 'tt').press('Backspace'));
+  await refuses(page, () => tile(page, 'tt').press('Backspace'));
 
   await pane.getByTestId('shell-cell-twotracks-stop-a').click();
   await expect.poll(() => state(page)).toBe('idle');
@@ -108,23 +97,23 @@ test('Backspace is refused on a plain recording; once stopped, the take is kept 
 });
 
 test('Delete is refused for a selection it is in', async ({ page }) => {
-  await overdub(page, await boot(page));
+  await record(page, await boot(page));
   await tile(page, 'tt').locator('.tile-kind').click();
   await tile(page, 'vca').press('Control+Enter');
   await expect(page.locator('.svelte-flow__node.selected')).toHaveCount(2);
-  await refuses(page, 'overdub', () => page.keyboard.press('Delete'));
+  await refuses(page, () => page.keyboard.press('Delete'));
   await expect(tile(page, 'vca'), 'the rest of the selection stays too').toBeVisible();
 });
 
 test('Delete in the module menu is refused', async ({ page }) => {
-  await overdub(page, await boot(page));
-  await refuses(page, 'overdub', () => contextDelete(page, 'tt'));
+  await record(page, await boot(page));
+  await refuses(page, () => contextDelete(page, 'tt'));
 });
 
 for (const [name, row] of [['Clear rack', 'workflow-file-clear'], ['New rack', 'workflow-file-new-rack']] as const) {
   test(`File, ${name} is refused`, async ({ page }) => {
-    await overdub(page, await boot(page));
-    await refuses(page, 'overdub', () => fileMenuClick(page, row));
+    await record(page, await boot(page));
+    await refuses(page, () => fileMenuClick(page, row));
     await expect(page.getByTestId('rack-dialog')).toHaveCount(0);
   });
 }
