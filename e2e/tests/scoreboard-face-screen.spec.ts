@@ -88,7 +88,6 @@ async function litWithin(page: Page, frames: number): Promise<{ lit: boolean; wa
 test.describe('SCOREBOARD face — the screen', () => {
   test('SCREEN ON: the counter display paints on the faceplate', async ({ page }) => {
     await page.goto('/rack?shell=1&seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, NODES, []);
 
     const dockShell = await openScoreboardDock(page);
@@ -119,7 +118,6 @@ test.describe('SCOREBOARD face — the screen', () => {
 
   test('SCREEN OFF unmounts it, persists on node.data, and comes back LIVE', async ({ page }) => {
     await page.goto('/rack?shell=1&seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, NODES, []);
 
     const dockShell = await openScoreboardDock(page);

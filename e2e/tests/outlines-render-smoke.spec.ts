@@ -75,7 +75,6 @@ test.describe('OUTLINES — deterministic render smoke', () => {
     await installRenderSmokeHooks(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // OUTLINES is a stateful particle SOURCE → its own OUTPUT. We read its
     // `combine` output (canonical default; colorized overlap-count video). Spawn

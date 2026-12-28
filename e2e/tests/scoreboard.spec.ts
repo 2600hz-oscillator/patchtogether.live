@@ -19,7 +19,6 @@ async function setup(page: Page): Promise<string[]> {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   return errors;
 }
 

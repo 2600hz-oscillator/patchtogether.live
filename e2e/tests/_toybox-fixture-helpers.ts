@@ -37,7 +37,6 @@ export type FixtureG = {
  *  pixel gates these specs run need the console's canvas.) */
 export async function spawnWithFixtures(page: Page): Promise<void> {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, [{ id: 'tb', type: 'toybox', position: { x: 420, y: 40 }, domain: 'video' }]);
   await openToyboxDock(page);
   await registerToyboxFixtures(page);

@@ -49,7 +49,6 @@ const FM = (source: string): SpawnEdge => ({
 
 async function render(page: Page, opts: { fm?: 'white' | 'black' | 'm'; fmDepth?: number }) {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(
     page,
     [

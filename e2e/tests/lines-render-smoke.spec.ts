@@ -27,7 +27,6 @@ test.describe('LINES — deterministic render smoke', () => {
     await installRenderSmokeHooks(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // LINES (a pure procedural source — no decode/getUserMedia/asset) → OUTPUT
     // so it definitely renders. We read LINES's OWN output texture.

@@ -125,7 +125,6 @@ async function spawnToybox(page: Page): Promise<void> {
   // below still holds, byte-identical.
   await installRenderSmokeHooks(page);
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(
     page,
     [{ id: 'tb', type: 'toybox', position: { x: 80, y: 40 }, domain: 'video' }],
