@@ -273,7 +273,7 @@
     color: var(--text-dim, #999);
     border: 1px solid var(--border);
     border-radius: 2px;
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
     line-height: 1;
     padding: 3px 4px;
     cursor: pointer;
@@ -315,7 +315,7 @@
     border-radius: 2px;
     background: #1a1a1a;
     color: var(--text-dim, #777);
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
     cursor: pointer;
     padding: 0;
   }

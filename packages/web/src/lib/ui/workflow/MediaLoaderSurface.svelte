@@ -175,7 +175,7 @@
     border-radius: 4px;
     padding: 8px 26px 8px 10px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .notice-head {
     color: var(--text);
@@ -195,7 +195,7 @@
     border: none;
     color: var(--text-dim);
     cursor: pointer;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .notice-dismiss:hover {
     color: var(--text);

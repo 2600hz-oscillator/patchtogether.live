@@ -171,7 +171,7 @@
     padding: 4px 22px;
     flex-wrap: wrap;
     font-family: ui-monospace, monospace;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
   }
   .qs-label {
     color: var(--text-dim);
@@ -187,7 +187,7 @@
     border-radius: 3px;
     cursor: pointer;
     font-family: inherit;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     line-height: 1;
     padding: 0;
   }
@@ -227,7 +227,7 @@
     border-radius: 3px;
     cursor: pointer;
     font-family: inherit;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     line-height: 1;
     padding: 0 6px;
   }

@@ -354,7 +354,7 @@ test('@linnstrument a pad finger opens a real VCA on R X while G X holds shut; t
   //     patch. Node presence is not the assertion; audio is.
   const envelope = await page.evaluate(() => (window as unknown as { __persistence?: { save?: () => unknown } }).__persistence?.save?.());
   expect(envelope, '__persistence.save() unavailable — DEV build expected').toBeTruthy();
-  await page.reload({ waitUntil: 'networkidle' });
+  await page.reload();
   await page.waitForFunction(() => {
     const w = window as unknown as { __persistence?: { load?: (env: unknown) => unknown }; __ensureEngine?: unknown };
     return typeof w.__persistence?.load === 'function' && typeof w.__ensureEngine === 'function';

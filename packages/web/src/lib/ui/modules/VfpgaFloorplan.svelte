@@ -112,7 +112,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     color: var(--text-dim);
   }
@@ -134,7 +134,7 @@
     display: inline-block;
   }
   .fp-note {
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     color: var(--text-dim);
   }

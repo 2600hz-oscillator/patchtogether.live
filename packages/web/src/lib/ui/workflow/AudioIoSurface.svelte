@@ -301,7 +301,7 @@
   }
   .hint {
     color: var(--text-dim);
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     padding: 8px;
   }
   .patchout {
@@ -320,7 +320,7 @@
     border-radius: 3px;
     cursor: pointer;
     font-family: ui-monospace, monospace;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .patchout-row:hover {
     background: #2a2f3a;

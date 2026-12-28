@@ -302,7 +302,7 @@ function drawTuningStrip(
   // The note LETTER — a graticule annotation naming what the marker is
   // measuring against, the same class of text as the `±5V` corner label. The
   // Hz, the cents and the confidence are NOT drawn; they are on `aria-label`.
-  ctx2d.font = '9px ui-monospace, monospace';
+  ctx2d.font = '10px ui-monospace, monospace';
   ctx2d.fillStyle = idle ? TUNING_IDLE_COLOR : '#e5e7eb';
   ctx2d.globalAlpha = idle ? 0.5 : 0.85;
   ctx2d.fillText(tuning.note ?? '—', 4, h - 3);
@@ -468,7 +468,7 @@ function drawScaleLabel(
   color: string,
 ): void {
   ctx2d.save();
-  ctx2d.font = '9px ui-monospace, monospace';
+  ctx2d.font = '10px ui-monospace, monospace';
   ctx2d.fillStyle = color;
   ctx2d.globalAlpha = 0.65;
   ctx2d.fillText(text, x, y);

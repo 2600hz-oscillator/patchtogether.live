@@ -538,8 +538,8 @@
     cursor: move;
     background: color-mix(in srgb, var(--domain, var(--cable-video)) 14%, #000);
     color: var(--text-dim, #9aa3b5);
-    font-size: 0.6rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.6rem, var(--text-floor));
+    letter-spacing: 0;
     text-transform: lowercase;
   }
   .dd-name {

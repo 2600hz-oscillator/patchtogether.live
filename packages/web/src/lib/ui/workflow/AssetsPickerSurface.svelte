@@ -307,11 +307,11 @@
     margin-left: auto;
     color: var(--text-dim);
     font-family: ui-monospace, monospace;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .section-row .chev {
     color: var(--text-dim);
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .asset-list {
     list-style: none;
@@ -327,7 +327,7 @@
     cursor: pointer;
     color: var(--text);
     font-family: ui-monospace, monospace;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .asset-row:hover {
     background: #2a2f3a;
@@ -363,7 +363,7 @@
     border-radius: 3px;
     color: var(--text-dim);
     cursor: pointer;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
   }
   .unload:hover {
     color: var(--text);

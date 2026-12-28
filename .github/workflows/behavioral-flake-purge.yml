@@ -207,10 +207,27 @@ jobs:
       # `retries: process.env.CI ? 1 : 0` → ONE retry, same for the behavioral
       # lane in ci.yml). A spec only counts as failed here if its one retry didn't
       # rescue it. (Was --retries=2, which over-rescued vs the real 1-retry gate.)
-      - name: Run behavioral (shard ${{ matrix.shard }}/6 pass ${{ matrix.pass }}, 4 workers)
+      # Rows read from a picture run one at a time, for the reason in ci.yml's
+      # `behavioral-smoke`: CI draws in software, and browsers side by side slow each
+      # other past the time budget.
+      - name: Run behavioral, picture rows one at a time (shard ${{ matrix.shard }}/6 pass ${{ matrix.pass }})
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/behavioral-video-report.json
+          PLAYWRIGHT_BLOB_OUTPUT_DIR: blob-report-video
         run: |
           flox activate -- npx --workspace e2e playwright test \
             per-module-per-port-behavioral.spec.ts \
+            --grep "@video-rows" \
+            --shard=${{ matrix.shard }}/6 \
+            --workers=1 \
+            --retries=1 \
+            --reporter=blob,github,json
+      - name: Run behavioral, the rest (shard ${{ matrix.shard }}/6 pass ${{ matrix.pass }}, 4 workers)
+        if: ${{ !cancelled() }}
+        run: |
+          flox activate -- npx --workspace e2e playwright test \
+            per-module-per-port-behavioral.spec.ts \
+            --grep-invert "@video-rows" \
             --shard=${{ matrix.shard }}/6 \
             --workers=4 \
             --retries=1 \
@@ -218,11 +235,13 @@ jobs:
       # Names every listed input that showed no change, even when the night is green.
       - name: Summarise what was measured
         if: always()
-        run: flox activate -- node scripts/behavioral-touched.mjs report behavioral-report.json >> "$GITHUB_STEP_SUMMARY"
+        run: flox activate -- node scripts/behavioral-touched.mjs report behavioral-video-report.json behavioral-report.json >> "$GITHUB_STEP_SUMMARY"
       - name: Upload blob report (behavioral shard ${{ matrix.shard }} pass ${{ matrix.pass }})
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: behavioral-blob-report-${{ matrix.shard }}-${{ matrix.pass }}
-          path: e2e/blob-report
+          path: |
+            e2e/blob-report
+            e2e/blob-report-video
           retention-days: 7

@@ -27,6 +27,7 @@
 
 import { test, expect, type Page, type BrowserContext, type Browser } from '@playwright/test';
 import { SYNC_BUDGET_MS, SYNC_POLL_INTERVALS } from './_collab-helpers';
+import { waitForRackUp } from '../_helpers/rack-up';
 
 interface Pair {
   pageA: Page;
@@ -65,7 +66,7 @@ async function openPair(browser: Browser): Promise<Pair> {
 
 async function bootAndAttach(page: Page, rackId: string): Promise<void> {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
+  await waitForRackUp(page);
   await page.waitForFunction(
     () => typeof (window as unknown as { __attachProvider?: unknown }).__attachProvider === 'function',
   );

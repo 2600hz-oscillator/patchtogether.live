@@ -423,7 +423,7 @@
   .tb.u { text-decoration: underline; }
   .sep { width: 1px; height: 16px; background: var(--border); margin: 0 2px; }
   .swatch { display: inline-flex; align-items: center; gap: 3px; }
-  .swatch .lbl { font-size: 0.5rem; color: var(--text-dim); letter-spacing: 0.06em; }
+  .swatch .lbl { font-size: max(0.5rem, var(--text-floor)); color: var(--text-dim); letter-spacing: 0; }
   .swatch input[type='color'] {
     width: 20px; height: 20px; padding: 0; border: 1px solid var(--border);
     border-radius: 3px; background: none; cursor: pointer;
@@ -431,7 +431,7 @@
   .font-select {
     height: 22px;
     max-width: 86px;
-    font-size: 0.62rem;
+    font-size: max(0.62rem, var(--text-floor));
     color: var(--text);
     background: var(--control-bg, #1c1c22);
     border: 1px solid var(--border);
@@ -501,8 +501,8 @@
   .empty-badge {
     position: absolute;
     top: 4px; left: 4px;
-    font-size: 0.5rem;
-    letter-spacing: 0.08em;
+    font-size: max(0.5rem, var(--text-floor));
+    letter-spacing: 0;
     color: #87c8ff;
     background: rgba(0, 0, 0, 0.55);
     border: 1px solid #87c8ff;
@@ -516,8 +516,8 @@
     position: absolute;
     right: 4px;
     bottom: 4px;
-    font-size: 0.55rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.55rem, var(--text-floor));
+    letter-spacing: 0;
     padding: 2px 8px;
     border: 1px solid var(--border);
     border-radius: 2px;

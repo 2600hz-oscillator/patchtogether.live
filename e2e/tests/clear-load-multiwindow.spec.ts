@@ -31,7 +31,6 @@ async function openTwoContexts(
 
   for (const p of [pageA, pageB]) {
     await p.goto('/rack?seed=none');
-    await p.waitForLoadState('networkidle');
     await p.waitForFunction(
       () =>
         typeof (window as unknown as { __attachProvider?: unknown })

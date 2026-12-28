@@ -288,14 +288,14 @@
   .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 3px; overflow: hidden; }
   .seg button {
     background: transparent; color: var(--text-dim); border: none;
-    padding: 2px 8px; font-size: 0.6rem; cursor: pointer;
-    text-transform: uppercase; letter-spacing: 0.05em;
+    padding: 2px 8px; font-size: max(0.6rem, var(--text-floor)); cursor: pointer;
+    text-transform: uppercase; letter-spacing: 0;
   }
   .seg button.active { background: var(--cable-video); color: #000; }
   .rnd-btn, .next-btn {
     background: var(--cable-video); color: #000; border: none;
-    border-radius: 2px; padding: 2px 8px; font-size: 0.6rem; cursor: pointer;
-    text-transform: uppercase; letter-spacing: 0.04em;
+    border-radius: 2px; padding: 2px 8px; font-size: max(0.6rem, var(--text-floor)); cursor: pointer;
+    text-transform: uppercase; letter-spacing: 0;
   }
   .rnd-btn:disabled, .next-btn:disabled { opacity: 0.4; cursor: default; }
 
@@ -328,18 +328,18 @@
   .marker.sel { opacity: 1; box-shadow: 0 0 0 2px rgba(255,255,255,0.5); width: 7px; height: 7px; margin-left: -3.5px; margin-top: -3.5px; }
   .map-hint {
     position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-    font-size: 0.6rem; color: var(--text-dim); font-family: ui-monospace, monospace;
+    font-size: max(0.6rem, var(--text-floor)); color: var(--text-dim); font-family: ui-monospace, monospace;
   }
 
   .country-select {
     width: 100%;
     background: #11161f; color: var(--text);
     border: 1px solid var(--border); border-radius: 2px;
-    padding: 3px 6px; font-size: 0.7rem;
+    padding: 3px 6px; font-size: max(0.7rem, var(--text-floor));
   }
 
   .chan-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-  .chan-country { font-size: 0.65rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; }
+  .chan-country { font-size: max(0.65rem, var(--text-floor)); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0; }
 
   .channels {
     flex: 1; min-height: 0;
@@ -352,24 +352,24 @@
     display: flex; align-items: center; gap: 6px;
     background: transparent; color: var(--text);
     border: none; border-radius: 2px;
-    padding: 3px 6px; font-size: 0.66rem; cursor: pointer;
+    padding: 3px 6px; font-size: max(0.66rem, var(--text-floor)); cursor: pointer;
     text-align: left; width: 100%;
   }
   .chan:hover { background: rgba(0, 240, 255, 0.08); }
   .chan.sel { background: rgba(0, 240, 255, 0.16); }
   .chan-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chan-lang { color: var(--text-dim); font-size: 0.5rem; font-family: ui-monospace, monospace; }
+  .chan-lang { color: var(--text-dim); font-size: max(0.5rem, var(--text-floor)); font-family: ui-monospace, monospace; }
   .badge.geo {
-    font-size: 0.45rem; text-transform: uppercase; letter-spacing: 0.04em;
+    font-size: max(0.45rem, var(--text-floor)); text-transform: uppercase; letter-spacing: 0;
     background: #6b3b12; color: #ffcf9e; padding: 1px 3px; border-radius: 2px;
   }
-  .muted { color: var(--text-dim); font-size: 0.62rem; padding: 4px; font-family: ui-monospace, monospace; }
+  .muted { color: var(--text-dim); font-size: max(0.62rem, var(--text-floor)); padding: 4px; font-family: ui-monospace, monospace; }
 
-  .error { font-size: 0.6rem; color: #ff8c6b; font-family: ui-monospace, monospace; }
+  .error { font-size: max(0.6rem, var(--text-floor)); color: #ff8c6b; font-family: ui-monospace, monospace; }
 
   .disclaimer {
     margin-top: auto;
-    font-size: 0.5rem; line-height: 1.3;
+    font-size: max(0.5rem, var(--text-floor)); line-height: 1.3;
     color: var(--text-dim);
     border-top: 1px solid var(--divider);
     padding-top: 4px;

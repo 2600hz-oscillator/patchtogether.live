@@ -6,6 +6,7 @@
 
 import { test, expect } from '@playwright/test';
 import { SYNC_BUDGET_MS, SYNC_POLL_INTERVALS } from './_collab-helpers';
+import { waitForRackUp } from '../_helpers/rack-up';
 
 interface CollabContexts {
   pageA: import('@playwright/test').Page;
@@ -28,7 +29,7 @@ async function openTwoContexts(
 
   for (const p of [pageA, pageB]) {
     await p.goto('/rack?seed=none');
-    await p.waitForLoadState('networkidle');
+    await waitForRackUp(p);
     await p.waitForFunction(
       () =>
         typeof (window as unknown as { __attachProvider?: unknown }).__attachProvider === 'function',
@@ -149,7 +150,7 @@ test.describe('@collab awareness', () => {
     try {
       // A connects + publishes identity FIRST.
       await pageA.goto('/rack?seed=none');
-      await pageA.waitForLoadState('networkidle');
+      await waitForRackUp(pageA);
       await pageA.waitForFunction(
         () => typeof (window as unknown as { __attachProvider?: unknown }).__attachProvider === 'function',
       );
@@ -162,7 +163,7 @@ test.describe('@collab awareness', () => {
 
       // THEN B connects — it must backfill A's already-published presence.
       await pageB.goto('/rack?seed=none');
-      await pageB.waitForLoadState('networkidle');
+      await waitForRackUp(pageB);
       await pageB.waitForFunction(
         () => typeof (window as unknown as { __attachProvider?: unknown }).__attachProvider === 'function',
       );

@@ -301,7 +301,7 @@
     padding: 1px 6px;
     cursor: pointer;
     font-family: ui-monospace, monospace;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     line-height: 1.5;
     white-space: nowrap;
   }
@@ -359,7 +359,7 @@
     color: var(--text-dim);
     border: none;
     font-family: ui-monospace, monospace;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     cursor: pointer;
     z-index: 16;
   }

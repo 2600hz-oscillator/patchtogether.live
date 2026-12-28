@@ -571,9 +571,9 @@
     padding: 4px 0;
   }
   .ctx-header {
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0;
     color: var(--text-dim);
     padding: 6px 12px 4px;
     pointer-events: none;
@@ -624,7 +624,7 @@
   .ctx-caret {
     margin-left: auto;
     color: var(--text-dim);
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .ctx-color-panel {
     padding: 6px 12px 8px;
@@ -685,12 +685,12 @@
     flex: none;
   }
   .ctx-custom-hex {
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     color: var(--text-dim);
   }
   .ctx-custom-apply {
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     padding: 3px 10px;
     border-radius: 4px;
     border: 1px solid #404652;

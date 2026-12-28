@@ -413,9 +413,9 @@
     background: rgba(20, 24, 32, 0.5);
   }
   .ec-bank-label {
-    font-size: 0.58rem;
+    font-size: max(0.58rem, var(--text-floor));
     text-transform: uppercase;
-    letter-spacing: 0.08em;
+    letter-spacing: 0;
     color: var(--text-dim, #97a3bd);
     pointer-events: none;
   }
@@ -462,7 +462,7 @@
   }
   .ec-rename-btn {
     margin-top: 2px;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     line-height: 1;
     padding: 1px 4px;
     border-radius: 3px;
@@ -477,7 +477,7 @@
     width: 100%;
     max-width: 46px;
     box-sizing: border-box;
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     padding: 1px 3px;
     border-radius: 3px;
     border: 1px solid #6f8bd0;

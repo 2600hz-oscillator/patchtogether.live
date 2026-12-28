@@ -423,10 +423,10 @@
     pointer-events: none;
   }
   .label {
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     color: var(--text-dim);
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0;
     pointer-events: none;
     /* Keep long param labels (e.g. "CUTOFF", "RES 2") from spilling past the
        knob and colliding with a sibling knob's label in a cramped host (the
@@ -453,14 +453,14 @@
     bottom: -2px;
     right: -2px;
     font-family: ui-monospace, monospace;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     line-height: 1;
     padding: 2px 4px;
     background: rgba(96, 165, 250, 0.18);
     color: #a8d3ff;
     border-radius: 2px;
     pointer-events: none;
-    letter-spacing: 0.02em;
+    letter-spacing: 0;
   }
   .value {
     position: absolute;
@@ -468,7 +468,7 @@
     border: 1px solid #404652;
     color: var(--text);
     padding: 2px 6px;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     font-family: ui-monospace, monospace;
     border-radius: 3px;
     white-space: nowrap;

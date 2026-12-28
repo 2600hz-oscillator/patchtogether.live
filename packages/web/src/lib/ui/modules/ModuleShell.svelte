@@ -2056,7 +2056,7 @@
   }
   .grid-alg-num {
     font-family: var(--mono, ui-monospace, monospace);
-    font-size: 8px;
+    font-size: max(8px, var(--text-floor));
     line-height: 1;
     opacity: 0.85;
   }
@@ -2079,7 +2079,7 @@
   /* An action cell whose words follow a live outcome (ShellActionCell.words). */
   .ms-cell-act .cell-note {
     max-width: 260px;
-    font-size: 0.62rem;
+    font-size: max(0.62rem, var(--text-floor));
     line-height: 1.35;
     color: #9aa3b2;
     white-space: normal;
@@ -2107,9 +2107,9 @@
   }
   .ms-ovr-badge {
     margin-top: 2px;
-    font-size: 0.5rem;
+    font-size: max(0.5rem, var(--text-floor));
     line-height: 1;
-    letter-spacing: 0.05em;
+    letter-spacing: 0;
     color: var(--cable-cv, #6cf);
     border: 1px solid var(--cable-cv, #6cf);
     border-radius: 2px;
@@ -2145,8 +2145,8 @@
   /* The cell's own caption under a dock-tier selector/import (the DECLARED
      ControlFamily label — "Preset / voice selector", never the humanized id). */
   .cell-cap {
-    font-size: 0.55rem;
-    letter-spacing: 0.04em;
+    font-size: max(0.55rem, var(--text-floor));
+    letter-spacing: 0;
     color: var(--text-dim, #9aa3ad);
     max-width: 220px;
   }
@@ -2239,9 +2239,9 @@
   }
   .face-hint {
     margin: 3px 0 0;
-    font-size: 0.66rem;
+    font-size: max(0.66rem, var(--text-floor));
     line-height: 1.45;
-    letter-spacing: 0.02em;
+    letter-spacing: 0;
     color: var(--text-dim, #9aa3ad);
     max-width: 62ch;
   }
@@ -2440,9 +2440,9 @@
     gap: 8px;
     flex-wrap: wrap;
     margin: 0 0 6px;
-    font-size: 0.62rem;
+    font-size: max(0.62rem, var(--text-floor));
     font-weight: 800;
-    letter-spacing: 0.08em;
+    letter-spacing: 0;
     text-transform: uppercase;
     color: var(--text-dim, #9aa3ad);
   }
@@ -2450,9 +2450,9 @@
      the label is a name, the hint is a sentence, and typesetting them alike
      would make the header read as one long shouted string. */
   .page-hint {
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     font-weight: 500;
-    letter-spacing: 0.02em;
+    letter-spacing: 0;
     text-transform: none;
     color: var(--text-dim, #9aa3ad);
     opacity: 0.75;
@@ -2586,9 +2586,9 @@
   }
   .cluster-label {
     margin: 0 0 3px;
-    font-size: 0.55rem;
+    font-size: max(0.55rem, var(--text-floor));
     font-weight: 700;
-    letter-spacing: 0.07em;
+    letter-spacing: 0;
     text-transform: uppercase;
     color: var(--text-dim, #9aa3ad);
     opacity: 0.8;

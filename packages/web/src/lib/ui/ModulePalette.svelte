@@ -349,9 +349,9 @@
     color: var(--text-dim);
     text-align: left;
     padding: 6px 12px 6px 22px;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0;
     font-family: inherit;
     cursor: pointer;
   }
@@ -367,9 +367,9 @@
     color: var(--text-dim);
   }
   .category {
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0;
     color: var(--text-dim);
     padding: 8px 12px 4px;
     pointer-events: none;
@@ -393,7 +393,7 @@
   }
   .item .blurb {
     color: var(--text-dim);
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .item.indented {
     padding-left: 24px;

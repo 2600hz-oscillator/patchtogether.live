@@ -166,8 +166,8 @@
     gap: 6px;
   }
   .tag {
-    font-size: 9px;
-    letter-spacing: 0.06em;
+    font-size: max(9px, var(--text-floor));
+    letter-spacing: 0;
     color: rgb(255 255 255 / 0.42);
   }
   .slots {
@@ -203,7 +203,7 @@
   .axis {
     display: grid;
     grid-template-columns: repeat(var(--n), 1fr);
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
     color: rgb(255 255 255 / 0.42);
     font-variant-numeric: tabular-nums;
     padding-left: 18px;
@@ -246,8 +246,8 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    font-size: 9px;
-    letter-spacing: 0.06em;
+    font-size: max(9px, var(--text-floor));
+    letter-spacing: 0;
     text-transform: uppercase;
   }
   .k-scale {

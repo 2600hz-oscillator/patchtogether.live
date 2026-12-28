@@ -33,13 +33,16 @@
 // ceiling above 0 is a licence).
 //
 // WHAT THIS GATE CANNOT SEE, stated inside the gate (blind-gates rule):
-//   * That the named file COVERS what the reason claims. It proves the artifact
+//   * That a named test COVERS what the reason claims. It proves the artifact
 //     exists, not that it asserts anything — `analog-vco-modulation.test.ts` had
 //     to be read by a human to confirm it really does cover FM/PM depth. A test
 //     file that is renamed to a real-but-unrelated name still passes here.
-//   * Coverage claimed in PROSE without a filename ("covered by VRT specs",
-//     "unit + E2E provide coverage"). Those are outside this gate's reach by
-//     construction; it can only anchor a claim that names something.
+//   * WHICH test a reason means when it names a file and no title. Such a file
+//     only has to exist and hold one test that runs. Name the title and the
+//     second half of this file checks it.
+//   * Whether a NO TEST or PART ONLY list is COMPLETE. It checks that each id is
+//     a real input, not that every untested input is on the list.
+//   * A test that skips itself while running (`test.skip(cond)` in its body).
 //   * Files outside the three list files below. A fourth exemption list added
 //     elsewhere is invisible until it is added to EXEMPTION_SOURCES — which is
 //     why that array is asserted non-empty and every entry is asserted to exist.
@@ -54,8 +57,9 @@
 
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { basename, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -78,15 +82,15 @@ const EXEMPTION_SOURCES = [
 ] as const;
 
 /** Every `*.test.ts` / `*.spec.ts` basename anywhere in the repo. */
-function indexTestFiles(): Set<string> {
-  const names = new Set<string>();
+function indexTestFiles(): Map<string, string[]> {
+  const names = new Map<string, string[]>();
   const SKIP = new Set(['node_modules', '.git', '.svelte-kit', 'dist', 'build', '.claude', 'test-results', 'playwright-report']);
   const walk = (dir: string): void => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       if (SKIP.has(e.name)) continue;
       const p = join(dir, e.name);
       if (e.isDirectory()) walk(p);
-      else if (/\.(test|spec)\.ts$/.test(e.name)) names.add(e.name);
+      else if (/\.(test|spec)\.ts$/.test(e.name)) names.set(e.name, [...(names.get(e.name) ?? []), p]);
     }
   };
   walk(ROOT);
@@ -116,7 +120,8 @@ export function unresolvedCoverageAnchors(
   return [...new Set(out)].sort();
 }
 
-const KNOWN = indexTestFiles();
+const TEST_FILES = indexTestFiles();
+const KNOWN: ReadonlySet<string> = new Set(TEST_FILES.keys());
 const SOURCES = EXEMPTION_SOURCES.map((file) => ({
   file,
   src: readFileSync(join(ROOT, file), 'utf8'),
@@ -186,5 +191,213 @@ describe('coverage exemptions are anchored to REAL test artifacts', () => {
     );
     const clean = unresolvedCoverageAnchors([{ file: 's', src: `x: ${real}` }], KNOWN);
     expect(caught).not.toEqual(clean);
+  });
+});
+
+// ── THE SWEEP'S OWN MAPS: does the named TEST exist, and does it run? ──
+//
+// A reason in the behavioral sweep's two exemption maps is written like this:
+//
+//   'module.input': 'why the sweep cannot see it; adsr-face.spec.ts "exact title"'
+//   module: '… PART ONLY: a, b. NO TEST: c.'
+//
+// PART ONLY: a test covers the control's parameter or maths, not what a cable into
+// this input does. NO TEST: nothing covers it at all. Both lists are the honest form
+// of an exemption with no pointer.
+//
+// DOOM is left out by name: owner approval only, so its entry is neither checked nor
+// changed here. One assertion pins that the entry is still there.
+const SWEEP = 'e2e/tests/per-module-per-port-behavioral.spec.ts';
+const MAPS = ['BEHAVIORAL_MODULE_EXEMPT', 'BEHAVIORAL_SWEEP_EXEMPT'] as const;
+type MapName = (typeof MAPS)[number];
+type Entry = { map: MapName; key: string; reason: string };
+type Module = { type: string; inputs: { id: string }[]; outputs: { id: string }[] };
+/** One test in a file. `runs` is false under a fixme/skip/todo of its own or a parent's. */
+type FoundTest = { title: RegExp; runs: boolean };
+
+/** The text of a string built from literals, `+` and named constants; null for anything else. */
+function textOf(n: ts.Node, consts: ReadonlyMap<string, string>): string | null {
+  if (ts.isStringLiteralLike(n)) return n.text;
+  if (ts.isIdentifier(n)) return consts.get(n.text) ?? null;
+  if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const [a, b] = [textOf(n.left, consts), textOf(n.right, consts)];
+    return a === null || b === null ? null : a + b;
+  }
+  return null;
+}
+
+/** Every entry of the two maps. Throws on one it cannot read, so none is skipped unseen. */
+export function sweepExemptions(src: string): Entry[] {
+  const file = ts.createSourceFile('sweep.ts', src, ts.ScriptTarget.Latest, true);
+  const consts = new Map<string, string>();
+  const out: Entry[] = [];
+  for (const d of file.statements.filter(ts.isVariableStatement).flatMap((v) => [...v.declarationList.declarations])) {
+    const name = d.name.getText(file);
+    const text = d.initializer ? textOf(d.initializer, consts) : null;
+    if (text !== null) consts.set(name, text);
+    const map = MAPS.find((m) => m === name);
+    if (!map || !d.initializer || !ts.isObjectLiteralExpression(d.initializer)) continue;
+    for (const p of d.initializer.properties) {
+      const reason = ts.isPropertyAssignment(p) ? textOf(p.initializer, consts) : null;
+      if (!ts.isPropertyAssignment(p) || ts.isComputedPropertyName(p.name) || reason === null) {
+        throw new Error(`${map}: cannot read the entry \`${p.getText(file).slice(0, 80)}\`. Write it as a key and a string.`);
+      }
+      out.push({ map, key: p.name.text, reason });
+    }
+  }
+  return out;
+}
+
+const escape = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The tests a file declares. `${…}` and `%s` in a title match any text. */
+export function testsIn(src: string): FoundTest[] {
+  const file = ts.createSourceFile('t.ts', src, ts.ScriptTarget.Latest, true);
+  const out: FoundTest[] = [];
+  const chain = (n: ts.Expression): string[] =>
+    ts.isPropertyAccessExpression(n) ? [...chain(n.expression), n.name.text]
+      : ts.isCallExpression(n) ? chain(n.expression)
+        : ts.isIdentifier(n) ? [n.text] : [];
+  const pattern = (n: ts.Node): string | null => {
+    if (ts.isTemplateExpression(n)) {
+      return escape(n.head.text) + n.templateSpans.map((s) => `.+${escape(s.literal.text)}`).join('');
+    }
+    const text = textOf(n, new Map());
+    return text === null ? null : escape(text).replace(/%[a-z]|\\\$\w+/g, '.+');
+  };
+  const visit = (n: ts.Node, parked: boolean): void => {
+    let off = parked;
+    if (ts.isCallExpression(n)) {
+      const [root, ...mods] = chain(n.expression);
+      const body = n.arguments.some((a) => ts.isArrowFunction(a) || ts.isFunctionExpression(a));
+      if (root && /^(test|it|describe)$/.test(root) && body) {
+        off ||= mods.some((m) => /^(fixme|skip|todo)$/.test(m));
+        const title = pattern(n.arguments[0]!);
+        const isTest = root !== 'describe' && mods.every((m) => /^(fixme|skip|todo|only|fails|each|concurrent)$/.test(m));
+        if (isTest && title !== null) out.push({ title: new RegExp(`^${title}$`), runs: !off });
+      }
+    }
+    ts.forEachChild(n, (c) => visit(c, off));
+  };
+  visit(file, false);
+  return out;
+}
+
+/** A file by its name, or by folder and name where several share one, and maybe a title. */
+const NAMED = /([A-Za-z0-9_./-]+\.(?:test|spec)\.ts)(?: "([^"]+)")?/g;
+const LISTED = /\b(?:NO TEST|PART ONLY): ([\w, ]+)/g;
+
+/**
+ * THE PREDICATE. What is wrong with these entries, one line each. `tests` gives the
+ * tests of a file by name, or a string saying why it cannot.
+ */
+export function brokenExemptions(
+  entries: readonly Entry[],
+  modules: readonly Module[],
+  tests: (file: string) => readonly FoundTest[] | string,
+): string[] {
+  const wholeModule = new Set(entries.filter((e) => e.map === 'BEHAVIORAL_MODULE_EXEMPT').map((e) => e.key));
+  return entries.flatMap(({ map, key, reason }) => {
+    const [type, input] = map === 'BEHAVIORAL_MODULE_EXEMPT' ? [key] : key.split('.');
+    if (type === 'doom') return [];
+    const mod = modules.find((m) => m.type === type);
+    if (!mod) return [`${key}: no such module`];
+    const isInput = (id: string) => mod.inputs.some((p) => p.id === id);
+    const bad: string[] = [];
+    if (input === undefined) {
+      if (mod.inputs.length === 0 || mod.outputs.length === 0) bad.push('never read: the sweep skips a module with no input or no output');
+    } else if (!isInput(input)) bad.push('no such input');
+    else if (wholeModule.has(type!)) bad.push('never read: the whole module is exempt');
+
+    const named = [...reason.matchAll(NAMED)];
+    const listed = [...reason.matchAll(LISTED)].flatMap((m) => m[1]!.split(',').map((id) => id.trim()));
+    if (named.length === 0 && listed.length === 0) bad.push('names no test file, and lists no input as NO TEST or PART ONLY');
+    for (const id of listed) if (!isInput(id)) bad.push(`lists "${id}", which is not an input`);
+    for (const [, file, title] of named) {
+      const found = tests(file!);
+      if (typeof found === 'string') { bad.push(`${file} ${found}`); continue; }
+      const hits = title === undefined ? found : found.filter((t) => t.title.test(title));
+      if (hits.length === 0) bad.push(title === undefined ? `${file} has no test` : `${file} has no test "${title}"`);
+      else if (!hits.some((t) => t.runs)) bad.push(`${file}${title === undefined ? '' : ` "${title}"`} is parked`);
+    }
+    return bad.map((b) => `${key}: ${b}`);
+  });
+}
+
+describe('the behavioral sweep: every exemption points at a test that exists and runs', () => {
+  const entries = sweepExemptions(readFileSync(join(ROOT, SWEEP), 'utf8'));
+  const modules = JSON.parse(readFileSync(join(ROOT, 'e2e/.generated/registry-manifest.json'), 'utf8')).modules as Module[];
+  const cache = new Map<string, FoundTest[] | string>();
+  const tests = (file: string): FoundTest[] | string => {
+    if (!cache.has(file)) {
+      const paths = (TEST_FILES.get(basename(file)) ?? []).filter((p) => p.endsWith(`/${file}`));
+      cache.set(file, paths.length > 1 ? `is the name of ${paths.length} files; add the folder`
+        : paths[0] ? testsIn(readFileSync(paths[0], 'utf8')) : 'does not exist');
+    }
+    return cache.get(file)!;
+  };
+
+  it('reads both maps, and DOOM is still excluded by name', () => {
+    for (const map of MAPS) expect(entries.filter((e) => e.map === map).length, map).toBeGreaterThan(0);
+    expect(entries.some((e) => e.key === 'doom')).toBe(true);
+  });
+
+  it('no entry is broken', () => {
+    expect(
+      brokenExemptions(entries, modules, tests),
+      'Point the reason at a test that runs (file.spec.ts "exact title"). If nothing tests the input, '
+        + 'delete the exemption so the sweep measures it, or list it as NO TEST: <input ids>.',
+    ).toEqual([]);
+  });
+
+  describe('negative controls, on the same predicate', () => {
+    const src = `
+      test('it works', () => {});
+      test(\`knob \${k} moves\`, () => {});
+      test.fixme('parked one', () => {});
+      test.describe.skip('old', () => { test('inside', () => {}); });
+      test('names a "test.skip" only', () => { test.skip(cond, 'why'); });
+    `;
+    const fake = (file: string) => file === 'real.spec.ts' ? testsIn(src)
+      : file === 'parked.spec.ts' ? testsIn(`test.fixme('x', () => {});`)
+        : file === 'two.spec.ts' ? 'is the name of 2 files; add the folder' : 'does not exist';
+    const mods: Module[] = [
+      { type: 'm', inputs: [{ id: 'a' }, { id: 'b' }], outputs: [{ id: 'o' }] },
+      { type: 'none', inputs: [], outputs: [{ id: 'o' }] },
+    ];
+    const check = (reason: string, key = 'm.a', more: Entry[] = []) => brokenExemptions(
+      [{ map: key.includes('.') ? 'BEHAVIORAL_SWEEP_EXEMPT' : 'BEHAVIORAL_MODULE_EXEMPT', key, reason }, ...more], mods, fake);
+
+    it.each([
+      ['a real file', 'see real.spec.ts'],
+      ['a real title', 'see real.spec.ts "it works", and more'],
+      ['a title with a variable part', 'real.spec.ts "knob cutoff moves"'],
+      ['a listed input', 'too noisy. NO TEST: a, b. More.'],
+    ])('passes %s', (_name, reason) => expect(check(reason)).toEqual([]));
+
+    it.each([
+      ['a missing file', 'see gone.spec.ts', 'm.a', 'm.a: gone.spec.ts does not exist'],
+      ['a name two files share', 'see two.spec.ts', 'm.a', 'm.a: two.spec.ts is the name of 2 files; add the folder'],
+      ['a missing title', 'real.spec.ts "it work"', 'm.a', 'm.a: real.spec.ts has no test "it work"'],
+      ['a parked title', 'real.spec.ts "parked one"', 'm.a', 'm.a: real.spec.ts "parked one" is parked'],
+      ['a title in a parked group', 'real.spec.ts "inside"', 'm.a', 'm.a: real.spec.ts "inside" is parked'],
+      ['a file with every test parked', 'parked.spec.ts', 'm.a', 'm.a: parked.spec.ts is parked'],
+      ['prose with no file', 'covered by the VRT specs', 'm.a', 'm.a: names no test file, and lists no input as NO TEST or PART ONLY'],
+      ['a listed id that is not an input', 'NO TEST: a, c.', 'm.a', 'm.a: lists "c", which is not an input'],
+      ['an input that does not exist', 'real.spec.ts', 'm.z', 'm.z: no such input'],
+      ['a module that does not exist', 'real.spec.ts', 'gone', 'gone: no such module'],
+      ['a module with no inputs', 'real.spec.ts', 'none', 'none: never read: the sweep skips a module with no input or no output'],
+    ])('catches %s', (_name, reason, key, expected) => expect(check(reason, key)).toEqual([expected]));
+
+    it('catches a row whose whole module is exempt, and an entry it cannot read', () => {
+      const whole: Entry = { map: 'BEHAVIORAL_MODULE_EXEMPT', key: 'm', reason: 'real.spec.ts' };
+      expect(check('real.spec.ts', 'm.a', [whole])).toEqual(['m.a: never read: the whole module is exempt']);
+      expect(() => sweepExemptions('const BEHAVIORAL_MODULE_EXEMPT = { ...rest };')).toThrow('cannot read');
+    });
+
+    it('skips DOOM, and only DOOM', () => {
+      expect(check('nothing', 'doom')).toEqual([]);
+      expect(check('nothing', 'doomed')).not.toEqual([]);
+    });
   });
 });
