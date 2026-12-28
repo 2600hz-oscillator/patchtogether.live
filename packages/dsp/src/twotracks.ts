@@ -121,13 +121,21 @@ interface TransportMessage {
   action: 'rec' | 'play' | 'stop';
 }
 
+/** Where the OVERDUB switch stands. The setting itself, not a flip of it. */
+interface OverdubMessage {
+  type: 'overdub';
+  reel: 'a' | 'b';
+  on: boolean;
+}
+
 type TwoTracksMessage =
   | ResizeMessage
   | ResetMessage
   | SeekMessage
   | DumpTapeMessage
   | LoadTapeMessage
-  | TransportMessage;
+  | TransportMessage
+  | OverdubMessage;
 
 // Transport states
 
@@ -426,6 +434,13 @@ class LofiState {
 
 // Processor
 
+/** Overdub on or off. While recording it takes hold at once, where the head is. */
+function setOverdub(reel: ReelState, on: boolean): void {
+  reel.overdubFlag = on;
+  if (on && reel.state === 'rec') reel.state = 'overdub';
+  else if (!on && reel.state === 'overdub') reel.state = 'rec';
+}
+
 class TwoTracksProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
@@ -539,6 +554,8 @@ class TwoTracksProcessor extends AudioWorkletProcessor {
       reel.pendingDecay = false;
     } else if (msg.type === 'seek') {
       reel.pendingSeek = Math.max(0, Math.min(1, msg.pos));
+    } else if (msg.type === 'overdub') {
+      setOverdub(reel, msg.on);
     } else if (msg.type === 'transport') {
       // Tape-deck REC / PLAY / STOP from the card buttons — pure state machine
       // (lib/twotracks-engine.ts, unit-tested). REC arms / punches; PLAY rolls
@@ -750,9 +767,7 @@ class TwoTracksProcessor extends AudioWorkletProcessor {
 
       // overdub_toggle rising edge → flip overdub flag; swap rec↔overdub if active
       if (reel.lastOverdubToggle < TRIG_THRESHOLD && overdubTogVal >= TRIG_THRESHOLD) {
-        reel.overdubFlag = !reel.overdubFlag;
-        if (reel.state === 'rec') reel.state = 'overdub';
-        else if (reel.state === 'overdub') reel.state = 'rec';
+        setOverdub(reel, !reel.overdubFlag);
       }
       reel.lastOverdubToggle = overdubTogVal;
 

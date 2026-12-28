@@ -416,7 +416,7 @@ export const twotracksDef: AudioModuleDef = {
       controls[`echoes_${s}`] = `Reel ${R} ECHOES (1..5) — sets the feedback/repeat behavior: how many times the recorded loop re-circulates (and decays) like a tape echo.`;
       controls[`start_${s}`] = `Reel ${R} loop START (0..1) — the left edge of the playback window within the recorded tape (you can't drag it past the playhead while rolling).`;
       controls[`end_${s}`] = `Reel ${R} loop END (0..1) — the right edge of the playback window within the recorded tape.`;
-      controls[`overdub_flag_${s}`] = `Reel ${R} overdub state flag (0/1) — the persisted on/off of overdub mode (the button form of the OVERDUB gate); when on, new input layers onto the existing loop.`;
+      controls[`overdub_flag_${s}`] = `Reel ${R} OVERDUB switch (0/1) — when on, recording layers new input onto the existing loop; when off, it records over it. It is saved with the rack. The tape always follows a change of this switch; the OVERDUB gate flips the tape without moving the switch.`;
       controls[`eqLow_${s}`] = `Reel ${R} EQ LOW (±12 dB) — low-band shelf on reel ${R}'s playback.`;
       controls[`eqMid_${s}`] = `Reel ${R} EQ MID (±12 dB) — mid-band on reel ${R}'s playback.`;
       controls[`eqHigh_${s}`] = `Reel ${R} EQ HIGH (±12 dB) — high-band shelf on reel ${R}'s playback.`;
@@ -606,9 +606,8 @@ export const twotracksDef: AudioModuleDef = {
     // are named here too because `face.momentary` is where the opposite answer
     // would go and its absence should be a decision, not an omission.
     // `overdub_flag_*` is a persisted mode the player sets and leaves (the
-    // module turns a CHANGE in it into one pulsed `overdub_toggle`, so a
-    // momentary render would fire that pulse twice per press and land back
-    // where it started), and `monitor` is read as a plain level once per block
+    // module sends the tape where it stands, so a momentary render would turn it
+    // off again on release), and `monitor` is read as a plain level once per block
     // in the worklet.
     glyph: 'none',
 
@@ -768,12 +767,22 @@ export const twotracksDef: AudioModuleDef = {
       }
     };
 
-    // Poll node.params for changes (overdub flags + all continuous params)
-    // Seed from the node's initial flags (NOT -1) — otherwise the first poll
-    // sees a change (0 ≠ -1) and fires a spurious overdub_toggle pulse on spawn,
-    // flipping the reel into overdub before the user touches anything.
-    let lastOverdubFlagA = (node.params ?? {})['overdub_flag_a'] ?? 0;
-    let lastOverdubFlagB = (node.params ?? {})['overdub_flag_b'] ?? 0;
+    // The OVERDUB switches go to the tape as the setting itself, over the port,
+    // never as a pulse for it to flip: a short pulse timed from `currentTime` can
+    // be behind the audio thread and lost (gate-trigger.ts), and the tape then
+    // records over what the switch says it keeps. The tape starts with it off.
+    const overdubSent = { a: false, b: false };
+    function sendOverdub(p: Record<string, number>): void {
+      for (const reel of ['a', 'b'] as const) {
+        const on = (p[`overdub_flag_${reel}`] ?? 0) >= 0.5;
+        if (on === overdubSent[reel]) continue;
+        overdubSent[reel] = on;
+        workletNode.port.postMessage({ type: 'overdub', reel, on });
+      }
+    }
+    sendOverdub((node.params ?? {}) as Record<string, number>);
+
+    // Poll node.params for changes (overdub switches + all continuous params)
     let alive = true;
     let pollTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -822,27 +831,7 @@ export const twotracksDef: AudioModuleDef = {
         // Global Monitor (input passthrough)
         params.get('monitor')?.setValueAtTime(p.monitor ?? 0, ctx.currentTime);
 
-        // Overdub toggle pulses (rising-edge driven)
-        const ovFlagA = p.overdub_flag_a ?? 0;
-        if (ovFlagA !== lastOverdubFlagA) {
-          lastOverdubFlagA = ovFlagA;
-          const tp = params.get('overdub_toggle');
-          if (tp) {
-            tp.setValueAtTime(0, ctx.currentTime);
-            tp.setValueAtTime(1, ctx.currentTime + 0.001);
-            tp.setValueAtTime(0, ctx.currentTime + 0.002);
-          }
-        }
-        const ovFlagB = p.overdub_flag_b ?? 0;
-        if (ovFlagB !== lastOverdubFlagB) {
-          lastOverdubFlagB = ovFlagB;
-          const tp = params.get('overdub_toggle_b');
-          if (tp) {
-            tp.setValueAtTime(0, ctx.currentTime);
-            tp.setValueAtTime(1, ctx.currentTime + 0.001);
-            tp.setValueAtTime(0, ctx.currentTime + 0.002);
-          }
-        }
+        sendOverdub(p);
       }
       pollTimer = setTimeout(pollParams, POLL_MS);
     }
@@ -1013,8 +1002,7 @@ export function cardParamToWorkletParam(cardId: string): string | null {
     scrubVelocity_a: 'scrubVelocity_a',
     scrubVelocity_b: 'scrubVelocity_b',
     // Toggle-handled params — no direct AudioParam
-    // overdub_flag_a: handled via pulsed overdub_toggle
-    // overdub_flag_b: handled via pulsed overdub_toggle_b
+    // overdub_flag_a / overdub_flag_b: sent over the port (sendOverdub)
   };
   return MAP[cardId] ?? null;
 }
