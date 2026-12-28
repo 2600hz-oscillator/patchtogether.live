@@ -78,7 +78,6 @@ interface SlaveCapture {
 
 async function captureSlave(page: Page, syncWired: boolean): Promise<SlaveCapture> {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
 
   const edges = [
     {

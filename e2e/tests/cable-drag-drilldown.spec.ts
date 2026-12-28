@@ -119,7 +119,6 @@ async function dragHandleTo(
  *  redirect as the video pair without janking the page on CI. */
 async function spawnVcoFilter(page: Page) {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, [
     { id: 'vco', type: 'analogVco', position: { x: 80, y: 120 } },
     { id: 'flt', type: 'filter', position: { x: 760, y: 120 } },

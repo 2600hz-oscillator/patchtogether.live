@@ -61,7 +61,6 @@ async function swatchFill(page: Page): Promise<string> {
 
 async function setup(page: Page) {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, [
     { id: 'cs-1', type: 'controlSurface', position: { x: 700, y: 80 }, domain: 'meta' },
     { id: 'adsr-1', type: 'adsr', position: { x: 80, y: 80 }, domain: 'audio' },

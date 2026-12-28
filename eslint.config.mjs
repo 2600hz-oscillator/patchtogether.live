@@ -33,6 +33,7 @@ import globals from 'globals';
 import { NOT_LINTED } from './scripts/lint/lint-policy.mjs';
 import { localPlugin } from './scripts/lint/rules/wait-for-timeout-needs-why.mjs';
 import { RULE_ID as WAIT_RULE } from './scripts/lint/wait-ledger.mjs';
+import { NETWORKIDLE_RULE } from './scripts/lint/networkidle-ledger.mjs';
 
 /**
  * INSTRUMENT CORRECTION — `no-unused-vars` reported two large classes of
@@ -157,6 +158,7 @@ export default ts.config(
      */
     files: ['e2e/**/*.ts'],
     plugins: { local: localPlugin },
-    rules: { [WAIT_RULE]: 'error' },
+    // The second is its sibling for waits on a quiet network.
+    rules: { [WAIT_RULE]: 'error', [NETWORKIDLE_RULE]: 'error' },
   },
 );

@@ -71,7 +71,6 @@ interface PatchOpts {
 
 async function captureA(page: Page, opts: PatchOpts): Promise<Capture> {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
 
   const edges = [
     // B's sine FMs A.
@@ -200,7 +199,6 @@ async function captureMorph(
   params: Record<string, number>,
 ): Promise<Capture> {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(
     page,
     [

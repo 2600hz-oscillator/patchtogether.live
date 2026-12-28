@@ -52,7 +52,6 @@ async function openFrom(page: Page, nodeId: string, side: 'left' | 'right') {
 
 async function spawnSeqAdsr(page: Page) {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, [
     { id: 'seq', type: 'kria', position: { x: 80, y: 120 } },
     // ⚠ x clears KRIA's card, MEASURED at 755 px wide (the deleted SEQUENCER

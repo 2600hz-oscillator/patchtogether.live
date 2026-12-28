@@ -164,7 +164,6 @@ test.describe('FRAMETABLE — video wavetable oscillator (3 modes)', () => {
     void errorWatch;
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, chainNodes(), chainEdges());
 
     // DOM structure — the FRAMETABLE faceplate + the OUTPUT sink render on the
@@ -186,7 +185,6 @@ test.describe('FRAMETABLE — video wavetable oscillator (3 modes)', () => {
     void errorWatch;
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     // A wide window over a ring holding TWO scenes → the modes differ maximally:
     // CHAOS per-pixel dithers the two scenes (high spatial variance), SMOOTH/MORPH
     // blend them (lower variance); SMOOTH's waveform field warps it distinctly.
@@ -232,7 +230,6 @@ test.describe('FRAMETABLE — video wavetable oscillator (3 modes)', () => {
     void errorWatch;
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     // CHAOS + spread=1 → a single-frame DELTA on the newest ring layer (real-time),
     // so the output IS the most-recently-captured frame — the crispest way to see
     // freeze halt / resume, independent of the lag model.
@@ -262,7 +259,6 @@ test.describe('FRAMETABLE — video wavetable oscillator (3 modes)', () => {
     void errorWatch;
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     // SMOOTH, deep read (morph=1 → trailing centre near the OLDEST frames), a flat
     // field (waveAmt=0) so the temporal read is clean, small spread for a tight read.
     await spawnPatch(page, chainNodes({
@@ -309,7 +305,6 @@ test.describe('FRAMETABLE — video wavetable oscillator (3 modes)', () => {
     void errorWatch;
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, chainNodes({ mode: MODE_CHAOS, morph: 0.5, spread: 20, shimmer: 0 }), chainEdges());
 
     // Seed the ring with real varied content (scene0 fills it, scene9 washes in).

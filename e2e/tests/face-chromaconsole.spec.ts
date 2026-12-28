@@ -240,6 +240,10 @@ test.describe('CHROMA CONSOLE faceplate — the faced chain reaches the wire', (
     // has: the pedal never reports back, so re-asserting every slot is the only
     // reconciliation that exists in either direction. Eight assigned slots, eight
     // messages, though nothing changed.
+    // The faceplate is put away first: it opens over the bottom of the canvas, and
+    // on a slow machine it finished growing over this cell.
+    await page.getByTestId('dock-full-view').getByTestId('faceplate-close').click();
+    await expect(dock).toHaveCount(0);
     await clearMidiOutCaptured(page);
     await laneShell(page).getByTestId('shell-cell-chromaconsole-pushall').click();
     await waitForCcs(page, 8);

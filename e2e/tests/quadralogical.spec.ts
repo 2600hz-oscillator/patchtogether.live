@@ -208,7 +208,6 @@ test.describe('QUADRALOGICAL — 4-input video mixer (Phase 1)', () => {
     await installRenderSmokeHooks(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     await spawnPatch(page, buildNodes(), buildEdges());
 
@@ -255,7 +254,6 @@ test.describe('QUADRALOGICAL — 4-input video mixer (Phase 1)', () => {
     await installRenderSmokeHooks(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // Same sources, but route quad.preview → videoOut.in (the secondary output).
     // The DRS read targets QUADRALOGICAL's `preview` PORT FBO directly (the
@@ -299,7 +297,6 @@ test.describe('QUADRALOGICAL — 4-input video mixer (Phase 1)', () => {
     await installRenderSmokeHooks(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, buildNodes(), buildEdges());
     await expect(page.locator('.svelte-flow__node[data-id="v-out"] [data-testid="module-shell"]'), 'videoOut node mounted').toHaveCount(1);
 
@@ -350,7 +347,6 @@ test.describe('QUADRALOGICAL — 4-input video mixer (Phase 1)', () => {
     await installRenderSmokeHooks(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, buildNodes(), buildEdges());
     await expect(page.locator('.svelte-flow__node[data-id="v-out"] [data-testid="module-shell"]'), 'videoOut node mounted').toHaveCount(1);
 

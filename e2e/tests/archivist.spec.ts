@@ -78,7 +78,6 @@ async function mockArchive(
 
 async function gotoApp(page: Page): Promise<void> {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
 }
 
 /** Spawn + open the dock full view (the archive browser is `fullViewBody`;

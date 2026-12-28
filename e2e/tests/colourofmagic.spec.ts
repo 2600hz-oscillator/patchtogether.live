@@ -160,7 +160,6 @@ test.describe('COLOUR OF MAGIC — multi-colorspace video processor', () => {
 
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, baseNodes(), baseEdges());
 
     // DOM structure — all five block columns present.
@@ -226,7 +225,6 @@ test.describe('COLOUR OF MAGIC — multi-colorspace video processor', () => {
 
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, baseNodes(), baseEdges());
 
     // YIQ: pushing the I (orange↔cyan flesh-tone) axis warms the yiq out → red up.
@@ -253,7 +251,6 @@ test.describe('COLOUR OF MAGIC — multi-colorspace video processor', () => {
 
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, baseNodes(), baseEdges());
 
     // The discoverability fix: swatches default to a NON-IDENTITY teal/orange/violet,
@@ -271,7 +268,6 @@ test.describe('COLOUR OF MAGIC — multi-colorspace video processor', () => {
 
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, baseNodes(), baseEdges());
 
     // rgb out: bias_r low vs high raises mean red.
@@ -300,7 +296,6 @@ test.describe('COLOUR OF MAGIC — multi-colorspace video processor', () => {
 
     // Baseline A: red-dominant source (green ≈ 0), NO override → g out is dark.
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, baseNodes({}, RED_TINT), baseEdges());
     const a = await setStepRead(page, { nodeId: 'com', portId: 'g', steps: FIXED_STEPS });
     assertFrame(a, FIXED_STEPS, 0.0); // green-poor → may be near-black (that's the point)
@@ -308,7 +303,6 @@ test.describe('COLOUR OF MAGIC — multi-colorspace video processor', () => {
     // Baseline B: same source + a SECOND lines grating patched into rgb_g_in →
     // the green channel is CLOBBERED with the bright grating.
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     const nodesB = [
       ...baseNodes({}, RED_TINT),
       { id: 'lines-ovr', type: 'lines', position: { x: 40, y: 300 }, domain: 'video' as const, params: { amp: 14 } },
@@ -333,7 +327,6 @@ test.describe('COLOUR OF MAGIC — multi-colorspace video processor', () => {
 
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(page, baseNodes(), baseEdges());
 
     // Drive the red channel past 1.0 (source R ≈ 0.85, +0.9 → up to 1.75).

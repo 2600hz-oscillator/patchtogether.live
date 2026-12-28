@@ -102,7 +102,6 @@ test.describe('NIBBLES.length_cv → SCOPE.ch1: regression for PR #163', () => {
     });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     await spawnPatch(
       page,

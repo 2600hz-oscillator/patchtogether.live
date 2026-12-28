@@ -339,6 +339,14 @@ tasks:
     cmds:
       - node scripts/lint/wait-ledger-accept.mjs
 
+  lint:networkidle:accept:
+    desc: |
+      Regenerate e2e/networkidle-ledger.generated.txt, the count per file of
+      waits for a quiet network. Run it after taking some out. It refuses to
+      raise a count; a new one is a `task lint` failure.
+    cmds:
+      - node scripts/lint/networkidle-ledger-accept.mjs
+
   lint:shell:
     desc: |
       ShellCheck over every tracked *.sh at the strictest severity. ZERO findings

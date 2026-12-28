@@ -210,7 +210,6 @@ const sinkNode: SpawnNode = { id: 'f-out', type: 'videoOut', position: { x: 980,
 async function bootRack(page: Page): Promise<void> {
   await installRenderSmokeHooks(page);
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
 }
 
 /** ramp → cellshade(params) → out, probed at the given u positions. */

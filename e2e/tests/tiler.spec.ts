@@ -101,7 +101,6 @@ async function captureTiler(
   tileIndex: number,
 ): Promise<{ grid: number[]; nonZeroFrac: number }> {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(
     page,
     [

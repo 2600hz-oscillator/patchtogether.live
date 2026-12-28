@@ -185,6 +185,7 @@
       <a href="/docs/modules/launchpadControlLeft"><strong>Launchpad →</strong><span>One-device views, paired matrix/deck, modifiers, keys, recording and LED meanings.</span></a>
       <a href="#monome"><strong>monome grid 128 ↓</strong><span>Serial setup, monochrome Session map, note editor and length pages.</span></a>
     </div>
+    <p>On every controller, tap a clip pad twice quickly to launch the clip now. Edits made on a controller are undone with Cmd-Z like edits made on the screen; launches and stops are not edits.</p>
     <p>Push 2 and Launchpad expose audio recording at <strong>CONTROL → AUDIO</strong>. The hardware guides explain how to pick a clip, arm, finish, switch between the clip’s notes and its take, and confirm replacement without disturbing their permanent controls. The hardware guides and the Push display call the take RECORDED; the screen calls it AUDIO TAKE. They use the same clip layers and routing as the screen. The shared Push/Launchpad layer has one active controller surface at a time; a Launchpad pair is one surface.</p>
     <ClipplayerMonomeDocs />
   </section>

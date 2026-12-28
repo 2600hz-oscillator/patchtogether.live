@@ -114,7 +114,6 @@ async function captureMapper(
   threshold: number,
 ): Promise<{ shownFrac: number; colourFrac: number; n: number }> {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(
     page,
     [

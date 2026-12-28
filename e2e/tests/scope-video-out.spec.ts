@@ -139,7 +139,6 @@ test.describe('SCOPE.out (mono-video) -> OUTPUT @webgl-serial', () => {
     // engine clock BEFORE boot. No __scopeVrtFreeze: drawScope has no clock term.
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // DETERMINISTIC source: ANALOG-VCO (a fixed-pitch audio oscillator) → SCOPE
     // so the analyser-driven trace is non-black + structured. SCOPE.out → OUTPUT
@@ -230,7 +229,6 @@ test.describe('SCOPE.out (mono-video) -> OUTPUT @webgl-serial', () => {
 
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     await spawnPatch(
       page,

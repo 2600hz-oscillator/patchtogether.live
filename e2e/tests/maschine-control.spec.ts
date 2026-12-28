@@ -1653,7 +1653,6 @@ test('simulated device: PLUG-IN opens Design on both screens, a walk through all
   test.setTimeout(RACK_TEST_MS);
   await installSimulatedMaschine(page, 'open');
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnVoice(page);
   await pressConnect(page);
   const line = page.getByTestId('maschine-control-mode-line');
@@ -1733,7 +1732,6 @@ test('simulated device: a walk through every screen of the Matrix edits nothing'
   test.setTimeout(RACK_TEST_MS);
   await installSimulatedMaschine(page, 'open');
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnVoice(page);
   await pressConnect(page);
   const lineIs = async (re: RegExp) => expect(page.getByTestId('maschine-control-mode-line')).toHaveText(re);

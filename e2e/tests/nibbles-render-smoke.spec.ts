@@ -31,7 +31,6 @@ test.describe('NIBBLES — deterministic render smoke', () => {
     await installRenderSmokeHooks(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // NIBBLES is a generated SOURCE (no video input) → OUTPUT so it renders.
     // We read NIBBLES's OWN output texture (`out`).

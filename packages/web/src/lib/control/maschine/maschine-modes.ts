@@ -68,6 +68,7 @@
 // `now` is passed in.
 
 import { MAX_CLIP_STEPS, VEL_DEFAULT, type ClipPadState } from '$lib/audio/modules/clip-types';
+import { DOUBLE_TAP_MS } from '$lib/control/double-tap';
 import {
   HELP_PAD,
   maschineHelp,
@@ -108,8 +109,9 @@ import {
 
 /** How long a mode name, a range or a note stays over the screens. */
 export const MASCHINE_OVERLAY_MS = 2000;
-/** A second hit on the same pad within this launches now, not at the loop end. */
-export const MASCHINE_DOUBLE_TAP_MS = 300;
+/** A second hit on the same pad within this launches now, not at the loop end:
+ *  the window every controller shares. */
+export const MASCHINE_DOUBLE_TAP_MS = DOUBLE_TAP_MS;
 /** How long "Delete clip?" waits for the second SHIFT+STOP. */
 export const MASCHINE_CONFIRM_MS = 5000;
 /** IDEAS let go within this, with nothing else done: the help stays up. */

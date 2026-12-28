@@ -149,7 +149,6 @@ async function setup(page: Page): Promise<string[]> {
   });
   await freezeVideoRender(page);
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   return errors;
 }
 

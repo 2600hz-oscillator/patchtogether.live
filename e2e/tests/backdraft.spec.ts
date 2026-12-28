@@ -174,7 +174,6 @@ test.describe('BACKDRAFT — video feedback generator', () => {
     // navigation. (Same reason SPATIAL TRANSFORM and PIXELATE below dropped it.)
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     // Enough frames for the feedback trails to build and the two masks to bite;
     // the assertions below are floors on structure, not on trail depth.
     const FRAMES = 12;
@@ -269,7 +268,6 @@ test.describe('BACKDRAFT — video feedback generator', () => {
     // the stillness assertion trivially true for a second reason.
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     const FRAMES = 8;
 
     await spawnPatch(
@@ -409,7 +407,6 @@ test.describe('BACKDRAFT — video feedback generator', () => {
       // would read capture 1's already-settled feedback ring (identical
       // frames, diff exactly 0 — the shard-1 failure on #1036).
       await page.goto('/rack?seed=none');
-      await page.waitForLoadState('networkidle');
       await spawnPatch(
         page,
         [
@@ -597,7 +594,6 @@ test.describe('BACKDRAFT — video feedback generator', () => {
       // FRESH RACK PER CAPTURE: both captures spawn the SAME node ids, so
       // re-spawning onto the live doc would read the previous scene.
       await page.goto('/rack?seed=none');
-      await page.waitForLoadState('networkidle');
       await spawnPatch(
         page,
         [
@@ -839,7 +835,6 @@ test.describe('BACKDRAFT — video feedback generator', () => {
 
     await installRenderSmokeHooks(page);
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(
       page,
       [

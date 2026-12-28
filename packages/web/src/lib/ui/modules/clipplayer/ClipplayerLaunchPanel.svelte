@@ -248,8 +248,8 @@
   // for a possible second click, and a click just before the loop came round
   // missed it and waited a whole extra loop. Now a double-click puts the lane
   // back instead: the first click remembers what the lane was doing, and the
-  // double-click restores that before it opens the editor. The Launchpad's
-  // double tap works the same way.
+  // double-click restores that before it opens the editor. (On a controller a
+  // double tap launches the clip now instead.)
   //
   // ⚠ TWO DIFFERENT PADS CLICKED TOGETHER BOTH LAUNCH. The old wait was once a
   // single timer for the grid, and the second pad cancelled the first. What is
