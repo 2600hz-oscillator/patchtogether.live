@@ -219,6 +219,18 @@ const tapeState = (p: Peer): Promise<{ state: string; head: number }> =>
     return { state: node?.data?.transportState_a ?? 'gone', head: Number((await w.__ensureEngine()).read(node, 'playheadA') ?? -1) };
   });
 
+/** Start recording on it. The tape is 20 seconds long and recording stops at its
+ *  end, so it runs at a twentieth of its speed and outlasts the test. */
+async function recordOnTape(p: Peer): Promise<void> {
+  await p.page.evaluate(() => {
+    const { nodes } = (window as unknown as { __patch: { nodes: Record<string, { params: Record<string, number> }> } }).__patch;
+    nodes.tape!.params.rate_a = 0.05;
+  });
+  await expect.poll(() => tapeTransport(p, 'rec'), POLL).toBe(true);
+  await tapeTransport(p, 'play');
+  await expect.poll(async () => (await tapeState(p)).state, POLL).toBe('rec');
+}
+
 /** Cut this tab off from the room and from its disk: from here on it is a page
  *  whose edits are neither sent nor saved when it goes. */
 const cutOff = (p: Peer): Promise<void> =>
@@ -728,7 +740,6 @@ test.describe('@collab shared rack over WebRTC', () => {
       await clickThroughAudioGate(guest);
       await expectNode(guest, 'tape');
 
-      const transport = (action: TapeAction) => tapeTransport(owner, action);
       /** Does the guest's browser know that somebody is recording on it? */
       const guestIsTold = () =>
         guest.page.evaluate(() => {
@@ -745,14 +756,13 @@ test.describe('@collab shared rack over WebRTC', () => {
         await node.press('Backspace');
       };
 
-      await expect.poll(() => transport('rec'), POLL).toBe(true);
-      await transport('play');
+      await recordOnTape(owner);
       await expect.poll(guestIsTold, POLL).toBe(true);
       await guestDeletes();
       await expect(guest.page.getByTestId('dock-toast')).toContainText('Someone else here is recording');
       for (const p of peers) expect(await hasNode(p, 'tape')).toBe(true);
 
-      await transport('stop');
+      await tapeTransport(owner, 'stop');
       await expect.poll(guestIsTold, POLL).toBe(false);
       await guestDeletes();
       for (const p of peers) await expect.poll(() => hasNode(p, 'tape'), POLL).toBe(false);
@@ -1482,10 +1492,7 @@ test.describe('@collab shared rack over WebRTC', () => {
       await guest.page.goto('/');
       expect(await hasNode(owner, 'tape'), 'the delete was not sent').toBe(true);
 
-      await expect.poll(() => tapeTransport(owner, 'rec'), POLL).toBe(true);
-      await tapeTransport(owner, 'play');
-      await expect.poll(async () => (await tapeState(owner)).state, POLL).toBe('rec');
-
+      await recordOnTape(owner);
       await guest.page.goto(url);
       await expect(guest.page.getByTestId('dock-toast')).toHaveText(
         'The TWOTRACKS you deleted is still here. Someone is recording on it.', { timeout: SYNC_BUDGET_MS });

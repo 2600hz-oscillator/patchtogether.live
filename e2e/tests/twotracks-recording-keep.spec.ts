@@ -2,15 +2,19 @@
 // Its tape lives in the module's own audio worklet, so removing the module
 // destroys the take and undo cannot bring it back.
 //
-// Each way a person can remove it is tried for real while it records. The room
-// half, where the other person tries, is in rack-share.spec.ts.
+// Each way a person can remove it is tried for real while it records, in a test
+// of its own, so that a refusal seen is that try's. The room half, where the other
+// person tries, is in rack-share.spec.ts.
+//
+// THE TAPE IS 20 SECONDS and a recording stops at its end, whatever the test is
+// doing (CI run 52174860002). So the tape runs at a twentieth of its speed: it
+// then lasts 400 seconds, longer than a test may take.
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { applyCpuThrottle } from '../_helpers/cpu-throttle';
 import { fileMenuClick } from './_fixtures';
 import { spawnPatch } from './_helpers';
 
-// Each refusal is a message that stays up for four seconds, and the next try
-// waits for it to go so that it cannot be mistaken for its own.
 test.describe.configure({ timeout: 120_000 });
 
 const WHY = 'TWOTRACKS is recording. Stop the recording first.';
@@ -36,19 +40,40 @@ const reel = (page: Page) =>
       head: Number(w.__engine().read(node, 'playheadA') ?? 0),
     };
   });
+const state = async (page: Page) => (await reel(page))?.state;
 
-/** It is still there, still in record, and the head has moved on since. */
-async function stillRecording(page: Page): Promise<void> {
-  const before = await reel(page);
-  expect(before).toMatchObject({ state: 'rec' });
-  await expect.poll(async () => (await reel(page))?.head ?? -1).toBeGreaterThan(before!.head);
+/** A rack with a TWOTRACKS and a VCA; returns the reel's transport. */
+async function boot(page: Page): Promise<Locator> {
+  await page.goto('/rack?seed=none');
+  await spawnPatch(page, [
+    { id: 'tt', type: 'twotracks', position: { x: 200, y: 160 }, params: { rate_a: 0.05 } },
+    { id: 'vca', type: 'vca', position: { x: 620, y: 160 } },
+  ]);
+  await expect(tile(page, 'tt').getByTestId('module-shell')).toBeVisible();
+  await page.waitForFunction(() => typeof (globalThis as unknown as W).__openDockFullView === 'function');
+  await page.evaluate(() => (globalThis as unknown as W).__openDockFullView!('tt'));
+  const pane = page.locator('[data-testid="dock-fullview-pane"][data-pane-node="tt"]');
+  await pane.getByTestId('faceplate-tab-a-transport').click();
+  await applyCpuThrottle(page);
+  return pane;
 }
 
-/** Refused, in words, and the message is gone before the next try. */
-async function refused(page: Page): Promise<void> {
+async function record(page: Page, pane: Locator): Promise<void> {
+  await pane.getByTestId('shell-cell-twotracks-rec-a').click();
+  await expect.poll(() => state(page)).toBe('armed');
+  await pane.getByTestId('shell-cell-twotracks-play-a').click();
+  await expect.poll(() => state(page)).toBe('rec');
+}
+
+/** `remove` is refused, in words, and the recording runs on. */
+async function refuses(page: Page, remove: () => Promise<void>): Promise<void> {
+  await expect(toast(page), 'no message yet, so the next one is about this').toHaveCount(0);
+  expect(await state(page)).toBe('rec');
+  await remove();
   await expect(toast(page)).toHaveText(WHY);
-  await stillRecording(page);
-  await expect(toast(page)).toHaveCount(0, { timeout: 15_000 });
+  const after = await reel(page);
+  expect(after).toMatchObject({ state: 'rec' });
+  await expect.poll(async () => (await reel(page))?.head ?? -1).toBeGreaterThan(after!.head);
 }
 
 async function contextDelete(page: Page, id: string): Promise<void> {
@@ -56,54 +81,39 @@ async function contextDelete(page: Page, id: string): Promise<void> {
   await page.locator('[role="menu"][aria-label="Module actions"]').getByRole('menuitem', { name: /^Delete/ }).click();
 }
 
-test('while a TWOTRACKS records, nothing removes it; once stopped, it goes', async ({ page }) => {
-  await page.goto('/rack?seed=none');
-  await spawnPatch(page, [
-    { id: 'tt', type: 'twotracks', position: { x: 200, y: 160 } },
-    { id: 'vca', type: 'vca', position: { x: 620, y: 160 } },
-  ]);
-  await expect(tile(page, 'tt').getByTestId('module-shell')).toBeVisible();
+test('Backspace is refused; once stopped, the take is kept and the module can go', async ({ page }) => {
+  const pane = await boot(page);
+  await record(page, pane);
+  await tile(page, 'tt').locator('.tile-kind').click();
+  await expect(tile(page, 'tt')).toHaveClass(/selected/);
+  await refuses(page, () => tile(page, 'tt').press('Backspace'));
 
-  await page.waitForFunction(() => typeof (globalThis as unknown as W).__openDockFullView === 'function');
-  await page.evaluate(() => (globalThis as unknown as W).__openDockFullView!('tt'));
-  const pane = page.locator('[data-testid="dock-fullview-pane"][data-pane-node="tt"]');
-  await pane.getByTestId('faceplate-tab-a-transport').click();
-  await pane.getByTestId('shell-cell-twotracks-rec-a').click();
-  await expect.poll(async () => (await reel(page))?.state).toBe('armed');
-  await pane.getByTestId('shell-cell-twotracks-play-a').click();
-  await expect.poll(async () => (await reel(page))?.state).toBe('rec');
+  await pane.getByTestId('shell-cell-twotracks-stop-a').click();
+  await expect.poll(() => state(page)).toBe('idle');
+  expect((await reel(page))!.saved).toBeGreaterThan(0);
+  await contextDelete(page, 'tt');
+  await expect(tile(page, 'tt')).toHaveCount(0);
+  expect(await reel(page)).toBeNull();
+});
 
-  await test.step('Backspace and Delete, alone and in a selection', async () => {
-    await tile(page, 'tt').locator('.tile-kind').click();
-    await page.keyboard.press('Backspace');
-    await refused(page);
-    await tile(page, 'vca').press('Control+Enter');
-    await expect(page.locator('.svelte-flow__node.selected')).toHaveCount(2);
-    await page.keyboard.press('Delete');
-    await refused(page);
-    await expect(tile(page, 'vca'), 'the rest of the selection stays too').toBeVisible();
-  });
+test('Delete is refused for a selection it is in', async ({ page }) => {
+  await record(page, await boot(page));
+  await tile(page, 'tt').locator('.tile-kind').click();
+  await tile(page, 'vca').press('Control+Enter');
+  await expect(page.locator('.svelte-flow__node.selected')).toHaveCount(2);
+  await refuses(page, () => page.keyboard.press('Delete'));
+  await expect(tile(page, 'vca'), 'the rest of the selection stays too').toBeVisible();
+});
 
-  await test.step('Delete in the module menu', async () => {
-    await contextDelete(page, 'tt');
-    await refused(page);
-  });
+test('Delete in the module menu is refused', async ({ page }) => {
+  await record(page, await boot(page));
+  await refuses(page, () => contextDelete(page, 'tt'));
+});
 
-  await test.step('File, Clear rack and New rack', async () => {
-    await fileMenuClick(page, 'workflow-file-clear');
-    await refused(page);
-    await fileMenuClick(page, 'workflow-file-new-rack');
-    await refused(page);
+for (const [name, row] of [['Clear rack', 'workflow-file-clear'], ['New rack', 'workflow-file-new-rack']] as const) {
+  test(`File, ${name} is refused`, async ({ page }) => {
+    await record(page, await boot(page));
+    await refuses(page, () => fileMenuClick(page, row));
     await expect(page.getByTestId('rack-dialog')).toHaveCount(0);
   });
-
-  await test.step('stopping keeps the take, and then the module can go', async () => {
-    await pane.getByTestId('shell-cell-twotracks-stop-a').click();
-    await expect.poll(async () => (await reel(page))?.state).toBe('idle');
-    // Longer than the head was from the start of the tape when we began trying.
-    expect((await reel(page))!.saved).toBeGreaterThan(0);
-    await contextDelete(page, 'tt');
-    await expect(tile(page, 'tt')).toHaveCount(0);
-    expect(await reel(page)).toBeNull();
-  });
-});
+}
