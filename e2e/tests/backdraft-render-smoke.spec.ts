@@ -45,7 +45,7 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { spawnPatch } from './_helpers';
-import { installRenderSmokeHooks, stepAndReadStats, assertRenderStats } from './_render-smoke';
+import { installRenderSmokeHooks, holdRender, framesDrawn, stepAndReadStats, assertRenderStats } from './_render-smoke';
 
 /** Read a node's output texture once and return the mean luma (0..255) of the
  *  four CORNER boxes (averaged) + a CENTRE box. Renderer-tolerant region stats
@@ -246,11 +246,14 @@ test.describe('BACKDRAFT — deterministic render smoke', () => {
         { id: 'e_o', from: { nodeId: 'm',   portId: 'out' }, to: { nodeId: 'out', portId: 'in'   }, sourceType: 'video',      targetType: 'video' },
       ],
     );
+    await holdRender(page, 'm');
 
     // SETTLE BURST — drive the UNFROZEN feedback loop a fixed number of steps so
     // the ring fills + the tunnel compounds into a non-black, structured frame.
     // (Synchronous engine.step()s; no waitForTimeout.)
+    const drawnBefore = await framesDrawn(page, 'm');
     const settle = await stepAndReadStats(page, { nodeId: 'm', steps: SETTLE_STEPS });
+    expect(await framesDrawn(page, 'm') - drawnBefore, 'BACKDRAFT drew on every settle step').toBe(SETTLE_STEPS);
     expect(settle.framesDelta, 'settle burst advanced the exact frame count (loop paused)').toBe(SETTLE_STEPS);
     expect(settle.glErrors, `GL errors during settle: [${settle.glErrors.join(',')}]`).toEqual([]);
 
@@ -310,6 +313,7 @@ test.describe('BACKDRAFT — deterministic render smoke', () => {
         { id: 'e_o', from: { nodeId: 'm',   portId: 'out' }, to: { nodeId: 'out', portId: 'in'   }, sourceType: 'video', targetType: 'video' },
       ],
     );
+    await holdRender(page, 'm');
 
     // ── PURE GEO ON: settle, freeze, read regions.
     const onSettle = await stepAndReadStats(page, { nodeId: 'm', steps: SETTLE_STEPS });
@@ -435,6 +439,7 @@ test.describe('BACKDRAFT — deterministic render smoke', () => {
         { id: 'e_o', from: { nodeId: 'm',   portId: 'out' }, to: { nodeId: 'out', portId: 'in'   }, sourceType: 'video',      targetType: 'video' },
       ],
     );
+    await holdRender(page, 'm');
 
     // ── CONTROL: FLICKER OFF ────────────────────────────────────────────
     await stepLumaSeries(page, { nodeId: 'm', steps: SETTLE, startTimeSec: T0, fps: FPS });
