@@ -5,16 +5,27 @@
 // hard to measure. Each reason names what a fix needs.
 //
 // Each reason says what the sweep cannot see and what would let it, so it can be
-// checked. There were 132 rows here. 102 left once the sweep held still whatever hid the
+// checked. There were 132 rows here. 105 left once the sweep held still whatever hid the
 // control: noise in place of a tone, a melody playing the voice, a moving test picture,
 // random voltage on the neighbouring inputs (HOLD_STILL in the sweep). Suspect the sweep
 // first, then the module.
 //
-// A row that needs its retry belongs here too: it stays off only if it passes on the first
-// try in all five passes of a behavioral-purge run. The other rules are
-// in _behavioral-verdict.ts and behavioral-unresolved.test.ts:
-//   * adding a row needs a reason, and never one of the six modules CI requires;
-//   * a listed row that resolves turns the nightly run red until it is deleted.
+// WHICH ROWS BELONG HERE. The two sides fail differently, so compare them:
+//   * a row that is NOT listed turns a run red only if it misses on the first try AND on
+//     the retry. One that misses 1 time in 10 does that about 1 time in 100;
+//   * a listed row turns it red when it reads clearly ten times running, or does nothing
+//     three times running (_behavioral-verdict.ts).
+// So a row that misses now and then is left off. One missed first try in five passes is no
+// reason to list it: `holidayCheer.clock` was listed for that and turned the next run red.
+// List a row that misses often. The close call is `clouds.freeze_gate`: it missed 2 first
+// tries of 13, and it has not read clearly more than four times running.
+//
+// This list rests on ten CI passes at nine captures (runs 52214823957 and 52224475116).
+// Since #2557 the picture rows are measured one at a time, so older counts for them do not
+// compare.
+//
+// Adding a row needs a reason, and never one of the six modules CI requires
+// (behavioral-unresolved.test.ts).
 //
 // DOOM is not here and must not be added: the sweep exempts it by name, and it is
 // owner approval only.
@@ -62,18 +73,5 @@ export const UNRESOLVED_ROWS: Readonly<Record<string, string>> = {
   ]),
   ...because('WRAP matters only once the paint reaches the bottom of the picture, after about a hundred frames. The sweep looks at the first thirty-three.', [
     'rasterize.wrap',
-  ]),
-  // These read clearly nearly every time. The counts are first tries in CI run 52224475116.
-  ...because('Passed on the first try in 4 of 5 passes: the grains overlap at random, and now and then a capture catches the level mid-swing. Needs a run that starts from the same random state in both arms.', [
-    'clouds.pitch_cv',
-  ]),
-  ...because('Passed on the first try in 4 of 5 passes: gates are short and far apart, so some passes catch almost none in either arm. Needs a count of gates over a longer time.', [
-    'holidayCheer.clock',
-  ]),
-  ...because('Passed on the first try in 4 of 5 passes: all four channels carry white noise, whose level wanders by nearly as much as one channel changes it. Needs steady tones.', [
-    'attenumix.cv3',
-  ]),
-  ...because('Passed on the first try in 4 of 5 passes: noise plays the resonator between strikes, so its brightness jumps from capture to capture. Needs a clean strike and nothing else playing.', [
-    'rings.pitch',
   ]),
 };
