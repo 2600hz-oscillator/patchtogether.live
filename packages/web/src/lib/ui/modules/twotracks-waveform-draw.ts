@@ -155,7 +155,7 @@ export function drawTwotracksReel(
 
   if (!hasTape || !peaks) {
     ctx2d.fillStyle = EMPTY_TEXT;
-    ctx2d.font = '9px ui-monospace, monospace';
+    ctx2d.font = '10px ui-monospace, monospace';
     ctx2d.textAlign = 'center';
     ctx2d.fillText(TWOTRACKS_EMPTY_TAPE_TEXT, w / 2, h / 2);
   } else {

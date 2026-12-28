@@ -212,11 +212,11 @@
     color: var(--text);
   }
   .bpm-unit {
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
     color: var(--text-dim);
   }
   .bpm-source {
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     color: var(--cable-gate, #f97316);
   }
   .tempo-row {
@@ -249,9 +249,9 @@
     margin: 4px 2px;
   }
   .patchout-header {
-    font-size: 0.6rem;
+    font-size: max(0.6rem, var(--text-floor));
     text-transform: uppercase;
-    letter-spacing: 0.08em;
+    letter-spacing: 0;
     color: var(--text-dim);
     padding: 4px 4px 2px;
   }
@@ -271,7 +271,7 @@
     border-radius: 3px;
     cursor: pointer;
     font-family: ui-monospace, monospace;
-    font-size: 0.7rem;
+    font-size: max(0.7rem, var(--text-floor));
   }
   .patchout-row:hover {
     background: #2a2f3a;

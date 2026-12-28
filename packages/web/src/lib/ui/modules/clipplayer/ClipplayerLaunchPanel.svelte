@@ -553,8 +553,8 @@
   }
   .now,
   .stopall {
-    font-size: 8px;
-    letter-spacing: 0.04em;
+    font-size: max(8px, var(--text-floor));
+    letter-spacing: 0;
   }
   .scene-launch {
     appearance: none;
@@ -564,7 +564,7 @@
     justify-content: center;
     gap: 2px;
     padding: 0;
-    font: 600 9px var(--mono);
+    font: 600 max(9px, var(--text-floor)) var(--mono);
     line-height: 1;
     color: #c9cfd8;
     background: #23272d;
@@ -577,7 +577,7 @@
     color: #fff;
   }
   .scene-launch small {
-    font-size: 7.5px;
+    font-size: max(7.5px, var(--text-floor));
     color: #ffb347;
   }
   .clip-kind {
@@ -585,7 +585,7 @@
     top: 2px;
     left: 3px;
     color: #eee;
-    font: 8px monospace;
+    font: max(8px, var(--text-floor)) monospace;
     pointer-events: none;
   }
   .pad.selected {
@@ -728,8 +728,8 @@
   }
   .vid-chip {
     background: #b57bff;
-    font-size: 8px;
-    letter-spacing: 0.04em;
+    font-size: max(8px, var(--text-floor));
+    letter-spacing: 0;
   }
   /* A video cell. EMPTY is a dashed outline: a place a look can go. */
   .vcell {
@@ -786,7 +786,7 @@
     position: absolute;
     right: 2px;
     top: 1px;
-    font: 700 8px monospace;
+    font: 700 max(8px, var(--text-floor)) monospace;
     color: #ff6b5e;
     pointer-events: none;
   }

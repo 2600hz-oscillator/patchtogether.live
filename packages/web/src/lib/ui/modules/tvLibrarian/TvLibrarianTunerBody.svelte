@@ -219,7 +219,7 @@
     text-align: center;
     background: rgba(5, 6, 8, 0.78);
     color: var(--text-dim);
-    font-size: 0.65rem; padding: 6px;
+    font-size: max(0.65rem, var(--text-floor)); padding: 6px;
     font-family: ui-monospace, monospace;
     pointer-events: none;
   }
@@ -232,8 +232,8 @@
     border: 1px solid var(--border);
     border-radius: 2px;
     padding: 1px 6px;
-    font-size: 0.5rem;
-    letter-spacing: 0.06em;
+    font-size: max(0.5rem, var(--text-floor));
+    letter-spacing: 0;
     font-family: ui-monospace, monospace;
     cursor: pointer;
     z-index: 2;

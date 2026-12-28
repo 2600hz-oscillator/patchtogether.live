@@ -334,15 +334,15 @@
     color: var(--accent, #c9f);
   }
   .spacer { flex: 1; }
-  .info { font: 0.7rem/1 ui-monospace, monospace; color: var(--text-dim, #8b97a6); }
+  .info { font: max(0.7rem, var(--text-floor))/1 ui-monospace, monospace; color: var(--text-dim, #8b97a6); }
   .bar-btn {
     background: #1b2230;
     border: 1px solid #2c3545;
     border-radius: 4px;
     color: var(--text, #d7dde6);
     padding: 3px 10px;
-    font: 0.68rem/1 ui-monospace, monospace;
-    letter-spacing: 0.05em;
+    font: max(0.68rem, var(--text-floor))/1 ui-monospace, monospace;
+    letter-spacing: 0;
     cursor: pointer;
   }
   .bar-btn.on {
@@ -366,7 +366,7 @@
     cursor: pointer;
   }
   .len button:disabled, .sel-ops button:disabled { opacity: 0.4; cursor: not-allowed; }
-  .len-read { font: 0.68rem/1 ui-monospace, monospace; color: var(--text-dim, #8b97a6); min-width: 3.2em; text-align: center; }
+  .len-read { font: max(0.68rem, var(--text-floor))/1 ui-monospace, monospace; color: var(--text-dim, #8b97a6); min-width: 3.2em; text-align: center; }
   .sel-ops.dim { opacity: 0.7; }
   .sel-ops .del { color: #e6a; }
   .editor-stage {
@@ -398,7 +398,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font: 0.66rem/1 ui-monospace, monospace;
+    font: max(0.66rem, var(--text-floor))/1 ui-monospace, monospace;
     color: hsl(var(--lane-hue) 60% 65%);
     border-bottom: 1px solid #11161f;
   }

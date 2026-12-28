@@ -14,7 +14,7 @@
 <style>
   .mc-tile-status {
     padding: 2px 6px 4px;
-    font-size: 0.62rem;
+    font-size: max(0.62rem, var(--text-floor));
     text-align: center;
     color: #9aa3b2;
   }

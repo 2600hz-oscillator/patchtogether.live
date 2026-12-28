@@ -98,7 +98,7 @@
   button[aria-pressed='true'] { border-color:#ad91d6; background:#46345c; }
   label { display:flex; align-items:center; gap:5px; margin-left:10px; }
   .map-columns { display:grid; grid-template-columns:1fr 1fr; gap:1.5rem; }
-  .map-columns h3 { font-size:1em; }.map-columns li { margin-bottom:.25rem; }code { color:#acb8c9; font-size:.85em; }
-  .scope { color:#aab7c7; font-size:.9em; border-top:1px solid #394251; padding-top:1rem; }
+  .map-columns h3 { font-size:1em; }.map-columns li { margin-bottom:.25rem; }code { color:#acb8c9; font-size:max(.85em, var(--text-floor)); }
+  .scope { color:#aab7c7; font-size:max(.9em, var(--text-floor)); border-top:1px solid #394251; padding-top:1rem; }
   @media(max-width:600px) { .map-columns { grid-template-columns:1fr; gap:0; } }
 </style>

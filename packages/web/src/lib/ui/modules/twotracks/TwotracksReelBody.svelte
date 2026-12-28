@@ -315,8 +315,8 @@
   }
   .tt-screen {
     align-self: flex-end;
-    font: 600 8px/1 ui-monospace, monospace;
-    letter-spacing: 0.08em;
+    font: 600 max(8px, var(--text-floor))/1 ui-monospace, monospace;
+    letter-spacing: 0;
     padding: 2px 6px;
     border: 1px solid rgba(255, 255, 255, 0.16);
     border-radius: 3px;
@@ -341,7 +341,7 @@
   /* The reel NAME. A caption on the surface it labels — it disambiguates two
      otherwise-identical pictures, which is exactly the permitted role. */
   .tt-reel-label {
-    font: 600 9px/1 ui-monospace, monospace;
+    font: 600 max(9px, var(--text-floor))/1 ui-monospace, monospace;
     color: #7d8598;
     width: 8px;
     flex: 0 0 auto;

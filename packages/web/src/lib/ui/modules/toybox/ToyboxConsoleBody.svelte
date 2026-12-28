@@ -112,8 +112,8 @@
     color: var(--text-dim);
     cursor: pointer;
     font: inherit;
-    font-size: 0.58rem;
-    letter-spacing: 0.08em;
+    font-size: max(0.58rem, var(--text-floor));
+    letter-spacing: 0;
     padding: 2px 8px;
   }
   .tb-screen-btn.on {

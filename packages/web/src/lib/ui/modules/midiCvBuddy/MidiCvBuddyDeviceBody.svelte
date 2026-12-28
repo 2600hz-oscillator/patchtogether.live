@@ -210,9 +210,9 @@
   .row .cap {
     color: var(--muted, #aaa);
     font-weight: 600;
-    letter-spacing: 0.5px;
+    letter-spacing: 0;
     text-transform: uppercase;
-    font-size: 9px;
+    font-size: max(9px, var(--text-floor));
   }
   .row select {
     font-size: 10px;

@@ -324,7 +324,6 @@ test.describe('TIMELORDE tap tempo', () => {
     page.on('pageerror', (e) => errors.push(e.message));
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(
       page,
       [{ id: TL, type: 'timelorde', position: { x: 200, y: 80 }, domain: 'audio', params: { bpm: 50 } }],
@@ -406,7 +405,6 @@ test.describe('TIMELORDE tap tempo', () => {
 
   test('Space leaves the tempo alone, TIMELORDE selected or not', async ({ page }) => {
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
     await spawnPatch(
       page,
       [{ id: TL, type: 'timelorde', position: { x: 200, y: 80 }, domain: 'audio', params: { bpm: 50, running: 1 } }],
@@ -431,7 +429,6 @@ test.describe('TIMELORDE tap tempo', () => {
     page.on('pageerror', (e) => errors.push(e.message));
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // A 2 Hz square-wave LFO provides a steady external pulse train through
     // the real audio graph, without the sequencer scheduler's tempo jitter.

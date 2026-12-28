@@ -156,7 +156,6 @@ test.describe('the Launchpad monitor OUTLIVES its card', () => {
     // PRE-PROMOTION renderer the surface sat in the lane forever, never
     // unmounting.
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // A bright, frame-filling source so the 9×9 downsample is NOT all black —
     // a black grid would make every LED assertion below vacuous.

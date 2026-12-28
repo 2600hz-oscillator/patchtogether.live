@@ -28,7 +28,6 @@ test.describe('TEXTMARQUEE — deterministic render smoke', () => {
     await installRenderSmokeHooks(page);
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // TEXTMARQUEE is a pure generated SOURCE (renders its default placeholder
     // text canvas with no card/decode/getUserMedia) → OUTPUT so it definitely

@@ -199,7 +199,6 @@ const sinkNode: SpawnNode = { id: 'f-out', type: 'videoOut', position: { x: 900,
 async function bootRack(page: Page): Promise<void> {
   await installRenderSmokeHooks(page);
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
 }
 
 test.describe('keyer functional validation (theory-derived pixels)', () => {

@@ -198,7 +198,6 @@ async function sampleGameOverFrames(page: Page, nodeId: string, frames: number):
 /** Boot the DEFAULT shell with one modtris, and open its dock faceplate. */
 async function openModtrisFace(page: Page, params?: Record<string, number>) {
   await page.goto('/rack?seed=none');
-  await page.waitForLoadState('networkidle');
   await spawnPatch(page, [{ id: 'm', type: 'modtris', position: { x: 200, y: 200 }, params }]);
   await page.locator('button:has-text("Tap to start")').first()
     .click({ timeout: 2000 }).catch(() => { /* already running */ });

@@ -293,7 +293,7 @@
     padding: 1px 7px;
     cursor: pointer;
     font-family: ui-monospace, monospace;
-    font-size: 0.65rem;
+    font-size: max(0.65rem, var(--text-floor));
     line-height: 1.5;
     white-space: nowrap;
   }

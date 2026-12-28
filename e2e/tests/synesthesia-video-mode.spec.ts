@@ -130,7 +130,6 @@ test.describe('SYNESTHESIA RASTER video-out — deterministic render smoke', () 
     });
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     // Deterministic AUDIO source → SYNESTHESIA copy A (AUDIO mode, default). A
     // 261 Hz sine lands in band 2; we read band 2's RASTER output. (Under the
@@ -195,7 +194,6 @@ test.describe('SYNESTHESIA VIDEO mode — cross-domain colour analysis', () => {
     page.on('pageerror', (e) => errors.push(e.message));
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     const nodes: SpawnNode[] = [
       { id: 'acid', type: 'acidwarp', position: { x: 40, y: 40 }, domain: 'video' },
@@ -253,7 +251,6 @@ test.describe('SYNESTHESIA VIDEO mode — cross-domain colour analysis', () => {
     page.on('pageerror', (e) => errors.push(e.message));
 
     await page.goto('/rack?seed=none');
-    await page.waitForLoadState('networkidle');
 
     const nodes: SpawnNode[] = [
       { id: 'acid', type: 'acidwarp', position: { x: 40, y: 40 }, domain: 'video' },
