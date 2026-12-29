@@ -34,6 +34,7 @@
   import {
     BENCH_PATCH_FILE,
     BRIDGE_PATCH_FILE,
+    SCOPE_PATCH_FILE,
     SYNC_JACKS_PATCH_FILE,
     SYNC_PATCH_FILE,
   } from '$lib/metamodule/patch-file';
@@ -282,6 +283,7 @@
       <a href="/metamodule/{BENCH_PATCH_FILE}" download>{BENCH_PATCH_FILE}</a>
       <a href="/metamodule/{SYNC_PATCH_FILE}" download>{SYNC_PATCH_FILE}</a>
       <a href="/metamodule/{SYNC_JACKS_PATCH_FILE}" download>{SYNC_JACKS_PATCH_FILE}</a>
+      <a href="/metamodule/{SCOPE_PATCH_FILE}" download>{SCOPE_PATCH_FILE}</a>
     </p>
   </section>
 

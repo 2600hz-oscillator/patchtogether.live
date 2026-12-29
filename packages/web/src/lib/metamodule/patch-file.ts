@@ -4,6 +4,7 @@
 //   pt-sync-1.yml    three voltages drawn from a once-a-field ramp on In 2.
 //   pt-sync-jacks-1.yml  the same, and five of the bridge's jacks on Out 4 to 8.
 //   pt-bench-1.yml   for one bench step: knob A and In 1 sent back as CCs.
+//   pt-scope-1.yml   known tones on the Out jacks, for reading with a scope.
 //
 // The committed files live in packages/web/static/metamodule, where the app
 // serves them. Never edit them by hand: change this file, then
@@ -49,6 +50,7 @@ export const BRIDGE_PATCH_FILE = `pt-bridge-${MM_WIRE_VERSION}.yml`;
 export const SYNC_PATCH_FILE = `pt-sync-${MM_WIRE_VERSION}.yml`;
 export const SYNC_JACKS_PATCH_FILE = `pt-sync-jacks-${MM_WIRE_VERSION}.yml`;
 export const BENCH_PATCH_FILE = `pt-bench-${MM_WIRE_VERSION}.yml`;
+export const SCOPE_PATCH_FILE = `pt-scope-${MM_WIRE_VERSION}.yml`;
 
 /** A CC as a jack or knob source: 512 plus its number, on any channel and port. */
 export const CC_SOURCE_BASE = 0x200;
@@ -471,6 +473,89 @@ export function benchPatch(): string {
     ],
     states: [{ module: reply, json: cvToCcState([MM_PONG_CC, MM_BENCH_KNOB_CC, MM_BENCH_IN_CC]) }],
     audio: { sampleRate: 48000, blockSize: 32 },
+  });
+}
+
+/**
+ * THE SCOPE PATCH. What the Out jacks can really do, read with an oscilloscope.
+ *
+ *   PhasorGen (a steady saw at the tone's frequency) -> PhasorToWaveforms -> Out
+ *
+ * PhasorToWaveforms works each sample out as 5 V x a plain cosine, so every tone
+ * leaves at the same level, however high it is. PhasorGen's own knob stops at
+ * about 5.9 kHz, so the high ones get the rest as volts per octave from a SISM's
+ * Shift knobs. In 1 goes through one SISM channel at x1 and nothing else.
+ *
+ * At 48 kHz PhasorGen stops at 24 kHz, so Out 3 to 5 mean nothing there.
+ */
+
+/** What each Out plays, in hertz. The second and third are 480i's line rate and
+ *  twice it. Out 6 is the square, Out 7 is In 1. */
+const SCOPE_TONES_HZ = [1000, 15734.264, 31468.529, 40000, 45000] as const;
+const SCOPE_SQUARE_HZ = 60;
+
+const PHASOR_GEN = { slug: 'HetrickCV:PhasorGen', freq: 0, range: 10, vOct: 5 } as const;
+const TO_WAVE = { slug: 'HetrickCV:PhasorToWaveforms', sine: 5, square: 9 } as const;
+
+export function scopePatch(): string {
+  const FREQ_C4 = 261.6256; // VCV's dsp::FREQ_C4: 0 V in PhasorGen's fast range
+  const gens = [...SCOPE_TONES_HZ, SCOPE_SQUARE_HZ];
+  const octaves = 1;
+  const through = 2;
+  const gen = (i: number): number => 3 + i;
+  const wave = (i: number): number => 3 + gens.length + i;
+  const high = SCOPE_TONES_HZ.slice(1);
+  /** Nine decimals: a tone's frequency hangs on this knob. */
+  const fine = (x: number): number => Number(x.toFixed(9));
+  const up = (hz: number): number => Math.log2(hz / FREQ_C4);
+  const zeroVolts = shiftKnob(0);
+  const shifts = high.map((hz) => fine(0.5 + up(hz) / (2 * SISM_SHIFT_MAX_V)));
+  return toYaml({
+    name: `PT Scope ${MM_WIRE_VERSION}`,
+    description:
+      'For a scope only, nothing else plugged in: 5 V tones. Out 1 is 1 kHz, 2 is 15734 Hz, 3 is 31469 Hz, 4 is 40 kHz, 5 is 45 kHz, 6 is a 60 Hz square, 7 is In 1. Outs 3 to 5 need 96 kHz.',
+    modules: [
+      'HubMedium',
+      SISM.slug,
+      SISM.slug,
+      ...gens.map(() => PHASOR_GEN.slug),
+      ...gens.map(() => TO_WAVE.slug),
+    ],
+    cables: [
+      ...high.map((_, i) => ({
+        from: { module: octaves, jack: i },
+        to: [{ module: gen(i + 1), jack: PHASOR_GEN.vOct }],
+      })),
+      ...gens.map((_, i) => ({
+        from: { module: gen(i), jack: 0 },
+        to: [{ module: wave(i), jack: 0 }],
+      })),
+    ],
+    ins: [{ source: 0, to: [{ module: through, jack: SISM.in1 }] }],
+    outs: [
+      ...gens.map((_, i) => ({
+        panel: i,
+        from: { module: wave(i), jack: i < SCOPE_TONES_HZ.length ? TO_WAVE.sine : TO_WAVE.square },
+      })),
+      { panel: gens.length, from: { module: through, jack: SISM.out1 } },
+    ],
+    knobs: [
+      ...sismKnobs(octaves, [0.5, 0.5, 0.5, 0.5], shifts as [number, number, number, number]),
+      ...sismKnobs(through, [1, 0.5, 0.5, 0.5], [zeroVolts, zeroVolts, zeroVolts, zeroVolts]),
+      ...gens.flatMap((hz, i) => {
+        const fast = hz >= 1000;
+        // The knob spans 4.5 octaves each way from C4, or 9 each way from 2 Hz.
+        const turn = !fast ? (Math.log2(hz) - 1) / 9 : i > 0 ? 0 : up(hz) / 4.5;
+        return [
+          { module: gen(i), param: PHASOR_GEN.freq, value: fine((turn + 1) / 2) },
+          { module: gen(i), param: PHASOR_GEN.range, value: fast ? 1 : 0 },
+        ];
+      }),
+    ],
+    panelKnobs: [],
+    midiKnobs: [],
+    states: [],
+    audio: { sampleRate: 96000, blockSize: 16 },
   });
 }
 

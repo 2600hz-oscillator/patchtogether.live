@@ -232,6 +232,30 @@ patch adds one sample; this one has four more than theirs or so, about 0.05 ms.
 Hence 96 kHz and a block of 16, which the patch file asks for. In HD the seam
 shows even then. Not yet measured with this patch.
 
+## The scope patch
+
+`pt-scope-1.yml` ("PT Scope 1") uses no MIDI and needs no app. It puts known tones on
+the Out jacks, so that a scope can show what the jacks really do. Every tone is 5 V
+either side of 0, worked out sample by sample from a cosine, so none of them is
+weaker before it reaches the converter.
+
+| Out | Signal | Means something at |
+|---|---|---|
+| 1 | sine, 1 kHz, the reference | 48 and 96 kHz |
+| 2 | sine, 15,734 Hz, 480i's line rate | 48 and 96 kHz |
+| 3 | sine, 31,469 Hz, twice that | 96 kHz only |
+| 4 | sine, 40 kHz | 96 kHz only |
+| 5 | sine, 45 kHz | 96 kHz only |
+| 6 | square, 60 Hz | 48 and 96 kHz |
+| 7 | In 1, unchanged | 48 and 96 kHz |
+
+Why measure: the converter is a TI PCM3168A. Its datasheet (SBAS452A) keeps the
+digital filter flat to 0.454 of the sample rate, 43.6 kHz at 96 kHz, and its output
+stage 0.18 dB down at 44 kHz. Two things keep that from being the answer. Nothing is
+published about 4ms's circuit between the chip and the jack. And 4ms's driver holds
+the chip in its single-rate mode at every sample rate (`codec_PCM3168.cc`), which the
+datasheet supports only below 50 kHz. At 96 kHz the chip is outside its own table.
+
 ## Free numbers
 
 None are left of the CCs first held back; 112 is one more, and like 102 to 111 it

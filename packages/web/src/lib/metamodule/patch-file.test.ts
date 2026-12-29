@@ -19,11 +19,13 @@ import {
   BENCH_PATCH_FILE,
   BRIDGE_PATCH_FILE,
   CC_SOURCE_BASE,
+  SCOPE_PATCH_FILE,
   SYNC_JACKS_PATCH_FILE,
   SYNC_PATCH_FILE,
   SYNC_RAMP_PANEL_IN,
   benchPatch,
   bridgePatch,
+  scopePatch,
   syncJacksPatch,
   syncPatch,
 } from './patch-file';
@@ -88,6 +90,7 @@ beforeAll(() => {
   writeFileSync(resolve(DIR, BENCH_PATCH_FILE), benchPatch());
   writeFileSync(resolve(DIR, SYNC_PATCH_FILE), syncPatch());
   writeFileSync(resolve(DIR, SYNC_JACKS_PATCH_FILE), syncJacksPatch());
+  writeFileSync(resolve(DIR, SCOPE_PATCH_FILE), scopePatch());
 });
 
 /** The parts of the firmware these patches touch. Settled values only: the Slew
@@ -210,6 +213,7 @@ describe('the committed files', () => {
     [BENCH_PATCH_FILE, benchPatch],
     [SYNC_PATCH_FILE, syncPatch],
     [SYNC_JACKS_PATCH_FILE, syncJacksPatch],
+    [SCOPE_PATCH_FILE, scopePatch],
   ])('%s is what the generator writes', (file, make) => {
     expect(read(file), 'run UPDATE_METAMODULE_PATCHES=1 task test:one -- patch-file').toBe(make());
   });
@@ -219,7 +223,7 @@ describe('the committed files', () => {
     expect(runPatch(read(BRIDGE_PATCH_FILE)).pd.patch_name).toBe(`PT Bridge ${MM_WIRE_VERSION}`);
   });
 
-  it.each([BRIDGE_PATCH_FILE, BENCH_PATCH_FILE, SYNC_PATCH_FILE, SYNC_JACKS_PATCH_FILE])('%s asks only for what the firmware allows', (file) => {
+  it.each([BRIDGE_PATCH_FILE, BENCH_PATCH_FILE, SYNC_PATCH_FILE, SYNC_JACKS_PATCH_FILE, SCOPE_PATCH_FILE])('%s asks only for what the firmware allows', (file) => {
     const { pd } = runPatch(read(file));
     // audio_settings.hh ValidSampleRates and ValidBlockSizes.
     expect([24000, 32000, 48000, 96000]).toContain(pd.suggested_samplerate);
@@ -447,5 +451,54 @@ describe('the sync patch with jacks', () => {
         for (const j of jacks) expect(mm.volts(j)).toBeCloseTo(0, 9);
       }
     }
+  });
+});
+
+describe('the scope patch', () => {
+  /** What each Out is, worked back through the file by the modules' own maths:
+   *  PhasorGen.cpp, PhasorToWaveforms.cpp and SISMCore.cc. */
+  function outs(text: string) {
+    const { pd } = runPatch(text);
+    const knob = (module: number, param: number): number =>
+      pd.static_knobs.find((k) => k.module_id === module && k.param_id === param)!.value;
+    const into = (module: number, jack: number): JackRef | undefined =>
+      pd.int_cables.find((c) => c.ins.some((i) => i.module_id === module && i.jack_id === jack))?.out;
+    return pd.mapped_outs.map(({ panel_jack_id: panel, out }) => {
+      const slug = pd.module_slugs[String(out.module_id)];
+      if (slug === '4msCompany:SISM') {
+        const [gain, shift] = [0, 1].map((p) => 2 * knob(out.module_id, out.jack_id * 2 + p) - 1);
+        return { panel, kind: 'through', gain, shift };
+      }
+      expect(slug).toBe('HetrickCV:PhasorToWaveforms');
+      const phasor = into(out.module_id, 0)!;
+      expect(pd.module_slugs[String(phasor.module_id)]).toBe('HetrickCV:PhasorGen');
+      const freq = 2 * knob(phasor.module_id, 0) - 1;
+      const octaves = into(phasor.module_id, 5);
+      const volts = octaves ? 9.5 * (2 * knob(octaves.module_id, octaves.jack_id * 2 + 1) - 1) : 0;
+      const hz = knob(phasor.module_id, 10) === 1
+        ? 261.6256 * 2 ** (freq * 4.5 + volts)
+        : 2 ** (freq * 9 + 1 + volts);
+      return { panel, kind: out.jack_id === 5 ? 'sine' : out.jack_id === 9 ? 'square' : '?', hz };
+    });
+  }
+
+  it('plays each tone within a hertz, the square, and In 1 as it is', () => {
+    const got = outs(read(SCOPE_PATCH_FILE));
+    // Written out on purpose: these are the jacks and tones on the checklist.
+    const wanted = [
+      ['sine', 1000], ['sine', 15734], ['sine', 31469], ['sine', 40000], ['sine', 45000], ['square', 60],
+    ] as const;
+    wanted.forEach(([kind, hz], i) => {
+      expect(got[i]).toMatchObject({ panel: i, kind });
+      expect(Math.abs(got[i]!.hz! - hz)).toBeLessThan(1);
+    });
+    expect(got.slice(6)).toEqual([{ panel: 6, kind: 'through', gain: 1, shift: 0 }]);
+  });
+
+  it('needs no knob, no MIDI and no app', () => {
+    const { pd } = runPatch(read(SCOPE_PATCH_FILE));
+    expect(pd.mapped_ins.map((m) => m.panel_jack_id)).toEqual([0]);
+    expect(pd.mapped_knobs[0]!.set).toEqual([]);
+    expect([pd.suggested_samplerate, pd.suggested_blocksize]).toEqual([96000, 16]);
   });
 });

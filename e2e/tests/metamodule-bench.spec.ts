@@ -115,6 +115,7 @@ test.describe('MetaModule bench page', () => {
       'pt-bench-1.yml',
       'pt-sync-1.yml',
       'pt-sync-jacks-1.yml',
+      'pt-scope-1.yml',
     ]) {
       await expect(page.getByRole('link', { name })).toHaveAttribute('href', `/metamodule/${name}`);
       const res = await page.request.get(`/metamodule/${name}`);
