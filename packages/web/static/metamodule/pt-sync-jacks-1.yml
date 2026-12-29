@@ -1,0 +1,821 @@
+PatchData:
+  patch_name: PT Sync Jacks 1
+  description: 'PT Sync 1, and voltages from patchtogether.live on Out 4 to 8. Ramp into In 2, shapes on Out 1 to 3. Knob A sets the ramp size. Use 96 kHz, block 16, and 14-bit CC on. If it overloads, use PT Sync 1.'
+  module_slugs:
+    0: HubMedium
+    1: '4msCompany:SISM'
+    2: '4msCompany:SISM'
+    3: 'HetrickCV:Comparator'
+    4: '4msCompany:Slew'
+    5: 'HetrickCV:Comparator'
+    6: 'AudibleInstruments:Blinds'
+    7: '4msCompany:SH'
+    8: '4msCompany:SH'
+    9: '4msCompany:SH'
+    10: '4msCompany:SH'
+    11: '4msCompany:SH'
+    12: '4msCompany:SH'
+    13: 'HetrickCV:PhasorSubstepShape'
+    14: 'HetrickCV:PhasorSubstepShape'
+    15: 'HetrickCV:PhasorSubstepShape'
+    16: 'HetrickCV:PhasorToLFO'
+    17: 'HetrickCV:PhasorToLFO'
+    18: 'HetrickCV:PhasorToLFO'
+    19: 'AudibleInstruments:Blinds'
+    20: 'RackCore:CV-CC'
+    21: '4msCompany:SISM'
+    22: '4msCompany:SISM'
+    23: '4msCompany:SISM'
+    24: '4msCompany:SISM'
+    25: '4msCompany:SISM'
+    26: '4msCompany:Slew'
+    27: '4msCompany:Slew'
+    28: '4msCompany:Slew'
+    29: '4msCompany:Slew'
+    30: '4msCompany:Slew'
+  int_cables:
+    - out:
+        module_id: 1
+        jack_id: 7
+      ins:
+        - module_id: 2
+          jack_id: 0
+        - module_id: 2
+          jack_id: 2
+    - out:
+        module_id: 2
+        jack_id: 6
+      ins:
+        - module_id: 13
+          jack_id: 0
+        - module_id: 14
+          jack_id: 0
+        - module_id: 15
+          jack_id: 0
+    - out:
+        module_id: 2
+        jack_id: 3
+      ins:
+        - module_id: 3
+          jack_id: 0
+        - module_id: 7
+          jack_id: 0
+        - module_id: 7
+          jack_id: 2
+        - module_id: 8
+          jack_id: 0
+        - module_id: 8
+          jack_id: 2
+        - module_id: 9
+          jack_id: 0
+        - module_id: 9
+          jack_id: 2
+        - module_id: 10
+          jack_id: 0
+        - module_id: 10
+          jack_id: 2
+        - module_id: 11
+          jack_id: 0
+        - module_id: 11
+          jack_id: 2
+        - module_id: 12
+          jack_id: 0
+        - module_id: 12
+          jack_id: 2
+    - out:
+        module_id: 3
+        jack_id: 1
+      ins:
+        - module_id: 4
+          jack_id: 0
+    - out:
+        module_id: 4
+        jack_id: 0
+      ins:
+        - module_id: 5
+          jack_id: 0
+    - out:
+        module_id: 5
+        jack_id: 0
+      ins:
+        - module_id: 6
+          jack_id: 4
+        - module_id: 6
+          jack_id: 5
+        - module_id: 6
+          jack_id: 6
+        - module_id: 6
+          jack_id: 7
+    - out:
+        module_id: 7
+        jack_id: 0
+      ins:
+        - module_id: 13
+          jack_id: 1
+    - out:
+        module_id: 7
+        jack_id: 1
+      ins:
+        - module_id: 13
+          jack_id: 2
+    - out:
+        module_id: 8
+        jack_id: 0
+      ins:
+        - module_id: 16
+          jack_id: 3
+    - out:
+        module_id: 8
+        jack_id: 1
+      ins:
+        - module_id: 6
+          jack_id: 0
+    - out:
+        module_id: 6
+        jack_id: 0
+      ins:
+        - module_id: 19
+          jack_id: 4
+    - out:
+        module_id: 13
+        jack_id: 1
+      ins:
+        - module_id: 16
+          jack_id: 0
+    - out:
+        module_id: 16
+        jack_id: 0
+      ins:
+        - module_id: 19
+          jack_id: 0
+    - out:
+        module_id: 9
+        jack_id: 0
+      ins:
+        - module_id: 14
+          jack_id: 1
+    - out:
+        module_id: 9
+        jack_id: 1
+      ins:
+        - module_id: 14
+          jack_id: 2
+    - out:
+        module_id: 10
+        jack_id: 0
+      ins:
+        - module_id: 17
+          jack_id: 3
+    - out:
+        module_id: 10
+        jack_id: 1
+      ins:
+        - module_id: 6
+          jack_id: 1
+    - out:
+        module_id: 6
+        jack_id: 1
+      ins:
+        - module_id: 19
+          jack_id: 5
+    - out:
+        module_id: 14
+        jack_id: 1
+      ins:
+        - module_id: 17
+          jack_id: 0
+    - out:
+        module_id: 17
+        jack_id: 0
+      ins:
+        - module_id: 19
+          jack_id: 1
+    - out:
+        module_id: 11
+        jack_id: 0
+      ins:
+        - module_id: 15
+          jack_id: 1
+    - out:
+        module_id: 11
+        jack_id: 1
+      ins:
+        - module_id: 15
+          jack_id: 2
+    - out:
+        module_id: 12
+        jack_id: 0
+      ins:
+        - module_id: 18
+          jack_id: 3
+    - out:
+        module_id: 12
+        jack_id: 1
+      ins:
+        - module_id: 6
+          jack_id: 2
+    - out:
+        module_id: 6
+        jack_id: 2
+      ins:
+        - module_id: 19
+          jack_id: 6
+    - out:
+        module_id: 15
+        jack_id: 1
+      ins:
+        - module_id: 18
+          jack_id: 0
+    - out:
+        module_id: 18
+        jack_id: 0
+      ins:
+        - module_id: 19
+          jack_id: 2
+    - out:
+        module_id: 6
+        jack_id: 3
+      ins:
+        - module_id: 20
+          jack_id: 1
+    - out:
+        module_id: 21
+        jack_id: 7
+      ins:
+        - module_id: 26
+          jack_id: 0
+    - out:
+        module_id: 22
+        jack_id: 7
+      ins:
+        - module_id: 27
+          jack_id: 0
+    - out:
+        module_id: 23
+        jack_id: 7
+      ins:
+        - module_id: 28
+          jack_id: 0
+    - out:
+        module_id: 24
+        jack_id: 7
+      ins:
+        - module_id: 29
+          jack_id: 0
+    - out:
+        module_id: 25
+        jack_id: 7
+      ins:
+        - module_id: 30
+          jack_id: 0
+  mapped_ins:
+    - panel_jack_id: 1
+      ins:
+        - module_id: 1
+          jack_id: 0
+        - module_id: 1
+          jack_id: 2
+    - panel_jack_id: 619
+      ins:
+        - module_id: 7
+          jack_id: 1
+    - panel_jack_id: 526
+      ins:
+        - module_id: 7
+          jack_id: 3
+    - panel_jack_id: 529
+      ins:
+        - module_id: 8
+          jack_id: 1
+    - panel_jack_id: 541
+      ins:
+        - module_id: 8
+          jack_id: 3
+    - panel_jack_id: 620
+      ins:
+        - module_id: 9
+          jack_id: 1
+    - panel_jack_id: 527
+      ins:
+        - module_id: 9
+          jack_id: 3
+    - panel_jack_id: 530
+      ins:
+        - module_id: 10
+          jack_id: 1
+    - panel_jack_id: 542
+      ins:
+        - module_id: 10
+          jack_id: 3
+    - panel_jack_id: 621
+      ins:
+        - module_id: 11
+          jack_id: 1
+    - panel_jack_id: 528
+      ins:
+        - module_id: 11
+          jack_id: 3
+    - panel_jack_id: 531
+      ins:
+        - module_id: 12
+          jack_id: 1
+    - panel_jack_id: 543
+      ins:
+        - module_id: 12
+          jack_id: 3
+    - panel_jack_id: 614
+      ins:
+        - module_id: 20
+          jack_id: 0
+        - module_id: 20
+          jack_id: 2
+        - module_id: 20
+          jack_id: 3
+        - module_id: 6
+          jack_id: 3
+    - panel_jack_id: 535
+      ins:
+        - module_id: 21
+          jack_id: 0
+    - panel_jack_id: 536
+      ins:
+        - module_id: 22
+          jack_id: 0
+    - panel_jack_id: 537
+      ins:
+        - module_id: 23
+          jack_id: 0
+    - panel_jack_id: 538
+      ins:
+        - module_id: 24
+          jack_id: 0
+    - panel_jack_id: 539
+      ins:
+        - module_id: 25
+          jack_id: 0
+    - panel_jack_id: 540
+      ins:
+        - module_id: 21
+          jack_id: 1
+        - module_id: 22
+          jack_id: 1
+        - module_id: 23
+          jack_id: 1
+        - module_id: 24
+          jack_id: 1
+        - module_id: 25
+          jack_id: 1
+  mapped_outs:
+    - panel_jack_id: 0
+      out:
+        module_id: 19
+        jack_id: 0
+    - panel_jack_id: 1
+      out:
+        module_id: 19
+        jack_id: 1
+    - panel_jack_id: 2
+      out:
+        module_id: 19
+        jack_id: 2
+    - panel_jack_id: 3
+      out:
+        module_id: 26
+        jack_id: 0
+    - panel_jack_id: 4
+      out:
+        module_id: 27
+        jack_id: 0
+    - panel_jack_id: 5
+      out:
+        module_id: 28
+        jack_id: 0
+    - panel_jack_id: 6
+      out:
+        module_id: 29
+        jack_id: 0
+    - panel_jack_id: 7
+      out:
+        module_id: 30
+        jack_id: 0
+  static_knobs:
+    - module_id: 1
+      param_id: 0
+      value: 1
+    - module_id: 1
+      param_id: 1
+      value: 0.5
+    - module_id: 1
+      param_id: 2
+      value: 1
+    - module_id: 1
+      param_id: 3
+      value: 0.5
+    - module_id: 1
+      param_id: 4
+      value: 1
+    - module_id: 1
+      param_id: 5
+      value: 0.5
+    - module_id: 1
+      param_id: 6
+      value: 0.666667
+    - module_id: 1
+      param_id: 7
+      value: 0.5
+    - module_id: 2
+      param_id: 0
+      value: 1
+    - module_id: 2
+      param_id: 1
+      value: 0.5
+    - module_id: 2
+      param_id: 2
+      value: 1
+    - module_id: 2
+      param_id: 3
+      value: 0.5
+    - module_id: 2
+      param_id: 4
+      value: 1
+    - module_id: 2
+      param_id: 5
+      value: 0.5
+    - module_id: 2
+      param_id: 6
+      value: 0
+    - module_id: 2
+      param_id: 7
+      value: 0.543858
+    - module_id: 3
+      param_id: 0
+      value: 0.515
+    - module_id: 3
+      param_id: 1
+      value: 0.5
+    - module_id: 4
+      param_id: 0
+      value: 0
+    - module_id: 4
+      param_id: 1
+      value: 0.197599
+    - module_id: 5
+      param_id: 0
+      value: 0.6
+    - module_id: 5
+      param_id: 1
+      value: 0.5
+    - module_id: 6
+      param_id: 0
+      value: 0.5
+    - module_id: 6
+      param_id: 4
+      value: 0.75
+    - module_id: 6
+      param_id: 1
+      value: 0.5
+    - module_id: 6
+      param_id: 5
+      value: 0.75
+    - module_id: 6
+      param_id: 2
+      value: 0.5
+    - module_id: 6
+      param_id: 6
+      value: 0.75
+    - module_id: 6
+      param_id: 3
+      value: 0.5
+    - module_id: 6
+      param_id: 7
+      value: 0.75
+    - module_id: 13
+      param_id: 0
+      value: 0
+    - module_id: 13
+      param_id: 1
+      value: 0.624023
+    - module_id: 13
+      param_id: 2
+      value: 0.25
+    - module_id: 13
+      param_id: 3
+      value: 0.75
+    - module_id: 13
+      param_id: 4
+      value: 0.444444
+    - module_id: 13
+      param_id: 5
+      value: 0.5
+    - module_id: 14
+      param_id: 0
+      value: 0
+    - module_id: 14
+      param_id: 1
+      value: 0.624023
+    - module_id: 14
+      param_id: 2
+      value: 0.25
+    - module_id: 14
+      param_id: 3
+      value: 0.75
+    - module_id: 14
+      param_id: 4
+      value: 0.444444
+    - module_id: 14
+      param_id: 5
+      value: 0.5
+    - module_id: 15
+      param_id: 0
+      value: 0
+    - module_id: 15
+      param_id: 1
+      value: 0.624023
+    - module_id: 15
+      param_id: 2
+      value: 0.25
+    - module_id: 15
+      param_id: 3
+      value: 0.75
+    - module_id: 15
+      param_id: 4
+      value: 0.444444
+    - module_id: 15
+      param_id: 5
+      value: 0.5
+    - module_id: 16
+      param_id: 0
+      value: 0.5
+    - module_id: 16
+      param_id: 1
+      value: 0.5
+    - module_id: 16
+      param_id: 2
+      value: 0.5
+    - module_id: 16
+      param_id: 3
+      value: 0.5
+    - module_id: 16
+      param_id: 4
+      value: 0
+    - module_id: 16
+      param_id: 5
+      value: 1
+    - module_id: 16
+      param_id: 6
+      value: 0
+    - module_id: 16
+      param_id: 7
+      value: 0.5
+    - module_id: 16
+      param_id: 8
+      value: 0
+    - module_id: 17
+      param_id: 0
+      value: 0.5
+    - module_id: 17
+      param_id: 1
+      value: 0.5
+    - module_id: 17
+      param_id: 2
+      value: 0.5
+    - module_id: 17
+      param_id: 3
+      value: 0.5
+    - module_id: 17
+      param_id: 4
+      value: 0
+    - module_id: 17
+      param_id: 5
+      value: 1
+    - module_id: 17
+      param_id: 6
+      value: 0
+    - module_id: 17
+      param_id: 7
+      value: 0.5
+    - module_id: 17
+      param_id: 8
+      value: 0
+    - module_id: 18
+      param_id: 0
+      value: 0.5
+    - module_id: 18
+      param_id: 1
+      value: 0.5
+    - module_id: 18
+      param_id: 2
+      value: 0.5
+    - module_id: 18
+      param_id: 3
+      value: 0.5
+    - module_id: 18
+      param_id: 4
+      value: 0
+    - module_id: 18
+      param_id: 5
+      value: 1
+    - module_id: 18
+      param_id: 6
+      value: 0
+    - module_id: 18
+      param_id: 7
+      value: 0.5
+    - module_id: 18
+      param_id: 8
+      value: 0
+    - module_id: 19
+      param_id: 0
+      value: 0.5
+    - module_id: 19
+      param_id: 4
+      value: 0.525
+    - module_id: 19
+      param_id: 1
+      value: 0.5
+    - module_id: 19
+      param_id: 5
+      value: 0.525
+    - module_id: 19
+      param_id: 2
+      value: 0.5
+    - module_id: 19
+      param_id: 6
+      value: 0.525
+    - module_id: 19
+      param_id: 3
+      value: 0.5
+    - module_id: 19
+      param_id: 7
+      value: 0.525
+    - module_id: 21
+      param_id: 0
+      value: 1
+    - module_id: 21
+      param_id: 1
+      value: 0.5
+    - module_id: 21
+      param_id: 2
+      value: 0
+    - module_id: 21
+      param_id: 3
+      value: 0.5
+    - module_id: 21
+      param_id: 4
+      value: 1
+    - module_id: 21
+      param_id: 5
+      value: 0.5
+    - module_id: 21
+      param_id: 6
+      value: 1
+    - module_id: 21
+      param_id: 7
+      value: 0.5
+    - module_id: 26
+      param_id: 0
+      value: 0
+    - module_id: 26
+      param_id: 1
+      value: 0
+    - module_id: 22
+      param_id: 0
+      value: 1
+    - module_id: 22
+      param_id: 1
+      value: 0.5
+    - module_id: 22
+      param_id: 2
+      value: 0
+    - module_id: 22
+      param_id: 3
+      value: 0.5
+    - module_id: 22
+      param_id: 4
+      value: 1
+    - module_id: 22
+      param_id: 5
+      value: 0.5
+    - module_id: 22
+      param_id: 6
+      value: 1
+    - module_id: 22
+      param_id: 7
+      value: 0.5
+    - module_id: 27
+      param_id: 0
+      value: 0
+    - module_id: 27
+      param_id: 1
+      value: 0
+    - module_id: 23
+      param_id: 0
+      value: 1
+    - module_id: 23
+      param_id: 1
+      value: 0.5
+    - module_id: 23
+      param_id: 2
+      value: 0
+    - module_id: 23
+      param_id: 3
+      value: 0.5
+    - module_id: 23
+      param_id: 4
+      value: 1
+    - module_id: 23
+      param_id: 5
+      value: 0.5
+    - module_id: 23
+      param_id: 6
+      value: 1
+    - module_id: 23
+      param_id: 7
+      value: 0.5
+    - module_id: 28
+      param_id: 0
+      value: 0
+    - module_id: 28
+      param_id: 1
+      value: 0
+    - module_id: 24
+      param_id: 0
+      value: 1
+    - module_id: 24
+      param_id: 1
+      value: 0.5
+    - module_id: 24
+      param_id: 2
+      value: 0
+    - module_id: 24
+      param_id: 3
+      value: 0.5
+    - module_id: 24
+      param_id: 4
+      value: 1
+    - module_id: 24
+      param_id: 5
+      value: 0.5
+    - module_id: 24
+      param_id: 6
+      value: 1
+    - module_id: 24
+      param_id: 7
+      value: 0.5
+    - module_id: 29
+      param_id: 0
+      value: 0
+    - module_id: 29
+      param_id: 1
+      value: 0
+    - module_id: 25
+      param_id: 0
+      value: 1
+    - module_id: 25
+      param_id: 1
+      value: 0.5
+    - module_id: 25
+      param_id: 2
+      value: 0
+    - module_id: 25
+      param_id: 3
+      value: 0.5
+    - module_id: 25
+      param_id: 4
+      value: 1
+    - module_id: 25
+      param_id: 5
+      value: 0.5
+    - module_id: 25
+      param_id: 6
+      value: 1
+    - module_id: 25
+      param_id: 7
+      value: 0.5
+    - module_id: 30
+      param_id: 0
+      value: 0
+    - module_id: 30
+      param_id: 1
+      value: 0
+  mapped_knobs:
+    - name: Knob Set 1
+      set:
+        - panel_knob_id: 0
+          module_id: 1
+          param_id: 6
+          curve_type: 0
+          min: 0.4
+          max: 1
+  midi_maps:
+    name: MIDI
+    set: []
+  midi_poly_num: 1
+  mapped_lights: []
+  vcvModuleStates:
+    - module_id: 20
+      data: |-
+        {"ccs":[103,110,112,111,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1],"midi":{"driver":0,"deviceName":"USB","channel":0}}
+  suggested_samplerate: 96000
+  suggested_blocksize: 16
+  bypassed_modules: []

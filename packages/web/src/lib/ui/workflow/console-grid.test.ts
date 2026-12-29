@@ -187,6 +187,11 @@ describe('console grid — which SHIPPED bands it claims (derived membership)', 
       // there is nothing to align, and handing ModuleShell a column ruler for a
       // flex row is two layout systems disagreeing about one element.
       'mixmstrs/sends=9',
+      // One cluster per Out jack, class then range, so class sits above class.
+      // The face is new, so no existing baseline moves.
+      'mmbridge/jacks=2',
+      // One cluster per sync output: bars, phase, shape, level in every row.
+      'mmbridge/sync=4',
       // ⚠ THE FIRST MEMBER WHOSE CLUSTERS ARE A **WRAP**, NOT A CORRESPONDENCE —
       // and it is listed with that difference stated rather than blended in,
       // because the rule's stated property is "column j means the same thing in
@@ -301,7 +306,8 @@ describe('console grid — which SHIPPED bands it claims (derived membership)', 
     // es9 is the THIRD, at 4: with the ref toggle beside every class selector
     // (ADR-020) both jack bands are equal-cluster console grids of four, and a
     // class column sits above a class column, a ref above a ref.
-    expect(out.sort()).toEqual(['es9=4', 'mixmstrs=9', 'wavesculpt=3']);
+    // mmbridge joined when its `sync` band did: both bands have one row per Out jack.
+    expect(out.sort()).toEqual(['es9=4', 'mixmstrs=9', 'mmbridge=4', 'wavesculpt=3']);
   });
 
   it('NEGATIVE CONTROL: faces WITH a console band but only one keep their own ruler', () => {

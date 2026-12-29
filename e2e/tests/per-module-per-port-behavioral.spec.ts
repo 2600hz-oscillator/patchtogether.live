@@ -149,6 +149,14 @@ const BEHAVIORAL_MODULE_EXEMPT: Record<string, string> = {
   //  no audio/CV output for the sweep to observe → handled mechanically by the
   //  `mod.outputs.length === 0` DELETE filter in the test loop; input behavior
   //  covered by midi-out-buddy.spec.ts with a fake MIDIOutput.)
+  // (mmbridge is the same case: only cv inputs, zero outputs, so the DELETE
+  //  filter skips it and an entry here would never be read. Its inputs are
+  //  judged by the volts they become in e2e/tests/mmbridge.spec.ts:
+  //  "an LFO comes out inside each jack’s range, and class decides what it
+  //  means" and "a sequencer’s notes go out as volts, come back as notes and
+  //  are heard at the right pitch". The nine sync*_cv inputs are judged there by
+  //  the picture: "a cable into each sync input moves its own output and no
+  //  other, at the next field".)
   // ── File-input sources: output is silent until a file is uploaded.
   //    No upstream signal can perturb that.
   samsloop: 'needs an uploaded sample AND a trigger to emit (idle-by-default, no autoplay); covered by samsloop.spec.ts. PART ONLY: rate_cv, start_cv, end_cv.',

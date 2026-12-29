@@ -2289,6 +2289,55 @@ mixmstrs stereo ch7L+ch7R
 mixmstrs stereo ch8L+ch8R
 mixmstrs stereo ret1L+ret1R
 mixmstrs stereo ret2L+ret2R
+mmbridge meta domain=audio maxInstances=1
+mmbridge in out1 cv
+mmbridge in out2 cv
+mmbridge in out3 cv
+mmbridge in out4 cv
+mmbridge in out5 cv
+mmbridge in out6 cv
+mmbridge in out7 cv
+mmbridge in out8 cv
+mmbridge in sync1_level_cv cv
+mmbridge in sync1_phase_cv cv
+mmbridge in sync1_shape_cv cv
+mmbridge in sync2_level_cv cv
+mmbridge in sync2_phase_cv cv
+mmbridge in sync2_shape_cv cv
+mmbridge in sync3_level_cv cv
+mmbridge in sync3_phase_cv cv
+mmbridge in sync3_shape_cv cv
+mmbridge param delayMs -50..50 linear default=0 unit=ms
+mmbridge param out1_class 0..2 discrete default=0
+mmbridge param out1_range 0..1 discrete default=0
+mmbridge param out2_class 0..2 discrete default=0
+mmbridge param out2_range 0..1 discrete default=0
+mmbridge param out3_class 0..2 discrete default=0
+mmbridge param out3_range 0..1 discrete default=0
+mmbridge param out4_class 0..2 discrete default=0
+mmbridge param out4_range 0..1 discrete default=0
+mmbridge param out5_class 0..2 discrete default=0
+mmbridge param out5_range 0..1 discrete default=0
+mmbridge param out6_class 0..2 discrete default=0
+mmbridge param out6_range 0..1 discrete default=0
+mmbridge param out7_class 0..2 discrete default=0
+mmbridge param out7_range 0..1 discrete default=0
+mmbridge param out8_class 0..2 discrete default=0
+mmbridge param out8_range 0..1 discrete default=0
+mmbridge param sync1_bars 1..32 discrete default=4
+mmbridge param sync1_level 0..1 linear default=1 unit=V
+mmbridge param sync1_phase 0..1 linear default=0
+mmbridge param sync1_shape 0..1 linear default=0
+mmbridge param sync2_bars 1..32 discrete default=4
+mmbridge param sync2_level 0..1 linear default=1 unit=V
+mmbridge param sync2_phase 0..1 linear default=0
+mmbridge param sync2_shape 0..1 linear default=0
+mmbridge param sync3_bars 1..32 discrete default=4
+mmbridge param sync3_level 0..1 linear default=1 unit=V
+mmbridge param sync3_phase 0..1 linear default=0
+mmbridge param sync3_shape 0..1 linear default=0
+mmbridge family mmbridge-connect kind=other prefix=mmbridge-connect
+mmbridge family mmbridge-pushall kind=other prefix=mmbridge-pushall
 modtris meta domain=audio
 modtris in drop_fast gate edge=trigger
 modtris in move_l gate edge=trigger

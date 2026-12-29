@@ -35,6 +35,11 @@ export const MODULE_GUIDES: Record<string, ModuleGuide> = {
     title: 'Maschine+ control',
     blurb: 'Play the rack from a Maschine+: set up, the panel in every view, clips from the pads, recording, IDEAS and the lights.',
   },
+  mmbridge: {
+    href: '/docs/modules/metamodule',
+    title: 'MetaModule',
+    blurb: 'Set up a 4ms MetaModule, load our patch on it, send it voltages, and draw still shapes for video.',
+  },
   push2Control: {
     href: '/docs/modules/push2Control',
     title: 'Push 2 control (clip launcher)',
@@ -83,6 +88,11 @@ export const GUIDE_PAGES: GuidePage[] = [
     slug: 'maschineControl',
     title: 'Maschine+ control',
     blurb: 'Play the rack from a Maschine+: set up, the panel in every view, clips from the pads, recording, IDEAS and the lights.',
+  },
+  {
+    slug: 'metamodule',
+    title: 'MetaModule',
+    blurb: 'Set up a 4ms MetaModule, load our patch on it, send it voltages, and draw still shapes for video.',
   },
   {
     slug: 'push2Control',

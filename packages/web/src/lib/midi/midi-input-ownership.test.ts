@@ -227,6 +227,13 @@ const SUBSCRIBER_LEDGER: Record<string, SubscriberRow> = {
     messages: 'CC (0xB0) and note on/off (0x90/0x80)',
     why: 'EVERY-PORT BY DESIGN — learn binds whatever the user physically touches. ⚠ Control surfaces are NOT excluded: arming a learn and touching a Push encoder captures THAT control. Whether learn should skip bound surfaces is an OWNER DECISION, deliberately not taken here.',
   },
+  'metamodule/link.ts': {
+    ports: 'named-device',
+    device: 'name-match',
+    channel: 'none',
+    messages: 'CC 103 only: the bridge patch answering a ping',
+    why: 'attaches to the ONE input whose name matches the output in use, or else contains "MetaModule", and only after the player pressed Connect. The sender takes an answer only when its value is the ping it is waiting for.',
+  },
   'midi/trails-device.ts': {
     ports: 'named-device',
     device: 'name-match',

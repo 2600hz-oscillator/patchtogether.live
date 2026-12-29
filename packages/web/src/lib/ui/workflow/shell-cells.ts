@@ -211,6 +211,7 @@ import { ptzcamConnect } from '$lib/ui/modules/ptzcam-cell-actions';
 import { trailsConnect } from '$lib/ui/modules/trails-cell-actions';
 import { linnstrumentCenter, linnstrumentConnect, linnstrumentPanic } from '$lib/ui/modules/linnstrument-cell-actions';
 import { es9Connect, es9Disconnect } from '$lib/ui/modules/es9-cell-actions';
+import { mmbridgeConnect, mmbridgePushAll } from '$lib/ui/modules/mmbridge-cell-actions';
 import { vstConnect, vstDisconnect } from '$lib/ui/modules/vst-cell-actions';
 import {
   midiCvBuddyChannelValue,
@@ -3185,6 +3186,28 @@ const SHELL_CELLS: Record<string, Record<string, ShellCell>> = {
       mode: 'trigger',
       probe: { effect: { kind: 'audition', seam: 'engine-message' } },
       onFire: (nodeId) => { es9Disconnect(nodeId); },
+    },
+  },
+
+  // ── METAMODULE — its MIDI port, asked for by a press like the other MIDI
+  //    devices, and one button that sends every jack again. The probes ask
+  //    whether the press reached the link: no CI runner has a MetaModule.
+  mmbridge: {
+    'mmbridge-connect-{n}': {
+      kind: 'action',
+      label: 'Connect',
+      title: 'Allow MIDI once, find the MetaModule and start sending',
+      mode: 'trigger',
+      probe: { effect: { kind: 'audition', seam: 'engine-message' } },
+      onFire: (nodeId) => { mmbridgeConnect(nodeId); },
+    },
+    'mmbridge-pushall-{n}': {
+      kind: 'action',
+      label: 'Push all',
+      title: 'Send every jack again, so the rack matches the screen',
+      mode: 'trigger',
+      probe: { effect: { kind: 'audition', seam: 'engine-message' } },
+      onFire: (nodeId) => { mmbridgePushAll(nodeId); },
     },
   },
 

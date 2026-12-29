@@ -545,6 +545,15 @@ export const SKIP_BUDGET = [
       + 'owner machine. On CI the whole file skips with this reason on every run.',
   },
   {
+    specs: ['metamodule-hardware.spec.ts'],
+    reason: /real MetaModule|MM_HW=1/,
+    lanes: ['e2e'],
+    homeLane: 'local',
+    why:
+      'Hardware-in-the-loop: needs a physical MetaModule and ES-9 and a person who presses Connect. Opt-in '
+      + 'via MM_HW=1, and refused on CI even then. What a browser can prove is in mmbridge.spec.ts, unskipped.',
+  },
+  {
     specs: ['samsloop-memory-bench.spec.ts'],
     reason: /E2E_RUN_MEM_BENCH=1/,
     lanes: ['e2e'],
